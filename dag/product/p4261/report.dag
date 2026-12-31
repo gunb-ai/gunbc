@@ -297,9 +297,10 @@ fn regulator_pin_text(layout: product.p4261.carrier.CarrierLayoutObservation, c:
   let t = product.p4261.readings.controller_pin_terminal(c: c, p: pin)
   let neighbours = product.p4261.readings.neighbour_terminals(c: c, ctl: ctl, pin: pin)
   let joined = concat([t], product.p4261.readings.joined_at_baseline(layout: layout, t: t))
-  let readings = product.p4261.readings.readings_at(vs: product.p4261.readings.bench_of(layout: layout), ts: joined)
+  let bench = product.p4261.readings.bench_of(layout: layout)
+  let readings = product.p4261.readings.readings_at(vs: bench, ts: joined)
   let unseparated = filter(readings, o => !product.electrical.connectivity.terminal_ref_equal(a: o.at, b: t) && !product.p4261.readings.is_access_point(layout: layout, x: o.at, neighbours: neighbours))
-  let reported = product.p4261.readings.readings_at(vs: product.p4261.readings.bench_of(layout: layout), ts: filter(product.p4261.readings.reported_zero_to(layout: layout, t: t), x => !any(joined, j => product.electrical.connectivity.terminal_ref_equal(a: j, b: x))))
+  let reported = product.p4261.readings.readings_at(vs: bench, ts: filter(product.p4261.readings.reported_zero_to(layout: layout, t: t), x => !any(joined, j => product.electrical.connectivity.terminal_ref_equal(a: j, b: x))))
   join([
     component_text(c: c.component), " ", pin.name as String, " (pin ", to_string(pin.number), ", internal-regulator output): ",
     match (concat(readings, reported)).first() {
