@@ -243,13 +243,13 @@ test fn witness_park_floor_is_charged_to_each_replica() -> Bool {
     && sl_cap_total(r: gunbc.serving.serving_layout.host_6ce85c_layout) == sl_cap_total(r: unfloored) + sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout).length() * std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)))
 }
 
-fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult, cards: std.nat.Nat) -> Bool {
+fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult, cards: std.nat.Nat, requests: std.nat.Nat) -> Bool {
   match r {
     gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == cards
-        && rs.all(c => c.devices.length() == 1 && c.active_slots == 1 && c.admitted_conversations == 1
+        && rs.all(c => c.devices.length() == 1 && c.active_slots == requests && c.admitted_conversations == requests
           && std.measure.byte_size_count(b: c.retention_budget) == 0
-          && std.measure.byte_size_count(b: c.memory_max) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.qwen4_compact_sm89_no_pack_profile.replica_base_ram)))
+          && std.measure.byte_size_count(b: c.memory_max) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.profile.replica_base_ram)))
         && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
         && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
     gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
@@ -257,8 +257,8 @@ fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult
 }
 
 test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
-  sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv3_layout, cards: gunbc.serving.serving_layout.srv3_card_rows.length())
-    && sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv4_layout, cards: gunbc.serving.serving_layout.srv4_card_rows.length())
+  sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv3_layout, cards: gunbc.serving.serving_layout.srv3_card_rows.length(), requests: 2)
+    && sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv4_layout, cards: gunbc.serving.serving_layout.srv4_card_rows.length(), requests: 1)
     && gunbc.serving.serving_layout.srv3_grant.shared.length() == 0
     && gunbc.serving.serving_layout.srv4_grant.shared.length() == 0
 }
@@ -271,7 +271,7 @@ test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -
   let packed = gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: sl_class_with_profile(class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, b: gunbc.serving.serving_layout.qwen4_compact_sm89_packed_profile), cards: gunbc.serving.serving_layout.srv3_card_rows, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   let unpacked = gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv3_card_rows, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   (match sl_refusal(r: packed) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceTooSmall { device: _, needed: n, has: h } } => std.measure.byte_size_count(b: n) > std.measure.byte_size_count(b: h)  _ => false })
-    && sl_per_card_replicas_hold(r: unpacked, cards: gunbc.serving.serving_layout.srv3_card_rows.length())
+    && sl_per_card_replicas_hold(r: unpacked, cards: gunbc.serving.serving_layout.srv3_card_rows.length(), requests: 2)
 }
 
 fn sl_t10_rows() -> std.types.List<gunbc.serving.serving_layout.ServingCardRow> {
@@ -291,7 +291,7 @@ test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figu
 
 test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
   let two = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
-  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: two)) {
+  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.srv4_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: two)) {
     std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
     _ => false
   }

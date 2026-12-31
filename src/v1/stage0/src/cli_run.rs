@@ -2587,56 +2587,9 @@ pub enum MultiModuleCompileFixtureOutcome {
 // hits" instead of "hits not reported" — DESIGN's empty-observation narrow, ⊥-as-answer
 // conflated with ⊥-as-ignorance. One end-of-run receipt with BOTH numbers is the same
 // information at 1/N the volume and the first form in which the ratio is readable.
-thread_local! {
-    /// CPU spent, on this thread, FILLING shared memoized artifacts during the current claim.
-    ///
-    /// WHY THIS QUANTITY EXISTS — an attribution fact, not a performance one: a memoized compile
-    /// is consumed by every claim naming the same source, but its cost lands on whichever claim
-    /// reached it FIRST, making a merge-blocking per-claim ceiling a function of EXECUTION ORDER
-    /// rather than of the tree. The floor already refuses that accounting for its larger shared
-    /// artifacts: the `[floor-phase]` warm builds report `provenance=built-by-preparation`
-    /// and are billed to preparation, never to a claim. This is the same rule at a smaller grain
-    /// (gunbc.design_argument::minimize_redundancy — one concept, every scale), so it follows the
-    /// provenance rule `v2.workflow.required_floor` `SharedBuildProvenance` states rather than
-    /// minting an exemption beside it.
-    ///
-    /// IT EXEMPTS NOTHING. The cost is measured, accumulated, reported per claim and attributed
-    /// to the shared artifact; it stops being CHARGED to the first payer, not COUNTED. A cost
-    /// that vanished here would be the absorbing fallback (gunbc.design_argument::fail_closed) wearing an accounting label, so
-    /// the receipt carries marginal and fill as two columns whose sum is the claim's whole
-    /// measured cost.
-    // (the CPU fill cell now lives in `v1_interpreter`; see the delegating fns below)
-
-    /// THE SAME FILL, ON THE OTHER CLOCK. The ruling above is about WHOSE COST A FILL IS — an
-    /// attribution fact independent of clock — so it applies to every ceiling derived from a
-    /// claim's elapsed time. It landed on the CPU ceiling alone while the wall ceiling kept
-    /// charging the whole fill to the first payer: two rows whose own cost is 0ms and 1ms refused
-    /// a required floor at ~18000ms against a 10000ms wall requirement (main run 33145062452,
-    /// `test.claim.transport_script_wall_compile_red`: `[floor-shared-fill]` reported
-    /// `marginal_cpu_ms=0 fill_cpu_ms=18966` for one). A one-clock rule is the gunbc.design_argument::single_authority failure the CPU
-    /// comment names — one concept, two homes — so this cell closes the second home rather than
-    /// adding a policy beside it.
-    static SHARED_ARTIFACT_FILL_WALL_NANOS: std::cell::Cell<u128> =
-        const { std::cell::Cell::new(0) };
-}
-
 #[cfg(test)]
-/// Inject a measured wall interval for the shared artifact accounting controls.
-pub(crate) fn record_shared_artifact_fill_wall(nanos: u128) {
-    SHARED_ARTIFACT_FILL_WALL_NANOS.with(|c| c.set(c.get().saturating_add(nanos)));
-}
-
-/// Read the running total for this thread. The claim loop samples it either side of one claim;
-/// the difference is that claim's fill.
-pub fn shared_artifact_fill_cpu_nanos() -> u128 {
-    v1_interpreter::shared_artifact_fill_cpu_nanos()
-}
-
-/// Read the running wall-clock total for this thread, sampled either side of one claim exactly
-/// as the CPU total is.
-pub fn shared_artifact_fill_wall_nanos() -> u128 {
-    SHARED_ARTIFACT_FILL_WALL_NANOS.with(|c| c.get())
-}
+pub(crate) use v1_interpreter::record_shared_artifact_fill_wall;
+pub use v1_interpreter::{shared_artifact_fill_cpu_nanos, shared_artifact_fill_wall_nanos};
 
 const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
 
@@ -6807,7 +6760,7 @@ fn nonempty_str_predicates_from_decl(
     let mut ty = v1_interpreter::type_declaration_rhs(decl)?;
     let mut preds = Vec::new();
     for _ in 0..8 {
-        if !v1_compiler_infer::is_where_refinement_type(ty.clone()) {
+        if !crate::v1_compiler_infer_queries::is_where_refinement_type(ty.clone()) {
             break;
         }
         for pred in v1_compiler_infer::type_expr_where_refinement_predicates(ty.clone()).iter() {
@@ -6850,7 +6803,10 @@ fn cli_arg_admission_from_type_expr(
     ctx: &v1_interpreter::InterpContext,
     type_expr: Rc<Node>,
 ) -> CliArgAdmission {
-    let display = v1_compiler_infer::type_node_label(type_expr.clone(), ctx.source_indices.clone());
+    let display = crate::v1_compiler_infer_queries::type_node_label(
+        type_expr.clone(),
+        ctx.source_indices.clone(),
+    );
     match type_reference_identity(type_expr.clone()).as_ref() {
         TypeReferenceIdentity::ReferenceResolvedToDeclaration { provenance }
         | TypeReferenceIdentity::ReferenceIsTheDeclaration { provenance } => {
@@ -10404,13 +10360,6 @@ fn rel_path_for_layer_import(path: &Path) -> String {
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ImportResolutionFactRaw {
-    pub path: String,
-    pub import_module: String,
-    pub target_declared: bool,
-}
-
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ModuleDeclarationFactRaw {
     pub module: String,
     pub path: String,
@@ -10445,24 +10394,6 @@ fn dependency_resolution_facts(
             panic!("fixture refused at {stage} for {location}: {cause}")
         }
     }
-}
-
-/// THE SAME UNION, AS AN ACCOUNTED OUTCOME. The review census needs more than rows: it must be
-/// able to tell "this tree's modules import nothing" from "the acquisition refused," and it must
-/// never die at the module-index refusal boundary on the way. This composes the SAME authorities
-/// `dependency_resolution_facts` composes -- the try-variant of the module index, the one importer
-/// walk over that index, the reference producer and its accounted refusals -- and returns either
-/// the complete row list or ONE located refusal. Only a complete successful acquisition is rows;
-/// any refusal (index, an unreadable importer, an unaccounted reference file) is the outcome, and
-/// the consumer containing it decides. The reference half's edge list alone is never an answer:
-/// its refusals arrive here too, so one module's vanished edges cannot hide behind another's.
-pub enum DependencyAcquisition {
-    Complete(Vec<ImportResolutionFactRaw>),
-    Refused {
-        stage: String,
-        location: String,
-        cause: String,
-    },
 }
 
 pub fn dependency_resolution_facts_accounted(
@@ -11820,11 +11751,52 @@ mod module_path_index_tests {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct ExtdepsParsedModule {
-    tree: Rc<Node>,
-    pub(crate) indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+pub use v1_interpreter::{
+    DependencyAcquisition, ImportResolutionFactRaw, ShellTransportOperationCensusRow,
+};
+use v1_interpreter::{ExtdepsParsedModule, OperationArgvDeclaration};
+
+// Public entry points select the CLI services once. Fresh evaluations keep the
+// same host and replace only the mutable state of the interpreter.
+impl v1_interpreter::InterpContext {
+    pub fn new(
+        graph: &v1_compiler_compile::ResolvedGraph,
+        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        execution_mode: v1_interpreter::ExecutionMode,
+    ) -> Self {
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
+    }
+
+    pub fn with_fixture_store(
+        graph: &v1_compiler_compile::ResolvedGraph,
+        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        execution_mode: v1_interpreter::ExecutionMode,
+        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    ) -> Self {
+        Self::over_scope_indexes(
+            Self::build_scope_indexes(graph, source_indices),
+            execution_mode,
+            fixture_store,
+        )
+    }
+
+    pub fn over_scope_indexes(
+        indexes: Rc<v1_interpreter::PreparedScopeIndexes>,
+        execution_mode: v1_interpreter::ExecutionMode,
+        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    ) -> Self {
+        Self::with_host(indexes, execution_mode, fixture_store, &INTERPRETER_HOST)
+    }
 }
+
+static INTERPRETER_HOST: v1_interpreter::InterpreterHost = v1_interpreter::InterpreterHost {
+    peak_rss: peak_rss_vhwm_bytes,
+    dependencies: dependency_resolution_facts_accounted,
+    operations: shell_transport_operation_rows,
+    declaration: shell_transport_operation_declaration,
+    static_argument: OperationArgvDeclaration::static_argument,
+    artifact: pool_acquire::artifact_for,
+};
 
 thread_local! {
     // One parse per unchanged file for all its operations. A path alone
@@ -11884,13 +11856,6 @@ fn parse_extdeps_module_items(path: &str) -> ExtdepsParsedModule {
     parse_extdeps_source(&resolved, content)
 }
 
-// Bind by the operation's own inputs, including declared defaults.
-pub(crate) struct OperationArgvDeclaration {
-    pub(crate) source: ExtdepsParsedModule,
-    pub(crate) argv: Rc<im::Vector<Rc<Node>>>,
-    pub(crate) declared_inputs: Vec<(String, Option<Rc<Node>>)>,
-}
-
 impl OperationArgvDeclaration {
     pub(crate) fn static_argument(&self, node: &Rc<Node>) -> Option<String> {
         transport_word::word(&self.source, node, |name| {
@@ -11947,17 +11912,6 @@ pub(crate) fn shell_transport_operation_declaration(
         declared_inputs: operation_declared_inputs(op, &source.indices),
         source,
     })
-}
-
-pub struct ShellTransportOperationCensusRow {
-    pub path: String,
-    pub service: String,
-    pub operation: String,
-    pub declared_inputs: Vec<String>,
-    pub argv_input_refs: Vec<String>,
-    /// Declared-input names (variables intersected with `declared_inputs`) read anywhere inside `argv[0]`, calls and field accesses
-    /// included. Empty means the executable position reads no input.
-    pub executable_input_refs: Vec<String>,
 }
 
 // Bindable words read variables directly or through string interpolation.
@@ -12090,17 +12044,6 @@ pub fn shell_transport_operation_rows() -> Vec<ShellTransportOperationCensusRow>
     rows
 }
 
-pub(crate) fn extdeps_literal_string_value(node: &Rc<Node>) -> Option<String> {
-    use crate::v1_std_core::{ExprData, LiteralValue};
-    match node.expr_data.as_ref() {
-        ExprData::ExprLiteral { value } => match value.as_ref() {
-            LiteralValue::LitStr { value } => Some(value.clone()),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 fn extdeps_record_field_value(
     record: &Rc<crate::v1_std_core::Node>,
     field_name: &str,
@@ -12119,418 +12062,9 @@ fn extdeps_record_field_value(
     None
 }
 
-type WireSerializeResult<T> = Result<T, String>;
-
-/// Whether a variant is std Optional's, whose wire form is its payload. The value carries only the
-/// name, so where another loaded module declares an `Optional` with the same arm, it refuses.
-pub(crate) fn is_std_optional(
-    type_name: &str,
-    variant_name: &str,
-    ctx: &v1_interpreter::InterpContext,
-) -> WireSerializeResult<bool> {
-    if type_name != "Optional" || !matches!(variant_name, "Present" | "Absent") {
-        return Ok(false);
-    }
-    let foreign: Vec<String> = wire_candidates_with_arm(type_name, variant_name, ctx)
-        .into_iter()
-        .map(|(module, _)| module)
-        .filter(|module| module != "std.optional")
-        .collect();
-    if foreign.is_empty() {
-        return Ok(true);
-    }
-    Err(format!(
-        "`Optional::{variant_name}` may be std.optional's or that of {}; rename the latter's type or arm",
-        foreign.join(", ")
-    ))
-}
-
-/// Whether a value that encodes as null is an arm whose declared form is null: a record sends it,
-/// while an absent `T?` is left out.
-fn is_arm_sent_as_null(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-) -> WireSerializeResult<bool> {
-    let v1_interpreter::Value::Variant {
-        type_name,
-        variant_name,
-        fields,
-    } = val
-    else {
-        return Ok(false);
-    };
-    if !is_std_optional(symbol_text(type_name), symbol_text(variant_name), ctx)? {
-        return Ok(true);
-    }
-    if symbol_text(variant_name) == "Present" {
-        if let Some(payload) = fields_get(fields, "value") {
-            return v1_interpreter::value_depth_guarded(|| is_arm_sent_as_null(payload, ctx));
-        }
-    }
-    Ok(false)
-}
-
-fn wire_candidates_with_arm(
-    type_name: &str,
-    variant_name: &str,
-    ctx: &v1_interpreter::InterpContext,
-) -> Vec<(String, Rc<crate::v1_std_core::Node>)> {
-    v1_interpreter::wire_type_candidates(ctx, type_name)
-        .into_iter()
-        .filter(|(_, item)| {
-            item.connective == crate::v1_std_core::Connective::Disj
-                && item.children.iter().any(|arm| {
-                    crate::v1_std_core::authored_name_at(ctx.si(), arm.clone()) == variant_name
-                })
-        })
-        .collect()
-}
-
-/// The wire policy of a coproduct value at a place that declares no type: its label decides when it
-/// names one declaration with this arm, or several that all agree. Anything else refuses, naming
-/// the type, because the default form would replace a declared one silently.
-pub fn wire_coproduct_policy_for_value(
-    type_name: &str,
-    variant_name: &str,
-    ctx: &v1_interpreter::InterpContext,
-) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    let candidates = wire_candidates_with_arm(type_name, variant_name, ctx);
-    let mut policies = candidates.iter().map(|(module, item)| {
-        let leaf = crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
-        v1_interpreter::wire_coproduct_policy(ctx, module, &leaf, item)
-    });
-    let Some(first) = policies.next() else {
-        return Err(format!(
-            "no declaration of `{type_name}` with the arm `{variant_name}` is loaded, so its declared wire encoding cannot be applied"
-        ));
-    };
-    if policies.all(|other| other == first) {
-        return Ok(first);
-    }
-    Err(format!(
-        "the coproduct `{type_name}` is declared by more than one module in this closure ({}), and they declare different wire encodings",
-        candidates
-            .iter()
-            .map(|(module, _)| module.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    ))
-}
-
-pub fn value_to_wire_json(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-) -> WireSerializeResult<serde_json::Value> {
-    value_to_wire_json_at(val, ctx, v1_interpreter::WirePlace::Undeclared)
-}
-
-/// Encode a value at a place whose declared type is known. That type decides the field keys and the
-/// coproduct encodings all the way down; the value's own label decides only where nothing is
-/// declared.
-pub fn value_to_wire_json_at(
-    val: &v1_interpreter::Value,
-    ctx: &v1_interpreter::InterpContext,
-    place: v1_interpreter::WirePlace,
-) -> WireSerializeResult<serde_json::Value> {
-    use v1_interpreter::{claim_json_nesting, WirePlace};
-    crate::v1_interpreter::value_depth_guarded(|| {
-        // A present `T?` is a std Optional when a program built it and the bare payload when a
-        // reply was decoded; the place's payload type applies to both.
-        let is_optional = match val {
-            Value::Variant {
-                type_name,
-                variant_name,
-                ..
-            } => is_std_optional(symbol_text(type_name), symbol_text(variant_name), ctx)?,
-            _ => false,
-        };
-        let place = match place.optional_payload(ctx) {
-            Some(payload) if is_optional => payload,
-            Some(payload) => return value_to_wire_json_at(val, ctx, payload),
-            None => place,
-        };
-        match val {
-            // `T?` is std Optional, whose wire shape is the payload itself: Present encodes its
-            // `value`, Absent encodes as null, which a record field omits (proto3 JSON / serde's
-            // `Option`). Routing it through the coproduct policy emitted `{"_variant":"Present",
-            // "value":...}`, which Google's IAM setIamPolicy refuses at policy.bindings[].condition.
-            Value::Variant {
-                variant_name,
-                fields,
-                ..
-            } if is_optional => match symbol_text(variant_name) {
-                "Absent" => Ok(serde_json::Value::Null),
-                "Present" => {
-                    let v = fields_get(fields, "value")
-                        .ok_or("Optional.Present carries no `value` field")?;
-                    value_to_wire_json_at(v, ctx, place)
-                }
-                other => Err(format!("Optional has no variant `{other}`")),
-            },
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
-            } => serialize_variant_to_wire_json(
-                symbol_text(type_name),
-                symbol_text(variant_name),
-                fields,
-                ctx,
-                place,
-            ),
-            Value::Null => Ok(serde_json::Value::Null),
-            Value::Bool(b) => Ok(serde_json::Value::Bool(*b)),
-            Value::Int(n) => Ok(serde_json::json!(*n)),
-            Value::Float(f) => Ok(serde_json::json!(*f)),
-            Value::Str(s) => {
-                if s.starts_with('[') || s.starts_with('{') {
-                    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(s) {
-                        // An inlined JSON string counts at its own depth, and refuses here rather
-                        // than handing the reader a document deeper than it reads.
-                        let _inlined = claim_json_nesting(
-                            crate::v1_interpreter::json_container_depth(&parsed),
-                            "",
-                        )?;
-                        return Ok(parsed);
-                    }
-                }
-                Ok(serde_json::Value::String(s.to_string()))
-            }
-            Value::List(items) => {
-                let _array = claim_json_nesting(1, "")?;
-                let mut arr = Vec::with_capacity(items.len());
-                let element = place.element(ctx);
-                for (i, item) in items.iter().enumerate() {
-                    let _at = claim_json_nesting(0, &format!("[{i}]"))?;
-                    arr.push(value_to_wire_json_at(item, ctx, element.clone())?);
-                }
-                Ok(serde_json::Value::Array(arr))
-            }
-            Value::Set(members) => {
-                let _array = claim_json_nesting(1, "[]")?;
-                Ok(serde_json::Value::Array(
-                    members
-                        .iter()
-                        .map(|s| serde_json::Value::String(s.clone()))
-                        .collect(),
-                ))
-            }
-            Value::Map(m) => {
-                let _object = claim_json_nesting(1, "")?;
-                let mut obj = serde_json::Map::new();
-                let value_place = place.map_value(ctx);
-                let names: Vec<&str> = m
-                    .keys()
-                    .filter_map(|k| match k.value_ref() {
-                        Value::Str(s) => Some(s.as_ref()),
-                        _ => None,
-                    })
-                    .collect();
-                for (k, v) in m.iter() {
-                    let key = match k.value_ref() {
-                        Value::Str(s) => s.to_string(),
-                        other => {
-                            return Err(format!(
-                                "cannot serialize map with non-string key to JSON (got {} key)",
-                                other.type_label_public()
-                            ))
-                        }
-                    };
-                    let _at = claim_json_nesting(0, "[*]")?;
-                    // A declared Map's keys are data. Any other map is a record a reply was decoded
-                    // into, so its keys are the authored names of the place's fields.
-                    let (value_place, out_key) = match &value_place {
-                        Some(value_place) => (value_place.clone(), key),
-                        None => match place.field(&key, ctx) {
-                            Some(declared) => declared,
-                            None if matches!(place, WirePlace::Undeclared) => (
-                                WirePlace::Undeclared,
-                                v1_interpreter::unowned_field_wire_key(ctx, &key, &names)?,
-                            ),
-                            None => (WirePlace::Undeclared, key),
-                        },
-                    };
-                    let sent = value_to_wire_json_at(v, ctx, value_place)?;
-                    insert_wire_key(&mut obj, out_key, sent, "a record")?;
-                }
-                Ok(serde_json::Value::Object(obj))
-            }
-            Value::Record { type_name, fields } => {
-                let record_type = symbol_text(type_name);
-                let names: Vec<&str> = fields.iter().map(|(k, _)| symbol_text(k)).collect();
-                let _object = claim_json_nesting(1, "")?;
-                let mut obj = serde_json::Map::new();
-                for (k, v) in fields.iter() {
-                    let authored = symbol_text(k);
-                    let _at = claim_json_nesting(0, &format!(".{authored}"))?;
-                    let (field_place, key) = match place.field(authored, ctx) {
-                        Some(declared) => declared,
-                        None => (
-                            WirePlace::Undeclared,
-                            v1_interpreter::record_field_wire_key(
-                                ctx,
-                                record_type,
-                                authored,
-                                &names,
-                            )
-                            .map_err(|reason| {
-                                format!("cannot serialize record {record_type}: {reason}")
-                            })?,
-                        ),
-                    };
-                    let encoded = value_to_wire_json_at(v, ctx, field_place)?;
-                    if encoded.is_null() && !is_arm_sent_as_null(v, ctx)? {
-                        continue;
-                    }
-                    insert_wire_key(&mut obj, key, encoded, record_type)?;
-                }
-                Ok(serde_json::Value::Object(obj))
-            }
-            Value::Unit => Ok(serde_json::Value::Null),
-            Value::Closure { .. } => Ok(serde_json::Value::String("<closure>".to_string())),
-            Value::Fn { node } => Ok(serde_json::Value::String(format!("<fn {}>", node.name))),
-        }
-    })
-}
-
-fn serialize_variant_to_wire_json(
-    type_name: &str,
-    variant_name: &str,
-    fields: &[(v1_interpreter::Symbol, v1_interpreter::Value)],
-    ctx: &v1_interpreter::InterpContext,
-    place: v1_interpreter::WirePlace,
-) -> WireSerializeResult<serde_json::Value> {
-    use crate::v1_compiler_emit_rust::{
-        data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
-        policy_serde_tag_field,
-    };
-    let place = match place {
-        v1_interpreter::WirePlace::Undeclared => {
-            match wire_candidates_with_arm(type_name, variant_name, ctx).as_slice() {
-                [(_, item)] => v1_interpreter::WirePlace::at_declaration(item),
-                several => {
-                    // Which of them built the value is unknown, so none may rename a payload field.
-                    let renames = |item: &Rc<crate::v1_std_core::Node>| {
-                        let owner = v1_interpreter::WirePlace::at_declaration(item);
-                        fields.iter().any(|(k, _)| {
-                            let name = symbol_text(k);
-                            owner.arm_field(variant_name, name, ctx).1 != name
-                        })
-                    };
-                    if several.iter().any(|(_, item)| renames(item)) {
-                        return Err(format!(
-                            "`{type_name}::{variant_name}` is declared by more than one module in this closure ({}), and a declaration renames its payload; give the place a type",
-                            several
-                                .iter()
-                                .map(|(module, _)| module.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ));
-                    }
-                    place
-                }
-            }
-        }
-        declared => declared,
-    };
-    let (policy, spelled) = match place.declaration(ctx) {
-        Some((module, leaf, item)) => (
-            v1_interpreter::wire_coproduct_policy(ctx, &module, &leaf, &item),
-            format!("{module}.{leaf}"),
-        ),
-        None => (
-            wire_coproduct_policy_for_value(type_name, variant_name, ctx)?,
-            type_name.to_string(),
-        ),
-    };
-    if let Some(error) = &policy.error_message {
-        return Err(error.clone());
-    }
-    let mut obj = serde_json::Map::new();
-    let payload = fields.iter().filter(|(_, v)| !matches!(v, Value::Null));
-    let owner = if policy_is_untagged(policy.clone()) {
-        // Serde uses the number of declared fields, including absent ones. Decide
-        // the shape before descending, so a nested object visits each child once.
-        let arity = match place.arm_arity(variant_name, ctx) {
-            Some(arity) => arity,
-            None => {
-                let candidates = wire_candidates_with_arm(type_name, variant_name, ctx);
-                let mut counts = candidates.iter().filter_map(|(_, item)| {
-                    v1_interpreter::WirePlace::at_declaration(item).arm_arity(variant_name, ctx)
-                });
-                let first = counts.next().unwrap_or_else(|| payload.clone().count());
-                if counts.any(|n| n != first) {
-                    return Err(format!(
-                        "`{type_name}::{variant_name}` is declared by more than one module in this closure with a different number of fields; give the place a type"
-                    ));
-                }
-                first
-            }
-        };
-        if arity <= 1 {
-            let mut first = None;
-            for (k, v) in payload {
-                let (field_place, _) = place.arm_field(variant_name, symbol_text(k), ctx);
-                // Validate even a malformed value carrying a surplus field.
-                first.get_or_insert(value_to_wire_json_at(v, ctx, field_place)?);
-            }
-            return Ok(if arity == 0 {
-                serde_json::Value::Null
-            } else {
-                first.unwrap_or_default()
-            });
-        }
-        variant_name.to_owned()
-    } else {
-        let string = policy_is_string_variant(policy.clone());
-        let field = policy_serde_tag_field(policy.clone());
-        let kind = if string {
-            "string "
-        } else if field.is_some() {
-            "internally-tagged "
-        } else {
-            ""
-        };
-        let tag = data_path_wire_variant_tag(variant_name.to_owned(), policy)
-            .ok_or_else(|| format!("no wire tag for {kind}variant {spelled}::{variant_name}"))?;
-        if string {
-            return Ok(serde_json::Value::String(tag));
-        }
-        obj.insert(
-            field.unwrap_or_else(|| "_variant".to_owned()),
-            serde_json::Value::String(tag),
-        );
-        format!("{spelled}::{variant_name}")
-    };
-    let _object = v1_interpreter::claim_json_nesting(1, "")?;
-    for (k, v) in payload {
-        let name = symbol_text(k);
-        let _at = v1_interpreter::claim_json_nesting(0, &format!(".{name}"))?;
-        let (field_place, out_key) = place.arm_field(variant_name, name, ctx);
-        let sent = value_to_wire_json_at(v, ctx, field_place)?;
-        insert_wire_key(&mut obj, out_key, sent, &owner)?;
-    }
-    Ok(serde_json::Value::Object(obj))
-}
-
-fn insert_wire_key(
-    obj: &mut serde_json::Map<String, serde_json::Value>,
-    key: String,
-    value: serde_json::Value,
-    of: &str,
-) -> WireSerializeResult<()> {
-    use serde_json::map::Entry;
-    match obj.entry(key) {
-        Entry::Vacant(slot) => {
-            slot.insert(value);
-            Ok(())
-        }
-        Entry::Occupied(slot) => Err(format!(
-            "{of}: two values would be sent under the key `{}`",
-            slot.key()
-        )),
-    }
-}
+pub use v1_interpreter::{
+    value_to_wire_json, value_to_wire_json_at, wire_coproduct_policy_for_value,
+};
 
 #[cfg(test)]
 mod peel_alias_fixpoint_termination {
@@ -12651,7 +12185,7 @@ mod peel_alias_fixpoint_termination {
                 env.clone(),
                 "peel_fixpoint_probe".to_string(),
             );
-            let out = crate::v1_compiler_infer::peel_alias_once_for_field_access(
+            let out = crate::v1_compiler_infer_queries::peel_alias_once_for_field_access(
                 n.clone(),
                 env.clone(),
                 "peel_fixpoint_probe".to_string(),
@@ -12695,7 +12229,7 @@ mod peel_alias_fixpoint_termination {
                 "Int".to_string(),
                 crate::v1_std_core::kernel_span("Int".to_string()),
             );
-            let quiet = crate::v1_compiler_infer::peel_alias_once_for_field_access(
+            let quiet = crate::v1_compiler_infer_queries::peel_alias_once_for_field_access(
                 plain_int,
                 env.clone(),
                 "peel_quiet_probe".to_string(),

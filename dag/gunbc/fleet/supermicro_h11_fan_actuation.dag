@@ -1,26 +1,11 @@
 module gunbc.fleet.supermicro_h11_fan_actuation
 
 
-data passive_accelerator_case_fan_duty: std.measure.Percent = std.measure.percent(count: 100)
-
-fn case_fan_duty(accelerators: gunbc.fleet.fleet_fan_tier_policy.ChassisZoneAccelerators, by_policy: fn() -> std.measure.Percent?) -> std.measure.Percent? {
-  match accelerators {
-    gunbc.fleet.fleet_fan_tier_policy.PassiveAcceleratorsInZone { cards: _ } => std.optional.Present { value: passive_accelerator_case_fan_duty }
-    gunbc.fleet.fleet_fan_tier_policy.NoPassiveAcceleratorInZone => by_policy()
-  }
-}
-
-fn policy_case_fan_duty(host: product.host_identity.HostIdentity) -> std.measure.Percent? {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: host) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: duties } => duties.chassis
-  }
-}
-
 fn h11_case_fan_duty(host: product.host_identity.HostIdentity) -> std.measure.Percent? {
-  match gunbc.fleet.fleet_fan_tier_policy.host_fan_shape(host: host) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: shape } => case_fan_duty(accelerators: shape.accelerators, by_policy: fn() { policy_case_fan_duty(host: host) })
+  match gunbc.fleet.fleet_fan_reach.speed_over(parts: gunbc.fleet.fleet_fan_reach.parts_cooled_by(host: host, group: gunbc.fleet.fleet_fan_tier_policy.ChassisFans), by: gunbc.fleet.fleet_fan_reach.NoTemperature) {
+    gunbc.fleet.fleet_fan_reach.AlwaysFull => std.optional.Present { value: gunbc.fleet.fleet_fan_reach.full_speed }
+    gunbc.fleet.fleet_fan_reach.CoolsNothingOnRecord => std.optional.Absent
+    gunbc.fleet.fleet_fan_reach.QuietWhileTheyAreCool => std.optional.Absent
   }
 }
 
@@ -37,7 +22,7 @@ fn h11_fan_hold(case_fans: std.measure.Percent) -> gunbc.host.ipmi_held_bytes.Ip
           let the_mode = gunbc.host.ipmi_held_bytes.ExpectedByte { read: extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_get_argv(), byte: extdeps.bmc.supermicro_oem_fan.supermicro_heavy_io_mode.code as Int }
           std.optional.Present { value: gunbc.host.ipmi_held_bytes.IpmiHold {
             unit: "gunbc-case-fans",
-            description: "Hold the case fans at the duty of the fleet fan policy",
+            description: "Hold the case fans at one speed, which follows no temperature",
             bytes: [
               gunbc.host.ipmi_held_bytes.HeldByte { name: "fan mode", before: [], admitted_by: [], holds: the_mode, write: extdeps.bmc.supermicro_oem_fan.supermicro_fan_mode_set_argv(mode: mode) },
               gunbc.host.ipmi_held_bytes.HeldByte {
@@ -81,7 +66,7 @@ data h11_fan_hosts: std.types.List<product.host_identity.HostIdentity> = gunbc.f
 
 fn h11_fan_outcome(host: product.host_identity.HostIdentity, act: fn(gunbc.host.ipmi_held_bytes.IpmiHold, gunbc.host.ipmi_held_bytes.HoldPorts) -> gunbc.host.ipmi_held_bytes.HoldOutcome) -> gunbc.host.ipmi_held_bytes.HoldOutcome {
   match host_fan_hold(host: host) {
-    std.optional.Absent => gunbc.host.ipmi_held_bytes.HoldRefused { step: "fan policy", cause: "the fleet fan policy gives no duty for the case fans of this machine" }
+    std.optional.Absent => gunbc.host.ipmi_held_bytes.HoldRefused { step: "fan policy", cause: "no row says what the case fans of this machine cool (gunbc.fleet.fleet_fan_reach fleet_air_reaches)" }
     std.optional.Present { value: hold } => gunbc.host.ipmi_held_bytes.on_the_machine(host: host, act: fn(ports) { act(hold, ports) })
   }
 }

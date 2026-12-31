@@ -1,11 +1,11 @@
 // Closed string fields in a transport declaration can be inspected without executing the module.
 use super::{
-    default_source_roots, extdeps_literal_string_value, extdeps_record_field_value,
-    keyed_module_lookup::keyed_module_path, parse_extdeps_module_items, ExtdepsParsedModule,
+    default_source_roots, extdeps_record_field_value, keyed_module_lookup::keyed_module_path,
+    parse_extdeps_module_items, ExtdepsParsedModule,
 };
 use crate::v1_std_core::{
-    expr_var_name_at, field_access_base, field_access_field_at, import_is_all,
-    import_specific_names_at, ExprData, Node, ParsedModuleItemKind, StringPart,
+    expr_literal_string_optional, expr_var_name_at, field_access_base, field_access_field_at,
+    import_is_all, import_specific_names_at, ExprData, Node, ParsedModuleItemKind, StringPart,
 };
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -54,7 +54,7 @@ fn constant_text(
     active: &mut HashSet<(String, String)>,
 ) -> Option<String> {
     crate::v1_interpreter::value_depth_guarded(|| match expr.expr_data.as_ref() {
-        ExprData::ExprLiteral { .. } => extdeps_literal_string_value(expr),
+        ExprData::ExprLiteral { .. } => expr_literal_string_optional(expr.clone()),
         ExprData::ExprVar { .. } | ExprData::ExprFieldAccess { .. } => {
             let (base, field) = match expr.expr_data.as_ref() {
                 ExprData::ExprFieldAccess { .. } => (
