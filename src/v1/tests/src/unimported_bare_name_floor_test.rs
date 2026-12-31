@@ -204,7 +204,7 @@ fn ctor_c() -> Rc<SourceFile> {
 }
 
 /// RED: the arm `FloorCtorAlpha` is declared only in probe.ctor.a; probe.ctor.b never imports
-/// it. The constructor tier (`merge_global_bare_variant_locals`) must be scoped by declarer like
+/// it. The constructor tier (`census_variant_binding`) must be scoped by declarer like
 /// the name tier, so this REFUSES with an error naming the arm.
 #[test]
 fn unimported_bare_constructor_refuses() {

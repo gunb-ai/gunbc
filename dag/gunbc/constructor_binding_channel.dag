@@ -128,18 +128,13 @@ data constructor_binding_channel_stages: std.types.List<ChannelStage> = [
     is_governed_by_the_flat_ruling: true,
   },
   {
-    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "merge_global_bare_variant_locals"),
-    what_it_contributes: "a whole-closure base merged UNDER the fold above by map_merge, so no collision arm runs over it at all -- the module's own and imported entries simply overlay it",
-    is_governed_by_the_flat_ruling: false,
-  },
-  {
-    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_global_bare_variant_locals"),
-    what_it_contributes: "that base: every corpus-census name whose GlobalBareUniqueBinding resolves to a Disj node owning a child of the same name. Uniqueness across the closure is the only admission test; import and containment are not consulted",
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "census_variant_binding"),
+    what_it_contributes: "the census answer for one name, read where that name is used and only when no local binds it, so no collision arm runs over it",
     is_governed_by_the_flat_ruling: false,
   },
   {
     site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "build_module_context"),
-    what_it_contributes: "folds the result into the module's ordinary locals, so a corpus-derived arm is an ordinary top-priority local binding rather than a fallback consulted last",
+    what_it_contributes: "folds the module's own arms, its direct imports' arms and the kernel arms into its locals; an arm known only to the census is no longer among them",
     is_governed_by_the_flat_ruling: false,
   },
   {

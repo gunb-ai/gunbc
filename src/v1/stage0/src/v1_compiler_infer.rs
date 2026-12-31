@@ -172,7 +172,6 @@ pub struct ModuleContext {
     pub func_env: Rc<crate::v1_compiler_infer_sigs::ResolvedFuncEnv>,
     pub svc_registry: Rc<HashMap<String, Rc<Vec<Rc<crate::v1_compiler_infer_service::OpEntry>>>>>,
     pub locals: Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>>,
-    pub variant_locals: Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>>,
     pub item_registry: Rc<HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>>,
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
@@ -952,7 +951,7 @@ pub fn internal_expr_error_node(message: String, span: Rc<SourceSpan>) -> Rc<Nod
 }
 
 pub fn local_coproduct_owner_from_locals(scope: Rc<InferScope>, name: String) -> Option<Rc<Node>> {
-    match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
+    match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
         Some(binding) => {
             if ((binding.resolved.connective.clone() == Connective::Disj)
                 && crate::v1_std_core::has_child_named(
@@ -986,7 +985,7 @@ pub fn lookup_variant_parent_enum_by_owner_name(
     scope: Rc<InferScope>,
     name: String,
 ) -> Option<String> {
-    match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
+    match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
         Some(binding) => match crate::v1_compiler_infer_env::lookup_type_for(
             scope.type_env.clone(),
             binding.resolved.clone(),
@@ -1244,7 +1243,8 @@ pub fn optional_nullary_arm_of(owner: Rc<Node>, name: String, scope: Rc<InferSco
 }
 
 pub fn kernel_spelling_ambiguous_and_unbound(name: String, scope: Rc<InferScope>) -> bool {
-    ((v1_rt::map_get(&scope.locals.clone(), name.clone()) == std::option::Option::None)
+    ((value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone())
+        == std::option::Option::None)
         && ((kernel_variant_owner_candidates(scope.type_env.clone(), name.clone()).len() as i64)
             > 1))
 }
@@ -1282,7 +1282,7 @@ pub fn variant_outside_declared_scope_refusal(
 }
 
 pub fn name_binds_a_lexical_value(name: String, scope: Rc<InferScope>) -> bool {
-    match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
+    match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
         Some(_) => {
             (lookup_variant_parent_enum(scope.clone(), name.clone()) == std::option::Option::None)
         }
@@ -1339,31 +1339,33 @@ pub fn variant_owner_node(scope: Rc<InferScope>, name: String) -> Option<Rc<Node
         name.clone(),
     ) {
         Some(resolved) => indexed_variant_owner(resolved.clone(), name.clone(), scope.clone()),
-        std::option::Option::None => match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
-            Some(binding) => match crate::v1_compiler_infer_env::lookup_type_for(
-                scope.type_env.clone(),
-                binding.resolved.clone(),
-            ) {
-                Some(owner) => {
-                    let owner_is_coproduct = (owner.connective.clone() == Connective::Disj);
-                    if owner_is_coproduct.clone() {
-                        if crate::v1_std_core::has_child_named(
-                            owner.clone(),
-                            name.clone(),
-                            scope.type_env.source_indices.clone(),
-                        ) {
-                            Some(owner.clone())
+        std::option::Option::None => {
+            match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
+                Some(binding) => match crate::v1_compiler_infer_env::lookup_type_for(
+                    scope.type_env.clone(),
+                    binding.resolved.clone(),
+                ) {
+                    Some(owner) => {
+                        let owner_is_coproduct = (owner.connective.clone() == Connective::Disj);
+                        if owner_is_coproduct.clone() {
+                            if crate::v1_std_core::has_child_named(
+                                owner.clone(),
+                                name.clone(),
+                                scope.type_env.source_indices.clone(),
+                            ) {
+                                Some(owner.clone())
+                            } else {
+                                std::option::Option::None
+                            }
                         } else {
                             std::option::Option::None
                         }
-                    } else {
-                        std::option::Option::None
                     }
-                }
+                    std::option::Option::None => std::option::Option::None,
+                },
                 std::option::Option::None => std::option::Option::None,
-            },
-            std::option::Option::None => std::option::Option::None,
-        },
+            }
+        }
     }
 }
 
@@ -1599,24 +1601,30 @@ pub fn infer_var_binding_kind(scope: Rc<InferScope>, name: String) -> Rc<VarBind
                 scope.clone(),
             ),
         }),
-        std::option::Option::None => match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
-            Some(binding) => {
-                if v1_rt::map_has(&scope.match_bound_names.clone(), name.clone()) {
-                    Rc::new(VarBindingKind::MatchBoundBinding)
-                } else {
-                    if local_is_service_root_binding(scope.clone(), name.clone(), binding.clone()) {
-                        Rc::new(VarBindingKind::ServiceValueBinding)
+        std::option::Option::None => {
+            match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
+                Some(binding) => {
+                    if v1_rt::map_has(&scope.match_bound_names.clone(), name.clone()) {
+                        Rc::new(VarBindingKind::MatchBoundBinding)
                     } else {
-                        if v1_rt::map_has(&scope.body_locals.clone(), name.clone()) {
-                            Rc::new(VarBindingKind::LocalValueBinding)
+                        if local_is_service_root_binding(
+                            scope.clone(),
+                            name.clone(),
+                            binding.clone(),
+                        ) {
+                            Rc::new(VarBindingKind::ServiceValueBinding)
                         } else {
-                            Rc::new(VarBindingKind::FunctionValueBinding)
+                            if v1_rt::map_has(&scope.body_locals.clone(), name.clone()) {
+                                Rc::new(VarBindingKind::LocalValueBinding)
+                            } else {
+                                Rc::new(VarBindingKind::FunctionValueBinding)
+                            }
                         }
                     }
                 }
+                std::option::Option::None => Rc::new(VarBindingKind::FunctionValueBinding),
             }
-            std::option::Option::None => Rc::new(VarBindingKind::FunctionValueBinding),
-        },
+        }
     }
 }
 
@@ -17317,7 +17325,7 @@ pub fn binding_is_namespace_root_nominal(binding: Rc<TypeBinding>) -> bool {
 }
 
 pub fn spine_root_is_shadowed(scope: Rc<InferScope>, root: String) -> bool {
-    match v1_rt::map_get(&scope.locals.clone(), root.clone()) {
+    match value_name_binding(scope.locals.clone(), scope.type_env.clone(), root) {
         Some(root_binding) => !binding_is_namespace_root_nominal(root_binding.clone()),
         std::option::Option::None => false,
     }
@@ -18682,7 +18690,7 @@ pub fn infer_expr_body(
                                     scope.clone(),
                                 )
                             } else {
-                                match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
+                                match value_name_binding(scope.locals.clone(), scope.type_env.clone(), name.clone()) {
     Some(binding) => {
                 let scope_parent = lookup_variant_parent_enum(scope.clone(), name.clone());
 match scope_parent.clone() {
@@ -19133,7 +19141,11 @@ infer_call_arguments_generic(call_args.clone(), call_arg_formal_correspondence, 
                             } {
                                 std::option::Option::None
                             } else {
-                                match v1_rt::map_get(&scope.locals.clone(), func_name.clone()) {
+                                match value_name_binding(
+                                    scope.locals.clone(),
+                                    scope.type_env.clone(),
+                                    func_name.clone(),
+                                ) {
                                     Some(binding) => Some(
                                         if (crate::v1_compiler_infer_types::type_node_is_callable(
                                             binding.resolved.clone(),
@@ -19786,7 +19798,7 @@ Rc::new(InferResult {
                                             } else {
                                                 std::option::Option::None
                                             },
-    std::option::Option::None => match v1_rt::map_get(&scope.locals.clone(), func_name.clone()) {
+    std::option::Option::None => match value_name_binding(scope.locals.clone(), scope.type_env.clone(), func_name.clone()) {
     Some(binding) => if crate::v1_compiler_infer_types::type_node_is_callable(binding.resolved.clone()) {
                                                 Some(binding.resolved.clone())
                                             } else {
@@ -24429,31 +24441,26 @@ pub fn infer_record_lit_structural(
                     Some(decided) => Some(decided.clone()),
                     std::option::Option::None => match type_lookup.clone() {
                         Some(_) => type_lookup.clone(),
-                        std::option::Option::None => {
-                            let local_lookup = crate::v1_compiler_infer_lookup::lookup_in_scope(
-                                scope.locals.clone(),
-                                type_name.clone().unwrap(),
-                            );
-                            match local_lookup.clone() {
-                                Some(local_node) => crate::v1_compiler_infer_env::lookup_type_for(
-                                    scope.type_env.clone(),
-                                    local_node.clone(),
-                                ),
-                                std::option::Option::None => {
-                                    match record_lit_variant_from_expected(
-                                        type_name.clone(),
-                                        expected.clone(),
-                                        scope.clone(),
-                                    ) {
-                                        Some(_) => record_lit_expected_coproduct(
-                                            expected.clone(),
-                                            scope.clone(),
-                                        ),
-                                        std::option::Option::None => std::option::Option::None,
-                                    }
+                        std::option::Option::None => match value_name_binding(
+                            scope.locals.clone(),
+                            scope.type_env.clone(),
+                            type_name.clone().unwrap(),
+                        ) {
+                            Some(local) => crate::v1_compiler_infer_env::lookup_type_for(
+                                scope.type_env.clone(),
+                                local.resolved.clone(),
+                            ),
+                            std::option::Option::None => match record_lit_variant_from_expected(
+                                type_name.clone(),
+                                expected.clone(),
+                                scope.clone(),
+                            ) {
+                                Some(_) => {
+                                    record_lit_expected_coproduct(expected.clone(), scope.clone())
                                 }
-                            }
-                        }
+                                std::option::Option::None => std::option::Option::None,
+                            },
+                        },
                     },
                 };
                 let variant_lookup_resolved = match effective_lookup.clone() {
@@ -25475,7 +25482,7 @@ pub fn classify_binding_provenance(val: Rc<Node>, scope: Rc<InferScope>) -> Rc<S
                 val.clone(),
                 scope.type_env.source_indices.clone(),
             );
-            match v1_rt::map_get(&scope.locals.clone(), vname.clone()) {
+            match value_name_binding(scope.locals.clone(), scope.type_env.clone(), vname) {
                 Some(binding) => binding.provenance.clone(),
                 std::option::Option::None => Rc::new(SubValueRelation::SubValueUnknown),
             }
@@ -25494,7 +25501,7 @@ pub fn classify_binding_provenance(val: Rc<Node>, scope: Rc<InferScope>) -> Rc<S
                         base.clone(),
                         scope.type_env.source_indices.clone(),
                     );
-                    match v1_rt::map_get(&scope.locals.clone(), bname.clone()) {
+                    match value_name_binding(scope.locals.clone(), scope.type_env.clone(), bname) {
                         Some(binding) => {
                             let fields = crate::v1_compiler_infer_env::inductive_fields_for(
                                 scope.type_env.clone(),
@@ -25533,7 +25540,7 @@ pub fn classify_let_value(val: Rc<Node>, ctx: Rc<DescentContext>) -> Option<Rc<S
                 val.clone(),
                 ctx.type_env.source_indices.clone(),
             );
-            match v1_rt::map_get(&ctx.scope_locals.clone(), vname.clone()) {
+            match value_name_binding(ctx.scope_locals.clone(), ctx.type_env.clone(), vname) {
                 Some(binding) => match (*binding.provenance.clone()).clone() {
                     crate::std_induction::SubValueRelation::SubValueUnknown => {
                         std::option::Option::None
@@ -25565,20 +25572,22 @@ pub fn classify_let_value(val: Rc<Node>, ctx: Rc<DescentContext>) -> Option<Rc<S
                     match from_per_field.clone() {
                         Some(rel) => Some(rel.clone()),
                         std::option::Option::None => {
-                            let type_name =
-                                match v1_rt::map_get(&ctx.scope_locals.clone(), bname.clone()) {
-                                    Some(binding) => crate::v1_std_core::authored_name_at(
-                                        ctx.type_env.source_indices.clone(),
-                                        binding.resolved.clone(),
-                                    ),
-                                    std::option::Option::None => match v1_rt::map_get(
-                                        &ctx.param_names.clone(),
-                                        bname.clone(),
-                                    ) {
+                            let type_name = match value_name_binding(
+                                ctx.scope_locals.clone(),
+                                ctx.type_env.clone(),
+                                bname.clone(),
+                            ) {
+                                Some(binding) => crate::v1_std_core::authored_name_at(
+                                    ctx.type_env.source_indices.clone(),
+                                    binding.resolved.clone(),
+                                ),
+                                std::option::Option::None => {
+                                    match v1_rt::map_get(&ctx.param_names.clone(), bname.clone()) {
                                         Some(t) => t.clone(),
                                         std::option::Option::None => "".to_string(),
-                                    },
-                                };
+                                    }
+                                }
+                            };
                             if (type_name.clone() != "".to_string()) {
                                 {
                                     let fields = crate::v1_compiler_infer_env::inductive_fields_for(
@@ -26415,7 +26424,7 @@ pub fn read_arg_provenance(
                 arg_expr.clone(),
                 ctx.type_env.source_indices.clone(),
             );
-            match v1_rt::map_get(&ctx.scope_locals.clone(), vname.clone()) {
+            match value_name_binding(ctx.scope_locals.clone(), ctx.type_env.clone(), vname) {
                 Some(binding) => match (*binding.provenance.clone()).clone() {
                     crate::std_induction::SubValueRelation::SubValueUnknown => {
                         classify_argument(arg_expr.clone(), param_name.clone(), ctx.clone())
@@ -26441,7 +26450,8 @@ pub fn read_arg_provenance(
                         base.clone(),
                         ctx.type_env.source_indices.clone(),
                     );
-                    match v1_rt::map_get(&ctx.scope_locals.clone(), bname.clone()) {
+                    match value_name_binding(ctx.scope_locals.clone(), ctx.type_env.clone(), bname)
+                    {
                         Some(binding) => match (*binding.provenance.clone()).clone() {
                             crate::std_induction::SubValueRelation::SubValueUnknown => {
                                 classify_argument(arg_expr.clone(), param_name.clone(), ctx.clone())
@@ -32875,10 +32885,6 @@ pub fn type_env_cache_from_bindings(
             deps_map: deps_map.clone(),
             str_bindings: str_bindings.clone(),
             cycle_set_str: cycle_set_str.clone(),
-            variant_locals: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_env::TypeBinding>,
-            >(),
         })
     }
 }
@@ -33143,7 +33149,7 @@ pub fn merge_kernel_variant_locals_low_priority(
 ) -> Rc<HashMap<String, Rc<TypeBinding>>> {
     {
         let kernel_locals = kernel_coproduct_variant_locals(env.clone());
-        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match v1_rt::map_get(&acc, variant_name.clone()) {
+        Rc::new(v1_rt::map_keys(&kernel_locals)).iter().cloned().fold(locals.clone(), |acc: Rc<HashMap<String, Rc<TypeBinding>>>, variant_name: String| match value_name_binding(acc.clone(), env.clone(), variant_name.clone()) {
     Some(_) => acc.clone(),
     std::option::Option::None => if ((crate::v1_compiler_infer_env::global_bare_strict_ambiguity_candidates(env.clone(), variant_name.clone()).len() as i64) > 0) {
             acc.clone()
@@ -33318,8 +33324,6 @@ pub fn interface_cache_from_module(cache: Rc<TypeEnvCache>) -> Rc<TypeEnvCache> 
         deps_map: cache.deps_map.clone(),
         str_bindings: cache.str_bindings.clone(),
         cycle_set_str: cache.cycle_set_str.clone(),
-        variant_locals: v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>(
-        ),
     })
 }
 
@@ -36784,10 +36788,6 @@ pub fn build_type_env(
             deps_map: all_deps_map.clone(),
             str_bindings: cache_str_bindings.clone(),
             cycle_set_str: cycle_set_str.clone(),
-            variant_locals: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_env::TypeBinding>,
-            >(),
         });
         Rc::new(BuildTypeEnvResult {
             env: summarized_env.clone(),
@@ -37220,10 +37220,6 @@ v1_rt::rc_map_insert(acc.clone(), item_ident.clone(), Rc::new(crate::v1_compiler
             deps_map: all_deps_map.clone(),
             str_bindings: visible_str_bindings.clone(),
             cycle_set_str: cycle_set_str.clone(),
-            variant_locals: v1_rt::rc_empty_map::<
-                String,
-                Rc<crate::v1_compiler_infer_env::TypeBinding>,
-            >(),
         });
         Rc::new(BuildTypeEnvResult {
             env: unresolved_env.clone(),
@@ -37665,57 +37661,35 @@ pub fn build_local_variants(
         })
 }
 
-pub fn merge_global_bare_variant_locals(
-    state: Rc<VariantFoldState>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
-    env: Rc<TypeEnv>,
-) -> Rc<VariantFoldState> {
-    {
-        let in_scope = Rc::new(v1_rt::map_keys(&global_variant_base))
-            .iter()
-            .cloned()
-            .fold(
-                v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>(),
-                |acc: Rc<HashMap<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>>,
-                 name: String| {
-                    match crate::v1_compiler_infer_env::global_bare_lookup_candidates(
-                        env.clone(),
-                        name.clone(),
-                        v1_rt::map_get(&global_variant_base, name.clone()),
-                    ) {
-                        Some(binding) => {
-                            if census_binding_is_variant_alias(
-                                binding.clone(),
-                                name.clone(),
-                                env.source_indices.clone(),
-                            ) {
-                                v1_rt::rc_map_insert(acc.clone(), name.clone(), binding.clone())
-                            } else {
-                                acc.clone()
-                            }
-                        }
-                        std::option::Option::None => acc.clone(),
-                    }
-                },
-            );
-        {
-            let __rb_0_0 = v1_rt::rc_map_merge(in_scope.clone(), state.locals.clone());
-            let __rb_1_0 = state.collision_errors.clone();
-            let mut __rb_h = state;
-            match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.locals = __rb_0_0;
-                    __rb_r.collision_errors = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(VariantFoldState {
-                        locals: __rb_0_0,
-                        collision_errors: __rb_1_0,
-                    });
-                }
+pub fn census_variant_binding(env: Rc<TypeEnv>, name: String) -> Option<Rc<TypeBinding>> {
+    match crate::v1_compiler_infer_env::global_bare_lookup_candidates(
+        env.clone(),
+        name.clone(),
+        v1_rt::map_get(&env.symbol_index.global_bare.clone(), name.clone()),
+    ) {
+        Some(binding) => {
+            if census_binding_is_variant_alias(
+                binding.clone(),
+                name.clone(),
+                env.source_indices.clone(),
+            ) {
+                Some(binding.clone())
+            } else {
+                std::option::Option::None
             }
-            __rb_h
         }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn value_name_binding(
+    locals: Rc<HashMap<String, Rc<TypeBinding>>>,
+    env: Rc<TypeEnv>,
+    name: String,
+) -> Option<Rc<TypeBinding>> {
+    match v1_rt::map_get(&locals, name.clone()) {
+        Some(binding) => Some(binding.clone()),
+        std::option::Option::None => census_variant_binding(env, name.clone()),
     }
 }
 
@@ -37735,26 +37709,6 @@ pub fn census_binding_is_variant_alias(
 ) -> bool {
     ((binding.resolved.connective.clone() == Connective::Disj)
         && crate::v1_std_core::has_child_named(binding.resolved.clone(), name, source_indices))
-}
-
-pub fn build_global_bare_variant_locals(
-    global_bare: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<HashMap<String, Rc<GlobalBareLookupState>>> {
-    Rc::new(v1_rt::map_keys(&global_bare)).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<GlobalBareLookupState>>(), |acc: Rc<HashMap<String, Rc<GlobalBareLookupState>>>, name: String| match v1_rt::map_get(&global_bare, name.clone()) {
-    Some(row) => {
-        let has_variant = match (*row.clone()).clone() {
-    crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareUniqueBinding { binding, .. } => census_binding_is_variant_alias(binding.clone(), name.clone(), source_indices.clone()),
-    crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: candidates, .. } => { let mut __found = false; for c in candidates.iter().cloned() { if census_binding_is_variant_alias(c.binding.clone(), name.clone(), source_indices.clone()) { __found = true; break; } } __found },
-};
-if has_variant.clone() {
-            v1_rt::rc_map_insert(acc.clone(), name.clone(), row.clone())
-        } else {
-            acc.clone()
-        }
-},
-    std::option::Option::None => acc.clone(),
-})
 }
 
 pub fn empty_variant_export_surface() -> Rc<VariantExportSurface> {
@@ -38213,7 +38167,6 @@ pub fn build_module_context(
     resolved_imports: Rc<Vec<Rc<ResolvedImport>>>,
     env: Rc<TypeEnv>,
     module_name: String,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
 ) -> Rc<ModuleContext> {
     {
@@ -38236,17 +38189,13 @@ pub fn build_module_context(
                 collision_errors: Rc::new(vec![]),
             }),
         );
-        let variant_fold = merge_global_bare_variant_locals(
-            build_imported_variants(
-                resolved_imports.clone(),
-                parent_index.clone(),
-                variant_surfaces,
-                env.source_indices.clone(),
-                module_name.clone(),
-                local_variant_fold,
-            ),
-            global_variant_base,
-            env.clone(),
+        let variant_fold = build_imported_variants(
+            resolved_imports.clone(),
+            parent_index.clone(),
+            variant_surfaces,
+            env.source_indices.clone(),
+            module_name.clone(),
+            local_variant_fold,
         );
         let variant_collision_errors = variant_fold.collision_errors.clone();
         let env_variant_locals =
@@ -38305,7 +38254,6 @@ pub fn build_module_context(
             ),
             svc_registry: merged_scope.svc_registry.clone(),
             locals: all_locals.clone(),
-            variant_locals: env_variant_locals.clone(),
             item_registry: local.item_registry.clone(),
             diagnostics: v1_rt::concat(
                 v1_rt::concat(
@@ -43016,7 +42964,6 @@ pub fn typecheck_module(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     equality_by_target: Rc<HashMap<String, bool>>,
 ) -> Rc<TypecheckModuleResult> {
     typecheck_module_demanded(
@@ -43026,7 +42973,6 @@ pub fn typecheck_module(
         source_indices,
         intern_table,
         symbol_index,
-        global_variant_base,
         equality_by_target,
         Rc::new(DeclarationDemand::AllDeclarations),
         std::option::Option::None,
@@ -43042,7 +42988,6 @@ pub fn typecheck_module_demanded(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     equality_by_target: Rc<HashMap<String, bool>>,
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
@@ -43056,7 +43001,6 @@ pub fn typecheck_module_demanded(
         source_indices,
         intern_table,
         symbol_index,
-        global_variant_base,
         equality_by_target,
         demand,
         service_census,
@@ -43073,7 +43017,6 @@ pub fn typecheck_module_reusing(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     equality_by_target: Rc<HashMap<String, bool>>,
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
@@ -43239,7 +43182,6 @@ pub fn typecheck_module_reusing(
             resolved.resolved_imports.clone(),
             env.clone(),
             resolved_module_name.clone(),
-            global_variant_base,
             service_census,
         );
         let data_locals = ctx.resolved_items.clone().iter().cloned().fold(
@@ -43388,7 +43330,6 @@ pub fn typecheck_module_reusing(
             deps_map: env_cache.deps_map.clone(),
             str_bindings: env_cache.str_bindings.clone(),
             cycle_set_str: env_cache.cycle_set_str.clone(),
-            variant_locals: ctx.variant_locals.clone(),
         });
         let typed_base = crate::v1_std_core::module_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -44208,10 +44149,6 @@ pub fn typecheck_reusing(
             census,
             source_indices.clone(),
         );
-        let global_variant_base = build_global_bare_variant_locals(
-            symbol_index.global_bare.clone(),
-            source_indices.clone(),
-        );
         let service_census = service_census_registry(type_env_over_symbol_index(
             compiler_kernel_type_env(source_indices.clone(), intern_table.clone()),
             symbol_index.clone(),
@@ -44241,7 +44178,6 @@ pub fn typecheck_reusing(
                         source_indices.clone(),
                         intern_table.clone(),
                         symbol_index.clone(),
-                        global_variant_base.clone(),
                         service_census.clone(),
                         equality_key_census.clone(),
                         program_source_closure.clone(),
@@ -44577,7 +44513,6 @@ pub fn realize_module(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     intern_table: Rc<InternTable>,
     symbol_index: Rc<SymbolIndex>,
-    global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
     program_source_closure: Rc<Vec<String>>,
@@ -44588,7 +44523,7 @@ pub fn realize_module(
             std::option::Option::None => match v1_rt::map_get(&resolved_by_name, name.clone()) {
                 std::option::Option::None => state,
                 Some(resolved) => {
-                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(retained.clone(), imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), global_variant_base.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
+                    let dep_state = resolved.resolved_imports.clone().iter().cloned().fold(state, |st: Rc<RealizeState>, imp: Rc<crate::v1_compiler_resolve::ResolvedImport>| realize_module(retained.clone(), imp.module_path.clone(), resolved_by_name.clone(), st, source_indices.clone(), intern_table.clone(), symbol_index.clone(), service_census.clone(), equality_key_census.clone(), program_source_closure.clone()));
                     let parent_diagnostics = missing_parent_env_diagnostics(
                         resolved.clone(),
                         dep_state.module_index.clone(),
@@ -44605,7 +44540,6 @@ pub fn realize_module(
                         source_indices.clone(),
                         intern_table.clone(),
                         symbol_index.clone(),
-                        global_variant_base.clone(),
                         dep_state.equality_by_target.clone(),
                         Rc::new(DeclarationDemand::AllDeclarations),
                         Some(service_census.clone()),

@@ -6,7 +6,7 @@ use self::BorrowedCensusDeclLookup::*;
 use self::ConstructorDeclarationLookup::*;
 use self::DeclarationLookupFailure::*;
 use self::DeclaredArgContract::*;
-pub use crate::v1_compiler_infer_env::{GlobalBareCandidate, SymbolIndex, TypeBinding, TypeEnv};
+pub use crate::v1_compiler_infer_env::{GlobalBareCandidate, SymbolIndex, TypeEnv};
 pub use crate::v1_compiler_infer_service::OpEntry;
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::*;
 use crate::v1_compiler_infer_sigs::CallableIdentity::*;
@@ -46,16 +46,6 @@ pub struct KnownMethodResolution {
     pub result_type: Option<Rc<crate::v1_std_core::Node>>,
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
     pub rest_operation: bool,
-}
-
-pub fn lookup_in_scope(
-    locals: Rc<HashMap<String, Rc<TypeBinding>>>,
-    name: String,
-) -> Option<Rc<Node>> {
-    match v1_rt::map_get(&locals, name.clone()) {
-        Some(binding) => Some(binding.resolved.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
 }
 
 pub fn builtin_callable_candidates(name: String) -> Rc<Vec<Rc<CallableCandidate>>> {

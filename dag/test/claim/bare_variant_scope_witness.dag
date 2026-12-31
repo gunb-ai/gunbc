@@ -54,3 +54,37 @@ test fn off_chain_unimported_arm_refuses() -> gunbc.instruments.multi_module_com
     )
   ])
 }
+
+fn arm_named_like_a_kernel_word(consumer: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = Absent | Here\nfn missing(t: fx.provider.Token) -> Bool { match t { Absent => true Here => false } }\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/m.dag", content: consumer + "\nfn read() -> Bool {\n let value = Absent\n fx.provider.missing(t: value)\n}\n")
+    ],
+    entry: "fx/m.dag"
+  )
+}
+
+test fn an_ancestors_arm_outranks_the_kernel_word_of_the_same_name() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(arm_named_like_a_kernel_word(consumer: "module fx.provider.m"), "src/fx_provider_m.rs", ["Token::Absent"], [])
+}
+
+fn arm_shared_by_imports(imports: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: concat("module probe_shared_arm\n", imports, "\nfn first(x: test.fixture.shared_arm_first.FirstOwner) -> Int { 1 }\n")))
+}
+
+test fn one_arm_name_in_two_imported_types_is_refused_even_when_nothing_uses_it() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      arm_shared_by_imports(imports: "import test.fixture.shared_arm_first { FirstOwner }\nimport test.fixture.shared_arm_second { SecondOwner }"),
+      "src/probe_shared_arm.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "SharedArm")]
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      arm_shared_by_imports(imports: "import test.fixture.shared_arm_first { FirstOwner }"),
+      "src/probe_shared_arm.rs",
+      ["fn first("],
+      []
+    )
+  ])
+}

@@ -373,15 +373,13 @@ type TypeEnvCache {
   deps_map: Map<String, List<String>>
   str_bindings: Map<String, TypeBinding>
   cycle_set_str: Map<String, Bool>
-  variant_locals: Map<String, TypeBinding>
 }
 
 fn empty_type_env_cache() -> TypeEnvCache {
   TypeEnvCache {
     deps_map: empty_map(),
     str_bindings: empty_map(),
-    cycle_set_str: empty_map(),
-    variant_locals: empty_map()
+    cycle_set_str: empty_map()
   }
 }
 
@@ -565,40 +563,6 @@ fn union_bool_set_skip_equal(acc: Map<String, Bool>, overlay: Map<String, Bool>)
   }
 }
 
-fn union_variant_locals_into_acc(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  fold(overlay |> map_keys, init: acc, f: (m, name) =>
-    match map_get(overlay, name) {
-      Absent => m
-      Present { value: incoming } =>
-        match map_get(m, name) {
-          Absent => map_insert(m, name, incoming)
-          Present { value: _existing } => map_insert(m, name, incoming)
-        }
-    }
-  )
-}
-
-fn union_variant_locals_into_overlay(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  fold(acc |> map_keys, init: overlay, f: (m, name) =>
-    match map_get(acc, name) {
-      Absent => m
-      Present { value: accumulated } =>
-        match map_get(m, name) {
-          Absent => map_insert(m, name, accumulated)
-          Present { value: _incoming } => m
-        }
-    }
-  )
-}
-
-fn union_variant_locals_skip_equal(acc: Map<String, TypeBinding>, overlay: Map<String, TypeBinding>) -> Map<String, TypeBinding> {
-  if (acc |> count) >= (overlay |> count) {
-    union_variant_locals_into_acc(acc: acc, overlay: overlay)
-  } else {
-    union_variant_locals_into_overlay(acc: acc, overlay: overlay)
-  }
-}
-
 fn merge_type_env_cache_guarded(
   base: TypeEnvCache,
   overlay: TypeEnvCache,
@@ -610,8 +574,7 @@ fn merge_type_env_cache_guarded(
     cache: TypeEnvCache {
       deps_map: union_deps_map_skip_equal(acc: base.deps_map, overlay: overlay.deps_map),
       str_bindings: str_union.bindings,
-      cycle_set_str: union_bool_set_skip_equal(acc: base.cycle_set_str, overlay: overlay.cycle_set_str),
-      variant_locals: union_variant_locals_skip_equal(acc: base.variant_locals, overlay: overlay.variant_locals)
+      cycle_set_str: union_bool_set_skip_equal(acc: base.cycle_set_str, overlay: overlay.cycle_set_str)
     },
     conflicts: str_union.conflicts
   }
@@ -621,8 +584,7 @@ fn merge_type_env_cache(base: TypeEnvCache, overlay: TypeEnvCache) -> TypeEnvCac
   TypeEnvCache {
     deps_map: map_merge(base.deps_map, overlay.deps_map),
     str_bindings: map_merge(base.str_bindings, overlay.str_bindings),
-    cycle_set_str: map_merge(base.cycle_set_str, overlay.cycle_set_str),
-    variant_locals: map_merge(base.variant_locals, overlay.variant_locals)
+    cycle_set_str: map_merge(base.cycle_set_str, overlay.cycle_set_str)
   }
 }
 
