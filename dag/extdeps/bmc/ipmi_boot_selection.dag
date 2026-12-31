@@ -212,31 +212,129 @@ fn ipmi_boot_selector_reading(selector: Int) -> IpmiBootSelectorReading {
   }
 }
 
-fn bootparam_data_line(stdout: String) -> String? {
-  first(map(filter(split(s: stdout, delimiter: "\n"), l => starts_with(s: std.algebra.trim(l), prefix: "Boot parameter data: ")), l => std.algebra.trim(substring(s: std.algebra.trim(l), start: 21, end: string_length(s: std.algebra.trim(l))))))
+type IpmiBootparam5Rejection
+  = Bootparam5NoHeader
+  | Bootparam5SeveralHeaders
+  | Bootparam5OtherParameter
+  | Bootparam5HeaderAfterData
+  | Bootparam5NoDataLine
+  | Bootparam5SeveralDataLines
+  | Bootparam5NotHex
+
+type IpmiBootparam5Parse
+  = Bootparam5Parsed { reading: IpmiBootFlagsReading }
+  | Bootparam5Rejected { reason: IpmiBootparam5Rejection }
+
+data bootparam5_data_label: std.types.NonEmptyStr = "Boot parameter data:"
+data bootparam5_param5_header: std.types.NonEmptyStr = "Boot parameter 5 is valid/unlocked"
+
+fn bootparam_is_data_label(line: String) -> Bool {
+  starts_with(s: std.algebra.trim(s: line), prefix: (bootparam5_data_label as String))
+}
+
+fn bootparam_data_content(line: String) -> String {
+  let t = std.algebra.trim(s: line)
+  std.algebra.trim(s: substring(s: t, start: string_length(s: bootparam5_data_label as String), end: string_length(s: t)))
+}
+
+fn bootparam_is_validity_header(line: String) -> Bool {
+  let t = std.algebra.trim(s: line)
+  starts_with(s: t, prefix: "Boot parameter") && !starts_with(s: t, prefix: (bootparam5_data_label as String)) && !starts_with(s: t, prefix: "Boot parameter version:")
+}
+
+fn bootparam_first_index_where(lines: std.types.List<String>, pred: fn(String) -> Bool, i: Int) -> Int? {
+  if i >= lines.length() { std.optional.Absent }
+  else { match lines.get(index: i) {
+    std.optional.Present { value: x } => if pred(x) { std.optional.Present { value: i } } else { bootparam_first_index_where(lines: lines, pred: pred, i: i + 1) }
+    std.optional.Absent => std.optional.Absent
+  } }
+}
+
+fn bootparam_data_lines(stdout: String) -> std.types.List<String> {
+  map(filter(split(s: stdout, delimiter: "\n"), l => bootparam_is_data_label(line: l)), x => bootparam_data_content(line: x))
 }
 
 fn hex_byte_at(hex: String, i: Int) -> Int? {
   extdeps.numeric.base16.base16_word_value(word: substring(s: hex, start: i * 2, end: i * 2 + 2), max_digits: 2)
 }
 
-fn ipmi_boot_flags_reading_of_bootparam_get(stdout: String) -> IpmiBootFlagsReading? {
-  match bootparam_data_line(stdout: stdout) {
-    std.optional.Absent => none
-    std.optional.Present { value: hex } =>
-      if string_length(s: hex) != 10 { none } else {
-        match hex_byte_at(hex: hex, i: 0) {
+fn bootparam_flags_of_hex(hex: String) -> IpmiBootFlagsReading? {
+  if string_length(s: hex) != 10 { none } else {
+    match hex_byte_at(hex: hex, i: 0) {
+      std.optional.Absent => none
+      std.optional.Present { value: d1 } => match hex_byte_at(hex: hex, i: 1) {
+        std.optional.Absent => none
+        std.optional.Present { value: d2 } => match hex_byte_at(hex: hex, i: 2) {
           std.optional.Absent => none
-          std.optional.Present { value: d1 } => match hex_byte_at(hex: hex, i: 1) {
+          std.optional.Present { value: _ } => match hex_byte_at(hex: hex, i: 3) {
             std.optional.Absent => none
-            std.optional.Present { value: d2 } => std.optional.Present { value: IpmiBootFlagsReading {
-              flag_valid: d1 / 128 == 1,
-              persistent: (d1 / 64) % 2 == 1,
-              efi: (d1 / 32) % 2 == 1,
-              device_selector: (d2 / 4) % 16,
-            } }
+            std.optional.Present { value: _ } => match hex_byte_at(hex: hex, i: 4) {
+              std.optional.Absent => none
+              std.optional.Present { value: _ } => std.optional.Present { value: IpmiBootFlagsReading {
+                flag_valid: d1 / 128 == 1,
+                persistent: (d1 / 64) % 2 == 1,
+                efi: (d1 / 32) % 2 == 1,
+                device_selector: (d2 / 4) % 16,
+              } }
+            }
           }
         }
       }
+    }
+  }
+}
+
+fn ipmi_bootparam5_parse(stdout: String) -> IpmiBootparam5Parse {
+  let lines = split(s: stdout, delimiter: "\n")
+  let headers = filter(lines, l => bootparam_is_validity_header(line: l))
+  let data = filter(lines, l => bootparam_is_data_label(line: l))
+  if count(headers) == 0 { Bootparam5Rejected { reason: Bootparam5NoHeader } }
+  else if count(headers) >= 2 { Bootparam5Rejected { reason: Bootparam5SeveralHeaders } }
+  else { match first(headers) {
+    std.optional.Absent => Bootparam5Rejected { reason: Bootparam5NoHeader }
+    std.optional.Present { value: hline } => if std.algebra.trim(s: hline) != (bootparam5_param5_header as String) { Bootparam5Rejected { reason: Bootparam5OtherParameter } }
+      else if count(data) == 0 { Bootparam5Rejected { reason: Bootparam5NoDataLine } }
+      else if count(data) >= 2 { Bootparam5Rejected { reason: Bootparam5SeveralDataLines } }
+      else { match first(data) {
+        std.optional.Absent => Bootparam5Rejected { reason: Bootparam5NoDataLine }
+        std.optional.Present { value: dline } => match bootparam_first_index_where(lines: lines, pred: l => bootparam_is_validity_header(line: l), i: 0) {
+          std.optional.Absent => Bootparam5Rejected { reason: Bootparam5NoHeader }
+          std.optional.Present { value: hi } => match bootparam_first_index_where(lines: lines, pred: l => bootparam_is_data_label(line: l), i: 0) {
+            std.optional.Absent => Bootparam5Rejected { reason: Bootparam5NoDataLine }
+            std.optional.Present { value: di } => if hi > di { Bootparam5Rejected { reason: Bootparam5HeaderAfterData } }
+              else { match bootparam_flags_of_hex(hex: bootparam_data_content(line: dline)) {
+                std.optional.Absent => Bootparam5Rejected { reason: Bootparam5NotHex }
+                std.optional.Present { value: r } => Bootparam5Parsed { reading: r }
+              } }
+          }
+        }
+      } }
+  } }
+}
+
+fn bootparam_data_line(stdout: String) -> String? {
+  match ipmi_bootparam5_parse(stdout: stdout) {
+    Bootparam5Parsed { reading: _ } => match first(filter(split(s: stdout, delimiter: "\n"), l => bootparam_is_data_label(line: l))) { std.optional.Present { value: dline } => std.optional.Present { value: bootparam_data_content(line: dline) }  std.optional.Absent => none }
+    Bootparam5Rejected { reason: _ } => none
+  }
+}
+
+fn ipmi_bootparam5_reject_label(stdout: String) -> String {
+  match ipmi_bootparam5_parse(stdout: stdout) {
+    Bootparam5Parsed { reading: _ } => ""
+    Bootparam5Rejected { reason: Bootparam5NoHeader } => "no boot parameter validity line"
+    Bootparam5Rejected { reason: Bootparam5SeveralHeaders } => "several boot parameter validity lines"
+    Bootparam5Rejected { reason: Bootparam5OtherParameter } => "not a parameter 5 validity answer"
+    Bootparam5Rejected { reason: Bootparam5HeaderAfterData } => "the boot parameter validity line comes after the data line"
+    Bootparam5Rejected { reason: Bootparam5NoDataLine } => "no boot parameter data line"
+    Bootparam5Rejected { reason: Bootparam5SeveralDataLines } => "several boot parameter data lines"
+    Bootparam5Rejected { reason: Bootparam5NotHex } => "the five boot parameter octets are not valid hex"
+  }
+}
+
+fn ipmi_boot_flags_reading_of_bootparam_get(stdout: String) -> IpmiBootFlagsReading? {
+  match ipmi_bootparam5_parse(stdout: stdout) {
+    Bootparam5Parsed { reading: r } => std.optional.Present { value: r }
+    Bootparam5Rejected { reason: _ } => none
   }
 }

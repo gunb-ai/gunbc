@@ -54,8 +54,8 @@ fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_er
 
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the rest probe entry must reach emission; disposition: {}",
-            run.measurement_line("rest-emitted-leak-probe")
+            "the rest probe entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     let result = &emission.result;

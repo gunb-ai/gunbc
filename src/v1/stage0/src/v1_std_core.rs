@@ -23,8 +23,6 @@ use self::MethodSemantics::*;
 use self::NodeFieldRole::*;
 use self::OperationModifier::*;
 use self::ParsedModuleItemKind::*;
-use self::ProjectionUnderivedCause::*;
-use self::QualifiedProjectionRefusalCause::*;
 use self::ServiceConfigField::*;
 use self::SpanLocation::*;
 use self::StringPart::*;
@@ -577,11 +575,6 @@ pub enum CompilerDiagnostic {
         production_route: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
-    QualifiedProjectionRefused {
-        qualified_name: String,
-        cause: Rc<QualifiedProjectionRefusalCause>,
-        span: Rc<crate::std_types::SourceSpan>,
-    },
     UnitVariantPhantomIdentityEvidenceUnavailable {
         name: String,
         span: Rc<crate::std_types::SourceSpan>,
@@ -815,10 +808,6 @@ pub enum CompilerDiagnostic {
         declarers: Rc<Vec<String>>,
         span: Rc<crate::std_types::SourceSpan>,
     },
-    AmbiguousAnonymousRecordLiteral {
-        candidates: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
-    },
     EffectfulSelfRecursionUnrealized {
         name: String,
         span: Rc<crate::std_types::SourceSpan>,
@@ -841,6 +830,15 @@ pub enum CompilerDiagnostic {
     NativeIngressProgramRefused {
         program: String,
         reasons: Rc<Vec<String>>,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
+    CompilerPipelineEntryAmbiguous {
+        modules: Rc<Vec<String>>,
+        span: Rc<crate::std_types::SourceSpan>,
+    },
+    CompilerPipelineEntryDriverUnrecognised {
+        module: String,
+        driver_reading: String,
         span: Rc<crate::std_types::SourceSpan>,
     },
     Stage0PartitionOwnerEmissionRefused {
@@ -987,83 +985,6 @@ pub enum CompilerDiagnostic {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum ProjectionUnderivedCause {
-    ProjectionCensusNotFilled,
-    ProjectionInsertProjects { entry_key: String },
-    ProjectionInsertReplacesReadEntry { entry_key: String },
-    ProjectionInsertBindsReadName { bare_name: String },
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum QualifiedProjectionRefusalCause {
-    ProjectionCensusUnderived {
-        underived: Rc<ProjectionUnderivedCause>,
-    },
-    ProjectionCensusLacksEntry,
-}
-impl QualifiedProjectionRefusalCause {
-    pub fn underived(&self) -> Rc<ProjectionUnderivedCause> {
-        match self {
-            QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
-                underived: __val, ..
-            } => __val.clone(),
-            QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry => {
-                panic!("no underived on unit variant")
-            }
-        }
-    }
-}
-
-pub fn projection_underived_cause_text(cause: Rc<ProjectionUnderivedCause>) -> String {
-    match (*cause.clone()).clone() {
-        crate::v1_std_core::ProjectionUnderivedCause::ProjectionCensusNotFilled => {
-            "the census was read before symbol_index_with_qualified_projections filled it"
-                .to_string()
-        }
-        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertProjects {
-            entry_key: k,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat("inserting '".to_string(), k.clone()),
-            "' after the fill added an entry that projects".to_string(),
-        ),
-        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertReplacesReadEntry {
-            entry_key: k,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat("inserting '".to_string(), k.clone()),
-            "' after the fill replaced an entry a carried projection read".to_string(),
-        ),
-        crate::v1_std_core::ProjectionUnderivedCause::ProjectionInsertBindsReadName {
-            bare_name: b,
-            ..
-        } => v1_rt::concat(
-            v1_rt::concat("inserting a binding for '".to_string(), b.clone()),
-            "' after the fill bound a bare name a carried projection read".to_string(),
-        ),
-    }
-}
-
-pub fn qualified_projection_refusal_cause_text(
-    cause: Rc<QualifiedProjectionRefusalCause>,
-) -> String {
-    match (*cause.clone()).clone() {
-        crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusUnderived {
-            underived: u,
-            ..
-        } => v1_rt::concat(
-            "the census is underived: ".to_string(),
-            projection_underived_cause_text(u.clone()),
-        ),
-        crate::v1_std_core::QualifiedProjectionRefusalCause::ProjectionCensusLacksEntry => {
-            "the census is filled but carries no projection for this entry".to_string()
-        }
-    }
-}
-
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -1155,9 +1076,6 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
             span: s,
             ..
         } => s.clone(),
-        crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { span: s, .. } => {
-            s.clone()
-        }
         crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable {
             span: s,
             ..
@@ -1271,9 +1189,6 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement {
             span: s, ..
         } => s.clone(),
-        crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral {
-            span: s, ..
-        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized {
             span: s,
             ..
@@ -1288,6 +1203,13 @@ pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
         crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { span: s, .. } => {
             s.clone()
         }
+        crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised {
+            span: s,
+            ..
+        } => s.clone(),
         crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused {
             span: s,
             ..
@@ -1380,7 +1302,6 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::UnresolvedType { name: n, .. } => v1_rt::concat(v1_rt::concat("unresolved type '".to_string(), n.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path: p, .. } => v1_rt::concat(v1_rt::concat("unresolved qualified reference '".to_string(), p.clone()), "': nothing in scope binds its root and no loaded module declares the path".to_string()),
     crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name: n, production_route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type reference '".to_string(), n.clone()), "' resolves in production through ".to_string()), r.clone()), ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.".to_string()),
-    crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { qualified_name: q, cause: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the qualified reference '".to_string(), q.clone()), "' is refused: ".to_string()), qualified_projection_refusal_cause_text(c.clone())), ". A lookup reads the projection the census carries and never derives one, so this reference has no declaration to resolve to.".to_string()),
     crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name: n, .. } => v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for '".to_string(), n.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::TypeMismatch { expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type mismatch: expected '".to_string(), e.clone()), "', got '".to_string()), g.clone()), "'".to_string()),
     crate::v1_std_core::CompilerDiagnostic::ArityMismatch { name: n, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type ".to_string(), n.clone()), " expects ".to_string()), (e.clone()).to_string()), " type arguments, got ".to_string()), (g.clone()).to_string()),
@@ -1428,12 +1349,13 @@ pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted variant value use '".to_string(), n.clone()), "' (a coproduct arm referenced but not in any import's name list)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous reference '".to_string(), n.clone()), "': ".to_string()), ((cs.clone().len() as i64)).to_string()), " candidates: ".to_string()), cs.clone().join(&", ".to_string())), " — qualify by containment path, alias, or rename".to_string()),
     crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement { name: n, declarers: ds, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("declarers of '".to_string(), n.clone()), "' disagree on whether it is a shared (Rc-wrapped) type: ".to_string()), ds.clone().join(&", ".to_string())), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation".to_string()),
-    crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous anonymous record literal shape matches ".to_string(), ((cs.clone().len() as i64)).to_string()), " structs: ".to_string()), cs.clone().join(&", ".to_string())), " — add a nominal type".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { name: n, .. } => v1_rt::concat(v1_rt::concat("effectful declaration '".to_string(), n.clone()), "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.".to_string()),
     crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { filename: f, modules: ms, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("module filename collision: ".to_string(), ((ms.clone().len() as i64)).to_string()), " modules render one emitted file name '".to_string()), f.clone()), "': ".to_string()), ms.clone().join(&", ".to_string())), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { symbol: s, identities: ids, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("emitted symbol collision: ".to_string(), ((ids.clone().len() as i64)).to_string()), " authored identities render one emitted symbol '".to_string()), s.clone()), "': ".to_string()), ids.clone().join(&", ".to_string())), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one".to_string()),
     crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { entry: e, refusals: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native effect realization refused for entry '".to_string(), e.clone()), "': ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)".to_string()),
     crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { program: p, reasons: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native ingress program refused for ".to_string(), p.clone()), ": ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { modules: ms, .. } => v1_rt::concat(v1_rt::concat("REFUSED: the corpus declares more than one compiler pipeline entry (".to_string(), ms.clone().join(&", ".to_string())), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { module: m, driver_reading: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("REFUSED: the compiler pipeline entry in ".to_string(), m.clone()), " declares a driver this emitter does not recognise (read as [".to_string()), r.clone()), "]); std.compiler_entry CompilerEntryDriver declares the drivers this emitter renders, and an unrecognised reading is a defect in the declaration or in the name read off it -- never a reason to render one of the arms anyway".to_string()),
     crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("stage0 partition owner emission refused for module '".to_string(), m.clone()), "': claimed by ".to_string()), ((ps.clone().len() as i64)).to_string()), " module-bearing partition packages [".to_string()), ps.clone().join(&", ".to_string())), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller: c, .. } => v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer".to_string()),
     crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls the local binding '".to_string()), n.clone()), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer".to_string()),
@@ -1531,10 +1453,6 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::QualifiedProjectionRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
@@ -1735,10 +1653,6 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
     crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
@@ -1756,6 +1670,14 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
     crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { .. } => Rc::new(DiagnosticDisposition {
+    severity: DiagnosticSeverity::SeverityError,
+    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+}),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),

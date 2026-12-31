@@ -1,0 +1,32 @@
+module gunbc.planning.piece.circuit_budget_selects_each_hosts_power_point
+
+
+data circuit_budget_selects_each_hosts_power_point: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "circuit-budget-selects-each-hosts-power-point"),
+  identity: gunbc.planning.piece.minted(s: "rn_7QD95CXMSJJQ6DYQ77V269CFXH"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each host's CPU clock and card settings fit its circuit's budget and its supply",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.circuit_power_plan", decl_name: "fleet_plan"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.circuit_power_plan", decl_name: "watts_left_for_builds"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.circuit_power_plan", decl_name: "build_seat_watts"),
+    gunbc.planning.piece.changes(module_path: "product.part_power_rule", decl_name: "work_of"),
+    gunbc.planning.piece.changes(module_path: "product.peak_power", decl_name: "machine_peaks"),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.product.part_power_rule_witness", anchor: "a_part_nobody_read_gets_less_than_the_worst_read_part_with_its_cooling"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.product.part_power_rule_witness", anchor: "a_part_that_sheds_less_than_its_lowest_limit_rests"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_plan_witness", anchor: "each_read_card_hidden_in_turn_is_planned_at_no_more_than_it_was_read_to_shed_and_borrows_nothing_from_an_unlike_one"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.power_plan_authority_witness", anchor: "a_circuit_that_holds_only_while_its_cards_rest_admits_nothing_higher"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.power_plan_authority_witness", anchor: "a_circuit_without_room_for_every_higher_limit_gives_none_of_its_cards_more_than_today"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_plan_witness", anchor: "breaker_b_keeps_the_limits_in_force_and_carries_nothing_higher"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_overload_witness", anchor: "an_overloaded_circuit_is_named_leaves_nothing_for_builds_and_keeps_the_limits_in_force"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_overload_witness", anchor: "a_higher_limit_waits_until_every_circuit_above_the_machine_holds_its_goal_with_everything_busy"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.power_plan_conditions_witness", anchor: "the_watts_left_for_builds_name_the_supply_the_processor_and_the_work_they_do_not_count"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_plan_witness", anchor: "a_circuit_too_small_for_its_cards_lowers_them_all_by_one_share"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.circuit_power_plan_witness", anchor: "the_curve_lies_above_every_recorded_card"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.product.peak_power_witness", anchor: "unlike_cards_fit_when_each_averaging_time_is_held_against_what_the_supply_gives_for_that_long"),
+  ],
+}

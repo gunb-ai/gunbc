@@ -1,0 +1,71 @@
+module extdeps.linux.w83795
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/v6.8/drivers/hwmon/w83795.c"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.linux.w83795",
+      decl_name: "w83795_register_address",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type W83795Register
+  = TemperatureInputControl { number: Int }
+  | OutputsHoldingASpeed
+  | TemperaturesUsingTheirCurve
+  | FansFollowingTemperature { temperature_input: Int }
+  | OutputDuty { output: Int }
+  | FullSpeedTemperature { temperature_input: Int }
+  | CurveTemperature { temperature_input: Int, point: Int }
+  | CurveDuty { temperature_input: Int, point: Int }
+
+fn w83795_register_address(r: W83795Register) -> Int {
+  match r {
+    TemperatureInputControl { number: n } => 4 + (n - 1)
+    OutputsHoldingASpeed => 513
+    TemperaturesUsingTheirCurve => 520
+    FansFollowingTemperature { temperature_input: t } => 514 + (t - 1)
+    OutputDuty { output: o } => 528 + (o - 1)
+    FullSpeedTemperature { temperature_input: t } => 616 + (t - 1)
+    CurveTemperature { temperature_input: t, point: p } => 640 + (t - 1) * 16 + (p - 1)
+    CurveDuty { temperature_input: t, point: p } => 648 + (t - 1) * 16 + (p - 1)
+  }
+}
+
+data w83795_page_register: Int = 0
+
+fn w83795_page_value(page: Int) -> Int {
+  128 + page
+}
+
+type W83795RegisterPlace {
+  page: Int
+  register: Int
+}
+
+fn w83795_register_place(r: W83795Register) -> W83795RegisterPlace {
+  let address = w83795_register_address(r: r)
+  W83795RegisterPlace { page: address / 256, register: address % 256 }
+}
+
+data w83795_full_duty_register: Int = 255
+
+data w83795_temperature_inputs: std.types.List<Int> = [1, 2, 3, 4, 5, 6]
+
+data w83795_outputs: std.types.List<Int> = [1, 2, 3, 4, 5, 6, 7, 8]
+
+fn w83795_register_bit(value: Int, number: Int) -> Bool {
+  let weight = fold(w83795_outputs.take(n: number - 1), init: 1, f: (acc, _) => acc * 2)
+  (value / weight) % 2 == 1
+}

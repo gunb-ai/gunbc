@@ -1,0 +1,108 @@
+module test.claim.machine_intake.megarac_fan_actuation_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn designed_observation() -> extdeps.bmc.access_profile.BmcAccessObservation {
+  gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_access_observation
+}
+
+fn refusal(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_fan_boot_gate.fleet_fan_boot_admission(host: host, observation: designed_observation(), password_file: "/designed/credential") {
+    gunbc.fleet.fleet_fan_boot_gate.FansReadyForPowerOn => std.optional.Absent
+    gunbc.fleet.fleet_fan_boot_gate.FansNotReadyForPowerOn { cause } => std.optional.Present { value: cause }
+  }
+}
+
+test fn w_a_machine_whose_fan_route_is_not_bound_is_not_started() -> Bool {
+  let owed = product.fan_policy_standing.converge_route_obligation(route: gunbc.fleet.fleet_fan_converge_routes.mt_jade_fan_control.route)
+  owed != std.optional.Absent && refusal(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4) == owed
+}
+
+test fn w_a_machine_no_fan_control_row_names_is_not_started() -> Bool {
+  refusal(host: "designed-host" as product.host_identity.HostIdentity) != std.optional.Absent
+}
+
+fn admission_of(standing: gunbc.fleet.fleet_fan_converge.FleetFanConvergenceStanding) -> Bool {
+  match gunbc.fleet.fleet_fan_boot_gate.admission_of_standing(standing: standing) {
+    gunbc.fleet.fleet_fan_boot_gate.FansReadyForPowerOn => true
+    gunbc.fleet.fleet_fan_boot_gate.FansNotReadyForPowerOn { cause: _ } => false
+  }
+}
+
+test fn w_only_a_converged_readback_starts_the_machine() -> Bool {
+  let host = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+  !admission_of(standing: gunbc.fleet.fleet_fan_converge.FleetFanDiverged { host: host, observed: product.fleet_fan_policy.FirmwareAutomatic })
+    && !admission_of(standing: gunbc.fleet.fleet_fan_converge.FleetFanUnobservable { host: host, cause: "designed" })
+    && !admission_of(standing: gunbc.fleet.fleet_fan_converge.FleetFanRefused { host: host, cause: "designed" })
+}
+
+fn session_ran(closing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> Bool {
+  match gunbc.machine_intake.megarac_session.megarac_session_run_after_release(value: 1, closing: closing) {
+    gunbc.machine_intake.megarac_session.MegaRacSessionRan { value: _ } => true
+    gunbc.machine_intake.megarac_session.MegaRacSessionNotClean { cause: _ } => false
+  }
+}
+
+test fn w_a_session_that_was_not_seen_closed_carries_no_answer() -> Bool {
+  session_ran(closing: gunbc.machine_intake.megarac_media_attach.SessionReleased)
+    && !session_ran(closing: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted)
+    && !session_ran(closing: (gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: "designed" }))
+    && !session_ran(closing: (gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail: "designed" }))
+}
+
+data services_of_the_gate: std.types.List<String> = ["megarac.Media", "Filesystem", "shell.Env", "shell.Mktemp", "shell.Remove"]
+
+fn controller_and_its_files(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let whole = gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(
+    identity: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.realization_identity,
+    initial: world,
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+  )
+  v2.std.operation_realization.OperationRealization {
+    identity: whole.identity,
+    initial: whole.initial,
+    epoch: whole.epoch,
+    bindings: filter(whole.bindings, b => any(services_of_the_gate, s => s == b.at.service)),
+    advance: gunbc.machine_intake.mtcollins1_boot_dry_realization.boot_advance,
+  }
+}
+
+fn gate_under(fans: gunbc.megarac_media_model.MegaRacFanWorld) -> v2.std.witness_evaluation.WitnessEvaluation<std.types.NonEmptyStr?, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let media = gunbc.megarac_media_model.megarac_with_fans(world: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.healthy_media(), fans: fans)
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.matrix_frame_over(realization: controller_and_its_files(world: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.media_varied(media: media))),
+    subject: fn(_scope) { refusal(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) },
+  )
+}
+
+fn times(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String) -> Int {
+  test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: name)
+}
+
+test fn w_a_loud_controller_is_set_and_read_back_before_the_start_is_admitted() -> Bool {
+  match gate_under(fans: gunbc.megarac_media_model.MegaRacFanWorld { manager_disabled: 0, pwm: 100, accepts_writes: true }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
+      value == std.optional.Absent
+        && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.precedes(route: route, earlier: "megarac.Media.SetFanManagerStatus", later: "megarac.Media.SetFanSpeed")
+        && times(route: route, name: "megarac.Media.GetFanManagerStatus") == 2
+        && times(route: route, name: "megarac.Media.GetFanInfo") == 1
+    _ => false
+  }
+}
+
+test fn w_a_controller_that_does_not_take_the_duty_is_not_started() -> Bool {
+  match gate_under(fans: gunbc.megarac_media_model.MegaRacFanWorld { manager_disabled: 0, pwm: 100, accepts_writes: false }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
+      value != std.optional.Absent && times(route: route, name: "megarac.Media.SetFanSpeed") == 1
+    _ => false
+  }
+}
+
+test fn w_a_controller_that_already_holds_the_duty_is_not_written() -> Bool {
+  match gate_under(fans: gunbc.megarac_media_model.MegaRacFanWorld { manager_disabled: 1, pwm: 20, accepts_writes: true }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
+      value == std.optional.Absent && times(route: route, name: "megarac.Media.SetFanSpeed") == 0 && times(route: route, name: "megarac.Media.SetFanManagerStatus") == 0
+    _ => false
+  }
+}

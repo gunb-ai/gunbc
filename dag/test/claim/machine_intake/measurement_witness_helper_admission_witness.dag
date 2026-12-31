@@ -1,0 +1,17 @@
+module test.claim.machine_intake.measurement_witness_helper_admission_witness
+
+
+data helper_admission_outside_caller_source: String = "module probe_image_measurement_at_outside_caller\nfn forged_measurement_through_the_helper() -> gunbc.machine_intake.boot_image_fetch.BootImageMeasurement {\n  test.claim.host.host_command_step_witness.image_measurement_at(\n    path: \"/srv/image/live.iso\" as std.types.NonEmptyStr,\n    leg: gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: \"0000000000000000000000000000000000000000000000000000000000000000  /srv/image/live.iso\", stderr: \"\" },\n  )\n}\n"
+
+data helper_admission_refusal_class: String = "ConstructorCallAdmissionRefused"
+
+data helper_admission_refusal_subject: String = "image_measurement_at"
+
+test data an_outside_caller_of_the_measurement_witness_helper_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: helper_admission_outside_caller_source),
+    ),
+    "src/probe_image_measurement_at_outside_caller.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: helper_admission_refusal_class, subject: helper_admission_refusal_subject)],
+  )

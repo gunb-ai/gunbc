@@ -4594,7 +4594,7 @@ fn deploy_apply_ports_on_host(spec: gunbc.live_deploy.spec.DeploymentSpec, princ
     stdin: fn(c, p) { run_argv_stdin_over_host_effect_transport(command: c, stdin_payload: p, transport: transport) },
     ensure_directory: fn(t) { live_deploy_apply_ensure_directory_on_host(target: t, transport: transport) },
     state_directories: fn(r) { live_deploy_apply_state_directories_on_host(spec: spec, revision: r, principal: principal, source_root: source_root, transport: transport) },
-    root_helper_snapshot: fn(locus, spine, r, action) { live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: source_root, transport: transport) },
+    root_helper_snapshot: fn(locus, spine, r, action) { live_deploy_apply_root_helper_snapshot_on_host(locus: locus, spine: spine, revision: r, action: action, source_root: source_root, executables_root: extdeps.rust.cargo.cargo_default_release_dir(build_root: source_root), transport: transport) },
     broker_tree: fn(r) { live_deploy_apply_broker_tree_on_host(spec: spec, revision: r, source_root: source_root, transport: transport) },
     dependency: fn(d) { live_deploy_apply_dependency_on_host(dep: d, transport: transport, intent: intent) },
     retract: deploy_retract_ports_on_host(transport: transport),
@@ -4616,13 +4616,35 @@ fn live_deploy_apply_provisioned_fact_on_host(fact: gunbc.live_deploy.provisione
           match fact {
             gunbc.live_deploy.provisioned_host_fact.HostFileHolds { path: p, content: _ } => {
               let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: p as String)
-              gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_file(fact: fact, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+              let absent = !read.success && match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: p as String) {
+                extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => true
+                _ => false
+              }
+              gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_file(fact: fact, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error), absent: absent)
             }
+            gunbc.live_deploy.provisioned_host_fact.HostPackageInstalled { package: _ } =>
+              match gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_dpkg_command(fact: fact) {
+                Absent => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+                Present { value: command } =>
+                  match run_argv_over_host_effect_transport(command: command, transport: transport) {
+                    RunArgvTransportRefused { reason: r } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: r }
+                    RunArgvTransportObserved { observed: o } => gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_dpkg(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+                  }
+              }
             gunbc.live_deploy.provisioned_host_fact.HostDirectoryHolds { path: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostPathAbsentHolds { path: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostOwnedDirectoryHolds { target: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostMemberObservedUnconverged { member: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
             gunbc.live_deploy.provisioned_host_fact.HostProvisionConsequence { what: _ } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+            gunbc.live_deploy.provisioned_host_fact.HostServeRouteHolds { endpoint: _ } =>
+              match gunbc.live_deploy.provisioned_host_fact.provisioned_host_fact_serve_status_command(fact: fact) {
+                Absent => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: "no reading route for this fact" }
+                Present { value: command } =>
+                  match run_argv_over_host_effect_transport(command: command, transport: transport) {
+                    RunArgvTransportRefused { reason: r } => gunbc.live_deploy.provisioned_host_fact.ProvisionedFactUnobservable { detail: r }
+                    RunArgvTransportObserved { observed: o } => gunbc.live_deploy.provisioned_host_fact.provisioned_fact_reading_of_serve_status(fact: fact, exit_code: o.exit_code, stdout: o.stdout, stderr: o.stderr)
+                  }
+              }
           }
       }
   }
@@ -4676,10 +4698,10 @@ fn live_deploy_apply_state_directories_on_host(spec: gunbc.live_deploy.spec.Depl
   }
 }
 
-fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.release_locus.HelperLocus, spine: std.types.List<String>, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
+fn live_deploy_apply_root_helper_snapshot_on_host(locus: gunbc.live_deploy.release_locus.HelperLocus, spine: std.types.List<String>, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, action: gunbc.live_deploy.apply_legs.HelperSnapshotAction, source_root: String, executables_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> std.optional.Optional<String> {
   let tree: gunbc.live_deploy.release_locus.ReleaseLocus = gunbc.live_deploy.release_locus.helper_release_locus_record(locus: locus, spine: spine, revision: revision)
   match (match action {
-    gunbc.live_deploy.apply_legs.HelperSnapshotInstall => dark_helper_snapshot_at(locus: locus, tree: tree, source_root: source_root, transport: transport)
+    gunbc.live_deploy.apply_legs.HelperSnapshotInstall => dark_helper_snapshot_at(locus: locus, tree: tree, source_root: source_root, executables_root: executables_root, transport: transport)
     HelperSnapshotVerify => dark_helper_verify_at(locus: locus, tree: tree, transport: transport)
     gunbc.live_deploy.apply_legs.HelperSnapshotRetireSuperseded => dark_helper_retire_at(locus: locus, revision: revision, transport: transport)
   }) {
@@ -5787,6 +5809,24 @@ fn tree_install_in_realm(
   permitted_extras: std.types.List<String>,
   transport: HostEffectElevationRoute,
 ) -> ApprovalBrokerTreeInstallVerdict {
+  tree_install_in_realm_reading(
+    realm: realm, spine: spine, locus: locus, source_root: source_root,
+    executables_root: extdeps.rust.cargo.cargo_default_release_dir(build_root: source_root),
+    revision: revision, executables: executables, permitted_extras: permitted_extras, transport: transport,
+  )
+}
+
+fn tree_install_in_realm_reading(
+  realm: TreeInstallRealm,
+  spine: std.types.List<String>,
+  locus: String,
+  source_root: String,
+  executables_root: String,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
+  executables: std.types.List<String>,
+  permitted_extras: std.types.List<String>,
+  transport: HostEffectElevationRoute,
+) -> ApprovalBrokerTreeInstallVerdict {
   match revision {
     gunbc.live_deploy.release_locus.RevisionNotInstalled =>
       TreeInstallRefused { step: TreeStepRevision, reason: "the tree install was asked for RevisionNotInstalled; a release directory is named by the candidate sha" }
@@ -5801,7 +5841,7 @@ fn tree_install_in_realm(
               TreeMetadataObservationFailed { reason: why } => TreeInstallRefused { step: TreeStepSourceObserve, reason: why }
               TreeMetadataObserved { entries: source_entries } =>
                 approval_broker_tree_install_observed(
-                  realm: realm, spine: spine, source_root: source_root, locus: locus,
+                  realm: realm, spine: spine, source_root: source_root, executables_root: executables_root, locus: locus,
                   revision: revision, source: sort_tree_file_hashes(entries: source), source_metadata: source_entries,
                   executables: executables, permitted_extras: permitted_extras, transport: transport,
                 )
@@ -5895,13 +5935,13 @@ fn sha256_disagreement_text(agreement: Sha256Agreement) -> String? {
   }
 }
 
-fn tree_executables_disagreement(executables: std.types.List<String>, source_root: String, locus: String, transport: HostEffectElevationRoute) -> String? {
+fn tree_executables_disagreement(executables: std.types.List<String>, executables_root: String, locus: String, transport: HostEffectElevationRoute) -> String? {
   fold(executables, init: none, f: (acc, name) =>
     match acc {
       Present { value: _ } => acc
       Absent =>
         match sha256_disagreement_text(agreement: tree_binary_agreement(
-          source_path: join([extdeps.rust.cargo.cargo_default_release_dir(build_root: source_root), "/", name], ""),
+          source_path: join([executables_root, "/", name], ""),
           installed_path: join([locus, "/", name], ""),
           transport: transport)) {
           Present { value: why } => Present { value: join([name, ": ", why], "") }
@@ -5914,6 +5954,7 @@ fn approval_broker_tree_install_observed(
   realm: TreeInstallRealm,
   spine: std.types.List<String>,
   source_root: String,
+  executables_root: String,
   locus: String,
   revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
   source: std.types.List<TreeFileHash>,
@@ -5932,7 +5973,7 @@ fn approval_broker_tree_install_observed(
   let after_binary = fold(executables, init: after_files, f: (st, name) =>
     tree_run_realm_write(state: st, step: TreeStepInstallBinary, transport: transport, write: tree_realm_file_write(
       realm: realm, mode: gunbc.live_deploy.emit.install_executable_shared_mode,
-      source: join([extdeps.rust.cargo.cargo_default_release_dir(build_root: source_root), "/", name], ""),
+      source: join([executables_root, "/", name], ""),
       dest: join([locus, "/", name], ""))))
   let after_links = fold(tree_symlink_entries(entries: source_metadata), init: after_binary, f: (st, e) =>
     tree_run_realm_write(state: st, step: TreeStepInstallLink, transport: transport, write: tree_realm_link_write(
@@ -5943,7 +5984,7 @@ fn approval_broker_tree_install_observed(
       match observe_tree_hashes(root: locus, subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, transport: transport) {
         TreeObservationFailed { reason: why } => TreeInstallRefused { step: TreeStepReadback, reason: why }
         TreeObserved { entries: installed } =>
-          match tree_executables_disagreement(executables: executables, source_root: source_root, locus: locus, transport: transport) {
+          match tree_executables_disagreement(executables: executables, executables_root: executables_root, locus: locus, transport: transport) {
             Present { value: why } =>
               TreeInstallRefused { step: TreeStepReadback, reason: join(["an installed binary under ", locus, " does not hash equal to its source binary (", why, "); no receipt was written"], "") }
             Absent =>
@@ -6298,8 +6339,15 @@ type WorkerHelperRetention
   = WorkerHelperRetained
   | WorkerHelperReclaimable
 
-fn worker_helper_users_command() -> extdeps.exec.command.ArgvCommand {
-  let names = gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+fn worker_helper_names(locus: gunbc.live_deploy.release_locus.HelperLocus) -> gunbc.live_deploy.spec.DeploymentNames? {
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: lab).base { Present { value: gunbc.live_deploy.spec.srv1_lab_deployment_names(instance: lab) } }
+  else if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: live).base { Present { value: gunbc.live_deploy.spec.srv1_live_deployment_names(instance: live) } }
+  else { Absent }
+}
+
+fn worker_helper_users_command(names: gunbc.live_deploy.spec.DeploymentNames) -> extdeps.exec.command.ArgvCommand {
   extdeps.systemd.systemctl.systemctl_list_busy_service_units_command(patterns: [
     "gunbc-attempt-*.service", gunbc.live_deploy.spec.deployment_attempt_unit_drain_service_unit_name(names: names) as String,
   ])
@@ -6314,10 +6362,9 @@ fn worker_helper_retention_of(users: RunArgvTransportOutcome) -> WorkerHelperRet
 }
 
 fn worker_helper_retention(locus: gunbc.live_deploy.release_locus.HelperLocus, transport: gunbc.host.host_effect.HostEffectTransport) -> WorkerHelperRetention {
-  if locus.base == gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()).base {
-    worker_helper_retention_of(users: run_argv_over_host_effect_transport(command: worker_helper_users_command(), transport: transport))
-  } else {
-    WorkerHelperReclaimable
+  match worker_helper_names(locus: locus) {
+    Present { value: names } => worker_helper_retention_of(users: run_argv_over_host_effect_transport(command: worker_helper_users_command(names: names), transport: transport))
+    Absent => WorkerHelperReclaimable
   }
 }
 
@@ -6335,24 +6382,27 @@ fn dark_helper_snapshot_over(verify: fn() -> DarkState, write: fn() -> DarkState
   }
 }
 
-fn dark_helper_snapshot_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
+fn dark_helper_snapshot_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, executables_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
   dark_helper_snapshot_over(
     verify: fn() { dark_helper_verify_at(locus: locus, tree: tree, transport: transport) },
-    write: fn() { dark_helper_snapshot_write_at(locus: locus, tree: tree, source_root: source_root, transport: transport) },
+    write: fn() { dark_helper_snapshot_write_at(locus: locus, tree: tree, source_root: source_root, executables_root: executables_root, transport: transport) },
   )
 }
 
-fn dark_helper_snapshot_write_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
+fn dark_helper_snapshot_write_at(locus: gunbc.live_deploy.release_locus.HelperLocus, tree: gunbc.live_deploy.release_locus.ReleaseLocus, source_root: String, executables_root: String, transport: gunbc.host.host_effect.HostEffectTransport) -> DarkState {
   match dark_run_leg(state: DarkOk, transport: transport, leg: DarkLegArgv {
     step: DarkStepSnapshot,
     command: dark_helper_prepare_command(directory: tree.locus, retention: worker_helper_retention(locus: locus, transport: transport)),
   }) {
     DarkFailed { step: s, reason: r } => DarkFailed { step: s, reason: r }
     DarkOk =>
-      match approval_broker_tree_install(
-        owner: locus.owner,
-        locus: tree,
+      match tree_install_in_realm_reading(
+        realm: TreeInstallElevated { owner: locus.owner },
+        spine: tree.spine,
+        locus: tree.locus,
         source_root: source_root,
+        executables_root: executables_root,
+        revision: tree.revision,
         executables: gunbc.live_deploy.release_locus.helper_snapshot_executables,
         permitted_extras: [],
         transport: one_transport_route(transport: transport),

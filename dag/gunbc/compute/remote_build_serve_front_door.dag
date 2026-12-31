@@ -14,6 +14,7 @@ fn remote_build_serve_front_door_turn(
   accept_instant: String,
   raw_command: String?,
   principal: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal,
+  setup_standing: fn(String) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding,
   ask_admission: fn(String, std.types.NonEmptyStr?) -> RemoteBuildDoorAdmission,
   open_attempt: fn(String, std.types.NonEmptyStr) -> RemoteBuildDoorAttempt,
 ) -> RemoteBuildFrontDoorTurn {
@@ -45,10 +46,10 @@ fn remote_build_serve_front_door_turn(
       }
       std.optional.Present { value: raw } =>
         if gunbc.compute.remote_build_wire.remote_build_leg_is_probe(raw: raw) {
-          remote_build_restricted_probe_answer(host: host, principal: principal, key: none, ask_admission: ask_admission)
+          remote_build_restricted_probe_answer(host: host, principal: principal, key: none, setup_standing: setup_standing, ask_admission: ask_admission)
         } else {
           match gunbc.compute.remote_build_wire.remote_build_leg_probe_key(raw: raw) {
-            std.optional.Present { value: key } => remote_build_restricted_probe_answer(host: host, principal: principal, key: std.optional.Present { value: key }, ask_admission: ask_admission)
+            std.optional.Present { value: key } => remote_build_restricted_probe_answer(host: host, principal: principal, key: std.optional.Present { value: key }, setup_standing: setup_standing, ask_admission: ask_admission)
             std.optional.Absent => remote_build_restricted_request_turn(host: host, serve_binary: serve_binary, repo_root: repo_root, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accept_instant, raw: raw, open_attempt: open_attempt)
           }
         }
@@ -202,7 +203,7 @@ fn remote_build_front_door_hand_off_answer(host: String, attempt: gunbc.compute.
   }
 }
 
-fn remote_build_restricted_probe_answer(host: String, principal: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal, key: std.types.NonEmptyStr?, ask_admission: fn(String, std.types.NonEmptyStr?) -> RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
+fn remote_build_restricted_probe_answer(host: String, principal: gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal, key: std.types.NonEmptyStr?, setup_standing: fn(String) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding, ask_admission: fn(String, std.types.NonEmptyStr?) -> RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
   match principal {
     gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipalRefused { reason } => FrontDoorAnswer {
       ending: gunbc.compute.remote_build_wire.ServeHostCannotServe,
@@ -212,19 +213,40 @@ fn remote_build_restricted_probe_answer(host: String, principal: gunbc.compute.r
       match ask_admission(host, key) {
         DoorAdmitted { held, seats } => FrontDoorAnswer {
           ending: gunbc.compute.remote_build_wire.ServeReady,
-          detail: join([
+          detail: join(concat([
             concat("remote-build: the front door is ready on ", host),
             gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(),
             gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: held, seats: seats }),
-          ], "\n"),
+          ], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: setup_standing(host))), "\n"),
         }
-        DoorNotAdmitted { refusal } => remote_build_door_refusal_turn(refusal: refusal)
+        DoorNotAdmitted { refusal } => remote_build_probe_refusal_turn(host: host, refusal: refusal, setup_standing: setup_standing)
       }
+  }
+}
+
+fn remote_build_probe_refusal_turn(host: String, refusal: RemoteBuildDoorRefusal, setup_standing: fn(String) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> RemoteBuildFrontDoorTurn {
+  match refusal {
+    DoorPoolFull { held: _, seats: _ } => remote_build_with_setup_standing(turn: remote_build_door_refusal_turn(refusal: refusal), standing: setup_standing(host))
+    DoorHostBelowFloor => remote_build_with_setup_standing(turn: remote_build_door_refusal_turn(refusal: refusal), standing: setup_standing(host))
+    DoorPrerequisiteInFlight { product: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorAttemptInFlight { reference: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorLedgerUnreadable { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorSubjectUnresolved { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorAttemptNotOpened { detail: _ } => remote_build_door_refusal_turn(refusal: refusal)
+    DoorBuildServiceOff { unit: _, state: _ } => remote_build_door_refusal_turn(refusal: refusal)
+  }
+}
+
+fn remote_build_with_setup_standing(turn: RemoteBuildFrontDoorTurn, standing: gunbc.compute.remote_build_wire.RemoteBuildSetupStanding) -> RemoteBuildFrontDoorTurn {
+  match turn {
+    FrontDoorAnswer { ending, detail } => FrontDoorAnswer { ending: ending, detail: join(concat([detail], gunbc.compute.remote_build_wire.remote_build_setup_standing_lines(standing: standing)), "\n") }
+    FrontDoorHandOffToChild { hand_off, attempt } => FrontDoorHandOffToChild { hand_off: hand_off, attempt: attempt }
   }
 }
 
 type RemoteBuildDoorRefusal
   = DoorPoolFull { held: std.nat.Nat, seats: std.nat.Nat }
+  | DoorPrerequisiteInFlight { product: std.types.NonEmptyStr }
   | DoorAttemptInFlight { reference: std.types.NonEmptyStr }
   | DoorHostBelowFloor
   | DoorLedgerUnreadable { detail: String }
@@ -259,6 +281,10 @@ fn remote_build_door_refusal_turn(refusal: RemoteBuildDoorRefusal) -> RemoteBuil
         retry_after: gunbc.compute.remote_build_wire.remote_build_capacity_retry_floor,
         detail: "remote-build: the host is below its live memory floor, so no seat is taken and no request is handed to a child",
       ),
+    }
+    DoorPrerequisiteInFlight { product } => FrontDoorAnswer {
+      ending: gunbc.compute.remote_build_wire.ServeWorkInFlight,
+      detail: concat("remote-build: no seat taken while a shared prerequisite is being produced on this host ", product as String),
     }
     DoorAttemptInFlight { reference } => FrontDoorAnswer {
       ending: gunbc.compute.remote_build_wire.ServeWorkInFlight,
@@ -295,7 +321,16 @@ fn remote_build_serve_front_door_admission(host: String, key: std.types.NonEmpty
       }
       match in_flight {
         std.optional.Present { value: reference } => DoorNotAdmitted { refusal: DoorAttemptInFlight { reference: reference } }
-        std.optional.Absent => if held >= seats { DoorNotAdmitted { refusal: DoorPoolFull { held: held, seats: seats } } } else { DoorAdmitted { held: held, seats: seats } }
+        std.optional.Absent => {
+          let waiting = match key {
+            std.optional.Absent => none
+            std.optional.Present { value: k } => gunbc.compute.prerequisite_admission.pending(instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host as product.host_identity.HostIdentity), key: k, now: now)
+          }
+          match waiting {
+            std.optional.Present { value: product } => DoorNotAdmitted { refusal: DoorPrerequisiteInFlight { product: product } }
+            std.optional.Absent => if held >= seats { DoorNotAdmitted { refusal: DoorPoolFull { held: held, seats: seats } } } else { DoorAdmitted { held: held, seats: seats } }
+          }
+        }
       }
     }
   }
@@ -332,10 +367,30 @@ fn remote_build_door_admission_listening(service: RemoteBuildBuildService, admit
   }
 }
 
-fn remote_build_serve_front_door_open_attempt(host: String, key: std.types.NonEmptyStr, leg_ceiling: String, command_seconds: String, accept_instant: String) -> RemoteBuildDoorAttempt {
+fn admit_after_prerequisite(pending: std.types.NonEmptyStr?, open: fn(Bool) -> RemoteBuildDoorAttempt) -> RemoteBuildDoorAttempt {
+  match pending {
+    std.optional.Present { value } => DoorAttemptNotTaken { refusal: DoorPrerequisiteInFlight { product: value } }
+    std.optional.Absent => open(true)
+  }
+}
+
+fn door_prerequisite(request: std.types.NonEmptyStr, host: String, command: String?) -> std.types.NonEmptyStr? {
+  match command {
+    std.optional.Present { value: raw } => match gunbc.compute.prerequisite_admission.scope(command: raw) {
+      std.optional.Present { value: key } => match extdeps.clock.clock_unix_millis_read() {
+        extdeps.clock.ClockUnixMillisObserved { millis } => gunbc.compute.prerequisite_admission.pending(waiter: std.optional.Present { value: request }, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host as product.host_identity.HostIdentity), key: key, now: extdeps.clock.epoch_secs_of_millis(millis: millis))
+        _ => none
+      }
+      _ => none
+    }
+    _ => none
+  }
+}
+
+fn remote_build_serve_front_door_open_attempt(command: String?, host: String, key: std.types.NonEmptyStr, leg_ceiling: String, command_seconds: String, accept_instant: String) -> RemoteBuildDoorAttempt {
   remote_build_door_open_attempt_listening(
     service: remote_build_build_service_observed(),
-    open: _ => remote_build_serve_front_door_seat_attempt(host: host, key: key, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accept_instant),
+    open: _ => admit_after_prerequisite(pending: door_prerequisite(request: key, host: host, command: command), open: _ => remote_build_serve_front_door_seat_attempt(host: host, key: key, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accept_instant)),
   )
 }
 
@@ -458,8 +513,9 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
         accept_instant: accepted_at,
         raw_command: command,
         principal: gunbc.compute.remote_build_serve_principal.remote_build_serve_probe_principal(host: machine as product.host_identity.HostIdentity),
+        setup_standing: _ => remote_build_door_setup_standing(),
         ask_admission: (h, k) => remote_build_door_admission_listening(service: remote_build_build_service_observed(), admit: _ => remote_build_serve_front_door_admission(host: h, key: k)),
-        open_attempt: (h, k) => remote_build_serve_front_door_open_attempt(host: h, key: k, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at),
+        open_attempt: (h, k) => remote_build_serve_front_door_open_attempt(command: command, host: h, key: k, leg_ceiling: leg_ceiling, command_seconds: command_seconds, accept_instant: accepted_at),
       ) {
         FrontDoorAnswer { ending, detail } => gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: ending, text: detail)
         FrontDoorHandOffToChild { hand_off, attempt } => {
@@ -650,5 +706,18 @@ fn remote_build_serve_front_door_slice_diagnostic(unit: std.types.NonEmptyStr) -
       }
       join(["remote-build door diagnostic: slice ", unit as String, " memory_current=", current, " memory_events=", events], "")
     }
+  }
+}
+
+fn remote_build_door_setup_standing() -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding {
+  remote_build_setup_standing_of(findings: gunbc.compute.restricted_compile_host_standing.restricted_compile_host_standing_findings())
+}
+
+fn remote_build_setup_standing_of(findings: std.types.List<gunbc.compute.restricted_compile_host_standing.RestrictedCompileFinding>) -> gunbc.compute.remote_build_wire.RemoteBuildSetupStanding {
+  let failing = findings |> filter(f => !f.holds)
+  if count(failing) == 0 {
+    gunbc.compute.remote_build_wire.SetupStandingHolds
+  } else {
+    gunbc.compute.remote_build_wire.SetupStandingFails { findings: failing |> map(f => gunbc.compute.remote_build_wire.RemoteBuildSetupFinding { subject: f.subject as std.types.NonEmptyStr, detail: f.detail }) }
   }
 }

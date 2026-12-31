@@ -57,7 +57,7 @@
 //! receipt (`v2.workflow.v2_native_route` `NativeRouteEmittedBuild`) and admission compares
 //! the flags against that same row.
 
-// CLIPPY ROSTER -- 7 finding(s) this module trips today, listed one lint per line with
+// CLIPPY ROSTER -- 6 finding(s) this module trips today, listed one lint per line with
 // its count. Until this commit the generated crate root allowed `clippy::all` plus six
 // rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
 // warnings` decided nothing here; the root now excuses only the generated modules it
@@ -66,17 +66,13 @@
 // site is repaired, and a lint not named below reds the build, which is the whole point.
 #![allow(
     clippy::disallowed_macros,  // 6
-    unused_imports,  // 1
 )]
 
 use std::path::{Path, PathBuf};
 
 use sha2::Digest;
 
-use super::{
-    ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
-    string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
-};
+use super::CompileRun;
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
 use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
@@ -1834,9 +1830,9 @@ fn fixture_rust_module(source: &str) -> Result<String, String> {
 
 /// Emit one in-memory `.dag` fixture's closure and hand it to rustc.
 ///
-/// The fixture's imports are resolved transitively against the live tree by
-/// `resolve_virtual_source_with_imports` — the same resolver the fixture-row compile uses,
-/// so a fixture that compiles under one reaches the same closure under the other.
+/// The fixture settles through `settle_single_source_fixture_over` — the same declaration-grain
+/// route the fixture-row compile uses, so a fixture that compiles under one reaches the same
+/// closure under the other.
 #[cfg(test)]
 pub(crate) fn fixture_closure_rustc_verdict(
     source: &str,
@@ -1847,23 +1843,28 @@ pub(crate) fn fixture_closure_rustc_verdict(
         Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
     };
     eprintln!("fixture-closure: {rust_module} emitting");
-    let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-    let sources = match crate::cli_run::resolve_virtual_source_with_imports(
-        "fixture.dag",
-        source,
-        &module_index,
-    ) {
-        Ok(sources) => sources,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
-    };
+    // The rustc fixture providers live under `fixtures/fixture_closure_rustc/`, outside the witness
+    // layer roots, so that directory is named as one more source root of the settle.
+    let mut roots = crate::cli_run::default_source_roots();
+    roots.push(
+        crate::cli_run::process_workspace_root()
+            .join("fixtures/fixture_closure_rustc")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let resolved =
+        match crate::cli_run::settle_single_source_fixture_over(&roots, "fixture.dag", source) {
+            Ok((_, resolved)) => resolved,
+            Err(refusal) => {
+                return FixtureClosureOutcome::CrateNotWritten {
+                    cause: refusal.to_string(),
+                }
+            }
+        };
     // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
     // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
     // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
     // lane's route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
-    let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-        std::rc::Rc::new(sources.into()),
-        crate::v1_compiler_compile::default_compile_pipeline_options(),
-    );
     let result = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
@@ -1985,7 +1986,7 @@ const FIXTURE_RED_EXPECTED_RUSTC_CODE: &str = "E0308";
 /// missing fixture into a GREEN control and a red arm that stopped discriminating.
 #[cfg(test)]
 fn fixture_arm_verdict(rel_path: &str, probe_root: &PrivateProbeRoot) -> FixtureClosureOutcome {
-    let path = process_workspace_root().join(rel_path);
+    let path = super::process_workspace_root().join(rel_path);
     match std::fs::read_to_string(&path) {
         Ok(source) => fixture_closure_rustc_verdict(&source, probe_root),
         Err(e) => FixtureClosureOutcome::CrateNotWritten {
@@ -2543,30 +2544,6 @@ pub(crate) fn probe_build_configuration_for_key_with(
     probe_root: &Path,
     cargo_home_override: Option<&Path>,
 ) -> Result<String, String> {
-    let config_digest = discovered_cargo_config_digest(probe_root, cargo_home_override)?;
-    Ok(format!(
-        "{};RUSTFLAGS={};ENCODED_RUSTFLAGS={};DISCOVERED_CARGO_CONFIG={config_digest}",
-        probe_cargo_build_flags().join(" "),
-        WARNING_DENIAL_RUSTFLAGS,
-        WARNING_DENIAL_ENCODED_RUSTFLAGS
-    ))
-}
-
-/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
-/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
-/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
-/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
-/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
-/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
-/// discovery on different hosts mints the same digest. A config that exists but cannot be read
-/// is a typed refusal: it still changes the product while its contents are unknown, so the key
-/// may not be minted over it. The probe crate's own directory chain under the target tree is
-/// created by this lane alone and carries no config; an attacker who can write there can write
-/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
-fn discovered_cargo_config_digest(
-    probe_root: &Path,
-    cargo_home_override: Option<&Path>,
-) -> Result<String, String> {
     let cargo_home: Option<PathBuf> = match cargo_home_override {
         Some(home) => {
             reject_unnormalized_cargo_home(home, "CARGO_HOME")?;
@@ -2583,7 +2560,7 @@ fn discovered_cargo_config_digest(
             &effective_account_home(),
         )?,
     };
-    discovered_cargo_config_digest_at(probe_root, cargo_home.as_deref())
+    probe_build_configuration_for_key_with_roots(probe_root, cargo_home.as_deref())
 }
 
 /// Cargo lexically normalizes an absolute `CARGO_HOME` (`cargo-util` `paths::normalize_path` at
@@ -2608,10 +2585,7 @@ fn reject_unnormalized_cargo_home(home: &Path, kind: &str) -> Result<(), String>
     Ok(())
 }
 
-/// The same digest over an ALREADY-RESOLVED cargo home (`None` admits no home config at all),
-/// so a control observes the discovery fold with no environment at all: the account-home control
-/// passes the pair `(None, None)` for the env vars and the account directory for the effective
-/// home, exactly what production's `account_home_fallback` yields when both vars are absent.
+/// Format the admitted flags and configuration once the build's Cargo home is known.
 pub(crate) fn probe_build_configuration_for_key_with_roots(
     probe_root: &Path,
     cargo_home: Option<&Path>,
@@ -2625,6 +2599,17 @@ pub(crate) fn probe_build_configuration_for_key_with_roots(
     ))
 }
 
+/// THE CARGO CONFIG THE BUILD'S CARGO DISCOVERS, folded into one digest. Cargo reads its home
+/// config (`$CARGO_HOME/config[.toml]`, the home being the override, else `$CARGO_HOME`, else
+/// `$HOME/.cargo`) and then every `.cargo/config[.toml]` along the ancestor chain of the build's
+/// working directory; each admitted file changes the product bytes it can reach (`[profile.*]`,
+/// `[source]`, `[registries]`, ...), so all of them enter one digest. Labels are machine-
+/// independent (kind and ancestor depth, never absolute paths), and entries sort, so equal
+/// discovery on different hosts mints the same digest. A config that exists but cannot be read
+/// is a typed refusal: it still changes the product while its contents are unknown, so the key
+/// may not be minted over it. The probe crate's own directory chain under the target tree is
+/// created by this lane alone and carries no config; an attacker who can write there can write
+/// anywhere the key cannot defend, so it is out of the digest's admitted roots by intent.
 fn discovered_cargo_config_digest_at(
     probe_root: &Path,
     cargo_home: Option<&Path>,
@@ -3142,8 +3127,7 @@ fn collect_discovered_cargo_config(
     folds: &mut Vec<DiscoveredConfigFold>,
 ) -> Result<(), String> {
     match std::fs::metadata(path) {
-        // Absent is what cargo sees when nothing is there: nothing folded, nothing refused.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!(
             "CargoConfigUnreadable: {label} at {}: {e}",
             path.display()
@@ -3368,12 +3352,7 @@ pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<
 /// The producer axis stays the rustc identity alone (`probe_toolchain_identity_for_key`), which is
 /// what the restricted route and the cross-lane control fold on.
 pub(crate) fn toolchain_axis_for_key(build_location: &Path) -> Result<String, String> {
-    let rustc_identity = probe_toolchain_identity_at(build_location)?;
-    toolchain_axis_from_cargo(
-        &probe_resolved_cargo_binary(),
-        build_location,
-        &rustc_identity,
-    )
+    toolchain_axis_for_key_with_cargo(&probe_resolved_cargo_binary(), build_location)
 }
 
 /// The same axis from an ALREADY-OBSERVED rustc identity: `derive_key_for_closure` observes rustc
@@ -5306,39 +5285,43 @@ error: could not compile `probe` (lib) due to 1 previous error
         );
     }
 
-    /// A ONE-MODULE CRATE TO PLANT EACH ARM OF THE PRODUCER IN. `lib_rs` decides whether `m` is
-    /// compiled at all; `m_rs` is the entry module's emitted text.
-    fn planted_red_crate(
-        tag: &str,
+    /// Build the fault and restore controls through the production locked Cargo path.
+    fn build_planted_crate(
         lib_rs: &str,
         m_rs: &str,
-    ) -> (crate::cli_run::EmittedWorkspace, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
-            "planted_red_{tag}_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let src = root.join("src");
-        std::fs::create_dir_all(&src).expect("src");
-        std::fs::write(
-            root.join("Cargo.toml"),
-            "[package]\nname = \"planted_red\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
-        )
-        .expect("manifest");
-        std::fs::write(src.join("lib.rs"), lib_rs).expect("lib.rs");
-        std::fs::write(src.join("m.rs"), m_rs).expect("m.rs");
+        build_rs: Option<&str>,
+        experiment: FaultExperiment,
+    ) -> (PrivateProbeRoot, RedThenGreen) {
+        let probe = local_emit_compile_probe_root().expect("private crate");
+        let package = "name = \"planted_red\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2021\"\n\n[workspace]\n");
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        let mut files = vec![
+            ("Cargo.toml", manifest.as_str()),
+            ("Cargo.lock", lock.as_str()),
+            ("src/lib.rs", lib_rs),
+            ("src/m.rs", m_rs),
+        ];
+        if let Some(script) = build_rs {
+            files.push(("build.rs", script));
+        }
+        std::fs::create_dir(probe.join("src")).expect("src");
+        for (path, text) in &files {
+            std::fs::write(probe.join(path), text).expect(path);
+        }
         let workspace = crate::cli_run::EmittedWorkspace {
-            root: root.clone(),
-            module_dir: src,
+            root: probe.path().to_owned(),
+            module_dir: probe.join("src"),
             modules: vec!["m".to_string()],
             crate_count: 1,
             members: Vec::new(),
-            files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
+            files: files.into_iter().map(|(path, _)| path.to_owned()).collect(),
         };
-        (workspace, root.join("target"))
+        let built = build_with_discriminating_red(&workspace, &probe.target_dir(), "m", experiment);
+        (probe, built)
     }
 
+    const PLANTED_LIB: &str = "pub mod m;\n";
     const PLANTED_M: &str = "pub const M: u8 = 1;\n";
 
     /// THE ORDINARY CASE: the fault goes red naming the probe, the bytes come back, and the one
@@ -5346,8 +5329,8 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_compiling_tree_is_discriminated_by_one_faulted_and_one_green_build() {
-        let (workspace, target) = planted_red_crate("ordinary", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, None, FaultExperiment::Run);
         assert!(
             cargo_verdict_compiled(&built.green),
             "{}",
@@ -5359,10 +5342,9 @@ error: could not compile `probe` (lib) due to 1 previous error
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             PLANTED_M
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A TREE THAT DOES NOT COMPILE IS DECIDED BY THE GREEN BUILD: its red names the probe too, and
@@ -5371,35 +5353,36 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failing_tree_is_classified_by_its_green_build_not_its_red() {
         let broken = "pub const M: u8 = \"not a byte\";\n";
-        let (workspace, target) = planted_red_crate("failing", "pub mod m;\n", broken);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
-        assert!(!cargo_verdict_compiled(&built.green));
+        let (probe, built) = build_planted_crate(PLANTED_LIB, broken, None, FaultExperiment::Run);
+        assert!(
+            cargo_verdict_first_error(&built.green)
+                .is_some_and(|error| error.header.contains(FIXTURE_RED_EXPECTED_RUSTC_CODE)),
+            "{}",
+            cargo_verdict_summary(&built.green)
+        );
         assert!(
             matches!(built.mutation, MutationVerdict::NotAttempted { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             broken
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAULT THAT COMPILES -- here the subject file is not part of the crate -- is not a red.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_fault_that_compiles_is_not_discriminating() {
-        let (workspace, target) =
-            planted_red_crate("compiles", "pub const L: u8 = 1;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let detached = "pub const L: u8 = 1;\n";
+        let (_, built) = build_planted_crate(detached, PLANTED_M, None, FaultExperiment::Run);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(built.mutation, MutationVerdict::NotDiscriminating { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAILED RESTORE ENDS THE RUN, AND NO GREEN BUILD FOLLOWS IT. The planted crate's own build
@@ -5409,21 +5392,20 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failed_restore_is_terminal_and_runs_no_green_build() {
-        let (workspace, target) = planted_red_crate("restore_fails", "pub mod m;\n", PLANTED_M);
-        std::fs::write(
-            workspace.root.join("build.rs"),
-            format!(
-                "fn main() {{\n    \
-                 let m = std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"src/m.rs\");\n    \
-                 println!(\"cargo:rerun-if-changed=src/m.rs\");\n    \
-                 if std::fs::read_to_string(&m).map(|t| t.contains(\"{MUTATION_PROBE_SYMBOL}\")).unwrap_or(false) {{\n        \
-                 std::fs::remove_file(&m).unwrap();\n        \
-                 std::fs::create_dir(&m).unwrap();\n    \
-                 }}\n}}\n"
-            ),
-        )
-        .expect("build.rs");
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let script = format!(
+            r#"
+fn main() {{
+    let m = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/m.rs");
+    println!("cargo:rerun-if-changed=src/m.rs");
+    if std::fs::read_to_string(&m).unwrap().contains("{MUTATION_PROBE_SYMBOL}") {{
+        std::fs::remove_file(&m).unwrap();
+        std::fs::create_dir(&m).unwrap();
+    }}
+}}
+"#
+        );
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, Some(&script), FaultExperiment::Run);
         assert!(
             matches!(built.mutation, MutationVerdict::RestoreFailed { .. }),
             "{}",
@@ -5435,30 +5417,23 @@ error: could not compile `probe` (lib) due to 1 previous error
             cargo_verdict_summary(&built.green)
         );
         assert!(
-            workspace.module_dir.join("m.rs").is_dir(),
+            probe.join("src/m.rs").is_dir(),
             "the fixture's build script must have run and replaced the file"
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A SKIPPED EXPERIMENT RUNS THE GREEN BUILD ONLY, and carries why.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_skipped_experiment_runs_the_green_build_only() {
-        let (workspace, target) = planted_red_crate("skipped", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(
-            &workspace,
-            &target,
-            "m",
-            FaultExperiment::Skipped {
-                reason: "planted skip".to_string(),
-            },
-        );
+        let skip = FaultExperiment::Skipped {
+            reason: "planted skip".into(),
+        };
+        let (_, built) = build_planted_crate(PLANTED_LIB, PLANTED_M, None, skip);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(&built.mutation, MutationVerdict::NotAttempted { reason } if reason == "planted skip")
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// THE GREEN BUILD FOLLOWS THE RESTORE IN THE PRODUCER, so the artifacts it leaves are those of

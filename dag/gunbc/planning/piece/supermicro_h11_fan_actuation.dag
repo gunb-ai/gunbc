@@ -1,18 +1,17 @@
 module gunbc.planning.piece.supermicro_h11_fan_actuation
 
 
-data supermicro_h11_fan_actuation_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.supermicro_h11_fan_actuation_witness")
-
 data supermicro_h11_fan_actuation: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
   id: gunbc.planning.piece.pid(s: "supermicro-h11-fan-actuation"),
   identity: gunbc.planning.piece.minted(s: "rn_KAA274MTYN5V64MQ7R8YV873N7"),
   owner: gunbc.planning.piece.FleetOwner,
   name: "The fleet check writes H11SSL fan mode with zone duty, reapplied at boot",
-  produces: [gunbc.planning.piece.creates(module_path: supermicro_h11_fan_actuation_witness_module)],
+  produces: [],
   delivers: [],
   needs: [],
   checks: [
-    gunbc.planning.piece.owed_tests(module_path: supermicro_h11_fan_actuation_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.supermicro_h11_fan_actuation_witness", anchor: "w_the_setting_writes_the_case_zone_and_never_the_full_mode_or_the_processor_zone"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.host.ipmi_held_bytes_witness", anchor: "w_the_setting_is_in_force_only_after_it_was_read_back"),
     gunbc.planning.piece.seed_tests(module_path: "test.claim.supermicro_oem_fan_witness", anchor: "the_set_arguments_are_constructed_and_read_back"),
   ],
 }

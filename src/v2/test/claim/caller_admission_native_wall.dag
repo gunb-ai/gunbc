@@ -97,16 +97,56 @@ test fn the_wall_admits_a_call_from_the_listed_declaration_holds() -> Bool {
   }
 }
 
+data wall_roster_tail_marker: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+  children: [
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_left_node_projection },
+      target: v2.test.claim.caller_admission_native_wall.wall_marker_entry,
+      declaration: v2.std.node.NotADeclaration
+    },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_right_node_projection },
+      target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+      declaration: v2.std.node.NotADeclaration
+    }
+  ],
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+
+data wall_roster_second_not_decl_ref: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+  children: [
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_left_node_projection },
+      target: v2.test.claim.caller_admission_native_wall.wall_record(mp: ^bcb, dn: ^listed_caller),
+      declaration: v2.std.node.NotADeclaration
+    },
+    v2.std.node.Edge {
+      label: v2.std.node.Authored { name: ^grammar_sequence_right_node_projection },
+      target: v2.test.claim.caller_admission_native_wall.wall_roster_tail_marker,
+      declaration: v2.std.node.NotADeclaration
+    }
+  ],
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+
 test fn an_entry_that_is_not_a_decl_ref_call_refuses_at_the_entry_holds() -> Bool {
-  match v2.compiler.infer.infer_admission_judge_entries(
+  let diags = v2.compiler.infer.infer_admission_from_roster(
     application: wall_application,
-    entries: [wall_marker_entry],
-    caller: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller }),
-    module_symbol: ^bcb
-  ) {
+    caller: std.optional.optional_present(value: v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller }),
+    module_symbol: std.optional.optional_present(value: ^bcb),
+    roster: v2.test.claim.caller_admission_native_wall.wall_roster_second_not_decl_ref
+  )
+  match diags {
     v2.std.diagnostic.None => false
     v2.std.diagnostic.Some { diagnostics: d } =>
-      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entry_not_decl_ref)
+      match d.tail {
+        std.algebra.Empty =>
+          v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_admit_callers_entry_not_decl_ref)
+            && v2.std.diagnostic.locus_eq(a: d.head.at, b: v2.std.diagnostic.node_locus(node: v2.test.claim.caller_admission_native_wall.wall_marker_entry))
+        std.algebra.Cons { head: _, tail: _ } => false
+      }
   }
 }
 
@@ -189,7 +229,7 @@ fn wall_unreadable_callee_application() -> v2.std.node.Node {
   }
 }
 
-fn wall_index_with_unreadable_arrow() -> SymbolIndex {
+fn wall_index_with_unreadable_arrow() -> v2.std.symbol_index.SymbolIndex {
   match v2.std.qualified_name.declaration_reference_path_optional(node: wall_decl_ref_target()) {
     std.optional.Absent => v2.std.symbol_index.empty_symbol_index()
     std.optional.Present { value: qn } =>
@@ -211,7 +251,8 @@ test fn a_declared_callee_whose_arrow_is_unreadable_refuses_holds() -> Bool {
     caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
     module_symbol: std.optional.optional_present(value: ^bcb),
     entries: std.algebra.empty_map(),
-    declarations: wall_index_with_unreadable_arrow()
+    declarations: v2.test.claim.caller_admission_native_wall.wall_index_with_unreadable_arrow(),
+    arm_bindings: v2.test.claim.caller_admission_native_wall.wall_index_with_unreadable_arrow()
   ) {
     v2.std.diagnostic.None => false
     v2.std.diagnostic.Some { diagnostics: d } =>
@@ -235,7 +276,8 @@ test fn a_marked_callee_whose_declaration_is_unavailable_refuses_holds() -> Bool
     caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
     module_symbol: std.optional.optional_present(value: ^bcb),
     entries: std.algebra.empty_map(),
-    declarations: v2.std.symbol_index.empty_symbol_index()
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    arm_bindings: v2.test.claim.caller_admission_native_wall.wall_index_with_unreadable_arrow()
   ) {
     v2.std.diagnostic.None => false
     v2.std.diagnostic.Some { diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_caller_admission_callee_unresolved)
@@ -260,7 +302,8 @@ test fn an_unmarked_callee_is_not_judged_holds() -> Bool {
     caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
     module_symbol: std.optional.optional_present(value: ^bcb),
     entries: std.algebra.empty_map(),
-    declarations: v2.std.symbol_index.empty_symbol_index()
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    arm_bindings: v2.std.symbol_index.empty_symbol_index()
   ) {
     v2.std.diagnostic.None => true
     v2.std.diagnostic.Some { diagnostics: _ } => false
@@ -285,7 +328,8 @@ test fn a_roster_primitive_call_callee_imposes_no_admission_holds() -> Bool {
     caller: std.optional.optional_present(value: (v2.compiler.infer.InferAdmissionCallerKey { decl_name: ^outside_caller })),
     module_symbol: std.optional.optional_present(value: ^bcb),
     entries: std.algebra.empty_map(),
-    declarations: v2.std.symbol_index.empty_symbol_index()
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    arm_bindings: v2.std.symbol_index.empty_symbol_index()
   ) {
     v2.std.diagnostic.None => true
     v2.std.diagnostic.Some { diagnostics: _ } => false

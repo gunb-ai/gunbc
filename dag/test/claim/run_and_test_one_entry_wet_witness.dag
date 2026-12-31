@@ -17,6 +17,9 @@ data one_entry_claim_label: String =
 data one_entry_other_claim_label: String =
   "//test/claim/run_and_test_one_entry_fixture:one_entry_probe_doubles_consistently_holds"
 
+data one_entry_false_claim_label: String =
+  "//test/fixture/run_and_test_one_entry_false_fixture:one_entry_false_probe_matches_the_wrong_value_holds"
+
 data run_not_process_exit_marker: String = "not `ProcessExit`"
 
 data probe_doubled_function: String = "one_entry_probe_doubled"
@@ -164,4 +167,54 @@ test fn the_entry_grain_route_holds_every_named_function_of_the_fixture() -> Boo
     count_lines_containing(text: entry_grain.stdout, marker: claim_held_marker) == 2 &&
     count_lines_containing(text: entry_grain.stdout, marker: claim_did_not_hold_marker) == 0 &&
     count_lines_containing(text: entry_grain.stdout, marker: claim_unobserved_marker) == 0
+}
+
+fn false_row_output_is_one_did_not_hold_fail(text: String) -> Bool {
+  let located_lines = std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: text, delimiter: "\n"),
+    empty: 0,
+    cons: fn(acc, line) {
+      match gunbc.target_invocation.claim_route_located_line(line: line) {
+        std.optional.Present { value: _ } => acc + 1
+        std.optional.Absent => acc
+      }
+    }
+  )
+  let one_named_fail = std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: text, delimiter: "\n"),
+    empty: false,
+    cons: fn(acc, line) {
+      match gunbc.target_invocation.claim_route_located_line(line: line) {
+        std.optional.Present { value: located } =>
+          acc || (
+            located.label == test.claim.run_and_test_one_entry_wet_witness.one_entry_false_claim_label
+              && located.verdict == gunbc.target_invocation.ClaimDidNotHold
+              && located.outcome == "Fail"
+          )
+        std.optional.Absent => acc
+      }
+    }
+  )
+  located_lines == 1 && one_named_fail
+}
+
+test fn the_false_row_route_reports_did_not_hold_with_exit_one() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let false_side = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: test.claim.run_and_test_one_entry_wet_witness.seed_bin_path(),
+    args: [
+      "test",
+      "--local",
+      "--wet",
+      "--source-root", "dag",
+      "--source-root", "src/v2",
+      test.claim.run_and_test_one_entry_wet_witness.one_entry_false_claim_label
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  false_side.exit_code == 1
+    && test.claim.run_and_test_one_entry_wet_witness.false_row_output_is_one_did_not_hold_fail(
+      text: false_side.stdout
+    )
 }
