@@ -1,0 +1,64 @@
+module test.claim.machine_intake.bringup_run_record_witness
+
+data record_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
+
+data record_unit: gunbc.machine_intake.subject.UnitKey = {
+  kind: gunbc.machine_intake.subject.BoardUnitKey,
+  value: "unit-4a10df",
+}
+
+data record_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = { host: "192.168.1.228" }
+
+data enrolled_account: std.types.NonEmptyStr = "bmc-1-admin"
+
+data published_account: std.types.NonEmptyStr = "ADMIN"
+
+data answer_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
+  hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+})
+
+data observed_at_ms: std.types.EpochMs = 1788592988469
+
+fn fixture_answer(bytes: std.types.String, label: std.types.NonEmptyStr, issued_under: std.types.NonEmptyStr) -> BringupRawAnswer {
+  BringupRawAnswer {
+    bytes: bytes,
+    evidence: gunbc.machine_intake.receipt.EvidenceRef { label: label, digest: answer_digest },
+    observed_at: observed_at_ms,
+    issued_under_account: issued_under,
+    attributed_unit: record_unit,
+    attributed_endpoint: record_endpoint,
+  }
+}
+
+fn fixture_record(own_under: std.types.NonEmptyStr, published_under: std.types.NonEmptyStr) -> BringupRunRecord {
+  BringupRunRecord {
+    host: record_host,
+    unit_key: record_unit,
+    endpoint: record_endpoint,
+    written_by_run_id: "run-1",
+    written_by_revision: "rev-1",
+    observed_at: observed_at_ms,
+    enrolled_account: enrolled_account,
+    published_account: published_account,
+    own_login: fixture_answer("mc info own accepted", "own", own_under),
+    published_login: fixture_answer("mc info factory rejected", "published", published_under),
+    account_list: fixture_answer("  1 ADMIN   Administrator   enabled   ipmi:enabled", "accounts", enrolled_account),
+    firmware: fixture_answer("Firmware Revision : 0.32", "firmware", enrolled_account),
+  }
+}
+
+test fn w_own_and_published_login_swapped_is_refused() -> Bool {
+  let good = fixture_record(enrolled_account, published_account)
+  let swapped = fixture_record(published_account, enrolled_account)
+  let good_ok = match bringup_role_labels_agree(record: good) {
+    gunbc.machine_intake.bringup_run_record.LabelsAgree => true
+    _ => false
+  }
+  let swapped_refused = match bringup_role_labels_agree(record: swapped) {
+    gunbc.machine_intake.bringup_run_record.OwnLoginNotIssuedUnderEnrolled { issued_under: iu, enrolled: e } =>
+      ((iu as std.types.String) == (published_account as std.types.String))
+        && ((e as std.types.String) == (enrolled_account as std.types.String))
+    _ => false
+  }
+  good_ok && swapped_refused
+}

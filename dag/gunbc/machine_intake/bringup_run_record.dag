@@ -1,0 +1,62 @@
+module gunbc.machine_intake.bringup_run_record
+
+type BringupRawAnswer sole_constructor {
+  bytes: std.types.String
+  evidence: gunbc.machine_intake.receipt.EvidenceRef
+  observed_at: std.types.EpochMs
+  issued_under_account: std.types.NonEmptyStr
+  attributed_unit: gunbc.machine_intake.subject.UnitKey
+  attributed_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+}
+
+type BringupRunRecord sole_constructor {
+  host: product.host_identity.HostIdentity
+  unit_key: gunbc.machine_intake.subject.UnitKey
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  written_by_run_id: std.types.NonEmptyStr
+  written_by_revision: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
+  enrolled_account: std.types.NonEmptyStr
+  published_account: std.types.NonEmptyStr
+  own_login: BringupRawAnswer
+  published_login: BringupRawAnswer
+  account_list: BringupRawAnswer
+  firmware: BringupRawAnswer
+}
+
+type BringupRoleLabelVerdict
+  = LabelsAgree
+  | OwnLoginNotIssuedUnderEnrolled { issued_under: std.types.NonEmptyStr, enrolled: std.types.NonEmptyStr }
+  | PublishedLoginNotIssuedUnderPublished { issued_under: std.types.NonEmptyStr, published: std.types.NonEmptyStr }
+  | OwnLoginAttributedToAnotherUnit { found: gunbc.machine_intake.subject.UnitKey }
+  | PublishedLoginAttributedToAnotherUnit { found: gunbc.machine_intake.subject.UnitKey }
+  | OwnLoginAttributedToAnotherEndpoint { found: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | PublishedLoginAttributedToAnotherEndpoint { found: extdeps.bmc.endpoint.BmcControllerEndpoint }
+
+fn bringup_role_labels_agree(record: BringupRunRecord) -> BringupRoleLabelVerdict {
+  if (record.own_login.issued_under_account as std.types.String) != (record.enrolled_account as std.types.String) {
+    return BringupRoleLabelVerdict::OwnLoginNotIssuedUnderEnrolled {
+      issued_under: record.own_login.issued_under_account,
+      enrolled: record.enrolled_account,
+    };
+  }
+  if (record.published_login.issued_under_account as std.types.String) != (record.published_account as std.types.String) {
+    return BringupRoleLabelVerdict::PublishedLoginNotIssuedUnderPublished {
+      issued_under: record.published_login.issued_under_account,
+      published: record.published_account,
+    };
+  }
+  if !gunbc.machine_intake.subject.unit_key_equal(a: record.unit_key, b: record.own_login.attributed_unit) {
+    return BringupRoleLabelVerdict::OwnLoginAttributedToAnotherUnit { found: record.own_login.attributed_unit };
+  }
+  if !gunbc.machine_intake.subject.unit_key_equal(a: record.unit_key, b: record.published_login.attributed_unit) {
+    return BringupRoleLabelVerdict::PublishedLoginAttributedToAnotherUnit { found: record.published_login.attributed_unit };
+  }
+  if (record.own_login.attributed_endpoint.host as std.types.String) != (record.endpoint.host as std.types.String) {
+    return BringupRoleLabelVerdict::OwnLoginAttributedToAnotherEndpoint { found: record.own_login.attributed_endpoint };
+  }
+  if (record.published_login.attributed_endpoint.host as std.types.String) != (record.endpoint.host as std.types.String) {
+    return BringupRoleLabelVerdict::PublishedLoginAttributedToAnotherEndpoint { found: record.published_login.attributed_endpoint };
+  }
+  BringupRoleLabelVerdict::LabelsAgree
+}
