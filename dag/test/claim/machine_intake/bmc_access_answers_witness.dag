@@ -165,14 +165,6 @@ fn refusal_cause_name(standing: gunbc.machine_intake.bmc_access_answers.Controll
   }
 }
 
-fn surfaces_are_exactly(
-  surfaces: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>,
-  wanted: std.types.List<extdeps.bmc.access_profile.BmcAccessSurface>,
-) -> Bool {
-  surfaces.length() == wanted.length()
-    && all(wanted, s => extdeps.bmc.access_profile.bmc_surface_in(surfaces: surfaces, surface: s))
-}
-
 test fn w_complete_answers_observe_the_units_access() -> Bool {
   match observation_of(standing: complete_standing()) {
     std.optional.Absent => false
@@ -188,15 +180,12 @@ test fn w_complete_answers_observe_the_units_access() -> Bool {
       && o.identity.chassis_part_number == std.optional.Present { value: "SYS-511S" }
       && o.identity.firmware.family == extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.SupermicroAten, wire: "6.13.25").family
       && o.identity.firmware.raw_version == "6.13.25"
-      && surfaces_are_exactly(
-        surfaces: o.discovered_surfaces,
-        wanted: [
+      && o.discovered_surfaces == [
           extdeps.bmc.access_profile.SurfaceManagerIdentity,
           extdeps.bmc.access_profile.SurfaceChassisInventory,
           extdeps.bmc.access_profile.SurfaceAccountManagement,
           extdeps.bmc.access_profile.SurfaceBootControl,
-        ],
-      )
+        ]
       && o.boot_control_routes.length() == 1
       && match first(o.boot_control_routes) {
         std.optional.Present { value: r } =>
@@ -324,14 +313,11 @@ test fn w_a_census_not_taken_observes_no_account_surface() -> Bool {
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
-    std.optional.Present { value: o } => surfaces_are_exactly(
-      surfaces: o.discovered_surfaces,
-      wanted: [
+    std.optional.Present { value: o } => o.discovered_surfaces == [
         extdeps.bmc.access_profile.SurfaceManagerIdentity,
         extdeps.bmc.access_profile.SurfaceChassisInventory,
         extdeps.bmc.access_profile.SurfaceBootControl,
-      ],
-    )
+      ]
   }
 }
 
@@ -343,14 +329,11 @@ test fn w_a_census_that_does_not_decode_observes_no_account_surface() -> Bool {
     boot: bootparam_answer(),
   )) {
     std.optional.Absent => false
-    std.optional.Present { value: o } => surfaces_are_exactly(
-      surfaces: o.discovered_surfaces,
-      wanted: [
+    std.optional.Present { value: o } => o.discovered_surfaces == [
         extdeps.bmc.access_profile.SurfaceManagerIdentity,
         extdeps.bmc.access_profile.SurfaceChassisInventory,
         extdeps.bmc.access_profile.SurfaceBootControl,
-      ],
-    )
+      ]
   }
 }
 
@@ -364,14 +347,11 @@ test fn w_a_boot_parameter_that_does_not_decode_observes_no_route() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: o } =>
       o.boot_control_routes.length() == 0
-      && surfaces_are_exactly(
-        surfaces: o.discovered_surfaces,
-        wanted: [
+      && o.discovered_surfaces == [
           extdeps.bmc.access_profile.SurfaceManagerIdentity,
           extdeps.bmc.access_profile.SurfaceChassisInventory,
           extdeps.bmc.access_profile.SurfaceAccountManagement,
-        ],
-      )
+        ]
   }
 }
 
