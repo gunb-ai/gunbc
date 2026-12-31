@@ -822,7 +822,7 @@ pub(super) fn commit(
 /// What a serving run must observe before it admits a stored product: this host's rustc must be the
 /// identity the manifest records. A mismatch is a refusal naming the axis; a product is never served
 /// under an identity the serving run cannot verify. The builder seed is NOT an admission axis
-/// (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01): the key axes bind
+/// (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01): the key axes bind
 /// compatibility, and the recorded seed rides on the hit receipt as provenance.
 pub(super) fn serve_identity_verification(
     manifest: &Manifest,

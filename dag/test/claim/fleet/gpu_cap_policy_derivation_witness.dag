@@ -345,7 +345,7 @@ data breaker_as_stated_2026_11_28: gunbc.fleet.fleet_power_circuit.SharedPowerCi
     stated_current: std.measure.ampere(count: 15),
     at: gunbc.fleet.fleet_power_circuit.assumed_supply_voltage,
     power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor,
-    stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
+    stated_by: gunbc.design_ruling.breaker_circuit_members_and_john_power_facts_2026_11_28.breaker_circuit_members_and_john_power_facts_2026_11_28.reference,
   },
   member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "fixture: no member bound" as std.types.NonEmptyStr },
   trips: [],
@@ -580,7 +580,7 @@ fn behind_a_strip(carry: std.nat.Nat, approved: std.decl_ref.DeclarationRef?) ->
   with_circuits(base: base, circuits: base.circuits, strips: [strip_with(name: "fixture_strip", members: [host_a], carry: carry, approved: approved)])
 }
 
-data approved_limits_ruling: std.decl_ref.DeclarationRef? = std.optional.Present { value: gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27.reference }
+data approved_limits_ruling: std.decl_ref.DeclarationRef? = std.optional.Present { value: gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27.limits_in_force_behind_the_strip_stay_2026_12_27.reference }
 
 test fn a_strip_bounds_the_limits_behind_it_as_a_breaker_does_whatever_was_approved() -> Bool {
   over_is(d: gunbc.fleet.gpu_cap_policy_derivation.derive_host_caps_with(inputs: behind_a_strip(carry: 1000, approved: std.optional.Absent), host: host_a), budget: 520, targets: 610, minima: 400)
@@ -602,7 +602,7 @@ test fn a_limit_in_force_behind_a_full_strip_is_still_named_as_approved_and_no_n
   rows.length() == 1 && all(rows, r =>
     std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.row_line(r: r), pattern: "| OVER BUDGET (none chosen) |")
       && std.algebra.string_contains(s: gunbc.fleet.gpu_cap_policy_derivation.row_line(r: r), pattern: "| DEPARTS: 300 W vs rule 360 W (2026-11-07) |"))
-    && any(gunbc.fleet.gpu_cap_policy_derivation.limit_lines(inputs: inputs), l => std.algebra.string_contains(s: l, pattern: "it bounds every limit derived behind it, as a breaker does; limits already approved and in force behind it stay as they are (gunbc.design_ruling::limits_in_force_behind_the_strip_stay_2026_12_27)"))
+    && any(gunbc.fleet.gpu_cap_policy_derivation.limit_lines(inputs: inputs), l => std.algebra.string_contains(s: l, pattern: "it bounds every limit derived behind it, as a breaker does; limits already approved and in force behind it stay as they are (gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27::limits_in_force_behind_the_strip_stay_2026_12_27)"))
 }
 
 test fn a_second_strip_adds_room_only_once_a_machine_is_recorded_on_it() -> Bool {
@@ -622,7 +622,7 @@ fn with_stated_supply(basis: gunbc.fleet.host_power_constraints.PsuRatingBasis, 
     host: host_a, non_gpu_draw: known.non_gpu_draw, unidentified_gpus: [],
     psu: gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated {
       component: std.optional.Absent, rated_output: std.measure.watt(count: rated), rating_basis: basis,
-      stated_by: gunbc.design_ruling.srv3_and_srv4_supplies_2026_12_27.reference,
+      stated_by: gunbc.design_ruling.srv3_and_srv4_supplies_2026_12_27.srv3_and_srv4_supplies_2026_12_27.reference,
       efficiency_floor: gunbc.fleet.host_power_constraints.EfficiencyFloorStated { floor: std.measure.percent(count: 90), standing: extdeps.external_authority.CitedToAuthority { authority: fixture_authority } },
       model_read_obligation: "fixture: read the label" as std.types.NonEmptyStr,
     },
@@ -682,7 +682,7 @@ fn breaker_in_amperes(amperes: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.S
       stated_current: std.measure.ampere(count: amperes),
       at: gunbc.fleet.fleet_power_circuit.assumed_supply_voltage,
       power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor,
-      stated_by: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27.reference,
+      stated_by: gunbc.design_ruling.breaker_a_members_and_rating_2026_12_27.breaker_a_members_and_rating_2026_12_27.reference,
     },
   }
 }
@@ -736,7 +736,7 @@ test fn every_card_on_a_power_record_is_an_identified_board_and_lionel_has_three
 
 test fn the_real_report_names_the_strip_with_its_figures_and_that_it_bounds_new_limits() -> Bool {
   let md = gunbc.fleet.gpu_cap_policy_derivation.fleet_gpu_cap_report_md_with(inputs: gunbc.fleet.gpu_cap_policy_derivation.fleet_cap_derivation_inputs())
-  std.algebra.string_contains(s: md, pattern: "- surge_strip_srv3_srv4: surge strip (10 A, 1200 VA at an assumed 120 V, 1080 W at an assumed power factor of 90%), beneath breaker_a, opened 3 times on record; it bounds every limit derived behind it, as a breaker does; limits already approved and in force behind it stay as they are (gunbc.design_ruling::limits_in_force_behind_the_strip_stay_2026_12_27). Physically: not established whether it holds the rule targets of its hosts: ")
+  std.algebra.string_contains(s: md, pattern: "- surge_strip_srv3_srv4: surge strip (10 A, 1200 VA at an assumed 120 V, 1080 W at an assumed power factor of 90%), beneath breaker_a, opened 3 times on record; it bounds every limit derived behind it, as a breaker does; limits already approved and in force behind it stay as they are (gunbc.design_ruling.limits_in_force_behind_the_strip_stay_2026_12_27::limits_in_force_behind_the_strip_stay_2026_12_27). Physically: not established whether it holds the rule targets of its hosts: ")
     && std.algebra.string_contains(s: md, pattern: "| GPU boards, identified | GPU cards, not identified |")
     && std.algebra.string_contains(s: md, pattern: "| breaker_a, surge_strip_srv3_srv4 |")
     && !std.algebra.string_contains(s: md, pattern: "is named on several circuits")
