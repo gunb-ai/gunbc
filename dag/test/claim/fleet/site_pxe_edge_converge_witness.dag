@@ -2348,10 +2348,10 @@ test fn a_folder_the_second_reading_still_finds_is_refused_and_not_reported_as_r
             s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: witness.standing) as String,
             pattern: "the removal answered success but the second reading of the served install tree still finds the emptied install folder at /srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c",
           )
-          && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: witness.standing) {
-            std.optional.Absent => true
-            std.optional.Present { value: _ } => false
-          }
+          && !any(
+            gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: witness.standing),
+            c => std.algebra.string_contains(s: c as String, pattern: "stale install file"),
+          )
           && !serving_of(standing: witness.standing).completion
       _ => false
     }
@@ -2930,15 +2930,15 @@ test fn a_second_reading_that_still_finds_the_removed_file_refuses_the_completio
         && length(not_tried) == 0
         && !serving_of(standing: standing).withdrawal_verified
         && !serving_of(standing: standing).completion
-        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
-          std.optional.Present { value: cause } =>
+        && any(
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: standing),
+          c =>
             std.algebra.string_contains(
-              s: cause as String,
+              s: c as String,
               pattern: "the removal answered success but the second reading of the served install tree still finds the stale install file at ",
             )
-              && std.algebra.string_contains(s: cause as String, pattern: stale_second_reading_seed_file)
-          std.optional.Absent => false
-        }
+              && std.algebra.string_contains(s: c as String, pattern: stale_second_reading_seed_file)
+        )
         && std.algebra.string_contains(s: wire, pattern: "the removal answered success but the second reading of the served install tree still finds the stale install file at")
         && !std.algebra.string_contains(s: wire, pattern: "the edge refused to remove")
     _ => false
@@ -2992,15 +2992,15 @@ test fn a_client_grub_file_that_appears_between_the_readings_refuses_the_complet
       not_tried: _,
     } =>
       stands == stale_second_reading_grub_file
-        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
-          std.optional.Present { value: cause } =>
+        && any(
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: standing),
+          c =>
             std.algebra.string_contains(
-              s: cause as String,
+              s: c as String,
               pattern: "the second reading of the served install tree finds the stale install file outside the desired set: ",
             )
-              && std.algebra.string_contains(s: cause as String, pattern: stale_second_reading_grub_file)
-          std.optional.Absent => false
-        }
+              && std.algebra.string_contains(s: c as String, pattern: stale_second_reading_grub_file)
+        )
         && !serving_of(standing: standing).completion
         && !serving_of(standing: standing).withdrawal_verified
     _ => false
@@ -3031,15 +3031,15 @@ test fn a_link_that_appears_between_the_readings_refuses_the_completion() -> Boo
     } =>
       stands == stale_second_reading_appearing_link
         && std.algebra.string_contains(s: reason, pattern: "a symbolic link stands in the served install tree after the removal")
-        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
-          std.optional.Present { value: cause } =>
+        && any(
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: standing),
+          c =>
             std.algebra.string_contains(
-              s: cause as String,
+              s: c as String,
               pattern: "a symbolic link stands in the served install tree after the removal: ",
             )
-              && std.algebra.string_contains(s: cause as String, pattern: stale_second_reading_appearing_link)
-          std.optional.Absent => false
-        }
+              && std.algebra.string_contains(s: c as String, pattern: stale_second_reading_appearing_link)
+        )
         && !serving_of(standing: standing).completion
         && !serving_of(standing: standing).withdrawal_verified
     _ => false

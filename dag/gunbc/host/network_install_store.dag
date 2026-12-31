@@ -457,7 +457,8 @@ fn network_install_store_staging_causes(
     EdgeInstallWithheld { reason: reason } => [reason]
     EdgeInstallNoStandingForClient => ["the edge answers no install standing for this client" as std.types.NonEmptyStr]
   }
-  join(serving + gates + standing, "; ") as std.types.NonEmptyStr
+  let stale = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: run.stale_install_files)
+  join(serving + gates + standing + stale, "; ") as std.types.NonEmptyStr
 }
 
 fn network_install_store_serving_refusal_text(
@@ -565,15 +566,9 @@ fn network_install_store_withdrawal_refusal(
       removed: _,
       not_tried: _,
       outcome: outcome,
-      dirs: dirs,
+      dirs: _,
     } =>
-      let causes = match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_file_cause(standing: standing) {
-        std.optional.Absent => []
-        std.optional.Present { value: cause } => [cause]
-      } + match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_cause(dirs: dirs) {
-        std.optional.Absent => []
-        std.optional.Present { value: cause } => [cause]
-      }
+      let causes = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: standing)
       let refused = match outcome {
         gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => true
         gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _, found: _ } => true

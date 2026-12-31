@@ -3023,7 +3023,7 @@ fn site_pxe_edge_desired_set(
 type SitePxeEdgeTreeReading
   = TreeReadingUnobservable { reason: String }
   | TreeReadingAbsent
-  | TreeReadingRefused { path: String, kind: String }
+  | TreeReadingRefused { path: String, kind: String, entries: std.types.List<SitePxeEdgeListingEntry> }
   | TreeReadingRead { entries: std.types.List<SitePxeEdgeListingEntry> }
 
 fn site_pxe_edge_tree_reading(legs: SitePxeEdgeStaleLegs) -> SitePxeEdgeTreeReading {
@@ -3033,7 +3033,7 @@ fn site_pxe_edge_tree_reading(legs: SitePxeEdgeStaleLegs) -> SitePxeEdgeTreeRead
     RootEntryAbsent => TreeReadingAbsent
     RootEntryStands { kinds: kinds } =>
       if !site_pxe_edge_root_entry_is_one_directory(kinds: kinds) {
-        TreeReadingRefused { path: root, kind: site_pxe_edge_root_entry_kind_word(kinds: kinds) }
+        TreeReadingRefused { path: root, kind: site_pxe_edge_root_entry_kind_word(kinds: kinds), entries: [] }
       } else {
         match site_pxe_edge_listing_reading(answer: legs.listed_tree(), step: "tree", root: root) {
           ListingUnobservable { reason: reason } => TreeReadingUnobservable { reason: reason }
@@ -3042,11 +3042,13 @@ fn site_pxe_edge_tree_reading(legs: SitePxeEdgeStaleLegs) -> SitePxeEdgeTreeRead
               std.optional.Present { value: link } => TreeReadingRefused {
                 path: link.path,
                 kind: site_pxe_edge_entry_kind_word(kind: link.kind),
+                entries: entries,
               }
               std.optional.Absent => match site_pxe_edge_occupied_client_file(entries: entries) {
                 std.optional.Present { value: occupied } => TreeReadingRefused {
                   path: occupied.path,
                   kind: site_pxe_edge_entry_kind_word(kind: occupied.kind),
+                  entries: entries,
                 }
                 std.optional.Absent => TreeReadingRead { entries: entries }
               }
@@ -3108,21 +3110,20 @@ fn site_pxe_edge_cleanup_answer(
             }
             JudgementStays { stale: still_stale, emptied: still_emptied } => SitePxeEdgeCleanupAnswer {
               files: (
-                if length(still_stale) == 0 {
-                  StaleRemoved
-                } else {
-                  StaleRemovalRefused {
-                    path: site_pxe_edge_first_path(paths: still_stale),
+                match site_pxe_edge_first_path(paths: still_stale) {
+                  std.optional.Present { value: stands } => StaleRemovalRefused {
+                    path: stands,
                     subject: "stale install file" as std.types.NonEmptyStr,
                     reason: "",
                     found: (
-                      if any(files.removed, r => r == site_pxe_edge_first_path(paths: still_stale)) {
+                      if any(files.removed, r => r == stands) {
                         StillThereAfterRemoval
                       } else {
                         NewlyFound
                       }
                     ),
                   }
+                  std.optional.Absent => StaleRemoved
                 }
               ),
               dirs: site_pxe_edge_dirs_after_second_reading(dirs: dirs, second: second, still_emptied: still_emptied),
@@ -3142,12 +3143,7 @@ fn site_pxe_edge_cleanup_answer(
             }
             JudgementUnobservable { reason: why } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalUnobservable {
-                path: site_pxe_edge_first_path(
-                  paths: std.algebra.list_append(
-                    left: files.removed,
-                    right: std.algebra.list_append(left: dirs.removed, right: dirs.not_tried),
-                  ),
-                ),
+                path: "",
                 subject: "stale install file" as std.types.NonEmptyStr,
                 reason: join(["the second reading of the served install tree: ", why], ""),
               },
@@ -3157,12 +3153,7 @@ fn site_pxe_edge_cleanup_answer(
             }
             JudgementSetUnknown { reason: why } => SitePxeEdgeCleanupAnswer {
               files: StaleRemovalUnobservable {
-                path: site_pxe_edge_first_path(
-                  paths: std.algebra.list_append(
-                    left: files.removed,
-                    right: std.algebra.list_append(left: dirs.removed, right: dirs.not_tried),
-                  ),
-                ),
+                path: "",
                 subject: "stale install file" as std.types.NonEmptyStr,
                 reason: join(["the desired install set stopped being known after the removal: ", why], ""),
               },
@@ -3221,22 +3212,22 @@ fn site_pxe_edge_dirs_after_second_reading(
         outcome: (
           match dirs.outcome {
             RemovalRemoved =>
-              if length(stood_again) > 0 {
-                RemovalRefused {
-                  path: site_pxe_edge_first_path(paths: stood_again),
+              match site_pxe_edge_first_path(paths: stood_again) {
+                std.optional.Present { value: stood } => RemovalRefused {
+                  path: stood,
                   subject: "emptied install folder" as std.types.NonEmptyStr,
                   reason: "",
                   found: StillThereAfterRemoval,
                 }
-              } else if length(never_removed_emptied) > 0 {
-                RemovalRefused {
-                  path: site_pxe_edge_first_path(paths: never_removed_emptied),
-                  subject: "emptied install folder" as std.types.NonEmptyStr,
-                  reason: "",
-                  found: NewlyFound,
+                std.optional.Absent => match site_pxe_edge_first_path(paths: never_removed_emptied) {
+                  std.optional.Present { value: found } => RemovalRefused {
+                    path: found,
+                    subject: "emptied install folder" as std.types.NonEmptyStr,
+                    reason: "",
+                    found: NewlyFound,
+                  }
+                  std.optional.Absent => RemovalRemoved
                 }
-              } else {
-                RemovalRemoved
               }
             _ => dirs.outcome
           }
@@ -3246,7 +3237,41 @@ fn site_pxe_edge_dirs_after_second_reading(
         stood_again: stood_again,
       }
     }
-    _ => dirs
+    TreeReadingRefused { entries: entries } => {
+      let stood_again = filter(dirs.removed, r => site_pxe_edge_listed_in(reading: second, path: r))
+      SitePxeEdgeRemovalRun {
+        outcome: (
+          match site_pxe_edge_first_path(paths: stood_again) {
+            std.optional.Present { value: stood } => RemovalRefused {
+              path: stood,
+              subject: "emptied install folder" as std.types.NonEmptyStr,
+              reason: "",
+              found: StillThereAfterRemoval,
+            }
+            std.optional.Absent => dirs.outcome
+          }
+        ),
+        removed: filter(dirs.removed, r => !site_pxe_edge_listed_in(reading: second, path: r)),
+        not_tried: dirs.not_tried,
+        stood_again: stood_again,
+      }
+    }
+    TreeReadingAbsent => SitePxeEdgeRemovalRun {
+      outcome: dirs.outcome,
+      removed: dirs.removed,
+      not_tried: dirs.not_tried,
+      stood_again: [],
+    }
+    TreeReadingUnobservable { reason: why } => SitePxeEdgeRemovalRun {
+      outcome: RemovalUnobservable {
+        path: "",
+        subject: "emptied install folder" as std.types.NonEmptyStr,
+        reason: join(["the second reading of the served install tree: ", why], ""),
+      },
+      removed: [],
+      not_tried: dirs.not_tried,
+      stood_again: [],
+    }
   }
 }
 
@@ -3312,17 +3337,16 @@ fn site_pxe_edge_stale_judgement(
   }
 }
 
-fn site_pxe_edge_first_path(paths: std.types.List<String>) -> String {
-  match paths.first() {
-    std.optional.Present { value: p } => p
-    std.optional.Absent => ""
-  }
+fn site_pxe_edge_first_path(paths: std.types.List<String>) -> std.optional.Optional<String> {
+  paths.first()
 }
 
 fn site_pxe_edge_listed_in(reading: SitePxeEdgeTreeReading, path: String) -> Bool {
   match reading {
     TreeReadingRead { entries: entries } => any(entries, e => e.path == path)
-    _ => true
+    TreeReadingRefused { entries: entries } => any(entries, e => e.path == path)
+    TreeReadingAbsent => false
+    TreeReadingUnobservable { reason: _ } => false
   }
 }
 
@@ -3660,97 +3684,75 @@ fn site_pxe_edge_stale_removal_sentence(
   }
 }
 
-fn site_pxe_edge_install_dirs_cause(dirs: SitePxeEdgeRemovalRun) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match dirs.outcome {
-    RemovalRemoved => std.optional.Absent
-    RemovalNotAttempted { paths: _ } => std.optional.Absent
-    RemovalRefused { path: p, subject: s, reason: why, found: found } => std.optional.Present {
-      value: site_pxe_edge_stale_removal_sentence(subject: s as String, path: p, found: found, reason: why) as std.types.NonEmptyStr
-    }
-    RemovalUnobservable { path: p, subject: s, reason: why } => std.optional.Present {
-      value: join(
-        [
-          "the edge could not tell whether it removed the ",
-          s as String,
-          if p == "" { "" } else { concat(" ", p) },
-          ": ",
-          why,
-        ],
-        "",
-      ) as std.types.NonEmptyStr
-    }
-  }
-}
-
-fn site_pxe_edge_stale_file_cause(standing: SitePxeEdgeStaleStanding) -> std.optional.Optional<std.types.NonEmptyStr> {
+fn site_pxe_edge_stale_causes(standing: SitePxeEdgeStaleStanding) -> std.types.List<std.types.NonEmptyStr> {
   match standing {
-    StaleInstallFilesFound { removed: _, not_tried: not_tried, outcome: outcome, dirs: _ } => match outcome {
-      StaleLeftObserveOnly => std.optional.Present {
-        value: join(["the edge left a stale install file in place: ", join(not_tried, " ")], "") as std.types.NonEmptyStr
+    StaleInstallFilesUnobservable { reason: reason } => [
+      join(["the served install tree could not be read: ", reason], "") as std.types.NonEmptyStr
+    ]
+    DesiredInstallSetUnknown { reason: reason } => [
+      join(["the desired install set is unknown: ", reason as String], "") as std.types.NonEmptyStr
+    ]
+    StaleInstallPathRefused { path: path, kind: kind } => [
+      join(["a ", kind, " stands above an owned install path: ", path], "") as std.types.NonEmptyStr
+    ]
+    StaleInstallFilesNone => []
+    StaleInstallFilesFound { removed: _, not_tried: not_tried, outcome: outcome, dirs: dirs } => {
+      let files_causes = match outcome {
+        StaleLeftObserveOnly => [
+          join(["the edge left a stale install file in place: ", join(not_tried, " ")], "") as std.types.NonEmptyStr
+        ]
+        StaleRemoved => []
+        StaleRemovalRefused { path: path, subject: subject, reason: why, found: found } => [
+          site_pxe_edge_stale_removal_sentence(subject: subject as String, path: path, found: found, reason: why) as std.types.NonEmptyStr
+        ]
+        StaleRemovalUnobservable { path: path, subject: subject, reason: why } => [
+          join(
+            [
+              "the edge could not tell whether it removed the ",
+              subject as String,
+              if path == "" { "" } else { concat(" ", path) },
+              ": ",
+              why,
+            ],
+            "",
+          ) as std.types.NonEmptyStr
+        ]
       }
-      StaleRemoved => std.optional.Absent
-      StaleRemovalRefused { path: p, subject: s, reason: why, found: found } => std.optional.Present {
-        value: site_pxe_edge_stale_removal_sentence(subject: s as String, path: p, found: found, reason: why) as std.types.NonEmptyStr
+      let dirs_causes = match dirs.outcome {
+        RemovalRemoved => []
+        RemovalNotAttempted { paths: _ } => []
+        RemovalRefused { path: path, subject: subject, reason: why, found: found } => [
+          site_pxe_edge_stale_removal_sentence(subject: subject as String, path: path, found: found, reason: why) as std.types.NonEmptyStr
+        ]
+        RemovalUnobservable { path: path, subject: subject, reason: why } => [
+          join(
+            [
+              "the edge could not tell whether it removed the ",
+              subject as String,
+              if path == "" { "" } else { concat(" ", path) },
+              ": ",
+              why,
+            ],
+            "",
+          ) as std.types.NonEmptyStr
+        ]
       }
-      StaleRemovalUnobservable { path: p, subject: s, reason: why } => std.optional.Present {
-        value: join(
-        [
-          "the edge could not tell whether it removed the ",
-          s as String,
-          if p == "" { "" } else { concat(" ", p) },
-          ": ",
-          why,
-        ],
-        "",
-      ) as std.types.NonEmptyStr
-      }
+      let stood_causes = map(
+        dirs.stood_again,
+        p => join(["a folder the edge had removed stands again in the served install tree: ", p], "") as std.types.NonEmptyStr,
+      )
+      files_causes + dirs_causes + stood_causes
     }
-    _ => std.optional.Absent
-  }
-}
-
-fn site_pxe_edge_stood_again_sentence(paths: std.types.List<String>) -> std.optional.Optional<std.types.NonEmptyStr> {
-  if length(paths) == 0 {
-    std.optional.Absent
-  } else {
-    std.optional.Present {
-      value: join(
-        ["a folder the edge had removed stands again in the served install tree: ", join(paths, " ")],
-        "",
-      ) as std.types.NonEmptyStr
-    }
-  }
-}
-
-fn site_pxe_edge_stood_again_detail(dirs: SitePxeEdgeRemovalRun) -> std.optional.Optional<std.types.NonEmptyStr> {
-  match dirs.outcome {
-    RemovalRefused { path: refused, subject: _, reason: _, found: _ } =>
-      site_pxe_edge_stood_again_sentence(paths: filter(dirs.stood_again, p => p != refused))
-    _ => site_pxe_edge_stood_again_sentence(paths: dirs.stood_again)
   }
 }
 
 fn site_pxe_edge_install_dirs_detail(standing: SitePxeEdgeStaleStanding) -> std.types.NonEmptyStr {
   match standing {
-    StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: dirs } =>
-      match site_pxe_edge_install_dirs_cause(dirs: dirs) {
-        std.optional.Present { value: cause } => match site_pxe_edge_stood_again_detail(dirs: dirs) {
-          std.optional.Absent => cause
-          std.optional.Present { value: stood } =>
-            join([cause as String, "; ", stood as String], "") as std.types.NonEmptyStr
-        },
-        std.optional.Absent => match site_pxe_edge_stood_again_detail(dirs: dirs) {
-          std.optional.Absent =>
-            "the install file of the client is gone and the serving table does not count the withdrawal as verified" as std.types.NonEmptyStr
-          std.optional.Present { value: stood } =>
-            join(
-              [
-                "the install file of the client is gone and the serving table does not count the withdrawal as verified; ",
-                stood as String,
-              ],
-              "",
-            ) as std.types.NonEmptyStr
-        }
+    StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: _ } =>
+      if std.algebra.length(xs: site_pxe_edge_stale_causes(standing: standing)) == 0 {
+        "the install file of the client is gone and the serving table does not count the withdrawal as verified" as std.types.NonEmptyStr
+      } else {
+        join(site_pxe_edge_stale_causes(standing: standing), "; ") as std.types.NonEmptyStr
       },
     StaleInstallFilesUnobservable { reason: reason } =>
       join(["the served install tree could not be read: ", reason], "") as std.types.NonEmptyStr
@@ -3777,10 +3779,7 @@ fn site_pxe_edge_stale_wire(standing: SitePxeEdgeStaleStanding) -> String {
           } else {
             join(["the edge tried no removal for: ", join(not_tried, " ")], "")
           },
-          match site_pxe_edge_stale_file_cause(standing: standing) {
-            std.optional.Absent => ""
-            std.optional.Present { value: cause } => cause as String
-          },
+          join(site_pxe_edge_stale_causes(standing: standing), "; "),
           if std.algebra.length(xs: dirs.removed) == 0 {
             ""
           } else {
@@ -3790,14 +3789,6 @@ fn site_pxe_edge_stale_wire(standing: SitePxeEdgeStaleStanding) -> String {
             ""
           } else {
             join(["the edge tried no removal for the install folders: ", join(dirs.not_tried, " ")], "")
-          },
-          match site_pxe_edge_install_dirs_cause(dirs: dirs) {
-            std.optional.Absent => ""
-            std.optional.Present { value: cause } => cause as String
-          },
-          match site_pxe_edge_stood_again_detail(dirs: dirs) {
-            std.optional.Absent => ""
-            std.optional.Present { value: stood } => stood as String
           },
         ],
         part => part != "",
