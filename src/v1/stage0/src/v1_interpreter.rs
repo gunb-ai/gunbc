@@ -6632,7 +6632,7 @@ pub struct InterpContext {
     >,
     param_name_cache: NodeCache<Rc<FnParamFacts>>,
     match_arm_facts: NodeCache<Rc<MatchArmFacts>>,
-    field_binding_names: NodeCache<Rc<FieldBindingName>>,
+    field_binding_names: NodeCache<Symbol>,
     var_sym_cache: NodeCache<Symbol>,
     call_func_name_cache: NodeCache<String>,
     cast_kernel_cache: NodeCache<Rc<CastTargetNames>>,
@@ -10926,27 +10926,13 @@ fn native_variant_reading(
     }
 }
 
-/// A field binding's authored name and its interned symbol. The name is the binding node's own
-/// (`field_binding_name_at`), so it is sliced from the source once per node rather than once per
-/// attempted match arm, and the symbol a field read keys on is interned with it.
-struct FieldBindingName {
-    text: String,
-    sym: Symbol,
-}
-
-impl FieldBindingName {
-    fn as_str(&self) -> &str {
-        self.text.as_str()
-    }
-}
-
-fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Rc<FieldBindingName> {
+// A symbol carries the field's spelling as well as its lookup identity.
+fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Symbol {
     node_fact_or_compute(&ctx.field_binding_names, fb, || {
-        let text = field_binding_name_at(fb.clone(), ctx.source_indices.clone());
-        Rc::new(FieldBindingName {
-            sym: ctx.sym(&text),
-            text,
-        })
+        ctx.sym(&field_binding_name_at(
+            fb.clone(),
+            ctx.source_indices.clone(),
+        ))
     })
 }
 
@@ -11004,12 +10990,7 @@ fn match_pattern(
             }
 
             MatchPattern::LitPattern { value: lit } => {
-                let lit_val = eval_literal(lit, ctx).ok()?;
-                if *value == lit_val {
-                    Some(EnvBindings::new())
-                } else {
-                    None
-                }
+                (*value == eval_literal(lit, ctx).ok()?).then(EnvBindings::new)
             }
 
             MatchPattern::VariantPattern {
@@ -11060,15 +11041,8 @@ fn match_pattern(
                 // Variant values (a module-local coproduct whose arms happen to be spelled True/False)
                 // never reach this branch and keep their structural match below.
                 if let Value::Bool(held) = value {
-                    let arm = name.rsplit('.').next().unwrap_or(name);
-                    return match native_variant_reading(parent_identity, arm) {
-                        NativeVariantReading::HostBool(b) => {
-                            if *held == b {
-                                Some(EnvBindings::new())
-                            } else {
-                                None
-                            }
-                        }
+                    return match native_variant_reading(parent_identity, name_last) {
+                        NativeVariantReading::HostBool(b) => (*held == b).then(EnvBindings::new),
                         NativeVariantReading::Structural => None,
                         NativeVariantReading::Refused(detail) => {
                             *ctx.variant_realization_refusal.borrow_mut() = Some(detail);
@@ -11076,69 +11050,76 @@ fn match_pattern(
                         }
                     };
                 }
-                if name_last == "Absent" && field_bindings.is_empty() {
-                    return match value {
-                        Value::Null => Some(EnvBindings::new()),
-                        Value::Variant {
-                            type_name,
-                            variant_name,
-                            ..
-                        } => {
-                            if !coproduct_arm_name_matches(variant_name.0, name) {
-                                None
-                            } else if let Some(parent) = parent_enum.as_ref() {
-                                if coproduct_parent_spellings_match(
-                                    ctx,
-                                    type_name.0,
-                                    parent,
-                                    parent_identity,
-                                ) || variant_arm_is_declared_in_coproduct(
-                                    ctx,
-                                    *variant_name,
-                                    parent,
-                                    parent_identity,
-                                ) {
-                                    Some(EnvBindings::new())
-                                } else {
-                                    None
-                                }
-                            } else {
-                                Some(EnvBindings::new())
-                            }
-                        }
-                        _ => None,
-                    };
+                let bare_absent = name_last == "Absent" && field_bindings.is_empty();
+                if bare_absent && !matches!(value, Value::Variant { .. }) {
+                    return matches!(value, Value::Null).then(EnvBindings::new);
                 }
+
+                let bind_fields = |fields: &[(Symbol, Value)]| {
+                    let mut bindings = EnvBindings::new();
+                    for fb in field_bindings.iter() {
+                        let key = field_binding_name_cached(ctx, fb);
+                        let pattern = field_binding_pattern(fb.clone());
+                        bindings.extend(match_pattern(
+                            &pattern,
+                            fields_get(fields, key).unwrap_or(&Value::Null),
+                            ctx,
+                        )?);
+                    }
+                    Some(bindings)
+                };
+                // Validate wildcard field names too. A wildcard must not build the tail.
+                let bind_cons = |head: &Value, tail: &dyn Fn() -> Value| {
+                    let mut bindings = EnvBindings::new();
+                    for fb in field_bindings.iter() {
+                        let field = field_binding_name_cached(ctx, fb);
+                        let pattern = field_binding_pattern(fb.clone());
+                        let sub = match field.0 {
+                            "head" | "tail" if matches!(*pattern, MatchPattern::Wildcard) => {
+                                continue
+                            }
+                            "head" => match_pattern(&pattern, head, ctx)?,
+                            "tail" => match_pattern(&pattern, &tail(), ctx)?,
+                            _ => return None,
+                        };
+                        bindings.extend(sub);
+                    }
+                    Some(bindings)
+                };
                 match value {
                     Value::Variant {
                         type_name,
                         variant_name,
                         fields,
                     } => {
+                        let same_arm = coproduct_arm_name_matches(variant_name.0, name);
+                        // Only fieldless Absent rejects another arm before resolving the
+                        // parent. For other arms a missing parent must still report a refusal.
+                        if bare_absent && !same_arm {
+                            return None;
+                        }
                         if let Some(parent) = parent_enum.as_ref() {
-                            if !coproduct_parent_spellings_match(
+                            let matches = coproduct_parent_spellings_match(
                                 ctx,
                                 type_name.0,
                                 parent,
                                 parent_identity,
-                            ) {
+                            ) || (bare_absent
+                                && variant_arm_is_declared_in_coproduct(
+                                    ctx,
+                                    *variant_name,
+                                    parent,
+                                    parent_identity,
+                                ));
+                            if !matches {
                                 return None;
                             }
                         }
-                        if !coproduct_arm_name_matches(variant_name.0, name) {
-                            return None;
+                        if same_arm {
+                            bind_fields(fields)
+                        } else {
+                            None
                         }
-                        let mut bindings = EnvBindings::new();
-                        for fb in field_bindings.iter() {
-                            let field_name = field_binding_name_cached(ctx, fb);
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let field_val = fields_get(fields, field_name.sym)
-                                .cloned()
-                                .unwrap_or(Value::Null);
-                            let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
                     }
                     Value::Record { type_name, fields } => {
                         if !record_pattern_type_name_matches(
@@ -11150,117 +11131,23 @@ fn match_pattern(
                         ) {
                             return None;
                         }
-                        let mut bindings = EnvBindings::new();
-                        for fb in field_bindings.iter() {
-                            let field_name = field_binding_name_cached(ctx, fb);
-                            let fb_pat = field_binding_pattern(fb.clone());
-                            let field_val = fields_get(fields, field_name.sym)
-                                .cloned()
-                                .unwrap_or(Value::Null);
-                            let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
-                            bindings.extend(sub_bindings);
-                        }
-                        Some(bindings)
+                        bind_fields(fields)
                     }
-                    Value::List(items) => match name_last {
-                        "Empty" => {
-                            if items.is_empty() {
-                                Some(EnvBindings::new())
-                            } else {
-                                None
-                            }
-                        }
-                        "Cons" => {
-                            if items.is_empty() {
-                                None
-                            } else {
-                                let head = items[0].clone();
-                                let mut bindings = EnvBindings::new();
-                                for fb in field_bindings.iter() {
-                                    let field_name = field_binding_name_cached(ctx, fb);
-                                    let fb_pat = field_binding_pattern(fb.clone());
-                                    // THE TAIL IS BUILT ONLY FOR A PATTERN THAT CONSUMES IT. A
-                                    // wildcard binds nothing, so skipping it changes no binding;
-                                    // `list_head` and `is_empty`, which the lexer calls once per
-                                    // character, bind `tail: _` and paid for a list they dropped.
-                                    if matches!(*fb_pat, MatchPattern::Wildcard) {
-                                        match field_name.as_str() {
-                                            "head" | "tail" => continue,
-                                            _ => return None,
-                                        }
-                                    }
-                                    let field_val = match field_name.as_str() {
-                                        "head" => head.clone(),
-                                        "tail" => {
-                                            let mut rest = (**items).clone();
-                                            let tail = list_value(rest.split_off(1));
-                                            // PRODUCER 2 OF THE CONTRACT — the front-drop a
-                                            // suffix recursion walks by. The tail is the parent
-                                            // without its first member, so its evidence is one
-                                            // `dropped_front` step on the parent the call's key
-                                            // already paid for, instead of a fresh fold of the
-                                            // whole remaining suffix.
-                                            eval_recompute_extend_range_hash(
-                                                ctx,
-                                                items,
-                                                1,
-                                                items.len(),
-                                                &tail,
-                                            );
-                                            tail
-                                        }
-                                        _ => return None,
-                                    };
-                                    let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
-                                    bindings.extend(sub_bindings);
-                                }
-                                Some(bindings)
-                            }
-                        }
-                        _ => None,
-                    },
-                    Value::Str(s) if name_last == "Empty" || name_last == "Cons" => match name_last
-                    {
-                        "Empty" => {
-                            if s.is_empty() {
-                                Some(EnvBindings::new())
-                            } else {
-                                None
-                            }
-                        }
-                        "Cons" => {
-                            let mut chars = s.chars();
-                            match chars.next() {
-                                None => None,
-                                Some(c) => {
-                                    let head = char_value(c);
-                                    let mut bindings = EnvBindings::new();
-                                    for fb in field_bindings.iter() {
-                                        let field_name = field_binding_name_cached(ctx, fb);
-                                        let fb_pat = field_binding_pattern(fb.clone());
-                                        // The same laziness as the native-list arm above: the
-                                        // rest of the string is copied only for a pattern that
-                                        // consumes it.
-                                        if matches!(*fb_pat, MatchPattern::Wildcard) {
-                                            match field_name.as_str() {
-                                                "head" | "tail" => continue,
-                                                _ => return None,
-                                            }
-                                        }
-                                        let field_val = match field_name.as_str() {
-                                            "head" => head.clone(),
-                                            "tail" => str_value(chars.as_str().to_string()),
-                                            _ => return None,
-                                        };
-                                        let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
-                                        bindings.extend(sub_bindings);
-                                    }
-                                    Some(bindings)
-                                }
-                            }
-                        }
-                        _ => None,
-                    },
+                    Value::List(items) if name_last == "Empty" => {
+                        items.is_empty().then(EnvBindings::new)
+                    }
+                    Value::Str(s) if name_last == "Empty" => s.is_empty().then(EnvBindings::new),
+                    Value::List(items) if name_last == "Cons" => bind_cons(items.front()?, &|| {
+                        let mut rest = (**items).clone();
+                        let tail = list_value(rest.split_off(1));
+                        // Preserve the parent's list evidence for the suffix.
+                        eval_recompute_extend_range_hash(ctx, items, 1, items.len(), &tail);
+                        tail
+                    }),
+                    Value::Str(s) if name_last == "Cons" => {
+                        let mut chars = s.chars();
+                        bind_cons(&char_value(chars.next()?), &|| str_value(chars.as_str()))
+                    }
                     Value::Null
                         if name_last == "Violates"
                             && parent_enum_is(parent_enum.as_ref(), "Witness") =>
@@ -11269,7 +11156,7 @@ fn match_pattern(
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
-                            let field_val = match field_name.as_str() {
+                            let field_val = match field_name.0 {
                                 "diagnostic" => native_map_absent_diagnostic_value(ctx),
                                 _ => return None,
                             };
@@ -32567,9 +32454,9 @@ mod coproduct_scope_refusal_tests {
         InterpContext::new(&scope, si, ExecutionMode::Hermetic)
     }
 
-    fn bare_arm_read(ctx: &InterpContext) -> bool {
+    fn bare_arm_read(ctx: &InterpContext, pattern_name: &str) -> bool {
         let pattern = MatchPattern::VariantPattern {
-            name: "Bare".to_string(),
+            name: pattern_name.to_owned(),
             parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
             field_bindings: Rc::new(im::vector![]),
             parent_identity: Rc::new(VariantParentIdentified {
@@ -32594,23 +32481,27 @@ mod coproduct_scope_refusal_tests {
     #[test]
     fn a_foreign_tree_cannot_supply_the_missing_pattern_owner() {
         let both = scoped_trees(false, true);
-        assert!(bare_arm_read(&both));
+        assert!(bare_arm_read(&both, "Bare"));
         let only_other = scoped_trees(true, true);
         assert!(only_other
             .indexes
             .fn_nodes
             .contains_key("fixture.other.Tree"));
-        assert!(!bare_arm_read(&only_other));
+        assert!(!bare_arm_read(&only_other, "Bare"));
         assert!(only_other.coproduct_type_refusal.borrow().is_some());
     }
 
     #[test]
     fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
         let declared = ctx(false);
-        assert!(bare_arm_read(&declared));
+        assert!(bare_arm_read(&declared, "Bare"));
         assert_eq!(*declared.coproduct_type_refusal.borrow(), None);
         let missing = ctx(true);
-        assert!(!bare_arm_read(&missing));
+        assert!(!bare_arm_read(&missing, "Absent"));
+        assert!(missing.coproduct_type_refusal.borrow().is_none());
+        assert!(!bare_arm_read(&missing, "Other"));
+        assert!(missing.coproduct_type_refusal.borrow_mut().take().is_some());
+        assert!(!bare_arm_read(&missing, "Bare"));
         assert_eq!(
             missing.coproduct_type_refusal.borrow().as_deref(),
             Some("fixture.coproduct_scope.Tree"),
