@@ -10994,7 +10994,7 @@ fn callback_properties(expr: v1.std.core.Node, param: String, env: v1.compiler.i
         Present { value: v1.std.core.LocalValueBinding } =>
           if v1.std.core.expr_var_name_at(texpr: expr, source_indices: env.source_indices) == param {
             std.computation.input_expression(input: std.computation.InputWhole)
-          } else { with(std.computation.input_expression(input: std.computation.InputUnused), { closed_over_input: false }) }
+          } else { std.computation.captured_expression() }
         _ => std.computation.unknown_expression()
       }
     v1.std.core.ExprFieldAccess { summary: info } =>
@@ -11023,7 +11023,7 @@ fn callback_properties(expr: v1.std.core.Node, param: String, env: v1.compiler.i
           left: callback_properties(expr: left, param: param, env: env),
           right: callback_properties(expr: right, param: param, env: env)
         )
-        if comparison { operands } else { with(operands, { total: false }) }
+        if comparison { operands } else { std.computation.potentially_refusing(operands: operands) }
       } else { std.computation.unknown_expression() }
     _ => std.computation.unknown_expression()
   }

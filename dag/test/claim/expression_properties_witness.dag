@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 test fn value_demand_and_evaluation_order_are_independent() -> Bool {
   let item = std.computation.input_expression(input: std.computation.InputWhole)
   let field = std.computation.direct_projection(base: item)
-  let checked = with(field, { total: false })
+  let checked = std.computation.potentially_refusing(operands: field)
   std.computation.can_skip_or_reorder(properties: item)
     && !std.computation.can_inspect_input(properties: item)
     && std.computation.can_inspect_input(properties: checked)
@@ -16,8 +16,8 @@ test fn operand_requirements_accumulate_in_either_order() -> Bool {
   let item = std.computation.input_expression(input: std.computation.InputWhole)
   let field = std.computation.direct_projection(base: item)
   let literal = std.computation.input_expression(input: std.computation.InputUnused)
-  let checked = with(field, { total: false })
-  let captured = with(item, { closed_over_input: false })
+  let checked = std.computation.potentially_refusing(operands: field)
+  let captured = std.computation.combine_expressions(left: item, right: std.computation.captured_expression())
   let combined = std.computation.combine_expressions(left: checked, right: captured)
   std.computation.combine_expressions(left: field, right: literal) == field
     && std.computation.combine_expressions(left: captured, right: checked) == combined
@@ -27,7 +27,7 @@ test fn operand_requirements_accumulate_in_either_order() -> Bool {
 
 test fn unproved_or_effectful_operands_cannot_be_skipped() -> Bool {
   let field = std.computation.input_expression(input: std.computation.InputProjected)
-  let effect = with(field, { effect_free: false })
+  let effect = std.computation.ExpressionProperties { input: field.input, closed_over_input: true, effect_free: false, total: true }
   let unknown = std.computation.combine_expressions(left: field, right: std.computation.unknown_expression())
   !std.computation.can_skip_or_reorder(properties: effect)
     && !std.computation.can_inspect_input(properties: effect)

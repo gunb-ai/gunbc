@@ -197,8 +197,26 @@ fn input_expression(input: InputUse) -> ExpressionProperties {
   ExpressionProperties { input, closed_over_input: true, effect_free: true, total: true }
 }
 
+fn captured_expression() -> ExpressionProperties {
+  ExpressionProperties { input: InputUnused, closed_over_input: false, effect_free: true, total: true }
+}
+
+fn potentially_refusing(operands: ExpressionProperties) -> ExpressionProperties {
+  ExpressionProperties {
+    input: operands.input,
+    closed_over_input: operands.closed_over_input,
+    effect_free: operands.effect_free,
+    total: false
+  }
+}
+
 fn direct_projection(base: ExpressionProperties) -> ExpressionProperties {
-  with(base, { input: if base.input == InputUnused { InputUnused } else { InputProjected } })
+  ExpressionProperties {
+    input: if base.input == InputUnused { InputUnused } else { InputProjected },
+    closed_over_input: base.closed_over_input,
+    effect_free: base.effect_free,
+    total: base.total
+  }
 }
 
 fn combine_expressions(left: ExpressionProperties, right: ExpressionProperties) -> ExpressionProperties {

@@ -28985,11 +28985,7 @@ pub fn callback_properties(
                     {
                         crate::std_computation::input_expression(InputUse::InputWhole)
                     } else {
-                        Rc::new(ExpressionProperties {
-                            closed_over_input: false,
-                            ..(*crate::std_computation::input_expression(InputUse::InputUnused))
-                                .clone()
-                        })
+                        crate::std_computation::captured_expression()
                     }
                 }
                 _ => crate::std_computation::unknown_expression(),
@@ -29049,10 +29045,7 @@ pub fn callback_properties(
                         if comparison.clone() {
                             operands.clone()
                         } else {
-                            Rc::new(ExpressionProperties {
-                                total: false,
-                                ..(*operands.clone()).clone()
-                            })
+                            crate::std_computation::potentially_refusing(operands.clone())
                         }
                     }
                 } else {

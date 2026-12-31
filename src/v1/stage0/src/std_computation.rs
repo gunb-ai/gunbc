@@ -355,15 +355,71 @@ pub fn input_expression(input: InputUse) -> Rc<ExpressionProperties> {
     })
 }
 
-pub fn direct_projection(base: Rc<ExpressionProperties>) -> Rc<ExpressionProperties> {
+pub fn captured_expression() -> Rc<ExpressionProperties> {
     Rc::new(ExpressionProperties {
-        input: if (base.input.clone() == InputUse::InputUnused) {
+        input: InputUse::InputUnused,
+        closed_over_input: false,
+        effect_free: true,
+        total: true,
+    })
+}
+
+pub fn potentially_refusing(operands: Rc<ExpressionProperties>) -> Rc<ExpressionProperties> {
+    {
+        let __rb_0_0 = operands.input.clone();
+        let __rb_1_0 = operands.closed_over_input.clone();
+        let __rb_2_0 = operands.effect_free.clone();
+        let __rb_3_0 = false;
+        let mut __rb_h = operands;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.input = __rb_0_0;
+                __rb_r.closed_over_input = __rb_1_0;
+                __rb_r.effect_free = __rb_2_0;
+                __rb_r.total = __rb_3_0;
+            }
+            None => {
+                __rb_h = Rc::new(ExpressionProperties {
+                    input: __rb_0_0,
+                    closed_over_input: __rb_1_0,
+                    effect_free: __rb_2_0,
+                    total: __rb_3_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn direct_projection(base: Rc<ExpressionProperties>) -> Rc<ExpressionProperties> {
+    {
+        let __rb_0_0 = if (base.input.clone() == InputUse::InputUnused) {
             InputUse::InputUnused
         } else {
             InputUse::InputProjected
-        },
-        ..(*base.clone()).clone()
-    })
+        };
+        let __rb_1_0 = base.closed_over_input.clone();
+        let __rb_2_0 = base.effect_free.clone();
+        let __rb_3_0 = base.total.clone();
+        let mut __rb_h = base;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.input = __rb_0_0;
+                __rb_r.closed_over_input = __rb_1_0;
+                __rb_r.effect_free = __rb_2_0;
+                __rb_r.total = __rb_3_0;
+            }
+            None => {
+                __rb_h = Rc::new(ExpressionProperties {
+                    input: __rb_0_0,
+                    closed_over_input: __rb_1_0,
+                    effect_free: __rb_2_0,
+                    total: __rb_3_0,
+                });
+            }
+        }
+        __rb_h
+    }
 }
 
 pub fn combine_expressions(
