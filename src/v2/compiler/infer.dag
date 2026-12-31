@@ -1686,14 +1686,17 @@ fn infer_application_result_type(
         std.optional.Present { value: ret } =>
           match ret.kind {
             v2.std.node.TypeNode { connective: _ } =>
-              let declared = infer_type_instantiated(
-                t: infer_type_alias_normalized_at(t: ret, bodies: declarations, bindings: bindings),
+              let normalized = v2.compiler.infer.infer_type_alias_normalized_at(t: ret, bodies: declarations, bindings: bindings)
+              let unsolved = v2.compiler.infer.infer_unsolved_type_variables(
+                type_params: v2.std.type_binder.type_param_names(n: arrow),
                 instances: instances
               )
-              if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: declared, type_variables: v2.std.type_binder.type_param_names(n: arrow)) {
+              if v2.std.inhabitance.inhabitance_node_mentions_type_variable(n: normalized, type_variables: unsolved) {
                 std.optional.optional_absent()
               } else {
-                std.optional.optional_present(value: declared)
+                std.optional.optional_present(
+                  value: v2.compiler.infer.infer_type_instantiated(t: normalized, instances: instances)
+                )
               }
             v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
           }
@@ -4990,6 +4993,18 @@ fn infer_kernel_value_type_optional(t: v2.std.node.Node) -> std.optional.Optiona
         }
     }
   }
+}
+
+fn infer_unsolved_type_variables(
+  type_params: std.types.List<v2.std.node.Symbol>,
+  instances: std.types.List<v2.std.inhabitance.TypeVariableInstance>
+) -> std.types.List<v2.std.node.Symbol> {
+  fold(type_params, init: std.algebra.Empty, f: fn(acc, binder) {
+    match v2.std.inhabitance.type_variable_instance_lookup(instances: instances, binder: binder) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => std.algebra.list_snoc_item(xs: acc, item: binder)
+    }
+  })
 }
 
 fn infer_declared_type_obligation(
