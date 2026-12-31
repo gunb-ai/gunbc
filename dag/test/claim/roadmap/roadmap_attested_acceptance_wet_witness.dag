@@ -101,6 +101,7 @@ fn word(write: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseWrite) -> 
     gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id } => join(["written ", event_id as String], "")
     gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id } => join(["already recorded ", event_id as String], "")
     gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead } => "stale"
+    gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseLogBusy } => "busy"
     gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseEvidenceMissing { field: _ } } => "incomplete"
     gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseChainWriteRefused { step, reason } } => join([step as String, ": ", reason as String], "")
     gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason } } => reason as String
@@ -193,6 +194,43 @@ test fn the_close_route_still_knows_a_piece_after_its_acceptance() -> Bool {
     count(kept) == 1 && kept == declared && known.status == 400 && std.algebra.string_contains(s: known.body, pattern: "the revision the note was written against") && unknown.status == 404
       && test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0
   })
+}
+
+fn hooked(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, hook: String, body: String) -> Bool {
+  let path = join([instance.local_origin_root as String, "/hooks/", hook], "")
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: body).success
+    && (match gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "/bin/chmod", workdir: "/tmp", args: ["0755", path]) { gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout: _ } => true  _ => false })
+}
+
+data answer_lost_once: String = "#!/bin/sh\n[ \"$1\" = committed ] || exit 0\nrm -- \"$0\"\nkill -9 $PPID\n"
+
+fn another_writes(times: String) -> String {
+  join(["#!/bin/sh\n", times, "\nunset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\nb=refs/heads/roadmap-events\n",
+    "c=$(git -c user.name=another -c user.email=another@gunbc.invalid commit-tree \"$(git rev-parse \"$b:\")\" -p \"$b\" -m another </dev/null)\ngit update-ref \"$b\" \"$c\"\n"], "")
+}
+
+fn closes_under(node: String, hook: String, body: String, answer: String, rows: Int) -> Bool {
+  let close = fn(instance, at) { word(write: close_on(instance: instance, node: at, by: test.claim.roadmap.roadmap_attested_acceptance_witness.someone_else(), standing: Present { value: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing() },
+    red_control: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: at).red_control)) }
+  over_a_scratch_log(judge: fn(instance) {
+    let before = close(instance, "node-before")
+    let ready = hooked(instance: instance, hook: hook, body: body)
+    let said = close(instance, node)
+    let kept = test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance)
+    test.claim.roadmap.roadmap_operator_close_retire_witness.claim(join([before, said, to_string(value: kept)], " | "), ready && starts_with(s: before, prefix: "written ") && starts_with(s: said, prefix: answer) && kept == rows)
+  })
+}
+
+test fn an_acceptance_whose_answer_was_lost_is_answered_as_recorded_and_stands_once() -> Bool {
+  closes_under(node: "node-answer-lost", hook: "reference-transaction", body: answer_lost_once, answer: "already recorded ", rows: 2)
+}
+
+test fn an_acceptance_overtaken_once_by_another_writer_is_recorded() -> Bool {
+  closes_under(node: "node-overtaken-once", hook: "pre-receive", body: another_writes(times: "rm -- \"$0\""), answer: "written ", rows: 2)
+}
+
+test fn an_acceptance_overtaken_every_time_records_nothing_and_says_so() -> Bool {
+  closes_under(node: "node-overtaken-always", hook: "pre-receive", body: another_writes(times: ":"), answer: "busy", rows: 1)
 }
 
 test fn a_sessions_note_reaches_the_log_only_with_its_authority_checked() -> Bool {
