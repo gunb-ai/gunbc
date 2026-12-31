@@ -209,7 +209,7 @@ fn path_lines(region_code: std.types.NonEmptyStr, path: WorkPath) -> std.types.L
 }
 
 fn town_definition(place: SitePlace) -> extdeps.land_use.types.DataCenterDefinition? {
-  first(filter(extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions, d =>
+  first(filter(gunbc.site_county_survey.all_definitions(), d =>
     text_eq(a: place.region_code, b: d.county.region_code as String) && text_eq(a: place.county, b: d.county.name as String) && text_eq(a: place.town, b: d.municipality as String)))
 }
 
@@ -227,15 +227,79 @@ fn county_lines(place: SitePlace) -> std.types.List<String> {
 
 fn definition_lines(place: SitePlace, ask: gunbc.site_county_survey.SiteAsk) -> std.types.List<String> {
   match town_definition(place: place) {
-    std.optional.Present { value: d } => map(gunbc.site_county_survey.example_uses(ask: ask), u =>
-      join(["  ", gunbc.site_county_survey.use_text(use: u), ": ", gunbc.site_county_survey.verdict_label(verdict: gunbc.site_county_survey.definition_verdict(definition: d, use: u)) as String], ""))
+    std.optional.Present { value: d } => {
+      let own = filter(gunbc.site_county_survey.example_uses(ask: ask), u => !gunbc.site_county_survey.for_customers(use: u))
+      concat(
+        map(own, u => join(["  ", gunbc.site_county_survey.use_text(use: u), ": ", gunbc.site_county_survey.verdict_label(verdict: gunbc.site_county_survey.definition_verdict(definition: d, use: u)) as String], "")),
+        [concat("  ", gunbc.site_county_survey.sellable_text(answer: gunbc.site_county_survey.sellable(definition: d, ask: ask)))],
+      )
+    }
     std.optional.Absent => ["  the town's own definition of a data center has not been read"]
+  }
+}
+
+fn tracker_lines(place: SitePlace) -> std.types.List<String> {
+  let found = filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => text_eq(a: place.region_code, b: r.county.region_code as String) && text_eq(a: place.county, b: r.county.name as String) && text_eq(a: place.town, b: r.town as String))
+  map(found, r => join([
+    "  ", gunbc.site_county_survey.status_label(status: r.status), if r.allowed_where == "" { "; ordinary zoning still applies" } else { concat(": ", r.allowed_where) },
+    " [", extdeps.land_use.pa_data_center_tracker.tracker_credit as String, ", as of ", extdeps.land_use.pa_data_center_tracker.tracker_read_on as String, "]",
+  ], ""))
+}
+
+data town_districts: std.types.List<extdeps.land_use.district_uses.TownDistricts> = [
+  extdeps.municipality.bayonne_nj.bayonne_nj_districts,
+  extdeps.municipality.jersey_city_nj.jersey_city_nj_districts,
+  extdeps.municipality.new_brunswick_nj.new_brunswick_nj_districts,
+  extdeps.municipality.toms_river_nj.toms_river_nj_districts,
+  extdeps.municipality.west_whiteland_pa.west_whiteland_pa_districts,
+]
+
+type UseAnswer = UseYes | UseConditions | UseNo | UseNotKnown
+
+fn use_answer(use: extdeps.land_use.district_uses.UseStanding) -> UseAnswer {
+  match use {
+    extdeps.land_use.district_uses.UseListed => UseYes
+    extdeps.land_use.district_uses.UseLimited { limit: _ } => UseConditions
+    extdeps.land_use.district_uses.UseNotListed => UseNo
+    extdeps.land_use.district_uses.UseProhibited => UseNo
+    extdeps.land_use.district_uses.UseUnread => UseNotKnown
+  }
+}
+
+fn use_answer_text(answer: UseAnswer) -> String {
+  match answer {
+    UseYes => "listed as allowed"
+    UseConditions => "allowed with conditions"
+    UseNo => "not listed"
+    UseNotKnown => "not read"
+  }
+}
+
+fn use_lines(label: String, districts: std.types.List<extdeps.land_use.district_uses.DistrictUse>, use: fn(extdeps.land_use.district_uses.DistrictUse) -> extdeps.land_use.district_uses.UseStanding) -> std.types.List<String> {
+  flat_map([UseYes, UseConditions, UseNo, UseNotKnown], a => {
+    let found = filter(districts, d => use_answer_text(answer: use_answer(use: use(d))) == use_answer_text(answer: a))
+    if (found |> count) == 0 { [] } else { [join(["  ", label, " ", use_answer_text(answer: a), ": ", join(map(found, d => d.district as String), ", ")], "")] }
+  })
+}
+
+fn place_districts(place: SitePlace) -> std.types.List<extdeps.land_use.district_uses.DistrictUse> {
+  flat_map(filter(town_districts, t => text_eq(a: place.region_code, b: t.county.region_code as String) && text_eq(a: place.county, b: t.county.name as String) && text_eq(a: place.town, b: t.town as String)), t => t.districts)
+}
+
+fn district_lines(place: SitePlace) -> std.types.List<String> {
+  let districts = place_districts(place: place)
+  if (districts |> count) == 0 { ["  this town's zone rules have not been read, so ask whether the zone allows an office, home office or separate equipment building"] } else {
+    concat(
+      concat(use_lines(label: "Office", districts: districts, use: d => d.office), use_lines(label: "Home office", districts: districts, use: d => d.home_office)),
+      ["  Look up the lot's zone on the town map, then find it above. Separate equipment buildings have not been read."],
+    )
   }
 }
 
 fn data_center_lines(place: SitePlace, ask: gunbc.site_county_survey.SiteAsk) -> std.types.List<String> {
   let rules = place_rules(place: place)
-  let ruled = if (rules |> count) == 0 { ["  no data center rule on record for this town, which is not proof there is none"] } else { map(rules, r => concat("  ", gunbc.site_county_survey.rule_text(rule: r))) }
+  let tracked = tracker_lines(place: place)
+  let ruled = if (tracked |> count) > 0 { tracked } else { if (rules |> count) == 0 { ["  no data center rule on record for this town, which is not proof there is none"] } else { map(rules, r => concat("  ", gunbc.site_county_survey.rule_text(rule: r))) } }
   concat(concat(ruled, county_lines(place: place)), definition_lines(place: place, ask: ask))
 }
 
@@ -272,7 +336,7 @@ fn report_text(place: SitePlace, zones: std.types.List<LayerAnswer>, limits: std
     ["", "Official review limits added up, not counting drawings, revisions, agreed extensions, contractors or the power company"],
     clock_scope_lines(place: place),
     flat_map([AllowedInExistingRoom, SitePlanNeeded, VarianceNeeded], p => path_lines(region_code: place.region_code, path: p)),
-    ["", "Still by hand: whether this zone allows an office, home office or separate equipment building"],
+    ["", "What each zone allows"], district_lines(place: place),
   ], xs => xs), "\n")
 }
 

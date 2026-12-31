@@ -51,6 +51,9 @@ data read_town_rules: std.types.List<extdeps.land_use.types.MunicipalRule> = [
   extdeps.municipality.secaucus_nj.secaucus_data_center_rule,
   extdeps.municipality.new_brunswick_nj.new_brunswick_data_center_rule,
   extdeps.municipality.newark_nj.newark_data_center_rule,
+  extdeps.municipality.jersey_city_nj.jersey_city_data_center_rule,
+  extdeps.municipality.west_whiteland_pa.west_whiteland_residential_rule,
+  extdeps.municipality.west_whiteland_pa.west_whiteland_accessory_rule,
 ]
 
 data state_rules: std.types.List<extdeps.land_use.types.StateRule> = [
@@ -186,8 +189,34 @@ fn verdict_label(verdict: DefinitionVerdict) -> std.types.NonEmptyStr {
   }
 }
 
+fn all_definitions() -> std.types.List<extdeps.land_use.types.DataCenterDefinition> {
+  flat_map([
+    extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions,
+    [extdeps.municipality.toms_river_nj.toms_river_definition],
+    extdeps.land_use.pa_data_center_definitions.pa_data_center_definitions,
+  ], xs => xs)
+}
+
+type Sellable = SellingLooksOutside | SellingLooksCovered | SellingUnsettled
+
+fn sellable(definition: extdeps.land_use.types.DataCenterDefinition, ask: SiteAsk) -> Sellable {
+  match definition_verdict(definition: definition, use: EquipmentUse { serves: OutsideCustomers, placement: InsideMainBuilding, floor_area: ask.floor_area, main_building: example_main_building }) {
+    OutsideDefinition => SellingLooksOutside
+    InsideDefinition => SellingLooksCovered
+    DefinitionUnclear => SellingUnsettled
+  }
+}
+
+fn sellable_text(answer: Sellable) -> String {
+  match answer {
+    SellingLooksOutside => "sellable: looks fine, a small room selling computing is not a data center here"
+    SellingLooksCovered => "sellable: no, selling makes even a small room a data center here, so its data center rule applies"
+    SellingUnsettled => "sellable: ask the town, its text does not settle it"
+  }
+}
+
 fn towns_that_say(verdict: DefinitionVerdict, use: EquipmentUse) -> std.types.List<extdeps.land_use.types.DataCenterDefinition> {
-  filter(extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions, d => (verdict_label(verdict: definition_verdict(definition: d, use: use)) as String) == (verdict_label(verdict: verdict) as String))
+  filter(all_definitions(), d => (verdict_label(verdict: definition_verdict(definition: d, use: use)) as String) == (verdict_label(verdict: verdict) as String))
 }
 
 fn use_text(use: EquipmentUse) -> String {
@@ -205,7 +234,7 @@ fn example_uses(ask: SiteAsk) -> std.types.List<EquipmentUse> {
 fn use_report(use: EquipmentUse) -> String {
   join(concat([concat("  ", use_text(use: use))], map([OutsideDefinition, DefinitionUnclear, InsideDefinition], v => {
     let towns = towns_that_say(verdict: v, use: use)
-    join(["    ", verdict_label(verdict: v) as String, ": ", to_string(std.algebra.length(towns)), if std.algebra.length(towns) == 0 { "" } else { concat(" - ", join(map(towns, d => join([d.municipality as String, " (", d.county.name as String, ")"], "")), ", ")) }], "")
+    join(["    ", verdict_label(verdict: v) as String, ": ", to_string(std.algebra.length(towns)), if std.algebra.length(towns) == 0 { "" } else { concat(" - ", join(map(towns, d => join([d.municipality as String, " (", d.county.name as String, " ", d.county.region_code as String, ")"], "")), ", ")) }], "")
   })), "
 ")
 }
@@ -373,21 +402,39 @@ fn local_rules_text(rules: extdeps.land_use.types.LocalRules) -> String {
   }
 }
 
+fn status_label(status: extdeps.land_use.pa_data_center_tracker.PaRuleStatus) -> String {
+  match status {
+    extdeps.land_use.pa_data_center_tracker.RuleAdopted => "rule adopted"
+    extdeps.land_use.pa_data_center_tracker.RuleProposed => "rule proposed"
+    extdeps.land_use.pa_data_center_tracker.NoRuleFound => "no data center rule found"
+    extdeps.land_use.pa_data_center_tracker.CountyRulesApply => "county rules apply"
+  }
+}
+
+fn pa_status_text(county: extdeps.land_use.types.County) -> std.types.List<String> {
+  let rules = filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => extdeps.land_use.types.county_eq(a: r.county, b: county))
+  let counts = flat_map([extdeps.land_use.pa_data_center_tracker.RuleAdopted, extdeps.land_use.pa_data_center_tracker.RuleProposed, extdeps.land_use.pa_data_center_tracker.CountyRulesApply, extdeps.land_use.pa_data_center_tracker.NoRuleFound], s => {
+    let n = std.algebra.length(filter(rules, r => status_label(status: r.status) == status_label(status: s)))
+    if n == 0 { [] } else { [join([to_string(n), " ", status_label(status: s)], "")] }
+  })
+  if std.algebra.length(rules) == 0 { [] } else { [join(["  every town as of ", extdeps.land_use.pa_data_center_tracker.tracker_read_on as String, ": ", join(counts, ", "), " [", extdeps.land_use.pa_data_center_tracker.tracker_credit as String, "]"], "")] }
+}
+
 fn unread_town_text(county: extdeps.land_use.types.County) -> String {
   let towns = flat_map(filter(extdeps.census.county_subdivisions_2020.county_town_rosters, r => extdeps.land_use.types.county_eq(a: r.county, b: county)), r => r.towns)
-  let unread = filter(towns, t => !extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions.any(d => extdeps.land_use.types.county_eq(a: d.county, b: county) && (d.municipality as String) == (t as String)))
+  let unread = filter(towns, t => !all_definitions().any(d => extdeps.land_use.types.county_eq(a: d.county, b: county) && (d.municipality as String) == (t as String)))
   join(["  towns whose own data center definition is not read: ", to_string(std.algebra.length(unread)), " of ", to_string(std.algebra.length(towns)), " - ", names(xs: unread)], "")
 }
 
 fn reading_text(reading: extdeps.land_use.types.CountyReading) -> String {
-  join([
+  join(concat([
     heading(county: reading.county, derived: reading_outlook(reading: reading)),
     join(["  zoning: ", zoning_text(zoning: reading.zoning), standing_text(standing: reading.zoning_standing)], ""),
     join(["  data center rules: ", local_rules_text(rules: reading.local_rules), standing_text(standing: reading.local_rules_standing)], ""),
     concat("  regional limits: ", if std.algebra.length(reading.regional_limits) == 0 { "none found" } else { names(xs: reading.regional_limits) }),
     join(["  electricity: ", if std.algebra.length(reading.utilities) == 0 { "not read" } else { join(map(reading.utilities, u => join([u.utility as String, " (", u.area as String, ")"], "")), ", ") }, standing_text(standing: reading.utility_standing)], ""),
     unread_town_text(county: reading.county),
-  ], "\n")
+  ], pa_status_text(county: reading.county)), "\n")
 }
 
 fn state_text(rule: extdeps.land_use.types.StateRule, ask: SiteAsk) -> String {
@@ -427,7 +474,7 @@ fn survey_text(ask: SiteAsk) -> String {
     "",
     "STATE LAW",
   ], map(state_rules, r => state_text(rule: r, ask: ask))), concat(
-    concat(concat(["", join(["IS IT A DATA CENTER? ", to_string(std.algebra.length(extdeps.land_use.nj_data_center_definitions.nj_data_center_definitions)), " New Jersey town definitions read, main building taken as ", to_string(std.measure.square_foot_count(a: example_main_building)), " square feet"], "")], map(example_uses(ask: ask), u => use_report(use: u))), concat(["", concat("NEW JERSEY, town rules as of ", extdeps.land_use.anjec_data_center_tracker.anjec_tracker_as_of), ""], map(extdeps.land_use.nj_municipalities.nj_municipal_rosters, r => concat(roster_text(roster: r, ask: ask), "\n")))),
+    concat(concat(["", join(["IS IT A DATA CENTER? ", to_string(std.algebra.length(all_definitions())), " town definitions read, main building taken as ", to_string(std.measure.square_foot_count(a: example_main_building)), " square feet"], "")], map(example_uses(ask: ask), u => use_report(use: u))), concat(["", concat("NEW JERSEY, town rules as of ", extdeps.land_use.anjec_data_center_tracker.anjec_tracker_as_of), ""], map(extdeps.land_use.nj_municipalities.nj_municipal_rosters, r => concat(roster_text(roster: r, ask: ask), "\n")))),
     concat(["PENNSYLVANIA AND NEW YORK", ""], map(county_readings, r => concat(reading_text(reading: r), "\n"))),
   )), "\n")
 }

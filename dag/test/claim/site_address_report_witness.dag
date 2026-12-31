@@ -88,13 +88,49 @@ test fn new_york_steps_without_a_number_stay_open_and_the_county_runs_alongside(
 test fn bayonne_exempts_your_own_room_and_not_selling_from_it() -> Bool {
   let text = report_of(place: sample_place(region_code: "NJ", county: "Hudson", town: "Bayonne City", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
   text.contains("own work only, a room inside a house or business: not a data center")
-    && text.contains("sells computing to others, a room inside a house or business: a data center")
+    && text.contains("sellable: no")
     && text.contains("Zone: not on a zone map this can search")
 }
 
 test fn a_town_without_a_rule_on_record_is_not_called_open() -> Bool {
   let text = report_of(place: sample_place(region_code: "PA", county: "Wayne", town: "Honesdale borough", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
-  text.contains("not proof there is none") && text.contains("has not been read")
+  text.contains("no data center rule found; ordinary zoning still applies") && text.contains("has not been read")
+}
+
+fn town_text(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
+  report_of(place: sample_place(region_code: region_code, county: county, town: town, reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+}
+
+test fn an_office_server_exemption_covers_your_own_room_and_leaves_selling_to_ask() -> Bool {
+  let kutztown = town_text(region_code: "PA", county: "Berks", town: "Kutztown borough")
+  kutztown.contains("own work only, a room inside a house or business: not a data center") && kutztown.contains("sellable: ask the town")
+}
+
+test fn a_rule_that_counts_part_of_a_building_catches_your_own_room() -> Bool {
+  town_text(region_code: "PA", county: "Luzerne", town: "Rice township").contains("own work only, a room inside a house or business: a data center")
+}
+
+test fn an_office_beside_the_town_districts_keeps_limits_and_silence_apart() -> Bool {
+  let text = town_text(region_code: "NJ", county: "Hudson", town: "Jersey City")
+  text.contains("Office listed as allowed: I, PI") && text.contains("Office allowed with conditions: RC-3") && text.contains("Office not listed: R-2")
+}
+
+test fn jersey_city_bars_a_main_use_in_one_district_and_not_the_city() -> Bool {
+  let text = town_text(region_code: "NJ", county: "Hudson", town: "Jersey City")
+  text.contains("prohibited, the Industrial district") && !text.contains("prohibited, by the town's definition")
+}
+
+fn same_name(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool { (a as String) == (b as String) }
+
+fn county_tracked_once(roster: extdeps.census.county_subdivisions_2020.TownRoster) -> Bool {
+  let tracked = map(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => extdeps.land_use.types.county_eq(a: r.county, b: roster.county)), r => r.town)
+  (tracked |> count) == (roster.towns |> count) && std.list.list_cover(held: tracked, expected: roster.towns, eq: same_name)
+}
+
+test fn every_listed_pennsylvania_town_has_one_tracker_status_and_no_other_does() -> Bool {
+  let rosters = filter(extdeps.census.county_subdivisions_2020.county_town_rosters, r => (r.county.region_code as String) == "PA")
+  (rosters |> count) == 11 && rosters.all(r => county_tracked_once(roster: r))
+    && extdeps.land_use.pa_data_center_tracker.pa_town_rules.all(t => rosters.any(r => extdeps.land_use.types.county_eq(a: r.county, b: t.county)))
 }
 
 test fn every_pennsylvania_and_new_york_county_lists_its_towns() -> Bool {

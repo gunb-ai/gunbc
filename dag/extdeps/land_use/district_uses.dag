@@ -1,0 +1,44 @@
+module extdeps.land_use.district_uses
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "en.wikipedia.org/wiki/Zoning_in_the_United_States"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.land_use.district_uses",
+      decl_name: "DistrictUse",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type UseStanding
+  = UseListed
+  | UseLimited { limit: std.types.NonEmptyStr }
+  | UseNotListed
+  | UseProhibited
+  | UseUnread
+
+type DistrictUse {
+  district: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  section: std.types.NonEmptyStr
+  office: UseStanding
+  home_office: UseStanding
+  data_center: UseStanding
+}
+
+type TownDistricts {
+  county: extdeps.land_use.types.County
+  town: std.types.NonEmptyStr
+  districts: std.types.List<DistrictUse>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
