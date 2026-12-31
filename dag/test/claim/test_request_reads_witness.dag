@@ -1,0 +1,187 @@
+module test.claim.test_request_reads_witness
+
+
+data first_path: String = "dag/test/claim/reads/first_witness.dag"
+
+data second_path: String = "dag/test/claim/reads/second_witness.dag"
+
+data first_source: String = "module test.claim.reads.first_witness\n\ntest fn alpha_holds() -> Bool { true }\ntest fn beta_holds() -> Bool { true }\n"
+
+data second_source: String = "module test.claim.reads.second_witness\n\ntest fn gamma_holds() -> Bool { true }\n"
+
+data read_commit: String = "9f2c1a7d4b6e0358ac1f5d27b0e4c6a81d3f5b79"
+
+data read_walk_at: std.types.EpochSecs = 1000000
+
+fn read_paths() -> std.types.List<String> {
+  [first_path, second_path, "dag/test/claim/reads_not_a_directory.dag", "README.md"]
+}
+
+fn read_candidate(path: String, content: String) -> gunbc.compute.test_selection.ClaimCandidate {
+  gunbc.compute.test_selection.classify_claim_candidate(path: path, content: content)
+}
+
+fn read_candidates() -> std.types.List<gunbc.compute.test_selection.ClaimCandidate> {
+  [read_candidate(path: first_path, content: first_source), read_candidate(path: second_path, content: second_source)]
+}
+
+fn read_marked() -> std.types.List<gunbc.compute.test_selection.MarkedFile> {
+  [
+    gunbc.compute.test_selection.MarkedFile { path: first_path, names: gunbc.compute.test_selection.names_in_text(content: first_source) },
+    gunbc.compute.test_selection.MarkedFile { path: second_path, names: gunbc.compute.test_selection.names_in_text(content: second_source) },
+  ]
+}
+
+fn read_patterns(operands: std.types.List<String>) -> std.types.List<extdeps.bazel.target_pattern.TargetPattern>? {
+  fold(operands, init: std.optional.Present { value: [] as std.types.List<extdeps.bazel.target_pattern.TargetPattern> }, f: (acc, operand) => match acc {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: kept } => match gunbc.compute.test_selection.admit_claim_pattern(operand: operand) {
+      gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: _ } => std.optional.Absent
+      gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => std.optional.Present { value: append(kept, items: [pattern]) }
+    }
+  })
+}
+
+fn read_claim_module(path: String, functions: std.types.List<std.types.NonEmptyStr>) -> gunbc.compute.remote_build.RemoteClaimModule {
+  gunbc.compute.remote_build.RemoteClaimModule { entry: path as std.types.FilePath, functions: functions }
+}
+
+fn read_request(path: String, functions: std.types.List<std.types.NonEmptyStr>) -> gunbc.compute.remote_build.RemoteBuildRequest? {
+  match test.claim.compute.remote_build_client_witness.w_request() {
+    std.optional.Absent => none
+    std.optional.Present { value: base } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildRequest {
+      snapshot: base.snapshot, source: base.source, requirements: base.requirements,
+      operation: gunbc.compute.remote_build.RemoteRunClaims { modules: [read_claim_module(path: path, functions: functions)] },
+    } }
+  }
+}
+
+fn read_ran(commit: String, results: std.types.List<gunbc.compute.remote_build_client.RemoteBuildRequestResult>) -> gunbc.compute.remote_build_client.RemoteBuildRun {
+  gunbc.compute.remote_build_client.RemoteBuildRan { commit: commit, snapshot: "s", source_ref: "r", results: results }
+}
+
+fn read_send(operations: std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, commit: String) -> gunbc.compute.remote_build_client.RemoteBuildRun {
+  read_ran(commit: commit, results: flat_map(operations, op => {
+    let asked = test.claim.compute.remote_test_client_witness.w_op_modules(op: op)
+    test.claim.compute.remote_test_client_witness.w_result_of(op: op, answer: test.claim.compute.remote_test_client_witness.w_serve(asked: asked,
+      kill: if count(asked) > 1 { match asked |> first { std.optional.Present { value: m } => std.optional.Present { value: m.entry as String }  std.optional.Absent => none } } else { none },
+      failed: [], unobserved: []))
+  }))
+}
+
+fn round_commit(run: gunbc.compute.remote_build_client.RemoteBuildRun) -> String {
+  match run {
+    gunbc.compute.remote_build_client.RemoteBuildRan { commit, snapshot: _, source_ref: _, results: _ } => commit
+    gunbc.compute.remote_build_client.RemoteBuildNotSent { step: _, detail: _ } => ""
+  }
+}
+
+fn read_answer_run() -> gunbc.compute.remote_build_client.RemoteTestRounds? {
+  match read_patterns(operands: ["//test/claim/reads/..."]) {
+    std.optional.Absent => none
+    std.optional.Present { value: patterns } => {
+      let answer = gunbc.compute.remote_build_client.remote_test_reads_of(
+        patterns: patterns, commit: read_commit, paths: read_paths(), candidates: read_candidates(), marked: read_marked(),
+        send: (operations, commit) => read_send(operations: operations, commit: commit))
+      std.optional.Present { value: answer.run }
+    }
+  }
+}
+
+fn read_first_call(walk: v2.std.demand_walk.Walk<gunbc.compute.remote_build_client.RemoteBuildCall, gunbc.compute.remote_build_client.RemoteBuildCallAnswer, gunbc.compute.remote_build_client.DeliveryValue>) -> gunbc.compute.remote_build_client.RemoteBuildCall? {
+  match walk {
+    v2.std.demand_walk.WalkCalls { call, resume: _ } => std.optional.Present { value: call }
+    _ => std.optional.Absent
+  }
+}
+
+fn read_seated(host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build_placement.RemoteBuildReadyHost {
+  gunbc.compute.remote_build_placement.RemoteBuildReadyHost {
+    candidate: gunbc.compute.remote_build.RemoteBuildCandidate { host: host, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host) },
+    reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 2 },
+    setup: gunbc.compute.remote_build_wire.SetupStandingHolds,
+  }
+}
+
+fn read_placement() -> gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder {
+  let seated = [read_seated(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), read_seated(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)]
+  gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: map(seated, s => s.candidate), set_aside: [], ready: seated }
+}
+
+fn read_bindings() -> std.types.List<gunbc.compute.delivery_demands.DeliveryBinding>? {
+  match read_request(path: first_path, functions: ["alpha_holds" as std.types.NonEmptyStr, "beta_holds" as std.types.NonEmptyStr]) {
+    std.optional.Absent => none
+    std.optional.Present { value: first } => match read_request(path: second_path, functions: ["gamma_holds" as std.types.NonEmptyStr]) {
+      std.optional.Absent => none
+      std.optional.Present { value: second } => std.optional.Present { value: [
+        gunbc.compute.delivery_demands.bind_delivery(request: first),
+        gunbc.compute.delivery_demands.bind_delivery(request: second),
+      ] }
+    }
+  }
+}
+
+fn read_run() -> gunbc.compute.remote_build_client.DeliveryRun? {
+  match test.claim.compute.remote_build_client_witness.w_reattach_hermetic_context() {
+    std.optional.Absent => none
+    std.optional.Present { value: context } => match read_bindings() {
+      std.optional.Absent => none
+      std.optional.Present { value: bindings } => std.optional.Present { value: gunbc.compute.remote_build_client.delivery_run_of(
+        worktree: "wt", context: context, caller: none, bindings: bindings,
+        surveyed: gunbc.compute.remote_build_client.RemoteBuildWaitedWalk {
+          placement: read_placement(), capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait(), stop: none,
+          walked: gunbc.compute.remote_build_client.RemoteBuildWalked { step: gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: [] }, passed: [], deliveries: [] },
+        },
+        started: read_walk_at, ended: read_walk_at) }
+    }
+  }
+}
+
+fn read_first_walk_is_a_send(run: gunbc.compute.remote_build_client.DeliveryRun, binding: gunbc.compute.delivery_demands.DeliveryBinding) -> Bool {
+  match gunbc.compute.remote_build_client.delivery_fresh(run: run, id: binding.delivery, busy: [] as std.types.List<product.host_identity.HostIdentity>, now: std.optional.Present { value: read_walk_at }) {
+    std.optional.Absent => false
+    std.optional.Present { value: walk } => match read_first_call(walk: walk) {
+      std.optional.Absent => false
+      std.optional.Present { value: call } => match call {
+        gunbc.compute.remote_build_client.CallSend { request: _, host: _, ceiling: _, deadline: _, setup: _ } => true
+        gunbc.compute.remote_build_client.CallProbe { host: _, words: _ } => false
+      }
+    }
+  }
+}
+
+fn read_request_walk_is_a_probe(request: gunbc.compute.remote_build.RemoteBuildRequest) -> Bool {
+  match read_first_call(walk: gunbc.compute.remote_build_client.remote_build_request_walk(request: request, pin: none, caller_deadline: none, placed: none, now: std.optional.Present { value: read_walk_at })) {
+    std.optional.Absent => false
+    std.optional.Present { value: call } => match call {
+      gunbc.compute.remote_build_client.CallProbe { host: _, words: _ } => true
+      gunbc.compute.remote_build_client.CallSend { request: _, host: _, ceiling: _, deadline: _, setup: _ } => false
+    }
+  }
+}
+
+test fn the_paths_of_two_overlapping_labels_are_asked_once_each() -> Bool {
+  match read_patterns(operands: ["//test/claim/reads/...", "//test/claim/reads/first_witness:all", "//test/claim/reads/..."]) {
+    std.optional.Absent => false
+    std.optional.Present { value: patterns } => gunbc.compute.remote_build_client.remote_test_claim_candidate_paths(patterns: patterns, paths: read_paths()) == [first_path, second_path]
+  }
+}
+
+test fn both_rounds_of_one_request_are_sent_the_commit_it_read_once() -> Bool {
+  match read_answer_run() {
+    std.optional.Absent => false
+    std.optional.Present { value: rounds } => count(rounds.rounds) == 2 && map(rounds.rounds, r => round_commit(r.run)) == [read_commit, read_commit]
+  }
+}
+
+test fn neither_label_request_probes_before_its_shared_survey_sends_it() -> Bool {
+  match read_run() {
+    std.optional.Absent => false
+    std.optional.Present { value: run } => count(run.bindings) == 2
+      && all(run.bindings, binding => read_first_walk_is_a_send(run: run, binding: binding))
+      && match read_request(path: first_path, functions: ["alpha_holds" as std.types.NonEmptyStr]) {
+        std.optional.Absent => false
+        std.optional.Present { value: request } => read_request_walk_is_a_probe(request: request)
+      }
+  }
+}

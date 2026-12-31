@@ -2718,6 +2718,25 @@ fn remote_test_answer_not_sent(step: String, detail: String, unfound: std.types.
   RemoteTestAnswer { run: remote_test_not_sent_rounds(step: step, detail: detail), selection: [], unfound: unfound, marked: marked }
 }
 
+fn remote_test_claim_candidate_paths(patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, paths: std.types.List<String>) -> std.types.List<String> {
+  std.list.distinct_by_key(xs: flat_map(patterns, p => gunbc.compute.test_selection.claim_candidate_paths(pattern: p, paths: paths)), key: fn(x) { x })
+}
+
+fn remote_test_reads_of(patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, commit: String, paths: std.types.List<String>, candidates: std.types.List<gunbc.compute.test_selection.ClaimCandidate>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile>, send: fn(std.types.List<gunbc.compute.remote_build.RemoteBuildOperation>, String) -> RemoteBuildRun) -> RemoteTestAnswer {
+  let chosen = gunbc.compute.test_selection.join_selections(selections: map(patterns, p => gunbc.compute.test_selection.select_test_claims(pattern: p, paths: paths, candidates: candidates)))
+  let selection = chosen.selection
+  match remote_test_request_of(selection: selection) {
+    RemoteTestNotSent { step, detail } => remote_test_answer_not_sent(step: step, detail: detail, unfound: chosen.unfound, marked: marked)
+    RemoteTestSend { modules, packs } => RemoteTestAnswer {
+      unfound: chosen.unfound,
+      marked: marked,
+      selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
+      run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
+        send: operations => send(operations, commit)),
+    }
+  }
+}
+
 fn remote_test_answer(worktree: String, patterns: std.types.List<extdeps.bazel.target_pattern.TargetPattern>, profile: product.fabric.isolation.IsolationProfile, identity_file: String?, host: String?, bound: std.measure.Second? = none) -> RemoteTestAnswer {
   match gunbc.compute.test_run.snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
     gunbc.compute.test_run.SnapshotRefused { step, detail } => remote_test_answer_not_sent(step: step, detail: detail)
@@ -2725,22 +2744,11 @@ fn remote_test_answer(worktree: String, patterns: std.types.List<extdeps.bazel.t
       match gunbc.compute.test_run.list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
         gunbc.compute.test_run.TreeListingRefused { detail } => remote_test_answer_not_sent(step: "git ls-tree", detail: detail)
         gunbc.compute.test_run.TreeListed { paths } =>
-          match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: std.list.distinct_by_key(xs: flat_map(patterns, p => gunbc.compute.test_selection.claim_candidate_paths(pattern: p, paths: paths)), key: fn(x) { x })) {
+          match gunbc.compute.test_run.read_claim_candidates(git: remote_build_client_git_program, worktree: worktree, commit: commit, paths: remote_test_claim_candidate_paths(patterns: patterns, paths: paths)) {
             gunbc.compute.test_run.CandidateUnreadable { path } => remote_test_answer_not_sent(step: "git show", detail: concat("the snapshot does not show a candidate file: ", path))
-            gunbc.compute.test_run.CandidatesRead { candidates, marked } => {
-              let chosen = gunbc.compute.test_selection.join_selections(selections: map(patterns, p => gunbc.compute.test_selection.select_test_claims(pattern: p, paths: paths, candidates: candidates)))
-              let selection = chosen.selection
-              match remote_test_request_of(selection: selection) {
-                RemoteTestNotSent { step, detail } => remote_test_answer_not_sent(step: step, detail: detail, unfound: chosen.unfound, marked: marked)
-                RemoteTestSend { modules, packs } => RemoteTestAnswer {
-                  unfound: chosen.unfound,
-                  marked: marked,
-                  selection: match selection { gunbc.compute.test_selection.TestSelectionMade { modules: selected } => selected  _ => [] },
-                  run: remote_test_rounds(modules: modules, initial: std.optional.Present { value: RemoteTestPacked { packs: packs } },
-                    send: operations => remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
-                }
-              }
-            }
+            gunbc.compute.test_run.CandidatesRead { candidates, marked } => remote_test_reads_of(
+              patterns: patterns, commit: commit, paths: paths, candidates: candidates, marked: marked,
+              send: (operations, commit_text) => remote_build_run(worktree: worktree, commit_text: commit_text, operations: operations, requirements: gunbc.compute.remote_build.remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound)),
           }
       }
   }
