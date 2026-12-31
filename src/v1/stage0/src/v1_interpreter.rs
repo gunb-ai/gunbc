@@ -16280,50 +16280,20 @@ fn acquired_source_tokens_value(
         // Preserve v1.std.core.TokenShape constructor identities at this seed boundary.
         // shape_display_name is a diagnostic label, not this identity projection.
         // No wildcard: a changed constructor must stop compilation, never shrink a census.
-        let class = match token.shape {
-            crate::v1_std_core::TokenShape::ShKeyword => "ShKeyword",
-            crate::v1_std_core::TokenShape::ShLBrace => "ShLBrace",
-            crate::v1_std_core::TokenShape::ShRBrace => "ShRBrace",
-            crate::v1_std_core::TokenShape::ShLParen => "ShLParen",
-            crate::v1_std_core::TokenShape::ShRParen => "ShRParen",
-            crate::v1_std_core::TokenShape::ShLBracket => "ShLBracket",
-            crate::v1_std_core::TokenShape::ShRBracket => "ShRBracket",
-            crate::v1_std_core::TokenShape::ShLt => "ShLt",
-            crate::v1_std_core::TokenShape::ShGt => "ShGt",
-            crate::v1_std_core::TokenShape::ShLe => "ShLe",
-            crate::v1_std_core::TokenShape::ShGe => "ShGe",
-            crate::v1_std_core::TokenShape::ShFatArrow => "ShFatArrow",
-            crate::v1_std_core::TokenShape::ShArrow => "ShArrow",
-            crate::v1_std_core::TokenShape::ShColon => "ShColon",
-            crate::v1_std_core::TokenShape::ShComma => "ShComma",
-            crate::v1_std_core::TokenShape::ShDot => "ShDot",
-            crate::v1_std_core::TokenShape::ShDotDot => "ShDotDot",
-            crate::v1_std_core::TokenShape::ShEq => "ShEq",
-            crate::v1_std_core::TokenShape::ShEqEq => "ShEqEq",
-            crate::v1_std_core::TokenShape::ShNe => "ShNe",
-            crate::v1_std_core::TokenShape::ShPlus => "ShPlus",
-            crate::v1_std_core::TokenShape::ShMinus => "ShMinus",
-            crate::v1_std_core::TokenShape::ShStar => "ShStar",
-            crate::v1_std_core::TokenShape::ShSlash => "ShSlash",
-            crate::v1_std_core::TokenShape::ShPercent => "ShPercent",
-            crate::v1_std_core::TokenShape::ShBang => "ShBang",
-            crate::v1_std_core::TokenShape::ShAnd => "ShAnd",
-            crate::v1_std_core::TokenShape::ShOr => "ShOr",
-            crate::v1_std_core::TokenShape::ShQuestion => "ShQuestion",
-            crate::v1_std_core::TokenShape::ShNullCoalesce => "ShNullCoalesce",
-            crate::v1_std_core::TokenShape::ShCaret => "ShCaret",
-            crate::v1_std_core::TokenShape::ShPipe => "ShPipe",
-            crate::v1_std_core::TokenShape::ShPipeArrow => "ShPipeArrow",
-            crate::v1_std_core::TokenShape::ShLitStr => "ShLitStr",
-            crate::v1_std_core::TokenShape::ShLitInt => "ShLitInt",
-            crate::v1_std_core::TokenShape::ShLitFloat => "ShLitFloat",
-            crate::v1_std_core::TokenShape::ShIdent => "ShIdent",
-            crate::v1_std_core::TokenShape::ShStrBegin => "ShStrBegin",
-            crate::v1_std_core::TokenShape::ShStrMid => "ShStrMid",
-            crate::v1_std_core::TokenShape::ShStrEnd => "ShStrEnd",
-            crate::v1_std_core::TokenShape::ShNewline => "ShNewline",
-            crate::v1_std_core::TokenShape::ShEof => "ShEof",
-            crate::v1_std_core::TokenShape::ShUnknown => "ShUnknown",
+        macro_rules! token_class {
+            ($($shape:ident),+ $(,)?) => {
+                match token.shape {
+                    $(crate::v1_std_core::TokenShape::$shape => stringify!($shape),)+
+                }
+            };
+        }
+        let class = token_class! {
+            ShKeyword, ShLBrace, ShRBrace, ShLParen, ShRParen, ShLBracket, ShRBracket,
+            ShLt, ShGt, ShLe, ShGe, ShFatArrow, ShArrow, ShColon, ShComma, ShDot, ShDotDot,
+            ShEq, ShEqEq, ShNe, ShPlus, ShMinus, ShStar, ShSlash, ShPercent, ShBang,
+            ShAnd, ShOr, ShQuestion, ShNullCoalesce, ShCaret, ShPipe, ShPipeArrow,
+            ShLitStr, ShLitInt, ShLitFloat, ShIdent, ShStrBegin, ShStrMid, ShStrEnd,
+            ShNewline, ShEof, ShUnknown,
         };
         projected.push(record_value(
             ctx,
