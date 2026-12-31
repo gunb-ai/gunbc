@@ -28,10 +28,11 @@ type ContainerModeApi {
 
 type ContainerModeEarlierRequests
   = ContainerModeEarlierRequestsUnknown
-  | ContainerModeEarlierRequestsSaidToBeOver
+  | ContainerModeEarlierRequestSaidToBeOver { request: Int }
 
 type ContainerModeOutcome
   = ContainerModeConfirmed
+  | ContainerModeConfirmedRecordKept { cause: String }
   | ContainerModeNotAsked { cause: String }
   | ContainerModeTooLittleTime
   | ContainerModeUnconfirmed
@@ -112,77 +113,123 @@ fn looks_covering(seconds: Int) -> Int {
 }
 
 type ContainerModeRecord
-  = ContainerModeRecordOpened
-  | ContainerModeRecordAlreadyOpen
+  = ContainerModeNoRecord
+  | ContainerModeRecordOpen { request: std.durable_compare_and_set.CasGeneration }
+  | ContainerModeRecordOver { request: std.durable_compare_and_set.CasGeneration }
+  | ContainerModeRecordUnread { cause: String }
+
+type ContainerModeRecordWrite
+  = ContainerModeRecordWritten { request: std.durable_compare_and_set.CasGeneration }
+  | ContainerModeRecordMoved
   | ContainerModeRecordRefused { cause: String }
 
-fn container_mode_record_path(router: product.placement_supply.PhysicalAssetIdentity) -> String {
-  join([gunbc.fleet.site_router_credential.site_router_custody_directory as String, "/", router as String, "-container-mode-request"], "")
+data container_mode_record_open: std.types.NonEmptyStr = "requested" as std.types.NonEmptyStr
+data container_mode_record_over: std.types.NonEmptyStr = "over" as std.types.NonEmptyStr
+
+fn container_mode_record_key(router: product.placement_supply.PhysicalAssetIdentity) -> std.types.NonEmptyStr {
+  concat(router as String, "-container-mode-request") as std.types.NonEmptyStr
 }
 
-fn open_container_mode_record(router: product.placement_supply.PhysicalAssetIdentity) -> gunbc.fleet.site_router_container_mode.ContainerModeRecord {
-  let path = gunbc.fleet.site_router_container_mode.container_mode_record_path(router: router)
-  let made = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: concat(extdeps.mikrotik.routeros.routeros_container_mode_on_command, "\n"))
-  match extdeps.filesystem.filesystem_io.filesystem_create_new(path: path, success: made.success, error: made.error, error_kind: made.error_kind) {
-    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => gunbc.fleet.site_router_container_mode.ContainerModeRecordOpened
-    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => gunbc.fleet.site_router_container_mode.ContainerModeRecordAlreadyOpen
-    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: e } => gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: e }
-    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: e } => gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: e }
+fn read_container_mode_record(router: product.placement_supply.PhysicalAssetIdentity) -> gunbc.fleet.site_router_container_mode.ContainerModeRecord {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: gunbc.fleet.site_router_credential.site_router_custody_directory, key: gunbc.fleet.site_router_container_mode.container_mode_record_key(router: router)) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeRecordUnread { cause: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c) }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+      std.durable_compare_and_set.CasReadableAbsent => gunbc.fleet.site_router_container_mode.ContainerModeNoRecord
+      std.durable_compare_and_set.CasReadablePresent { version: v } =>
+        if (v.value as String) == (gunbc.fleet.site_router_container_mode.container_mode_record_open as String) { gunbc.fleet.site_router_container_mode.ContainerModeRecordOpen { request: v.generation } }
+        else if (v.value as String) == (gunbc.fleet.site_router_container_mode.container_mode_record_over as String) { gunbc.fleet.site_router_container_mode.ContainerModeRecordOver { request: v.generation } }
+        else { gunbc.fleet.site_router_container_mode.ContainerModeRecordUnread { cause: "its text is not one this step writes" } }
+    }
   }
 }
 
-fn container_mode_record_is_closed(router: product.placement_supply.PhysicalAssetIdentity) -> Bool {
-  let path = gunbc.fleet.site_router_container_mode.container_mode_record_path(router: router)
-  let gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
-  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: gone.success, error: gone.error, error_kind: gone.error_kind) {
-    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => true
-    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => true
-    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: _ } => false
-    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: _ } => false
+fn write_container_mode_record(router: product.placement_supply.PhysicalAssetIdentity, expected: std.durable_compare_and_set.CasExpectation, text: std.types.NonEmptyStr) -> gunbc.fleet.site_router_container_mode.ContainerModeRecordWrite {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: gunbc.fleet.site_router_container_mode.container_mode_record_key(router: router), expected: expected, proposed: text) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: "the router's name cannot name a record" }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } => match gunbc.durable_cas_file_store.file_compare_and_set(root: gunbc.fleet.site_router_credential.site_router_custody_directory, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+      std.durable_compare_and_set.CasCommitted { committed: c } => gunbc.fleet.site_router_container_mode.ContainerModeRecordWritten { request: c.generation }
+      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => gunbc.fleet.site_router_container_mode.ContainerModeRecordMoved
+      std.durable_compare_and_set.CasStoreRefused { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: std.durable_compare_and_set.cas_store_failure_detail(cause: c) }
+    }
+  }
+}
+
+fn close_container_mode_record(router: product.placement_supply.PhysicalAssetIdentity, request: std.durable_compare_and_set.CasGeneration) -> String? {
+  match gunbc.fleet.site_router_container_mode.write_container_mode_record(router: router, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: request }, text: gunbc.fleet.site_router_container_mode.container_mode_record_over) {
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordWritten { request: _ } => none
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordMoved => std.optional.Present { value: "another run has changed it" }
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: c } => std.optional.Present { value: c }
+  }
+}
+
+fn earlier_request_is_said_to_be_over(earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequests, request: Int) -> Bool {
+  match earlier {
+    gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestSaidToBeOver { request: said } => said == request
+    gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsUnknown => false
   }
 }
 
 fn turn_on_container_mode(router: product.placement_supply.PhysicalAssetIdentity, api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequests) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
   let look = api.look
-  let over = gunbc.fleet.site_router_container_mode.earlier_requests_are_over(earlier: earlier)
+  let record = gunbc.fleet.site_router_container_mode.read_container_mode_record(router: router)
   match look(base) {
-    gunbc.fleet.site_router_container_mode.ContainerModeOn => gunbc.fleet.site_router_container_mode.ContainerModeConfirmed
+    gunbc.fleet.site_router_container_mode.ContainerModeOn => gunbc.fleet.site_router_container_mode.confirmed_over(router: router, record: record)
     gunbc.fleet.site_router_container_mode.ContainerModeUnread { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: c }
     gunbc.fleet.site_router_container_mode.ContainerModeOffAfter { attempts: n } =>
       if n >= extdeps.mikrotik.routeros.routeros_device_mode_attempt_limit {
         gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: "the router has counted its last allowed request and refuses more until its counter is reset at the device" }
-      } else if n > 0 && !over {
-        gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: gunbc.fleet.site_router_text.site_router_earlier_request_text }
-      } else if over && !gunbc.fleet.site_router_container_mode.container_mode_record_is_closed(router: router) {
-        gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: "the record of the earlier request could not be removed" }
       } else {
-        match gunbc.fleet.site_router_container_mode.open_container_mode_record(router: router) {
-          gunbc.fleet.site_router_container_mode.ContainerModeRecordAlreadyOpen => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: gunbc.fleet.site_router_text.site_router_earlier_request_text }
-          gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: concat("a record of the request could not be kept: ", c) }
-          gunbc.fleet.site_router_container_mode.ContainerModeRecordOpened => gunbc.fleet.site_router_container_mode.ask_for_container_mode(router: router, api: api, base: base, attempts: n)
+        let claim = fn(expected, request, may_wait) {
+          if may_wait && !gunbc.fleet.site_router_container_mode.earlier_request_is_said_to_be_over(earlier: earlier, request: request) { gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: gunbc.fleet.site_router_text.site_router_earlier_request_text(request: request) } }
+          else { gunbc.fleet.site_router_container_mode.claim_and_ask(router: router, api: api, base: base, attempts: n, expected: expected) }
+        }
+        match record {
+          gunbc.fleet.site_router_container_mode.ContainerModeRecordUnread { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: concat("the record of earlier requests could not be read: ", c) }
+          gunbc.fleet.site_router_container_mode.ContainerModeNoRecord => claim(std.durable_compare_and_set.ExpectSlotAbsent, 0, n > 0)
+          gunbc.fleet.site_router_container_mode.ContainerModeRecordOver { request: g } => claim(std.durable_compare_and_set.ExpectSlotGeneration { generation: g }, std.durable_compare_and_set.cas_generation_count(g: g), n > 0)
+          gunbc.fleet.site_router_container_mode.ContainerModeRecordOpen { request: g } => claim(std.durable_compare_and_set.ExpectSlotGeneration { generation: g }, std.durable_compare_and_set.cas_generation_count(g: g), true)
         }
       }
   }
 }
 
-fn earlier_requests_are_over(earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequests) -> Bool {
-  match earlier {
-    gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsSaidToBeOver => true
-    gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsUnknown => false
+fn confirmed_over(router: product.placement_supply.PhysicalAssetIdentity, record: gunbc.fleet.site_router_container_mode.ContainerModeRecord) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
+  match record {
+    gunbc.fleet.site_router_container_mode.ContainerModeNoRecord => gunbc.fleet.site_router_container_mode.ContainerModeConfirmed
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordOver { request: _ } => gunbc.fleet.site_router_container_mode.ContainerModeConfirmed
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordUnread { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeConfirmedRecordKept { cause: c }
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordOpen { request: g } => match gunbc.fleet.site_router_container_mode.close_container_mode_record(router: router, request: g) {
+      std.optional.Absent => gunbc.fleet.site_router_container_mode.ContainerModeConfirmed
+      std.optional.Present { value: c } => gunbc.fleet.site_router_container_mode.ContainerModeConfirmedRecordKept { cause: c }
+    }
   }
 }
 
-fn not_asked_after_all(router: product.placement_supply.PhysicalAssetIdentity, cause: String) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
-  gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: if gunbc.fleet.site_router_container_mode.container_mode_record_is_closed(router: router) { cause } else { concat(cause, "; the record of the request could not be removed") } }
+fn claim_and_ask(router: product.placement_supply.PhysicalAssetIdentity, api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, attempts: Int, expected: std.durable_compare_and_set.CasExpectation) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
+  match gunbc.fleet.site_router_container_mode.write_container_mode_record(router: router, expected: expected, text: gunbc.fleet.site_router_container_mode.container_mode_record_open) {
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordMoved => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: "another run has started a request since this one looked" }
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordRefused { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: concat("a record of the request could not be kept: ", c) }
+    gunbc.fleet.site_router_container_mode.ContainerModeRecordWritten { request: g } => {
+      let outcome = gunbc.fleet.site_router_container_mode.ask_for_container_mode(api: api, base: base, attempts: attempts)
+      match outcome {
+        gunbc.fleet.site_router_container_mode.ContainerModeConfirmed => gunbc.fleet.site_router_container_mode.confirmed_over(router: router, record: gunbc.fleet.site_router_container_mode.ContainerModeRecordOpen { request: g })
+        gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: c } => match gunbc.fleet.site_router_container_mode.close_container_mode_record(router: router, request: g) {
+          std.optional.Absent => outcome
+          std.optional.Present { value: kept } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: join([c, "; the record of this request could not be closed: ", kept], "") }
+        }
+        _ => outcome
+      }
+    }
+  }
 }
 
-fn ask_for_container_mode(router: product.placement_supply.PhysicalAssetIdentity, api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, attempts: Int) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
+fn ask_for_container_mode(api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, attempts: Int) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
   let up = api.up
   let ask = api.ask
   match up(base) {
-    std.optional.Absent => gunbc.fleet.site_router_container_mode.not_asked_after_all(router: router, cause: "the clock could not be read")
+    std.optional.Absent => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: "the clock could not be read" }
     std.optional.Present { value: before } => match ask(base, extdeps.mikrotik.routeros.routeros_container_mode_on_command) {
-      gunbc.fleet.site_router_container_mode.ContainerModeNotSent { cause: c } => gunbc.fleet.site_router_container_mode.not_asked_after_all(router: router, cause: c)
+      gunbc.fleet.site_router_container_mode.ContainerModeNotSent { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: c }
       gunbc.fleet.site_router_container_mode.ContainerModeSendingUnclear { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeUnknown { cause: c }
       gunbc.fleet.site_router_container_mode.ContainerModeJobStarted { job: job } =>
         gunbc.fleet.site_router_container_mode.await_pending(api: api, base: base, job: job, attempts: attempts, asked_after: before, looks: gunbc.fleet.site_router_container_mode.container_mode_pending_looks)
@@ -244,10 +291,10 @@ fn call_the_person(api: gunbc.fleet.site_router_container_mode.ContainerModeApi,
   }
 }
 
-fn time_to_confirm_is_over(api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, asked_after: std.measure.Millisecond) -> Bool {
+fn reason_to_withdraw_the_call(api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String, asked_after: std.measure.Millisecond) -> String? {
   match gunbc.fleet.site_router_container_mode.seconds_left_to_confirm(api: api, base: base, asked_after: asked_after) {
-    std.optional.Present { value: left } => left <= 0
-    std.optional.Absent => true
+    std.optional.Present { value: left } => if left <= 0 { std.optional.Present { value: gunbc.fleet.site_router_text.site_router_confirm_no_more_line } } else { none }
+    std.optional.Absent => std.optional.Present { value: gunbc.fleet.site_router_text.site_router_confirm_time_unread_line }
   }
 }
 
@@ -256,10 +303,15 @@ fn await_confirmation(api: gunbc.fleet.site_router_container_mode.ContainerModeA
   let look = api.look
   let announce = api.announce
   let again = fn(last) {
-    let withdraw = call_stands && gunbc.fleet.site_router_container_mode.time_to_confirm_is_over(api: api, base: base, asked_after: asked_after)
+    let go_on = fn(stands) { gunbc.fleet.site_router_container_mode.await_confirmation(api: api, base: base, asked_after: asked_after, call_stands: stands, looks: looks - 1) }
     if looks <= 1 { last }
-    else if withdraw && !announce(gunbc.fleet.site_router_text.site_router_confirm_no_more_line) { gunbc.fleet.site_router_container_mode.ContainerModeUnknown { cause: "the call for the power cut could not be withdrawn" } }
-    else { gunbc.fleet.site_router_container_mode.await_confirmation(api: api, base: base, asked_after: asked_after, call_stands: call_stands && !withdraw, looks: looks - 1) }
+    else if !call_stands { go_on(false) }
+    else {
+      match gunbc.fleet.site_router_container_mode.reason_to_withdraw_the_call(api: api, base: base, asked_after: asked_after) {
+        std.optional.Absent => go_on(true)
+        std.optional.Present { value: line } => if announce(line) { go_on(false) } else { gunbc.fleet.site_router_container_mode.ContainerModeUnknown { cause: "the call for the power cut could not be withdrawn" } }
+      }
+    }
   }
   if !wait(gunbc.fleet.site_router_container_mode.container_mode_look_pace) { gunbc.fleet.site_router_container_mode.ContainerModeUnknown { cause: "the wait between two readings failed" } }
   else {
@@ -274,6 +326,7 @@ fn await_confirmation(api: gunbc.fleet.site_router_container_mode.ContainerModeA
 fn container_mode_outcome_line(outcome: gunbc.fleet.site_router_container_mode.ContainerModeOutcome) -> String {
   match outcome {
     gunbc.fleet.site_router_container_mode.ContainerModeConfirmed => "container mode confirmed: the router reports it on"
+    gunbc.fleet.site_router_container_mode.ContainerModeConfirmedRecordKept { cause: c } => concat("container mode confirmed: the router reports it on; but the record of the request could not be closed, so a later request will be held back: ", c)
     gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: c } => concat("container mode not requested: ", c)
     gunbc.fleet.site_router_container_mode.ContainerModeTooLittleTime => "container mode requested, but too little time is left to confirm it, so nobody was called; do not cut the power for it"
     gunbc.fleet.site_router_container_mode.ContainerModeUnconfirmed => "container mode requested, but it was not confirmed at the device in time; do not cut the power for it now"
@@ -283,25 +336,41 @@ fn container_mode_outcome_line(outcome: gunbc.fleet.site_router_container_mode.C
 
 fn enable_container_mode_over(site: gunbc.fleet.site_router_site.SiteRouterSite, before: gunbc.fleet.site_router.SiteRouterReading, api: gunbc.fleet.site_router_container_mode.ContainerModeApi, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequests) -> std.process.ProcessExit {
   if gunbc.fleet.site_router.container_mode_is_read_as_on(i: before.inspection) {
-    gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_container_mode.container_mode_outcome_line(outcome: gunbc.fleet.site_router_container_mode.ContainerModeConfirmed), ok: gunbc.fleet.site_router_container_mode.container_mode_record_is_closed(router: site.router))
+    gunbc.fleet.site_router_container_mode.container_mode_exit(router: site.router, outcome: gunbc.fleet.site_router_container_mode.container_mode_seen_on(router: site.router, api: api, base: before.base))
   } else if !gunbc.fleet.site_router.only_container_mode_is_next(decision: gunbc.fleet.site_router.decide_site_router(i: before.inspection)) {
     gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection)), ok: false)
   } else {
-    let outcome = gunbc.fleet.site_router_container_mode.turn_on_container_mode(router: site.router, api: api, base: before.base, earlier: earlier)
-    let confirmed = match outcome {
-      gunbc.fleet.site_router_container_mode.ContainerModeConfirmed => gunbc.fleet.site_router_container_mode.container_mode_record_is_closed(router: site.router)
-      _ => false
-    }
-    gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_container_mode.container_mode_outcome_line(outcome: outcome), ok: confirmed)
+    gunbc.fleet.site_router_container_mode.container_mode_exit(router: site.router, outcome: gunbc.fleet.site_router_container_mode.turn_on_container_mode(router: site.router, api: api, base: before.base, earlier: earlier))
   }
+}
+
+fn container_mode_seen_on(router: product.placement_supply.PhysicalAssetIdentity, api: gunbc.fleet.site_router_container_mode.ContainerModeApi, base: String) -> gunbc.fleet.site_router_container_mode.ContainerModeOutcome {
+  let look = api.look
+  let record = gunbc.fleet.site_router_container_mode.read_container_mode_record(router: router)
+  match look(base) {
+    gunbc.fleet.site_router_container_mode.ContainerModeOn => gunbc.fleet.site_router_container_mode.confirmed_over(router: router, record: record)
+    gunbc.fleet.site_router_container_mode.ContainerModeUnread { cause: c } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: c }
+    gunbc.fleet.site_router_container_mode.ContainerModeOffAfter { attempts: _ } => gunbc.fleet.site_router_container_mode.ContainerModeNotAsked { cause: "container mode was read as on and then as off" }
+  }
+}
+
+fn container_mode_exit(router: product.placement_supply.PhysicalAssetIdentity, outcome: gunbc.fleet.site_router_container_mode.ContainerModeOutcome) -> std.process.ProcessExit {
+  gunbc.fleet.site_router.site_router_exit(router: router, line: gunbc.fleet.site_router_container_mode.container_mode_outcome_line(outcome: outcome), ok: match outcome {
+    gunbc.fleet.site_router_container_mode.ContainerModeConfirmed => true
+    _ => false
+  })
 }
 
 fn enable_container_mode_named_site_router(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
   gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router_container_mode.enable_container_mode_named_site_router_at(site: site, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsUnknown))
 }
 
-fn enable_container_mode_with_earlier_requests_over_named_site_router(router: String) -> std.process.ProcessExit uses net: std.resources.Network {
-  gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router_container_mode.enable_container_mode_named_site_router_at(site: site, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestsSaidToBeOver))
+fn enable_container_mode_with_earlier_request_over_named_site_router(router: String, request: String) -> std.process.ProcessExit uses net: std.resources.Network {
+  match parse_int(s: request) {
+    std.optional.Absent => std.process.exit_failure(reason: "the earlier request is named by the number the step reported")
+    std.optional.Present { value: n } =>
+      gunbc.fleet.site_router.at_named_site_router(router: router, run: site => gunbc.fleet.site_router_container_mode.enable_container_mode_named_site_router_at(site: site, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequestSaidToBeOver { request: n }))
+  }
 }
 
 fn enable_container_mode_named_site_router_at(site: gunbc.fleet.site_router_site.SiteRouterSite, earlier: gunbc.fleet.site_router_container_mode.ContainerModeEarlierRequests) -> std.process.ProcessExit uses net: std.resources.Network {
