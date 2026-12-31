@@ -1201,15 +1201,10 @@ type RustReferenceSpelling
   | ShortUntilPathsEverywhere
 
 fn rust_reference_name(owner_module: String, name: String, spelling: v1.compiler.emit_rust.RustReferenceSpelling) -> String {
+  let path = v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: gunbc.rust_emitted_edge.rust_module_emit_filename(module_name: owner_module), name: name)
   match spelling {
-    v1.compiler.emit_rust.PathAlways =>
-      v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: gunbc.rust_emitted_edge.module_to_filename(name: owner_module), name: name)
-    v1.compiler.emit_rust.PathWhenForeign { this_module: this_module } =>
-      if owner_module == this_module {
-        name
-      } else {
-        v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: gunbc.rust_emitted_edge.module_to_filename(name: owner_module), name: name)
-      }
+    v1.compiler.emit_rust.PathAlways => path
+    v1.compiler.emit_rust.PathWhenForeign { this_module: this_module } => if owner_module == this_module { name } else { path }
     v1.compiler.emit_rust.ShortUntilPathsEverywhere => name
   }
 }
@@ -9275,6 +9270,13 @@ fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.comp
        }
 }
 
+fn established_value_owner(binding_kind: v1.std.core.VarBindingKind?, declaring_module: String) -> String? {
+  match binding_kind {
+    std.optional.Present { value: v1.std.core.FunctionValueBinding } => std.optional.Present { value: declaring_module }
+    _ => std.optional.Absent
+  }
+}
+
 fn emit_value_ref_ident(name: String, self_module: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, owner_module: String?) -> String {
   if string_contains(s: name, pattern: ".") {
     let leaf = value_ref_qualified_leaf(name: name)
@@ -9353,13 +9355,13 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
           v1.compiler.infer_items.ItemFound { info: info } =>
             {
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: v1.compiler.emit_rust.established_value_owner(binding_kind: binding_kind, declaring_module: info.module_name)), "()") }
               else {
               let is_function_value = match binding_kind {
                 Present { value: v1.std.core.FunctionValueBinding } => true
                 _ => false
               }
-              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name })
+              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: v1.compiler.emit_rust.established_value_owner(binding_kind: binding_kind, declaring_module: info.module_name))
               let ident_str = if is_function_value {
                 ident
               } else if moves_by_value {
@@ -9440,8 +9442,8 @@ fn emit_typed_expr_base(texpr: v1.std.core.Node, registry: Map<String, v1.compil
             v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => v1.compiler.rust_imports.ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
             v1.compiler.infer_items.ItemFound { info: info } =>
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
-              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }) }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: v1.compiler.emit_rust.established_value_owner(binding_kind: binding_kind, declaring_module: info.module_name)), "()") }
+              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: v1.compiler.emit_rust.established_value_owner(binding_kind: binding_kind, declaring_module: info.module_name)) }
             v1.compiler.infer_items.ItemNotFound =>
               v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent)
           }

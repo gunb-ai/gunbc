@@ -3227,28 +3227,26 @@ pub fn rust_reference_name(
     name: String,
     spelling: Rc<RustReferenceSpelling>,
 ) -> String {
-    match (*spelling.clone()).clone() {
-        crate::v1_compiler_emit_rust::RustReferenceSpelling::PathAlways => {
-            rust_qualified_reference_text(
-                crate::gunbc_rust_emitted_edge::module_to_filename(owner_module.clone()),
-                name.clone(),
-            )
-        }
-        crate::v1_compiler_emit_rust::RustReferenceSpelling::PathWhenForeign {
-            this_module: this_module,
-            ..
-        } => {
-            if (owner_module.clone() == this_module.clone()) {
-                name.clone()
-            } else {
-                rust_qualified_reference_text(
-                    crate::gunbc_rust_emitted_edge::module_to_filename(owner_module.clone()),
-                    name.clone(),
-                )
+    {
+        let path = rust_qualified_reference_text(
+            crate::gunbc_rust_emitted_edge::rust_module_emit_filename(owner_module.clone()),
+            name.clone(),
+        );
+        match (*spelling.clone()).clone() {
+            crate::v1_compiler_emit_rust::RustReferenceSpelling::PathAlways => path,
+            crate::v1_compiler_emit_rust::RustReferenceSpelling::PathWhenForeign {
+                this_module: this_module,
+                ..
+            } => {
+                if (owner_module.clone() == this_module.clone()) {
+                    name.clone()
+                } else {
+                    path
+                }
             }
-        }
-        crate::v1_compiler_emit_rust::RustReferenceSpelling::ShortUntilPathsEverywhere => {
-            name.clone()
+            crate::v1_compiler_emit_rust::RustReferenceSpelling::ShortUntilPathsEverywhere => {
+                name.clone()
+            }
         }
     }
 }
@@ -24150,6 +24148,18 @@ pub fn variant_ref_self_wraps(
         })
 }
 
+pub fn established_value_owner(
+    binding_kind: Option<Rc<VarBindingKind>>,
+    declaring_module: String,
+) -> Option<String> {
+    match binding_kind.clone().as_deref().cloned() {
+        Some(crate::v1_std_core::VarBindingKind::FunctionValueBinding) => {
+            Some(declaring_module.clone())
+        }
+        _ => std::option::Option::None,
+    }
+}
+
 pub fn emit_value_ref_ident(
     name: String,
     self_module: String,
@@ -24368,7 +24378,10 @@ pub fn emit_var_ref(
                                                 module_name.clone(),
                                                 registry.clone(),
                                                 emit_info.clone(),
-                                                Some(info.module_name.clone()),
+                                                established_value_owner(
+                                                    binding_kind.clone(),
+                                                    info.module_name.clone(),
+                                                ),
                                             ))
                                             .as_str(),
                                             "()",
@@ -24385,7 +24398,10 @@ pub fn emit_var_ref(
                                                 module_name.clone(),
                                                 registry.clone(),
                                                 emit_info.clone(),
-                                                Some(info.module_name.clone()),
+                                                established_value_owner(
+                                                    binding_kind.clone(),
+                                                    info.module_name.clone(),
+                                                ),
                                             );
                                             let ident_str = if is_function_value.clone() {
                                                 ident.clone()
@@ -24609,7 +24625,10 @@ pub fn emit_typed_expr_base(
                                     scope.module_name.clone(),
                                     registry.clone(),
                                     emit_info.clone(),
-                                    Some(info.module_name.clone()),
+                                    established_value_owner(
+                                        binding_kind.clone(),
+                                        info.module_name.clone(),
+                                    ),
                                 ))
                                 .as_str(),
                                 "()",
@@ -24621,7 +24640,10 @@ pub fn emit_typed_expr_base(
                                 scope.module_name.clone(),
                                 registry.clone(),
                                 emit_info.clone(),
-                                Some(info.module_name.clone()),
+                                established_value_owner(
+                                    binding_kind.clone(),
+                                    info.module_name.clone(),
+                                ),
                             )
                         }
                     }

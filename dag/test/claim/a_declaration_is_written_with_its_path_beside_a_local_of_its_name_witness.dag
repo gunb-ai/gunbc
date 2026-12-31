@@ -94,3 +94,16 @@ test fn a_call_in_a_service_input_file_beside_a_lambda_parameter_of_its_name_has
 test fn a_call_beside_a_list_pattern_name_with_its_rust_name_has_its_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn move(count: Int) -> Int {\n  count * 2\n}\n\nfn read(items: std.algebra.FreeMonoid<Int>) -> Int {\n  match items {\n    std.algebra.Cons { head: move_, tail: _ } => lp.reader.move(count: 21)\n    std.algebra.Empty => 0\n  }\n}\n", includes: ["crate::lp_reader::move_(21)"], excludes: [])
 }
+
+test fn a_call_in_a_module_named_main_beside_a_let_of_its_name_has_the_path_of_its_file() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module main\n\nfn read(n: Int) -> Int {\n  n + 1\n}\n\nfn answer(n: Int) -> Int {\n  let first = main.read(n: n)\n  let read = first * 2\n  read\n}\n")),
+    emitted_file: "src/main_mod.rs",
+    includes: ["let first = crate::main_mod::read(n)"],
+    excludes: [],
+  )
+}
+
+test fn a_lambda_parameter_in_a_default_of_a_generic_type_stays_short() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.a_declaration_is_written_with_its_path_beside_a_local_of_its_name_witness.written(reader: "fn step(n: Int) -> Int {\n  n + 1\n}\n\nfn twice(n: Int) -> Int {\n  n * 2\n}\n\nfn pick<T>(x: T, g: fn(fn(Int) -> Int, T) -> fn(Int) -> Int = fn(step, y) { step }) -> Int {\n  let h = g(twice, x)\n  h(5)\n}\n\nfn read() -> Int {\n  lp.reader.pick(x: true)\n}\n", includes: ["pick(true, |step, y| step)"], excludes: [])
+}
