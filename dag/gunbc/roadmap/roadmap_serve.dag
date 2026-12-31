@@ -846,37 +846,29 @@ fn serve_close_pr_readback(repo: String, pr_number: Int) -> gunbc.roadmap.roadma
     extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: join(["could not decode gh pr view #", to_string(value: pr_number), ": ", extdeps.languages.json.parse.json_document_gap_text(gap: g)], "") as std.types.NonEmptyStr }
     extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
       match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "state") {
-        extdeps.languages.json.parse.JsonMemberFound { value: st } => gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
-          number: pr_number,
-          state: match serve_close_member_nonempty(v: v, key: "state") {
-            Absent => none
-            Present { value: w } => Present { value: extdeps.github.pulls.github_pull_request_view_state(word: w) }
-          },
-          merged_at: serve_close_member_nonempty(v: v, key: "mergedAt"),
-          head_sha: serve_close_member_nonempty(v: v, key: "headRefOid"),
-          head_branch: serve_close_member_nonempty(v: v, key: "headRefName"),
-        } ] }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [serve_close_pr_row(v: v, pr_number: pr_number)] }
         _ => gunbc.roadmap.roadmap_operator_acceptance.PrReadbackUnavailable { cause: "gh pr view returned no unique state" as std.types.NonEmptyStr }
       }
   } }
 }
 
-fn serve_close_member_nonempty(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
+fn serve_close_member_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
   match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
-    extdeps.languages.json.parse.JsonMemberFound { value: x } =>
-      if string_length(s: serve_close_scalar_text(v: x)) > 0 {
-        Present { value: serve_close_scalar_text(v: x) as std.types.NonEmptyStr }
-      } else { none }
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: text } } => if std.algebra.trim(s: text) == "" { none } else { Present { value: text as std.types.NonEmptyStr } }
     _ => none
   }
 }
 
-fn serve_close_scalar_text(v: extdeps.languages.json.emit.JsonValue) -> String {
-  match v {
-    extdeps.languages.json.emit.JsonString { value: t } => t
-    extdeps.languages.json.emit.JsonNumber { lexeme: l } => l
-    extdeps.languages.json.emit.JsonBool { value: b } => if b { "true" } else { "false" }
-    _ => ""
+fn serve_close_pr_row(v: extdeps.languages.json.emit.JsonValue, pr_number: Int) -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
+  gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
+    number: pr_number,
+    state: match serve_close_member_text(v: v, key: "state") {
+      Absent => none
+      Present { value: w } => Present { value: extdeps.github.pulls.github_pull_request_view_state(word: w) }
+    },
+    merged_at: serve_close_member_text(v: v, key: "mergedAt"),
+    head_sha: serve_close_member_text(v: v, key: "headRefOid"),
+    head_branch: serve_close_member_text(v: v, key: "headRefName"),
   }
 }
 
