@@ -286,7 +286,7 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
     main: onward, store: store, head: red,
     made: begun == ["", ""] && made && onto == "" && back == "" && cloned == "" && pushed == ""
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, merge2, onward, judged, red])
-      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [merged, merge2, onward, judged, red])
+      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, merge2, onward, judged, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, merge2, onward, red]) }
 }
 
@@ -302,7 +302,8 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
   let aside = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "-b", "judged", start]) } else { "" }
   let green = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "the check passes here")
   let back_to_main = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "main"]) } else { "" }
-  let carries = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["merge", "-q", "-s", "ours", "--no-ff", "judged", "-m", "main carries the judged commit too"]) } else { "" }
+  let carries = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["-c", "user.name=t", "-c", "user.email=t@localhost", "merge", "-q", "-s", "ours", "--no-ff", "judged", "-m", "main carries the judged commit too"]) } else { "" }
+  let carried = if case == "merge_not_carried" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["rev-parse", "HEAD"]) } else { merged }
   let onward = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "main moves on")
   let kept = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["branch", "-f", "judgedtip", onward])
   let rewound = if case == "not_on_main" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["reset", "-q", "--hard", start]) } else { "" }
@@ -344,12 +345,12 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
     main: tip, store: store, head: red,
     made: begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && back_to_main == "" && carries == "" && home == "" && onto == "" && back == ""
       && away == "" && cloned == "" && pushed == ""
-      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, green, onward, other, red])
-      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, green, onward, other, red, tip])
+      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, green, onward, other, red, carried])
+      && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, green, onward, other, red, tip, carried])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, green, onward, red]) }
 }
 
-fn ctx_of(b: Ready) -> gunbc.roadmap.piece_recorder.Context {
+fn ctx_of(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready) -> gunbc.roadmap.piece_recorder.Context {
   gunbc.roadmap.piece_recorder.Context { layout: test.claim.roadmap.piece_accept_side_wet_witness.layout_of(work: b.work),
     snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: b.main, head: b.head, items: [b.item],
       pulls: b.pulls },
@@ -357,7 +358,7 @@ fn ctx_of(b: Ready) -> gunbc.roadmap.piece_recorder.Context {
     at: b.at, day: b.day, probe_store: b.store }
 }
 
-fn asked(b: Ready) -> gunbc.roadmap.piece_recorder.Decision {
+fn asked(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready) -> gunbc.roadmap.piece_recorder.Decision {
   if !b.made { gunbc.roadmap.piece_recorder.Refuse { reason: "the git fixture is not built" } }
   else { gunbc.roadmap.piece_recorder.decide(ctx: test.claim.roadmap.piece_accept_side_wet_witness.ctx_of(b: b), item: b.item) }
 }
@@ -390,7 +391,7 @@ fn finish_build(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, tip, merge]) }
 }
 
-fn finish_ask(f: Finishing) -> gunbc.roadmap.piece_recorder.Decision {
+fn finish_ask(f: test.claim.roadmap.piece_accept_side_wet_witness.Finishing) -> gunbc.roadmap.piece_recorder.Decision {
   if !f.made { gunbc.roadmap.piece_recorder.Refuse { reason: "the git fixture is not built" } }
   else {
     let ctx = gunbc.roadmap.piece_recorder.Context { layout: test.claim.roadmap.piece_accept_side_wet_witness.layout_of(work: f.work),
@@ -423,7 +424,7 @@ fn scoped(body: fn(String) -> Bool) -> Bool {
   }
 }
 
-fn accepted_whole(b: Ready, d: gunbc.roadmap.piece_recorder.Decision, n: Int) -> Bool {
+fn accepted_whole(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready, d: gunbc.roadmap.piece_recorder.Decision, n: Int) -> Bool {
   let events = test.claim.roadmap.piece_accept_side_wet_witness.events_of(d: d)
   let first = events.first()
   let second = events.skip(n: 1).first()
@@ -492,8 +493,9 @@ test fn a_control_under_another_name_is_refused() -> Bool {
 test fn a_control_that_cannot_be_read_is_postponed() -> Bool {
   test.claim.roadmap.piece_accept_side_wet_witness.scoped(body: fn(root) {
     let b = test.claim.roadmap.piece_accept_side_wet_witness.build(root: root, case: "no_probe")
-    b.made && starts_with(s: test.claim.roadmap.piece_accept_side_wet_witness.outcome_of(
-      d: test.claim.roadmap.piece_accept_side_wet_witness.asked(b: b)), prefix: "later: the control evidence cannot be read") })
+    b.made && match test.claim.roadmap.piece_accept_side_wet_witness.asked(b: b) {
+      gunbc.roadmap.piece_recorder.Later { reason } => starts_with(s: reason, prefix: "the control evidence cannot be read")
+      _ => false } })
 }
 
 test fn a_verdict_whose_judged_commit_is_not_on_main_is_refused() -> Bool {
