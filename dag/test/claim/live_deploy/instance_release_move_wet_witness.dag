@@ -134,6 +134,22 @@ test fn a_fixed_install_becomes_a_pair_moves_coherently_and_restores_only_under_
   }
 }
 
+test fn the_fixed_executable_gets_its_program_store_before_preparation_and_keeps_an_existing_one() -> Bool {
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-fixed-store.XXXXXX")
+  if !tmp.success || (tmp.path as String) == "" { false } else {
+    let root = tmp.path as String
+    let fixed = concat(root, "/bin/gunbc")
+    let made = sh(script: "set -eu; mkdir \"$1/bin\"; printf '#!/bin/sh\\n' > \"$1/bin/gunbc\"", root: root)
+    let absent = made && !sh(script: "test -e \"$1/bin/resolved-programs\"", root: root)
+    let first = gunbc.live_deploy.release_pair_activation_exec.exec_provision_program_store(executable: fixed) == (gunbc.live_deploy.release_pair_activation_exec.PlacementDone {})
+    let created = sh(script: "test -d \"$1/bin/resolved-programs\" && touch \"$1/bin/resolved-programs/kept\"", root: root)
+    let again = gunbc.live_deploy.release_pair_activation_exec.exec_provision_program_store(executable: fixed) == (gunbc.live_deploy.release_pair_activation_exec.PlacementDone {})
+    let kept = sh(script: "test -e \"$1/bin/resolved-programs/kept\"", root: root)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
+    absent && first && created && again && kept && removed.success
+  }
+}
+
 fn running_checkout() -> String {
   std.algebra.trim(extdeps.git.inspect.git.Inspect.Toplevel().path as String)
 }

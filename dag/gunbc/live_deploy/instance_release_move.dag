@@ -1689,10 +1689,14 @@ fn instance_move_fixed_converge(move: InstanceMove) -> std.optional.Optional<Str
 
 fn instance_move_prepare_fixed(move: InstanceMove) -> std.optional.Optional<String> {
   let entries = instance_move_program_entries(move: move, placement: gunbc.live_deploy.dashboard_release_programs.FixedDashboardBinary)
-  gunbc.live_deploy.release_pair_activation_exec.exec_prepare_programs_ready(
-    command: gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(binary: move.row.instance.serve_binary as String as std.types.NonEmptyStr, source: move.row.instance.repo_root as String, entries: entries).prepare,
-    entries: entries,
-  )
+  match gunbc.live_deploy.release_pair_activation_exec.exec_provision_program_store(executable: move.row.instance.serve_binary as String) {
+    gunbc.live_deploy.release_pair_activation_exec.PlacementContinuationRefused { cause } => std.optional.Present { value: concat("the fixed executable's program store: ", cause as String) }
+    gunbc.live_deploy.release_pair_activation_exec.PlacementDone {} =>
+      gunbc.live_deploy.release_pair_activation_exec.exec_prepare_programs_ready(
+        command: gunbc.live_deploy.dashboard_release_programs.dashboard_release_commands(binary: move.row.instance.serve_binary as String as std.types.NonEmptyStr, source: move.row.instance.repo_root as String, entries: entries).prepare,
+        entries: entries,
+      )
+  }
 }
 
 fn instance_move_state_dir(row: gunbc.live_deploy.desired.DesiredDeployment) -> String {

@@ -472,7 +472,11 @@ fn exec_stage_subject_agreement(
 }
 
 fn exec_provision_pair_program_store(selection: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> PlacementOutcome {
-  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: selection.executable as std.types.FilePath)
+  exec_provision_program_store(executable: selection.executable as String)
+}
+
+fn exec_provision_program_store(executable: String) -> PlacementOutcome {
+  let store = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: executable as std.types.FilePath)
   match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: store as String) {
     extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause } =>
       PlacementContinuationRefused { cause: concat("cannot observe the release program store: ", cause) as std.types.NonEmptyStr }
