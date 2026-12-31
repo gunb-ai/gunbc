@@ -949,12 +949,14 @@ test fn the_space_answer_comes_before_the_first_writing_word() -> Bool {
   let df_at = staging_index_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.df_program as String), needle: "")
   let mkdir_at = staging_index_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mkdir_program().invocation as String), needle: "")
   let copy_at = staging_index_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.install_program().invocation as String), needle: "")
-  let write_at = staging_index_of_write(route: route)
+  let upload_at = staging_index_of_write(route: route)
+  let record_install_at = staging_index_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.install_program().invocation as String), needle: staging_record_path() as String)
   staging_placed(o: o)
     && df_at >= 0
     && (mkdir_at < 0 || df_at < mkdir_at)
     && (copy_at < 0 || df_at < copy_at)
-    && (write_at < 0 || df_at < write_at)
+    && (upload_at < 0 || df_at < upload_at)
+    && (record_install_at < 0 || df_at < record_install_at)
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mkdir_program().invocation as String), needle: "") == 1
 }
 
