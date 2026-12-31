@@ -287,16 +287,16 @@ fn rated_volt_amperes(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> 
   }
 }
 
-fn goal_of(rating: std.nat.Nat) -> std.nat.Nat { rating * std.measure.percent_count(p: gunbc.fleet.power_rule_figures.share_of_the_circuit.figure) / 100 }
+fn goal_of(rating: std.nat.Nat, wiring: extdeps.standards.nfpa_70.Wiring) -> std.nat.Nat { rating * std.measure.percent_count(p: extdeps.standards.nfpa_70.continuous_share(wiring: wiring, code: extdeps.standards.nfpa_70.nec_continuous_load_fraction)) / 100 }
 
-fn fits_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat, factor: std.measure.Permille) -> Bool {
-  forecast_eased(machines: machines, factor: factor, load: LoadWithoutBuilds).volt_amperes <= goal_of(rating: rating)
+fn fits_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat, goal: std.nat.Nat, factor: std.measure.Permille) -> Bool {
+  forecast_eased(machines: machines, factor: factor, load: LoadWithoutBuilds).volt_amperes <= goal
     && forecast_eased(machines: machines, factor: factor, load: LoadWithEverythingBusy).volt_amperes <= rating
 }
 
-fn factor_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat) -> std.measure.Permille? {
-  if fits_on(machines: machines, rating: rating, factor: std.measure.permille(count: 0)) {
-    std.optional.Present { value: std.measure.permille(count: product.part_power_rule.largest_permille(fits: fn(x) { fits_on(machines: machines, rating: rating, factor: std.measure.permille(count: x)) })) }
+fn factor_on(machines: std.types.List<PlannedMachine>, rating: std.nat.Nat, goal: std.nat.Nat) -> std.measure.Permille? {
+  if fits_on(machines: machines, rating: rating, goal: goal, factor: std.measure.permille(count: 0)) {
+    std.optional.Present { value: std.measure.permille(count: product.part_power_rule.largest_permille(fits: fn(x) { fits_on(machines: machines, rating: rating, goal: goal, factor: std.measure.permille(count: x)) })) }
   } else {
     std.optional.Absent
   }
@@ -311,7 +311,7 @@ type CircuitFactor { members: std.types.List<product.host_identity.HostIdentity>
 fn circuit_factors(circuits: std.types.List<CircuitPlanning>) -> std.types.List<CircuitFactor> {
   flat_map(circuits, c => match c {
     CircuitNotPlanned { circuit: _, cause: _ } => [] as std.types.List<CircuitFactor>
-    CircuitPlanned { plan: p } => match factor_on(machines: p.machines, rating: p.rating) {
+    CircuitPlanned { plan: p } => match factor_on(machines: p.machines, rating: p.rating, goal: p.goal) {
       std.optional.Absent => [] as std.types.List<CircuitFactor>
       std.optional.Present { value: f } => [CircuitFactor { members: p.circuit.members, factor: std.measure.permille_count(p: f) }]
     }
@@ -330,7 +330,7 @@ fn circuit_planning(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit, machi
     std.optional.Absent => CircuitNotPlanned { circuit: c, cause: "its rating is not on record" as std.types.NonEmptyStr }
     std.optional.Present { value: r } =>
       if carried.length() < c.members.length() { CircuitNotPlanned { circuit: c, cause: "a machine on it could not be planned" as std.types.NonEmptyStr } }
-      else { CircuitPlanned { plan: CircuitPlan { circuit: c, rating: r, goal: goal_of(rating: r), machines: carried } } }
+      else { CircuitPlanned { plan: CircuitPlan { circuit: c, rating: r, goal: goal_of(rating: r, wiring: c.wiring), machines: carried } } }
   }
 }
 

@@ -25,8 +25,28 @@ type ContinuousLoadFraction {
   standing: extdeps.external_authority.CitedFigureStanding
 }
 
+data device_rating_per_continuous_load: std.measure.Percent = std.measure.percent(count: 125)
+
+type OvercurrentDevice = StandardRated | ListedForFullLoad
+
+type Wiring
+  = InstalledCircuit { device: OvercurrentDevice }
+  | CordConnectedProduct
+
+fn continuous_share(wiring: Wiring, code: ContinuousLoadFraction) -> std.measure.Percent {
+  match wiring {
+    InstalledCircuit { device: StandardRated } => code.fraction
+    InstalledCircuit { device: ListedForFullLoad } => std.measure.percent(count: 100)
+    CordConnectedProduct => std.measure.percent(count: 100)
+  }
+}
+
+fn code_sets_the_share(wiring: Wiring) -> Bool {
+  match wiring { InstalledCircuit { device: _ } => true  CordConnectedProduct => false }
+}
+
 data nec_continuous_load_fraction: ContinuousLoadFraction = ContinuousLoadFraction {
-  fraction: std.measure.percent(count: 80),
+  fraction: std.measure.percent(count: 100 * 100 / std.measure.percent_count(p: device_rating_per_continuous_load)),
   standing: extdeps.external_authority.TranscribedUncited {
     read_obligation: "Read NFPA 70 (the edition the hosts' jurisdiction adopts) sections 210.19(A)(1) and 210.20(A) and confirm the 125 percent continuous-load sizing that makes 80 percent the continuous fraction of a standard (not 100-percent-rated) breaker; then cite the edition here." as std.types.NonEmptyStr,
   },

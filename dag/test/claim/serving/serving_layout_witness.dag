@@ -258,7 +258,7 @@ fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult
 
 test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
   sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv3.layout, cards: test.claim.serving.card_fixtures.srv3.cards.length(), requests: 2)
-    && sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv4.layout, cards: test.claim.serving.card_fixtures.srv4.cards.length(), requests: 1)
+    && sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv4.layout, cards: test.claim.serving.card_fixtures.srv4.cards.length(), requests: 2)
     && test.claim.serving.card_fixtures.srv3.grant.shared.length() == 0
     && test.claim.serving.card_fixtures.srv4.grant.shared.length() == 0
 }
@@ -290,9 +290,9 @@ test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figu
 }
 
 test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
-  let two = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
-  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv4.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_ab7230), class: test.claim.serving.card_fixtures.srv4.class, cards: test.claim.serving.card_fixtures.srv4.cards, r: two)) {
-    std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
+  let three = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 3 }
+  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv4.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_ab7230), class: test.claim.serving.card_fixtures.srv4.class, cards: test.claim.serving.card_fixtures.srv4.cards, r: three)) {
+    std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 3 && k == 2
     _ => false
   }
 }

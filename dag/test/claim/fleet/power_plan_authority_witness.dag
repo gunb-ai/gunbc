@@ -14,7 +14,7 @@ fn shared(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCirc
 }
 
 fn strip(rated: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-  test.fixture.power_machine.a_circuit(name: "a strip", rated: rated, members: [test.fixture.power_machine.host_a()])
+  test.fixture.power_machine.a_circuit_of(wiring: extdeps.standards.nfpa_70.CordConnectedProduct, name: "a strip", rated: rated, members: [test.fixture.power_machine.host_a()])
 }
 
 fn two_unlike_cards(circuits: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>) -> std.types.List<std.nat.Nat> {
@@ -116,7 +116,7 @@ fn left_is_derived_at(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircui
 
 test fn an_allocation_to_builds_is_never_returned_as_watts_that_were_derived() -> Bool {
   let made_up = strip(rated: 1000)
-  let with_an_allocation = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
+  let with_an_allocation = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { wiring: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardRated }, identity: gunbc.fleet.fleet_power_circuit.breaker_b, label: made_up.label, members: made_up.members, rating: made_up.rating, member_draw_bound: made_up.member_draw_bound, trips: made_up.trips }
   left_is_derived_at(circuit: with_an_allocation) == 0 && left_is_derived_at(circuit: made_up) > 0
 }
 
@@ -134,4 +134,29 @@ test fn a_circuit_with_an_unknown_card_is_not_calculated_from_the_rest_of_its_ma
 test fn a_limit_above_the_approved_one_goes_down_however_small_the_difference() -> Bool {
   let circuit = strip(rated: 2400)
   limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 210, hottest: 85)], circuits: [circuit])) == [200]
+}
+
+fn goal(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.nat.Nat {
+  match gunbc.fleet.fleet_power_circuit.circuit_carry_limit(c: circuit) {
+    std.optional.Absent => 0
+    std.optional.Present { value: _ } => match gunbc.fleet.circuit_power_plan.rated_volt_amperes(c: circuit) {
+      std.optional.Absent => 0
+      std.optional.Present { value: r } => gunbc.fleet.circuit_power_plan.goal_of(rating: r, wiring: circuit.wiring)
+    }
+  }
+}
+
+test fn the_code_limits_the_buildings_wiring_and_a_strip_carries_its_marked_rating() -> Bool {
+  map(gunbc.fleet.fleet_power_circuit.fleet_power_circuits(), c => goal(circuit: c)) == [1920, 1920, 1440]
+    && goal(circuit: gunbc.fleet.fleet_power_circuit.surge_strip) == 1200
+}
+
+test fn the_same_load_and_rating_admit_a_higher_limit_only_where_the_code_leaves_room() -> Bool {
+  let asked = fn(wiring) { limits_in(fleet: gunbc.fleet.circuit_power_plan.plan_of(
+    parts: [a_machine(host: test.fixture.power_machine.host_a(), name: "one", today: 100, hottest: 85)],
+    circuits: [test.fixture.power_machine.a_circuit_of(wiring: wiring, name: "a circuit", rated: 500, members: [test.fixture.power_machine.host_a()])])) }
+  let code = extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardRated }
+  let full = extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.ListedForFullLoad }
+  let strip = extdeps.standards.nfpa_70.CordConnectedProduct
+  asked(code) == [100] && asked(strip) != [100] && asked(full) == asked(strip)
 }
