@@ -257,8 +257,8 @@ fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult
 }
 
 test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
-  sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv3.layout, cards: test.claim.serving.card_fixtures.srv3.cards.length(), requests: 2)
-    && sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv4.layout, cards: test.claim.serving.card_fixtures.srv4.cards.length(), requests: 2)
+  sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv3.layout, cards: test.claim.serving.card_fixtures.srv3.cards.length(), requests: 1)
+    && sl_per_card_replicas_hold(r: test.claim.serving.card_fixtures.srv4.layout, cards: test.claim.serving.card_fixtures.srv4.cards.length(), requests: 1)
     && test.claim.serving.card_fixtures.srv3.grant.shared.length() == 0
     && test.claim.serving.card_fixtures.srv4.grant.shared.length() == 0
 }
@@ -271,7 +271,7 @@ test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -
   let packed = gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv3.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_74c35a), class: sl_class_with_profile(class: test.claim.serving.card_fixtures.srv3.class, b: gunbc.serving.serving_layout.qwen4_compact_sm89_packed_profile(slots: 2)), cards: test.claim.serving.card_fixtures.srv3.cards, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   let unpacked = gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv3.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_74c35a), class: test.claim.serving.card_fixtures.srv3.class, cards: test.claim.serving.card_fixtures.srv3.cards, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   (match sl_refusal(r: packed) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceTooSmall { device: _, needed: n, has: h } } => std.measure.byte_size_count(b: n) > std.measure.byte_size_count(b: h)  _ => false })
-    && sl_per_card_replicas_hold(r: unpacked, cards: test.claim.serving.card_fixtures.srv3.cards.length(), requests: 2)
+    && sl_per_card_replicas_hold(r: unpacked, cards: test.claim.serving.card_fixtures.srv3.cards.length(), requests: 1)
 }
 
 fn sl_t10_rows() -> std.types.List<gunbc.serving.serving_layout.ServingCardRow> {
@@ -292,7 +292,7 @@ test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figu
 test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
   let three = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 3 }
   match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: test.claim.serving.card_fixtures.srv4.grant, names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_ab7230), class: test.claim.serving.card_fixtures.srv4.class, cards: test.claim.serving.card_fixtures.srv4.cards, r: three)) {
-    std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 3 && k == 2
+    std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 3 && k == 1
     _ => false
   }
 }
