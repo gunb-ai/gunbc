@@ -1179,6 +1179,10 @@ fn setup_preference(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
   }
 }
 
+fn requests_basis(requests: std.nat.Nat) -> std.types.NonEmptyStr {
+  join(["turns is ", std.nat.nat_to_decimal_string(value: requests), ", calculated from the card benchmark of ", gunbc.serving.request_count.latest.date], "") as std.types.NonEmptyStr
+}
+
 fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployment) -> RouterDevUpstream {
   let certificate = gunbc.serving.serving_deployment.installed_unit(d: d).certificate
   let requests = gunbc.serving.request_count.deployed(setup: d.setup)
@@ -1195,7 +1199,7 @@ fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployme
     retiring_names: gunbc.serving.serving_deployment.earlier_names(d: d), in_service: gunbc.serving.serving_deployment.takes_traffic(d: d) && requests > 0,
     retention: RetentionAdmitted { conversations: gunbc.serving.serving_deployment.conversations_kept(d: d) },
     effort_effects: weights_effort_rules(weights: d.setup.serves.weights),
-    capacity_rests_on: map(gunbc.serving.serving_deployment.stands_for(d: d), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
+    capacity_rests_on: map(concat([requests_basis(requests: requests)], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
   }
 }
 

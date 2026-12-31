@@ -37,14 +37,22 @@ test fn every_running_engine_can_be_checked_on_its_own() -> Bool {
   count(checked) == count(running) && all(running, d => count(filter(checked, c => c.name == gunbc.serving.serving_deployment.deployment_name(d: d))) == 1)
 }
 
+fn plan_memory(p: gunbc.serving.serving_layout.CardPlan) -> std.nat.Nat {
+  match p.layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => fold(rs, init: 0, f: (sum, r) => sum + std.measure.byte_size_count(b: r.memory_max))
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => 0
+  }
+}
+
+fn fits(p: gunbc.serving.serving_layout.CardPlan) -> Bool {
+  let used = fold(filter(gunbc.serving.serving_layout.card_plans, o => o.grant.host == p.grant.host), init: 0, f: (sum, o) => sum + plan_memory(p: o))
+  match p.grant.usable_ram {
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => plan_memory(p: p) > 0 && used <= std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
+  }
+}
+
 test fn the_machine_holds_all_its_laid_out_cards() -> Bool {
-  let plans = gunbc.serving.serving_layout.card_plans
-  let used = fn(p) { fold(filter(plans, o => o.grant.host == p.grant.host), init: 0, f: (sum, o) => match o.layout {
-    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => fold(rs, init: sum, f: (s, r) => s + std.measure.byte_size_count(b: r.memory_max))
-    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => sum
-  }) }
-  count(plans) > 0 && all(plans, p => used(p) > 0 && match p.grant.usable_ram {
-    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => used(p) <= std.measure.byte_size_count(b: b)
-    _ => false
-  })
+  count(gunbc.serving.serving_layout.card_plans) > 0 && all(gunbc.serving.serving_layout.card_plans, p => fits(p: p))
 }
