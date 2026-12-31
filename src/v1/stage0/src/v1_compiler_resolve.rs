@@ -171,7 +171,7 @@ pub fn resolve_modules_with_occurrence_transport(
         let topo_result = topological_sort(
             Rc::new({
                 let mut __result = Vec::new();
-                for m in modules.iter().cloned() {
+                for m in modules.iter() {
                     __result.push(m.name.clone());
                 }
                 __result
@@ -184,44 +184,39 @@ pub fn resolve_modules_with_occurrence_transport(
             std::option::Option::None => Rc::new(vec![]),
         };
         let sorted_names = topo_result.sorted.clone();
-        let sorted_order_map = Rc::new(
-            sorted_names
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            v1_rt::rc_empty_map::<String, i64>(),
-            |acc: Rc<HashMap<String, i64>>, pair: (i64, String)| {
-                v1_rt::rc_map_insert(acc, pair.1.clone(), pair.0.clone())
-            },
-        );
+        let sorted_order_map = sorted_names
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                v1_rt::rc_empty_map::<String, i64>(),
+                |acc: Rc<HashMap<String, i64>>, pair: (i64, String)| {
+                    v1_rt::rc_map_insert(acc, pair.1.clone(), pair.0.clone())
+                },
+            );
         let acyclic_resolved = Rc::new({
             let mut __result = Vec::new();
             for m in modules.iter().cloned() {
-                __result.extend(
-                    (*match v1_rt::map_get(&sorted_order_map, m.name.clone()) {
-                        Some(order) => match v1_rt::map_get(&imports_by_name, m.name.clone()) {
-                            Some(imps) => Rc::new(vec![Rc::new(ResolvedModule {
-                                module: m.input.module.clone(),
-                                resolved_imports: imps.clone(),
-                                dep_order: order.clone(),
-                                occurrence_transport: module_occurrence_input_transport(
-                                    m.input.clone(),
-                                ),
-                            })]),
-                            std::option::Option::None => Rc::new(vec![]),
-                        },
+                for __item in (*match v1_rt::map_get(&sorted_order_map, m.name.clone()) {
+                    Some(order) => match v1_rt::map_get(&imports_by_name, m.name.clone()) {
+                        Some(imps) => Rc::new(vec![Rc::new(ResolvedModule {
+                            module: m.input.module.clone(),
+                            resolved_imports: imps.clone(),
+                            dep_order: order.clone(),
+                            occurrence_transport: module_occurrence_input_transport(
+                                m.input.clone(),
+                            ),
+                        })]),
                         std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    },
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -358,15 +353,17 @@ pub fn resolve_module_imports(
         });
         let diags = Rc::new({
             let mut __result = Vec::new();
-            for r in results.iter().cloned() {
-                __result.extend((*r.diagnostics.clone()).iter().cloned());
+            for r in results.iter() {
+                for __item in (*r.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
         Rc::new(ModuleResolveResult {
             dependencies: Rc::new({
                 let mut __result = Vec::new();
-                for r in found.iter().cloned() {
+                for r in found.iter() {
                     __result.push(r.resolved.module_path.clone());
                 }
                 __result
@@ -618,7 +615,7 @@ pub fn resolve_import(
                     Rc::new({
                         let mut __result = Vec::new();
                         for name in Rc::new(v1_rt::map_keys(&type_decl_names)).iter().cloned() {
-                            __result.extend((*kernel_named_import_diags(crate::std_literal_elaboration::kernel_named_import_standing(name.clone(), import_path.clone(), true, crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows()), name.clone(), import_path.clone(), importing_module.clone(), import.span.clone())).iter().cloned());
+                            for __item in (*kernel_named_import_diags(crate::std_literal_elaboration::kernel_named_import_standing(name.clone(), import_path.clone(), true, crate::gunbc_structural_realization_bindings::kernel_mint_declaration_rows()), name.clone(), import_path.clone(), importing_module.clone(), import.span.clone())).iter().cloned() { __result.push(__item); }
                         }
                         __result
                     })
@@ -626,17 +623,18 @@ pub fn resolve_import(
                     Rc::new({
                         let mut __result = Vec::new();
                         for child in import.children.clone().iter().cloned() {
-                            __result.extend(
-                                (*kernel_named_import_child_diags(
-                                    child.clone(),
-                                    import_path.clone(),
-                                    type_decl_names.clone(),
-                                    importing_module.clone(),
-                                    source_indices.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*kernel_named_import_child_diags(
+                                child.clone(),
+                                import_path.clone(),
+                                type_decl_names.clone(),
+                                importing_module.clone(),
+                                source_indices.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     })
@@ -676,11 +674,12 @@ pub fn get_exported_names(
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*get_declared_names(item.clone(), source_indices.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*get_declared_names(item.clone(), source_indices.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -690,18 +689,19 @@ pub fn get_exported_names(
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*if crate::v1_std_core::import_is_all(imp.clone()) {
-                        Rc::new(vec![])
-                    } else {
-                        crate::v1_std_core::import_specific_names_at(
-                            imp.clone(),
-                            source_indices.clone(),
-                        )
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*if crate::v1_std_core::import_is_all(imp.clone()) {
+                    Rc::new(vec![])
+                } else {
+                    crate::v1_std_core::import_specific_names_at(
+                        imp.clone(),
+                        source_indices.clone(),
+                    )
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -982,14 +982,15 @@ pub fn kahn_drain(
                 for neighbor in {
                     let mut __result = std::vec::Vec::new();
                     for node in queue.iter().cloned() {
-                        __result.extend(
-                            (*match v1_rt::map_get(&adjacency, node.clone()) {
-                                Some(ns) => ns.clone(),
-                                std::option::Option::None => Rc::new(vec![]),
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*match v1_rt::map_get(&adjacency, node.clone()) {
+                            Some(ns) => ns.clone(),
+                            std::option::Option::None => Rc::new(vec![]),
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }

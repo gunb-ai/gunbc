@@ -96,7 +96,12 @@ fn a_machine(host: product.host_identity.HostIdentity, cards: std.types.List<gun
 }
 
 fn a_circuit(name: String, rated: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  a_circuit_of(installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }, name: name, rated: rated, members: members)
+}
+
+fn a_circuit_of(installation: extdeps.standards.nfpa_70.Installation, name: String, rated: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    installation: installation,
     identity: std.decl_ref.decl_ref(module_path: "test.fixture.power_machine", decl_name: name as std.types.NonEmptyStr),
     label: name as std.types.NonEmptyStr,
     members: members,

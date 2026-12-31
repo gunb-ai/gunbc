@@ -1,24 +1,58 @@
 module test.claim.closing.every_card_runs_at_its_calculated_number_of_requests
 
 
-data serving: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> = [
-  gunbc.serving.compute_benchmark_coverage.srv1_blackwell, gunbc.serving.compute_benchmark_coverage.dan_r9700, gunbc.serving.compute_benchmark_coverage.ken_three_t10,
-  gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.srv3_ada, gunbc.serving.compute_benchmark_coverage.srv4_ada, gunbc.serving.compute_benchmark_coverage.lionel_t10,
-]
+data roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment> = gunbc.serving.serving_deployment.serving_deployments
 
-test fn every_serving_card_has_a_settled_number() -> Bool { all(serving, s => gunbc.serving.request_count.deployed(setup: s) > 0) }
+fn routed() -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(roster, d => gunbc.serving.serving_deployment.has_router_row(d: d)) }
 
-fn setup_of(name: String) -> gunbc.serving.compute_benchmark_coverage.ServingSetup? {
-  let machine = fn(s) { match first(split(s: s.name as String, delimiter: " ")) { std.optional.Present { value: w } => w, std.optional.Absent => "" } }
-  first(filter(serving, s => starts_with(s: name, prefix: concat(machine(s), "-"))))
+fn row_of_its_own(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, d: gunbc.serving.serving_deployment.ServingDeployment) -> Bool {
+  let own = filter(rows, u => u.name == gunbc.serving.serving_deployment.deployment_name(d: d))
+  count(own) == 1 && all(own, u => u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: d.setup) }
+    && u.in_service == gunbc.serving.serving_deployment.takes_traffic(d: d) && u.model == (d.setup.serves.name as String) && u.port == d.port)
 }
 
-test fn the_router_sends_each_card_exactly_that_many() -> Bool {
+fn exactly(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
+  count(routed()) > 0 && all(routed(), d => row_of_its_own(rows: rows, d: d)) && all(rows, u => any(routed(), d => gunbc.serving.serving_deployment.deployment_name(d: d) == u.name))
+}
+
+fn rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => count(rs) > 0 && all(rs, u => match setup_of(name: u.name) {
-      std.optional.Absent => false
-      std.optional.Present { value: s } => u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: s) }
-    })
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => []
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => rs
   }
+}
+
+test fn every_serving_card_has_a_settled_number() -> Bool { all(routed(), d => gunbc.serving.request_count.deployed(setup: d.setup) > 0) }
+
+test fn the_router_sends_each_card_exactly_that_many() -> Bool { exactly(rows: rows()) }
+
+test fn a_missing_or_repeated_router_row_is_noticed() -> Bool {
+  let rs = rows()
+  !exactly(rows: rs.skip(n: 1)) && !exactly(rows: concat(rs, rs.take(n: 1)))
+}
+
+test fn every_running_engine_can_be_checked_on_its_own() -> Bool {
+  let running = filter(roster, d => gunbc.serving.serving_deployment.engine_runs(d: d))
+  let checked = gunbc.instruments.compute_benchmark_run.running_deployments
+  count(checked) == count(running) && all(running, d => count(filter(checked, c => c.name == gunbc.serving.serving_deployment.deployment_name(d: d))) == 1)
+}
+
+fn plan_memory(p: gunbc.serving.serving_layout.CardPlan) -> std.nat.Nat {
+  match p.layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => fold(rs, init: 0, f: (sum, r) => sum + std.measure.byte_size_count(b: r.memory_max))
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => 0
+  }
+}
+
+fn fits(p: gunbc.serving.serving_layout.CardPlan) -> Bool {
+  let used = fold(filter(gunbc.serving.serving_layout.card_plans, o => o.grant.host == p.grant.host), init: 0, f: (sum, o) => sum + plan_memory(p: o))
+  match p.grant.usable_ram {
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => plan_memory(p: p) > 0 && used <= std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: _, basis: _ } => false
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => false
+  }
+}
+
+test fn the_machine_holds_all_its_laid_out_cards() -> Bool {
+  count(gunbc.serving.serving_layout.card_plans) > 0 && all(gunbc.serving.serving_layout.card_plans, p => fits(p: p))
 }

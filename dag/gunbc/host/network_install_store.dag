@@ -35,21 +35,25 @@ fn network_install_store_journal_read(store: NetworkInstallStore, query: gunbc.h
   }
 }
 
-fn network_install_store_journal_commit(store: NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> Bool {
+fn network_install_store_journal_commit(store: NetworkInstallStore, completion: gunbc.host.network_install.NetworkInstallCompletion) -> gunbc.host.network_install.NetworkInstallJournalCommitAnswer {
   match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
     key: gunbc.host.network_install.network_install_journal_slot_key(host: completion.host, serial: completion.serial),
     expected: std.durable_compare_and_set.ExpectSlotAbsent,
-    proposed: join([completion.completed_at as String], "") as std.types.NonEmptyStr,
+    proposed: gunbc.host.network_install.network_install_journal_instant_text(completed_at: completion.completed_at),
   ) {
-    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: key } => gunbc.host.network_install.JournalCommitKeyNotSlotAddressable { key: key }
     gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
       root: store.root,
       publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly,
       verified: verified,
     ) {
-      std.durable_compare_and_set.CasCommitted { committed: _ } => true
-      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
-      std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
+      std.durable_compare_and_set.CasCommitted { committed: _ } => gunbc.host.network_install.JournalCommitted
+      std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: observed } => gunbc.host.network_install.JournalCommitContended {
+        detail: network_install_store_journal_slot_detail(observed: observed)
+      }
+      std.durable_compare_and_set.CasStoreRefused { cause: cause } => gunbc.host.network_install.JournalCommitRefused {
+        detail: std.durable_compare_and_set.cas_store_failure_detail(cause: cause)
+      }
     }
   }
 }
@@ -77,11 +81,25 @@ fn network_install_store_hold_acquire(
   request: gunbc.host.network_install.NetworkInstallHoldRequest,
   slot: std.types.NonEmptyStr,
 ) -> gunbc.host.network_install.NetworkInstallHoldReading {
-  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+  network_install_store_hold_acquire_answer(
+    outcome: gunbc.durable_exclusive_hold_file_store.file_hold_acquire(
+      root: store.root,
+      slot_key: slot,
+      requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef,
+    ),
+  )
+}
+
+fn network_install_store_hold_acquire_answer(
+  outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome,
+) -> gunbc.host.network_install.NetworkInstallHoldReading {
+  match outcome {
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => gunbc.host.network_install.HoldAcquired { fence: fence }
     gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as std.types.NonEmptyStr }
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold was taken by another acquirer first" }
-    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold store could not be read" }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: cause } => gunbc.host.network_install.HoldUnreadable {
+      detail: join(["the hold store would not answer: ", std.durable_compare_and_set.cas_store_failure_detail(cause: cause)], "") as std.types.NonEmptyStr
+    }
     gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
     gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the unit's slot key does not address a slot" }
   }
@@ -253,6 +271,7 @@ fn network_install_edge_gate_answer(
 fn network_install_edge_install_outcome(
   installs: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallStanding>,
   mac: extdeps.network.mac.Eui48Address,
+  chains: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding>,
 ) -> NetworkInstallEdgeInstallOutcome {
   if network_install_edge_install_admitted(installs: installs, mac: mac) {
     EdgeInstallAdmitted
@@ -275,7 +294,7 @@ fn network_install_edge_install_outcome(
       EdgeInstallNoStandingForClient
     } else {
       EdgeInstallWithheld {
-        reason: join(reasons, "; ") as std.types.NonEmptyStr,
+        reason: network_install_edge_withheld_chains(reason: join(reasons, "; ") as std.types.NonEmptyStr, chains: chains),
       }
     }
   }
@@ -289,6 +308,38 @@ fn network_install_edge_install_admitted(
     gunbc.fleet.site_pxe_edge_converge.InstallAdmitted { mac: found } => acc || ((extdeps.network.mac.render_mac_address(addr: found) as String) == (extdeps.network.mac.render_mac_address(addr: mac) as String))
     gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: _ } => acc
   })
+}
+
+fn network_install_edge_withheld_chains(
+  reason: std.types.NonEmptyStr,
+  chains: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding>,
+) -> std.types.NonEmptyStr {
+  if std.algebra.length(xs: chains) == 0 {
+    reason
+  } else {
+    join(
+      [
+        reason,
+        " (the edge's own chains: ",
+        join(map(chains, chain => network_install_edge_chain_line(standing: chain)), "; "),
+        ")",
+      ],
+      ""
+    ) as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_edge_chain_line(standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding) -> String {
+  join(
+    filter(
+      map(
+        split(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing_text(standing: standing), delimiter: "\n"),
+        line => std.algebra.trim(s: line),
+      ),
+      line => line != "",
+    ),
+    "; ",
+  )
 }
 
 fn network_install_edge_unsettled_reason(
@@ -306,6 +357,130 @@ fn network_install_edge_unsettled_reason(
   }
 }
 
+fn network_install_store_binding_staging_of(
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun,
+  client: std.types.NonEmptyStr,
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
+) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
+  match request.client {
+    extdeps.network.mac.MacParseFailed { error: _ } => gunbc.host.network_install.BindingWriteFailed {
+      client: client,
+      reason: "the request carried a MAC the edge could not parse",
+    }
+    extdeps.network.mac.MacParsed { address: mac } =>
+      if run.serving.staging == false {
+        if run.serving.install_set_unknown {
+          gunbc.host.network_install.BindingLeftAsItWas {
+            client: client,
+            reason: network_install_store_staging_causes(
+              run: run,
+              mac: mac,
+              refusal: network_install_store_set_unknown_refusal(run: run),
+            ),
+          }
+        } else {
+          match run.serving_refusal {
+            std.optional.Present { value: reason } =>
+              if run.serving.edge_answered {
+                gunbc.host.network_install.BindingWriteFailed {
+                  client: client,
+                  reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
+                }
+              } else {
+                gunbc.host.network_install.BindingServingUndecided {
+                  client: client,
+                  reason: network_install_store_staging_causes(run: run, mac: mac, refusal: reason),
+                }
+              }
+              std.optional.Absent => gunbc.host.network_install.BindingWriteFailed {
+                client: client,
+                reason: network_install_store_staging_causes(
+                  run: run,
+                  mac: mac,
+                  refusal: "the edge answered its served install tree and refused to serve this client" as std.types.NonEmptyStr,
+                ),
+              }
+          }
+        }
+      } else {
+        match network_install_edge_install_outcome(
+          installs: run.installs,
+          mac: mac,
+          chains: run.chains,
+        ) {
+          EdgeInstallWithheld { reason: reason } => gunbc.host.network_install.BindingWithheld {
+            client: client,
+            reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
+          }
+          EdgeInstallNoStandingForClient => network_install_edge_gate_answer(
+            client: client,
+            statement: "the edge answers no install standing for this client" as std.types.NonEmptyStr,
+            gate_causes: run.gate_causes
+          )
+          EdgeInstallAdmitted => match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
+            EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
+            EdgeFileNotAmongTheRun { subject: subject } => network_install_edge_gate_answer(
+              client: client,
+              statement: join(["the edge ran without a user-data file for ", subject], "") as std.types.NonEmptyStr,
+              gate_causes: run.gate_causes
+            )
+            EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
+              client: client,
+              path: path,
+              reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
+            }
+          }
+        }
+      }
+  }
+}
+
+fn network_install_store_set_unknown_refusal(run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun) -> std.types.NonEmptyStr {
+  match run.serving_refusal {
+    std.optional.Present { value: reason } => reason
+    std.optional.Absent => "the desired install set is unknown, so no owned install file may be called stale" as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_store_staging_causes(
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun,
+  mac: extdeps.network.mac.Eui48Address,
+  refusal: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
+  let serving = [network_install_store_serving_refusal_text(reason: refusal, chains: run.chains)]
+  let gates = map(
+    run.gate_causes,
+    cause => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause) as std.types.NonEmptyStr
+  )
+  let standing = match network_install_edge_install_outcome(installs: run.installs, mac: mac, chains: run.chains) {
+    EdgeInstallAdmitted => []
+    EdgeInstallWithheld { reason: reason } => [reason]
+    EdgeInstallNoStandingForClient => ["the edge answers no install standing for this client" as std.types.NonEmptyStr]
+  }
+  let stale = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: run.stale_install_files)
+  join(serving + gates + standing + stale, "; ") as std.types.NonEmptyStr
+}
+
+fn network_install_store_serving_refusal_text(
+  reason: std.types.NonEmptyStr,
+  chains: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding>,
+) -> std.types.NonEmptyStr {
+  join(
+    [
+      reason as String,
+      "; the edge's chain lines: ",
+      join(
+        map(
+          chains,
+          standing => network_install_edge_chain_line(standing: standing) as std.types.NonEmptyStr
+        ),
+        "; ",
+      ),
+    ],
+    "",
+  ) as std.types.NonEmptyStr
+}
+
 fn network_install_store_binding_stage(
   target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
@@ -313,42 +488,109 @@ fn network_install_store_binding_stage(
   client: std.types.NonEmptyStr,
   request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest,
 ) -> gunbc.host.network_install.NetworkInstallBindingEvidence {
-  let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
-    target: target,
-    context: context,
-    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-    install_requests: [request],
-    decided_at: decided_at,
+  network_install_store_binding_staging_of(
+    run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
+      target: target,
+      context: context,
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      install_requests: [request],
+      decided_at: decided_at,
+    ),
+    client: client,
+    request: request,
   )
-  match request.client {
-    extdeps.network.mac.MacParseFailed { error: _ } => gunbc.host.network_install.BindingWriteFailed {
-      client: client,
-      reason: "the request carried a MAC the edge could not parse",
+}
+
+fn network_install_store_journal_slot_detail(observed: std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  match observed {
+    std.durable_compare_and_set.CasReadableAbsent =>
+      "the slot read absent when this run wrote it, so another dispatch emptied it in between" as std.types.NonEmptyStr
+    std.durable_compare_and_set.CasReadablePresent { version: version } =>
+      join(["the slot already held the completion recorded at ", version.value, " when this run wrote it"], "") as std.types.NonEmptyStr
+  }
+}
+
+fn network_install_store_stale_withdrawal(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+  serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
+) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallWithdrawal> {
+  if serving.withdrawal_verified {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: network_install_store_withdrawal_refusal(standing: standing) }
+  }
+}
+
+fn network_install_store_verified_withdrawal(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+  serving: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServingPermissions,
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
+  if serving.completion {
+    gunbc.host.network_install.BindingWithdrawnVerified
+  } else {
+    gunbc.host.network_install.BindingWithdrawnJournalHeld {
+      detail: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_dirs_detail(standing: standing),
     }
-    extdeps.network.mac.MacParsed { address: mac } =>
-      match network_install_edge_install_outcome(installs: run.installs, mac: mac) {
-        EdgeInstallWithheld { reason: reason } => gunbc.host.network_install.BindingWithheld {
-          client: client,
-          reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
+  }
+}
+
+fn network_install_store_withdrawal_refusal(
+  standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding,
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
+  match standing {
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone =>
+      gunbc.host.network_install.BindingWithdrawalUnverified {
+        detail: join(
+          [
+            "the edge named no install file under the served install paths and the serving table does not count the withdrawal as verified",
+          ],
+          "",
+        ) as std.types.NonEmptyStr
+      }
+    gunbc.fleet.site_pxe_edge_converge.DesiredInstallSetUnknown { reason: reason } =>
+      gunbc.host.network_install.BindingWithdrawalUnverified {
+        detail: join(
+          ["the desired install set is unknown, so no owned install file was claimed stale and none was withdrawn: ", reason],
+          "",
+        ) as std.types.NonEmptyStr
+      }
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: reason } =>
+      gunbc.host.network_install.BindingWithdrawalUnverified {
+        detail: join(["the edge's stale install listing was unobservable: ", reason], "") as std.types.NonEmptyStr
+      }
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: path, kind: kind } =>
+      gunbc.host.network_install.BindingWithdrawalUnverified {
+        detail: join(["the edge refused the served install path ", path, " because it reads as ", kind], "") as std.types.NonEmptyStr
+      }
+    gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound {
+      removed: _,
+      not_tried: _,
+      outcome: outcome,
+      dirs: dirs,
+    } =>
+      let causes = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_causes(standing: standing)
+      let refused = match outcome {
+        gunbc.fleet.site_pxe_edge_converge.StaleLeftObserveOnly => true
+        gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _, found: _, beside: _ } => true
+        gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: _ } => false
+        _ => match dirs.outcome {
+          gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, subject: _, reason: _, found: _ } => true
+          _ => false
         }
-        EdgeInstallNoStandingForClient => network_install_edge_gate_answer(
-          client: client,
-          statement: "the edge answers no install standing for this client" as std.types.NonEmptyStr,
-          gate_causes: run.gate_causes
-        )
-        EdgeInstallAdmitted => match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
-          EdgeFileSettled { path: path } => gunbc.host.network_install.BindingStagedAndReadBack { client: client, path: path }
-          EdgeFileNotAmongTheRun { subject: subject } => network_install_edge_gate_answer(
-            client: client,
-            statement: join(["the edge ran without a user-data file for ", subject], "") as std.types.NonEmptyStr,
-            gate_causes: run.gate_causes
-          )
-          EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingReadBackMismatch {
-            client: client,
-            path: path,
-            reason: network_install_edge_unsettled_reason(reason: reason, gate_causes: run.gate_causes),
-          }
+      }
+      if std.algebra.length(xs: causes) == 0 {
+        gunbc.host.network_install.BindingWithdrawalUnverified {
+          detail: join(
+            [
+              "the edge removed the stale install file of the client and the serving table does not count the withdrawal as verified",
+            ],
+            "",
+          ) as std.types.NonEmptyStr
         }
+      } else if refused {
+        gunbc.host.network_install.BindingWithdrawalRefused { detail: join(causes, "; ") as std.types.NonEmptyStr }
+      } else {
+        gunbc.host.network_install.BindingWithdrawalUnverified { detail: join(causes, "; ") as std.types.NonEmptyStr }
       }
   }
 }
@@ -358,19 +600,43 @@ fn network_install_store_binding_withdraw(
   context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   decided_at: std.types.EpochMs,
   mac: extdeps.network.mac.Eui48Address,
-) -> Bool {
-  let run = gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
-    target: target,
-    context: context,
-    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
-    install_requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_install_requests(),
-    decided_at: decided_at,
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
+  network_install_store_binding_withdrawal_of(
+    run: gunbc.fleet.site_pxe_edge_converge.run_site_pxe_edge(
+      target: target,
+      context: context,
+      mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+      install_requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_install_requests(),
+      decided_at: decided_at,
+    ),
+    mac: mac,
   )
-  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_settled(standing: run.stale_install_files)
-    && !network_install_edge_install_admitted(installs: run.installs, mac: mac)
-    && match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
-      EdgeFileNotAmongTheRun { subject: _ } => true
-      EdgeFileSettled { path: _ } => false
-      EdgeFileUnsettled { path: _, reason: _ } => false
-    }
+}
+
+fn network_install_store_binding_withdrawal_of(
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun,
+  mac: extdeps.network.mac.Eui48Address,
+) -> gunbc.host.network_install.NetworkInstallWithdrawal {
+  match network_install_store_stale_withdrawal(standing: run.stale_install_files, serving: run.serving) {
+    std.optional.Present { value: withdrawal } => withdrawal
+    std.optional.Absent =>
+      if network_install_edge_install_admitted(installs: run.installs, mac: mac) {
+        gunbc.host.network_install.BindingWithdrawalRefused {
+          detail: "the edge still admits an install standing for this client" as std.types.NonEmptyStr
+        }
+      } else {
+        match network_install_edge_file_standing(files: run.files, subject: network_install_edge_user_data_subject(mac: mac)) {
+          EdgeFileNotAmongTheRun { subject: _ } => network_install_store_verified_withdrawal(
+            standing: run.stale_install_files,
+            serving: run.serving,
+          )
+          EdgeFileSettled { path: path } => gunbc.host.network_install.BindingWithdrawalRefused {
+            detail: join(["the edge still serves ", path], "") as std.types.NonEmptyStr
+          }
+          EdgeFileUnsettled { path: path, reason: reason } => gunbc.host.network_install.BindingWithdrawalRefused {
+            detail: join(["the edge has not settled ", path, ": ", reason], "") as std.types.NonEmptyStr
+          }
+        }
+      }
+  }
 }

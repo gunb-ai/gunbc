@@ -10,13 +10,12 @@ fn supply_said(host: product.host_identity.HostIdentity) -> String {
   }
 }
 
-test fn hedged_inferred_and_estimated_supply_ratings_are_conditions_and_the_others_are_not() -> Bool {
-  all([gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230], h => contains(supply_said(host: h), "is rated 750 W, which the operator said with a hedge (\"750rme or whatever\")"))
-    && contains(supply_said(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), "the 750 W of its supply are inferred")
+test fn inferred_and_estimated_supply_ratings_are_conditions_and_the_others_are_not() -> Bool {
+  contains(supply_said(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7), "the 750 W of its supply are inferred")
     && all(gunbc.fleet.power_rule_figures.unnamed_supply_output.hosts, h => contains(supply_said(host: h), "the 500 W of its supply are an estimate and not a rating"))
     && all([
       gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
-      gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+      gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_c33c42, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     ], h => supply_said(host: h) == "")
 }
 

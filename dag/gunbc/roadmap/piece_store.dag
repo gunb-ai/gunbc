@@ -137,7 +137,7 @@ type InventoryPageCall = fn(std.types.List<String>) -> gunbc.roadmap.roadmap_eve
 type MainCommitsRead = Commits { shas: std.types.List<String> } | Unreadable { reason: String }
 
 fn main_commits_argv(tip: String, since: String) -> std.types.List<String> {
-  ["rev-list", "--first-parent", concat("--since=", concat(since, " 00:00:00 +0000")), tip]
+  ["rev-list", "--first-parent", concat("--since-as-filter=", concat(since, " 00:00:00 +0000")), concat(tip, "^0")]
 }
 
 fn main_commits_read(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, tip: String, since: String) -> gunbc.roadmap.piece_store.MainCommitsRead {
@@ -155,7 +155,11 @@ fn main_commits_read(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCar
     } else if shallow_answer == "false" {
       match gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: layout.worktree as String, args: gunbc.roadmap.piece_store.main_commits_argv(tip: tip, since: since)) {
         gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr: _ } => gunbc.roadmap.piece_store.Unreadable { reason: "main first-parent history unread" }
-        gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => gunbc.roadmap.piece_store.Commits { shas: filter(xs: split(s: std.algebra.trim(s: stdout), delimiter: "\n"), predicate: e => e != "") }
+        gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => {
+          let lines = filter(xs: split(s: std.algebra.trim(s: stdout), delimiter: "\n"), predicate: e => e != "")
+          if !any(lines, line => !std.types.commit_sha_text_holds(head: line)) { gunbc.roadmap.piece_store.Commits { shas: lines } }
+          else { gunbc.roadmap.piece_store.Unreadable { reason: "main first-parent history unread" } }
+        }
       }
     } else {
       gunbc.roadmap.piece_store.Unreadable { reason: "the shallow question could not be read on the main checkout" }
@@ -248,9 +252,12 @@ fn inventory_with(baseline: extdeps.languages.json.emit.JsonValue, today: String
   } }
 }
 
+fn inventory_against_main(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, today: String, tip: String, lister: gunbc.roadmap.piece_store.InventoryPageCall) -> gunbc.roadmap.piece_store.Inventory {
+  gunbc.roadmap.piece_store.inventory_with(baseline: baseline, today: today, commits: gunbc.roadmap.piece_store.main_commits_read(layout: layout, tip: tip, since: gunbc.roadmap.piece_history.text(doc: baseline, key: "since")), lister: lister)
+}
+
 fn inventory(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, today: String, tip: String) -> gunbc.roadmap.piece_store.Inventory {
-  gunbc.roadmap.piece_store.inventory_with(baseline: baseline, today: today,
-    commits: gunbc.roadmap.piece_store.main_commits_read(layout: layout, tip: tip, since: gunbc.roadmap.piece_history.text(doc: baseline, key: "since")),
+  gunbc.roadmap.piece_store.inventory_against_main(layout: layout, baseline: baseline, today: today, tip: tip,
     lister: args => gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "gh", workdir: layout.repo_root as String, args: args))
 }
 

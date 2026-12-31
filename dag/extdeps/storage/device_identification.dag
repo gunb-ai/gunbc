@@ -52,6 +52,15 @@ type DeviceIdentificationRefusal
   | DeviceIdentificationCharacterOutsideTheRepertoire
   | DeviceIdentificationEdgeWhitespace
 
+fn device_identification_refusal_text(refusal: DeviceIdentificationRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    DeviceIdentificationEmpty => "the spelling is empty" as std.types.NonEmptyStr
+    DeviceIdentificationNothingReported => "the device reported nothing at all" as std.types.NonEmptyStr
+    DeviceIdentificationCharacterOutsideTheRepertoire => "the spelling carries a character outside the device repertoire" as std.types.NonEmptyStr
+    DeviceIdentificationEdgeWhitespace => "the spelling carries whitespace at either edge" as std.types.NonEmptyStr
+  }
+}
+
 type DeviceIdentificationAdmission
   = DeviceIdentificationAdmitted { token: DeviceIdentificationToken }
   | DeviceIdentificationRefused { spelling: String, cause: DeviceIdentificationRefusal }

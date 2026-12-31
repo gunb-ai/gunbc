@@ -20,11 +20,8 @@
 
 pub use v1_stage0_runtime::*;
 pub use v1_stage0_v1_emit::*;
-pub use v1_stage0_v1_emit_support::*;
+pub use v1_stage0_v1_emit_decls::*;
 
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_emit_rust.rs"]
 pub mod v1_compiler_emit_rust;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_compiler_trait_derive_emit.rs"]
-pub mod v1_compiler_trait_derive_emit;

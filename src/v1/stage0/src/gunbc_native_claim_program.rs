@@ -185,16 +185,16 @@ pub fn native_claim_rows(
 }
 
 pub fn occurrences(xs: Rc<Vec<String>>, x: String) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = 0i64;
         for y in xs.iter().cloned() {
             if (y.clone() == x.clone()) {
-                __result.push(y);
+                let _ = y;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
+    }
 }
 
 pub fn native_claim_report_parse(stdout: String) -> Rc<NativeClaimReportParse> {
@@ -220,33 +220,31 @@ pub fn native_claim_report_parse(stdout: String) -> Rc<NativeClaimReportParse> {
                             .collect::<Vec<_>>(),
                     );
                     if (((roster.clone().len() as i64) == 0)
-                        || ((Rc::new({
-                            let mut __result = Vec::new();
+                        || ({
+                            let mut __result = 0i64;
                             for i in roster.iter().cloned() {
                                 if (i.clone() == "".to_string()) {
-                                    __result.push(i);
+                                    let _ = i;
+                                    __result += 1;
                                 }
                             }
                             __result
-                        })
-                        .len() as i64)
-                            > 0))
+                        } > 0))
                     {
                         Rc::new(NativeClaimReportParse::NativeClaimReportMalformed {
                             reason: "the roster names an empty identity".to_string(),
                         })
                     } else {
-                        if ((Rc::new({
-                            let mut __result = Vec::new();
+                        if ({
+                            let mut __result = 0i64;
                             for i in roster.clone().iter().cloned() {
                                 if (occurrences(roster.clone(), i.clone()) != 1) {
-                                    __result.push(i);
+                                    let _ = i;
+                                    __result += 1;
                                 }
                             }
                             __result
-                        })
-                        .len() as i64)
-                            > 0)
+                        } > 0)
                         {
                             Rc::new(NativeClaimReportParse::NativeClaimReportMalformed {
                                 reason: "the roster names an identity twice".to_string(),
@@ -276,7 +274,7 @@ pub fn native_claim_join_breaks(
     {
         let row_ids = Rc::new({
             let mut __result = Vec::new();
-            for r in rows.iter().cloned() {
+            for r in rows.iter() {
                 __result.push(r.identity.clone());
             }
             __result
