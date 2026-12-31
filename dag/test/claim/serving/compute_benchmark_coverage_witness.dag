@@ -104,7 +104,7 @@ fn replied(prompt: std.nat.Nat, width: std.nat.Nat, rate: std.nat.Nat, output: s
     standing: gunbc.serving.compute_benchmark_coverage.CellMeasured {
       output: std.measure.token_count(count: output), evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards,
       cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: t, rate: r, first_token_median: m, first_token_p95: m }, cached: read, resumed: read,
-      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: t, per_request_median: r, aggregate: r, every_round: r, together_percent: 100, rounds_counted: 1, rounds: 1 }, returned: std.optional.Absent, card: std.optional.Absent,
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, generated: t, per_request_median: r, aggregate: r, every_round: r, together_percent: 100, rounds_counted: 1, rounds: 1 }, returned: std.optional.Absent, card: std.optional.Absent,
     }, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
 }
 
@@ -146,7 +146,7 @@ test fn a_changed_workload_no_longer_owns_its_published_results() -> Bool {
 }
 
 fn two_rates(archive: String, rate: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.SavedCell {
-  gunbc.serving.compute_benchmark_results.cell(archive: archive, prompt: 6300, width: 1, reply_limit: 512, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, cold: gunbc.serving.compute_benchmark_results.cold_only_at(active: 4), cached: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), resumed: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), decode: gunbc.serving.compute_benchmark_results.decode(generated: 1, each: rate, together: rate, every_round: rate, overlap: 100, counted: 1, rounds: 1), returned: std.optional.Absent, card: std.optional.Absent)
+  gunbc.serving.compute_benchmark_results.cell(archive: archive, prompt: 6300, width: 1, reply_limit: 512, evidence: gunbc.serving.compute_benchmark_coverage.WrittenAfterwards, cold: gunbc.serving.compute_benchmark_results.cold_only_at(active: 4), cached: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), resumed: gunbc.serving.compute_benchmark_results.missed(requests: 1, missed: 1), decode: gunbc.serving.compute_benchmark_results.decode(drafts: gunbc.serving.compute_benchmark_results.uncounted, generated: 1, each: rate, together: rate, every_round: rate, overlap: 100, counted: 1, rounds: 1), returned: std.optional.Absent, card: std.optional.Absent)
 }
 
 test fn a_new_run_replaces_the_published_figure_and_says_it_is_unpublished() -> Bool {
@@ -227,7 +227,7 @@ test fn replies_that_took_turns_are_not_a_shared_decode_speed() -> Bool {
 
 test fn throughput_reports_the_counted_rounds_beside_every_round() -> Bool {
   let request = fn(round, first_token, completed) { gunbc.serving.compute_benchmark.PhaseRequest { round: round, active: 2, prompt: 100, reused: 100, generated: 101, started: 0, first_token: first_token, completed: completed } }
-  let d = gunbc.serving.compute_benchmark.decode_figure(requests: [request(1, 1000000, 2000000), request(1, 3000000, 4000000), request(2, 1000000, 2000000), request(2, 1000000, 2000000)], floor: 50)
+  let d = gunbc.serving.compute_benchmark.decode_figure(drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, requests: [request(1, 1000000, 2000000), request(1, 3000000, 4000000), request(2, 1000000, 2000000), request(2, 1000000, 2000000)], floor: 50)
   d.rounds_counted == 1 && d.rounds == 2 && std.measure.milli_tokens_per_second_count(r: d.aggregate) == 200000 && std.measure.milli_tokens_per_second_count(r: d.every_round) == 100000
 }
 
@@ -254,7 +254,7 @@ test fn different_reply_limits_are_never_compared() -> Bool {
 
 test fn decode_kept_reads_every_round() -> Bool {
   let r = std.measure.milli_tokens_per_second(count: 100000)
-  let d = gunbc.serving.compute_benchmark.DecodeFigure { generated: std.measure.token_count(count: 1), per_request_median: r, aggregate: std.measure.milli_tokens_per_second(count: 130000), every_round: r, together_percent: 60, rounds_counted: 1, rounds: 2 }
+  let d = gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, generated: std.measure.token_count(count: 1), per_request_median: r, aggregate: std.measure.milli_tokens_per_second(count: 130000), every_round: r, together_percent: 60, rounds_counted: 1, rounds: 2 }
   let base = cell(prompt: 6300, width: 4, rate: 200000)
   let long = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: base.setup, prompt: std.measure.token_count(count: 100400), width: 4, memory: base.memory, standing: match base.standing {
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: _, returned: b, card: x } => gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: c, cached: k, resumed: s, decode: d, returned: b, card: x }
@@ -296,4 +296,14 @@ test fn a_missing_long_run_is_not_a_missing_resume_probe() -> Bool {
   let measured = cell(prompt: 100400, width: 1, rate: 100000)
   let gone = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: measured.setup, prompt: measured.prompt, width: 1, memory: measured.memory, standing: gunbc.serving.compute_benchmark_coverage.CellAwaitsRun, source: gunbc.serving.compute_benchmark_coverage.NoFigure }
   map([measured, gone], c => map(gunbc.serving.compute_benchmark_records.owed_runs(cells: [c], workload: workload), r => r.why)) == [[gunbc.serving.compute_benchmark_records.ResumeProbeMissing], [gunbc.serving.compute_benchmark_records.NothingSaved]]
+}
+
+test fn drafting_is_counted_from_the_requests_of_the_run_itself() -> Bool {
+  let request = fn(at, wrote, offered, accepted) { join(["\{\"id\": \"a\", \"time\": ", at, ".25, \"output_tokens\": ", wrote, ", \"drafts_offered\": ", offered, ", \"drafts_accepted\": ", accepted, "}"], "") }
+  let read = fn(requests) { gunbc.serving.compute_benchmark_records.drafts_during(engine: join(concat(["\{\"requests\": ["], concat(requests, ["]}"])), ""), windows: [gunbc.serving.compute_benchmark_records.Window { from: 1000000000, to: 1020000000 }]) }
+  let counted = gunbc.serving.compute_benchmark_results.drafted(written: 512, offered: 400, accepted: 256)
+  read([request("1001", "512", "400", "256"), request("900", "9999", "9999", "9999")]) == counted
+    && read([request("1001", "512", "0", "0")]) == gunbc.serving.compute_benchmark.DraftsNotCounted
+    && read([]) == gunbc.serving.compute_benchmark.DraftsNotCounted
+    && gunbc.serving.compute_benchmark_coverage.drafted_text(d: counted) == std.optional.Present { value: "2.00 tokens a pass, 256 of 400 guesses right" }
 }

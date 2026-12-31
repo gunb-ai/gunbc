@@ -21,7 +21,7 @@ fn overlapped_cell(context: std.nat.Nat, prompt: std.nat.Nat, width: std.nat.Nat
       output: std.measure.token_count(count: 512), evidence: gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: [] },
       cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: 1, prompt_median: std.measure.token_count(count: prompt), first_token_median: std.measure.microsecond(count: 1000000), first_token_p95: std.measure.microsecond(count: 1000000), rate: rate(1000) },
       cached: resumed, resumed: resumed, returned: std.optional.Absent, card: std.optional.Absent,
-      decode: gunbc.serving.compute_benchmark.DecodeFigure { generated: std.measure.token_count(count: 2048), per_request_median: rate(together / width), aggregate: rate(together), every_round: rate(together), together_percent: 90, rounds_counted: overlapped, rounds: 2 },
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsNotCounted, generated: std.measure.token_count(count: 2048), per_request_median: rate(together / width), aggregate: rate(together), every_round: rate(together), together_percent: 90, rounds_counted: overlapped, rounds: 2 },
     },
   }
 }
@@ -38,7 +38,7 @@ fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchm
 
 fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunbc.serving.request_count.SpeedModel {
   gunbc.serving.request_count.SpeedModel {
-    prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000) }],
+    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000) }],
     batching: gunbc.serving.request_count.SharesStep { cost: gunbc.serving.request_count.StepCost { once: std.measure.microsecond(count: once_ms * 1000), each: std.measure.microsecond(count: each_ms * 1000) } },
   }
 }
@@ -46,7 +46,7 @@ fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunb
 fn near(got: std.nat.Nat, want: std.nat.Nat) -> Bool { got <= want && got + 1 >= want }
 
 test fn a_shared_step_splits_into_a_cost_paid_once_and_a_cost_per_request() -> Bool {
-  let speed = fn(n, t) { gunbc.serving.request_count.Speed { requests: n, together: std.measure.milli_tokens_per_second(count: t) } }
+  let speed = fn(n, t) { gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: n, together: std.measure.milli_tokens_per_second(count: t) } }
   let c = gunbc.serving.request_count.cost_between(fewer: speed(2, 100000), more: speed(4, 125000))
   let worse = gunbc.serving.request_count.cost_between(fewer: speed(1, 40000), more: speed(2, 20000))
   std.measure.microsecond_count(m: c.once) == 8000 && std.measure.microsecond_count(m: c.each) == 6000
@@ -60,7 +60,7 @@ test fn prompts_are_read_one_at_a_time_and_only_the_writing_is_shared() -> Bool 
 }
 
 test fn drafting_alone_can_beat_a_shared_step() -> Bool {
-  let best = fn(m) { gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.request_count(m: m, fit: 2, turns: turns(), slowest: std.measure.tokens_per_second(count: 10))) }
+  let best = fn(m) { gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.request_count(m: m, fit: 2, turns: turns(), policy: gunbc.serving.decode_policy.fleet_policy)) }
   best(model(alone: 60, once_ms: 10, each_ms: 10)) == "2 (calculated, not tested)" && best(model(alone: 90, once_ms: 10, each_ms: 10)) == "1"
 }
 
