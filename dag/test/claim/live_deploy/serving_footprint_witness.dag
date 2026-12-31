@@ -1,40 +1,35 @@
 module test.claim.live_deploy.serving_footprint_witness
 
-
-fn check_or_name(name: String, held: Bool) -> String {
-  if held { "" } else { concat(name, " ") }
-}
-
 data claim_grant_22gib: std.measure.ByteSize = std.measure.byte_size(23622320128)
 data claim_child_6gib: std.measure.ByteSize = std.measure.byte_size(6442450944)
 data claim_door: std.measure.ByteSize = std.measure.byte_size(2415919104)
 data claim_footprint: std.measure.ByteSize = std.measure.byte_size(32480690176)
 
-fn the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door() -> Bool {
+test fn the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door() -> Bool {
   std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: claim_grant_22gib, child_residency: claim_child_6gib))
     == std.measure.byte_size_count(b: claim_footprint)
 }
 
-fn the_door_residency_covers_the_measured_door_run() -> Bool {
+test fn the_door_residency_covers_the_measured_door_run() -> Bool {
   gunbc.live_deploy.serving_child_observations.user_work_serving_door_bound_covers_the_worst_instrumented_reading()
     && std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_door_residency) == std.measure.byte_size_count(b: claim_door)
 }
 
-fn the_census_headroom_covers_the_measured_census_leg() -> Bool {
+test fn the_census_headroom_covers_the_measured_census_leg() -> Bool {
   std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom) >= 400586752
 }
 
-fn the_child_bound_is_positive() -> Bool {
+test fn the_child_bound_is_positive() -> Bool {
   gunbc.live_deploy.serving_child_observations.serving_child_engine_bound_is_positive()
 }
 
-fn the_child_bound_covers_the_worst_instrumented_reading() -> Bool {
+test fn the_child_bound_covers_the_worst_instrumented_reading() -> Bool {
   gunbc.live_deploy.serving_child_observations.serving_child_bound_covers_the_worst_instrumented_reading()
     && std.measure.kibibyte_count(k: gunbc.live_deploy.serving_child_observations.serving_child_worst_instrumented) == 6090188
 }
 
-fn the_producers_inhabit_the_boundary() -> Bool {
-  let produced_footprint = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max, child_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: "srv3"))
+test fn the_producers_inhabit_the_boundary() -> Bool {
+  let produced_footprint = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max, child_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
   let produced_slice = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots)
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots, footprint: produced_footprint, slice_max: produced_slice)
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: std.nat.Succ { prev: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots }, footprint: produced_footprint, slice_max: produced_slice)
@@ -43,89 +38,63 @@ fn the_producers_inhabit_the_boundary() -> Bool {
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 2, footprint: produced_footprint, slice_max: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: 1))
 }
 
-fn the_child_bound_stands_on_an_instrument() -> Bool {
+test fn the_child_bound_stands_on_an_instrument() -> Bool {
   gunbc.live_deploy.serving_child_observations.serving_child_bound_stands_on_the_engine_print()
 }
 
-fn the_host_rows_stay_above_the_engine_bound() -> Bool {
+test fn the_host_rows_stay_above_the_engine_bound() -> Bool {
   gunbc.live_deploy.serving_child_observations.no_serving_child_host_override_undercuts_the_engine()
 }
 
-fn an_unmeasured_host_takes_the_engine_bound() -> Bool {
-  std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: "srv3")) == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
+test fn an_unmeasured_host_takes_the_engine_bound() -> Bool {
+  std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
+    && std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)) == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_measured_fleet())
+    && std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_measured_fleet()) != std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
 }
 
-fn a_host_row_speaks_for_its_host() -> Bool {
+test fn a_host_row_speaks_for_its_host() -> Bool {
   let raised = [gunbc.live_deploy.serving_child_observations.ServingChildHostOverride { host: "srv9", bytes: std.measure.byte_size(7516192768) }]
   std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency_for(raised: raised, host: "srv9")) == 7516192768
     && std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency_for(raised: raised, host: "srv3")) == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
 }
 
-fn a_host_row_cannot_fabricate_headroom() -> Bool {
+test fn a_host_row_cannot_fabricate_headroom() -> Bool {
   let sunken = [gunbc.live_deploy.serving_child_observations.ServingChildHostOverride { host: "srv9", bytes: std.measure.byte_size(1073741824) }]
   std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_residency_for(raised: sunken, host: "srv9")) == std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
 }
 
-fn srv1_holds_its_seats_and_refuses_one_more() -> Bool {
+test fn the_charged_seats_fit_and_one_more_is_refused() -> Bool {
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots, footprint: claim_footprint, slice_max: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots))
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: std.nat.Succ { prev: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots }, footprint: claim_footprint, slice_max: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots))
 }
 
-fn srv3_refuses_a_single_granted_build_under_todays_carve() -> Bool {
+test fn a_25_gib_pool_refuses_a_single_granted_build() -> Bool {
   !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 1, footprint: claim_footprint, slice_max: std.measure.byte_size(26843545600))
 }
 
-fn zero_slots_always_fit_and_headroom_over_ceiling_fails_closed() -> Bool {
+test fn zero_slots_always_fit_and_headroom_over_ceiling_fails_closed() -> Bool {
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 0, footprint: claim_footprint, slice_max: std.measure.byte_size(26843545600))
     && gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 0, footprint: claim_footprint, slice_max: std.measure.byte_size(1048576))
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 1, footprint: claim_footprint, slice_max: std.measure.byte_size(1048576))
 }
 
-fn butch_192gib_holds_six_not_seven() -> Bool {
+test fn a_192_gib_pool_holds_six_not_seven() -> Bool {
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 6, footprint: claim_footprint, slice_max: std.measure.byte_size(206158430208))
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 7, footprint: claim_footprint, slice_max: std.measure.byte_size(206158430208))
 }
 
-fn ken_ruled_pool_holds_exactly_one() -> Bool {
+test fn a_pool_of_one_footprint_and_the_headroom_holds_exactly_one() -> Bool {
   let ruled_pool = std.measure.byte_size(std.measure.byte_size_count(b: claim_footprint) + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom))
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 1, footprint: claim_footprint, slice_max: ruled_pool)
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 2, footprint: claim_footprint, slice_max: ruled_pool)
 }
 
-fn ken_live_56gib_read_holds_one_not_two() -> Bool {
+test fn a_56_gib_pool_holds_one_not_two() -> Bool {
   gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 1, footprint: claim_footprint, slice_max: std.measure.byte_size(60129542144))
     && !gunbc.live_deploy.serving_child_observations.user_work_slice_fits(slots: 2, footprint: claim_footprint, slice_max: std.measure.byte_size(60129542144))
 }
 
-fn the_footprint_exceeds_the_grant_alone() -> Bool {
+test fn the_footprint_exceeds_the_grant_alone() -> Bool {
   std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max, child_residency: claim_child_6gib))
     > std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slot_memory_max)
-}
-
-fn run_serving_footprint_witness() -> std.process.ProcessExit {
-  let red = join([
-    check_or_name(name: "the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door", held: the_footprint_is_the_unit_ceiling_beside_the_child_and_the_door()),
-    check_or_name(name: "the_door_residency_covers_the_measured_door_run", held: the_door_residency_covers_the_measured_door_run()),
-    check_or_name(name: "the_census_headroom_covers_the_measured_census_leg", held: the_census_headroom_covers_the_measured_census_leg()),
-    check_or_name(name: "the_child_bound_is_positive", held: the_child_bound_is_positive()),
-    check_or_name(name: "the_child_bound_covers_the_worst_instrumented_reading", held: the_child_bound_covers_the_worst_instrumented_reading()),
-    check_or_name(name: "the_child_bound_stands_on_an_instrument", held: the_child_bound_stands_on_an_instrument()),
-    check_or_name(name: "the_producers_inhabit_the_boundary", held: the_producers_inhabit_the_boundary()),
-    check_or_name(name: "the_host_rows_stay_above_the_engine_bound", held: the_host_rows_stay_above_the_engine_bound()),
-    check_or_name(name: "an_unmeasured_host_takes_the_engine_bound", held: an_unmeasured_host_takes_the_engine_bound()),
-    check_or_name(name: "a_host_row_speaks_for_its_host", held: a_host_row_speaks_for_its_host()),
-    check_or_name(name: "a_host_row_cannot_fabricate_headroom", held: a_host_row_cannot_fabricate_headroom()),
-    check_or_name(name: "srv1_holds_its_seats_and_refuses_one_more", held: srv1_holds_its_seats_and_refuses_one_more()),
-    check_or_name(name: "srv3_refuses_a_single_granted_build_under_todays_carve", held: srv3_refuses_a_single_granted_build_under_todays_carve()),
-    check_or_name(name: "zero_slots_always_fit_and_headroom_over_ceiling_fails_closed", held: zero_slots_always_fit_and_headroom_over_ceiling_fails_closed()),
-    check_or_name(name: "butch_192gib_holds_six_not_seven", held: butch_192gib_holds_six_not_seven()),
-    check_or_name(name: "ken_ruled_pool_holds_exactly_one", held: ken_ruled_pool_holds_exactly_one()),
-    check_or_name(name: "ken_live_56gib_read_holds_one_not_two", held: ken_live_56gib_read_holds_one_not_two()),
-    check_or_name(name: "the_footprint_exceeds_the_grant_alone", held: the_footprint_exceeds_the_grant_alone()),
-  ], "")
-  if red == "" {
-    std.process.ExitSuccess
-  } else {
-    std.process.ExitFailure { code: 1, reason: join(["serving footprint claim red: ", red], "") }
-  }
 }

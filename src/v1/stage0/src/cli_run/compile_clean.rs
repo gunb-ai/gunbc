@@ -197,8 +197,6 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
         ReferenceDerivedImportExportUnproven { name, .. } => name.clone();
         AmbiguousReference { name, .. } => name.clone();
         SharedTypeSharingDisagreement { name, .. } => name.clone();
-        AmbiguousAnonymousRecordLiteral { candidates, .. } =>
-            candidates.iter().cloned().collect::<Vec<_>>().join("|");
         EffectfulSelfRecursionUnrealized { name, .. } => name.clone();
         ModuleFilenameCollision { filename, .. } => filename.clone();
         EmittedSymbolCollision { symbol, .. } => symbol.clone();

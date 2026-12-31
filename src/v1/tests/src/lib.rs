@@ -27,7 +27,6 @@ mod native_context_partition_row_test;
 #[cfg(test)]
 mod ambiguous_prefix_infix_newline_test;
 #[cfg(test)]
-mod anonymous_record_struct_resolution_test;
 #[cfg(test)]
 mod class_b_trim_specimen_test;
 #[cfg(test)]
