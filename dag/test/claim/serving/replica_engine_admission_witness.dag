@@ -184,7 +184,7 @@ fn srv3_variant_read_at(concurrency: std.nat.Nat, aggregate: std.nat.Nat) -> gun
 
 test fn the_2026_11_24_four_way_state_refuses_the_engine_launch() -> Bool {
   is_shape_refusal(
-    launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: srv3_variant_read_at(concurrency: 4, aggregate: 26), layout: srv3_layout_granting(4), group: srv3_fixture_group()),
+    launch: gunbc.serving.serving_replica_profile.replica_engine_launch(p: srv3_variant_read_at(concurrency: 4, aggregate: 14), layout: srv3_layout_granting(4), group: srv3_fixture_group()),
     want: gunbc.serving.serving_capacity_anchor.ShapeReplyOutlastsRequest,
   )
 }
@@ -275,10 +275,8 @@ fn every_stream_at_or_above(o: std.types.List<gunbc.serving.serving_replica_prof
 }
 
 fn ends_in_time(rate: std.measure.TokensPerSecond, n: std.nat.Nat) -> Bool {
-  gunbc.serving.reply_limit.finishes(requests: n, reading: srv3_cold_read, slowest: std.measure.milli_tokens_per_second(count: std.measure.tokens_per_second_count(r: rate) * 1000), limit: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.reply)
+  gunbc.serving.reply_limit.finishes(requests: n, reading: std.measure.microsecond(count: 100000 * 1000000 / 838), slowest: std.measure.milli_tokens_per_second(count: std.measure.tokens_per_second_count(r: rate) * 1000), limit: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.reply)
 }
-
-data srv3_cold_read: std.measure.Microsecond = std.measure.microsecond(count: 160000000)
 
 test fn four_way_streams_would_be_cut_off() -> Bool {
   let four = filter(gunbc.serving.serving_replica_profile.strata_concurrency_price_observations, o => is_n_way_stream(o: o, n: 4))
