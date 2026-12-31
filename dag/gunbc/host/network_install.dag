@@ -476,7 +476,7 @@ fn network_install_admit_subject(
       gunbc.host.install_boot_subject.InstallBootSubjectRefused { cause: cause } =>
         NetworkInstallDispatchRefused { cause: BootSubjectRefused { cause: cause } }
       gunbc.host.install_boot_subject.InstallBootSubjectAdmitted { subject: subject } => match gunbc.provisioning.install_target_disk.admit_install_target_disk(
-        reading: reading, decided_at: decided_at, window: window
+        reading: reading, image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, decided_at: decided_at, window: window
       ) {
         gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } =>
           NetworkInstallDispatchRefused { cause: DiskAdmissionWithheld { cause: cause } }
@@ -502,7 +502,10 @@ fn network_install_check_pin(
   decided_at: std.types.EpochMs
 ) -> NetworkInstallDispatch {
   let pin = gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: disk)
-  let reported_serial = extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin))
+  let reported_serial = match extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: disk)) {
+    std.optional.Present { value: sn } => extdeps.storage.device_identification.device_identification_token_text(token: sn)
+    std.optional.Absent => ""
+  }
   if (reported_serial as String) == "" {
     NetworkInstallDispatchRefused { cause: TargetNamesNoSingleDisk { host: host } }
   } else if (reported_serial as String) != (expected_serial as String) {
@@ -544,11 +547,16 @@ fn network_install_admitted_dispatch(
   decided_at: std.types.EpochMs,
   binding: NetworkInstallBindingEvidence
 ) -> NetworkInstallDispatch {
+  let identity_serial = extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: disk))
+  let serial_text = match identity_serial {
+    std.optional.Present { value: sn } => extdeps.storage.device_identification.device_identification_token_text(token: sn)
+    std.optional.Absent => "disk-identity-unread" as std.types.NonEmptyStr
+  }
   NetworkInstallDispatchAdmitted {
     host: host,
     subject: subject,
     disk: disk,
-    serial: extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String,
+    serial: serial_text,
     model: network_install_pin_model_text(pin: pin),
     decided_at: decided_at,
     binding: binding,
@@ -1976,6 +1984,12 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
         ],
         ""
       )
+    InstallerReadingNotTaken { host: host, device: device, read_to_do: read_to_do } =>
+      join(["the installer's udev view of the target disk was never read (", host as String, " ", device as String, "); read it with: ", read_to_do as String], "")
+    InstallerViewIsNotThisDisk { host: host, device: device, reported_sn: reported_sn, id_serial_short: _ } =>
+      join(["the installer's udev view is not this disk (", host as String, " ", device as String, ": ID_SERIAL_SHORT does not equal the recorded SN ", reported_sn, ")"], "")
+    InstallerViewRefused { host: host, cause: _ } =>
+      join(["the installer's udev view of the target disk was refused (", host as String, ")"], "")
   }
 }
 

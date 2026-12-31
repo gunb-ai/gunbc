@@ -54,6 +54,12 @@ fn reported_disk(host: product.host_identity.HostIdentity, read_at: std.types.Ep
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Present { value: expected_serial },
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    installer_view: std.optional.Present { value: extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      id_serial: std.optional.Present { value: join(["nvme-view", expected_serial as String, "ns1"], "_") },
+      id_serial_short: std.optional.Present { value: expected_serial as String },
+      udev_version: "255.4-1ubuntu8.10" as std.types.NonEmptyStr,
+    } },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -66,6 +72,7 @@ fn model_only_disk(host: product.host_identity.HostIdentity, read_at: std.types.
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Absent,
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    installer_view: std.optional.Absent,
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv14-inband-recovery/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -430,6 +437,15 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
   }
 }
 
+test fn w_the_admitted_dispatch_serial_is_the_reported_sn_not_the_installers_view() -> Bool {
+  match dispatch_with_os(os_observation: (gunbc.host.network_install.InstalledOsNotObserved)) {
+    gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: serial, model: _, decided_at: _, binding: _ } =>
+      (serial as String) == (expected_serial as String)
+        && (serial as String) != "nvme-view25466Q801557ns1"
+    gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
+  }
+}
+
 fn mtcollins_access_or_unobserved() -> extdeps.bmc.access_profile.BmcAccessObservationStanding {
   match mtcollins1_rows() {
     std.optional.Absent => unobserved_access()
@@ -703,6 +719,7 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
       device: "nvme0n1" as std.types.NonEmptyStr,
       reported_serial: (std.optional.Present { value: "REPLACEMENT-DISK-0001" as std.types.NonEmptyStr }),
       reported_model: (std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr }),
+      installer_view: std.optional.Absent,
       source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
       captured_in: "artifacts/bmc/srv15-inband-recovery-2026-11-20/host_identity.txt" as std.types.NonEmptyStr,
       read_at: reading_instant,
@@ -1202,11 +1219,42 @@ test fn w_a_withheld_boot_still_writes_a_receipt_carrying_the_controllers_words(
 test fn w_bobo_s_derived_request_binds_his_nic_exactly_once() -> Bool {
   let admissions = map(
     gunbc.host.network_install.network_install_requests_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
-    r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: reading_instant + window)
+    r => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(
+      request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
+        client: r.client,
+        target_disk: reported_disk(host: gunbc.fleet.fleet_host_identity.operator_host_021171, read_at: reading_instant + window),
+        disk_admission_window: r.disk_admission_window,
+        architecture: r.architecture,
+      },
+      decided_at: reading_instant + window
+    )
   )
   length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_withheld(admissions: admissions)) == 0 &&
     length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_gate_causes(admissions: admissions)) == 0 &&
     length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_bindings(admissions: admissions)) == 1
+}
+
+test fn w_bobo_s_committed_disk_without_the_installers_view_withholds_his_binding() -> Bool {
+  match gunbc.host.network_install.network_install_request_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_request_admission(request: r, decided_at: reading_instant + window) {
+        gunbc.fleet.site_pxe_edge_converge.RequestWithheld { standing: standing } => match standing {
+          gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } =>
+            match refusals {
+              std.algebra.FreeSemigroup { head: head, tail: _ } => match head {
+                gunbc.fleet.site_pxe_edge_converge.InstallDiskIdentityWithheld { host: _, cause: cause } => match cause {
+                  gunbc.provisioning.install_target_disk.InstallerReadingNotTaken { host: _, device: d, read_to_do: _ } => (d as String) == "nvme0n1"
+                  _ => false
+                }
+                _ => false
+              }
+            }
+          _ => false
+        }
+        _ => false
+      }
+  }
 }
 
 test fn w_an_installed_host_is_protected_by_more_than_an_absent_row() -> Bool {

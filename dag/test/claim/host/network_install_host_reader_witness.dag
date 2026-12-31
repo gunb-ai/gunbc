@@ -1,9 +1,33 @@
 module test.claim.host.network_install_host_reader_witness
 
 
+data host_021171_reader_fixture_disk: gunbc.provisioning.install_target_disk.TargetDiskReading = gunbc.provisioning.install_target_disk.DiskReported {
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+  device: "nvme0n1" as std.types.NonEmptyStr,
+  reported_serial: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
+  reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+  installer_view: std.optional.Present { value: extdeps.storage.installer_disk_serial.InstallerUdevDiskReading {
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    id_serial: std.optional.Present { value: "nvme-view25466Q801557ns1" as std.types.NonEmptyStr },
+    id_serial_short: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr },
+    udev_version: "255.4-1ubuntu8.10" as std.types.NonEmptyStr,
+  } },
+  source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+  captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+  read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
+}
+
+fn target_reported_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
+  match extdeps.storage.device_identification.reported_device_identity_serial(identity: gunbc.provisioning.install_target_disk.install_target_disk_identity(disk: target)) {
+    std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token)
+    std.optional.Absent => ""
+  }
+}
+
 fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool) -> Bool {
   match gunbc.provisioning.install_target_disk.admit_install_target_disk(
-    reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_021171),
+    reading: host_021171_reader_fixture_disk,
+    image_udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
     decided_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant + 60000,
     window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
   ) {
@@ -15,7 +39,7 @@ fn with_host_021171_target(apply: fn(gunbc.provisioning.install_target_disk.Inst
 test fn w_host_021171_s_committed_row_still_authorizes_the_nvme_it_reported() -> Bool {
   with_host_021171_target(apply: target =>
     (target.device as String) == "nvme0n1"
-      && extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+      && target_reported_serial_text(target: target) == host_021171_reported_serial
   )
 }
 
@@ -363,7 +387,7 @@ test fn p_the_admitted_target_is_the_nvme_device() -> Bool {
 
 test fn p_the_admitted_pin_carries_the_reported_serial() -> Bool {
   with_host_021171_target(
-    apply: target => extdeps.storage.device_identification.device_identification_token_text(token: target.pin.serial) == host_021171_reported_serial
+    apply: target => target_reported_serial_text(target: target) == host_021171_reported_serial
   )
 }
 

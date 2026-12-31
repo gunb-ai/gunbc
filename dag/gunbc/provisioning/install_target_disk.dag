@@ -25,6 +25,7 @@ type TargetDiskReading
       device: std.types.NonEmptyStr,
       reported_serial: std.optional.Optional<std.types.NonEmptyStr>,
       reported_model: std.optional.Optional<std.types.NonEmptyStr>,
+      installer_view: std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading>,
       source: DiskIdentitySource,
       captured_in: std.types.NonEmptyStr,
       read_at: std.types.EpochMs,
@@ -63,6 +64,24 @@ fn install_target_disk_read_at(disk: InstallTargetDisk) -> std.types.EpochMs {
   disk.read_at
 }
 
+fn install_target_disk_identity(disk: InstallTargetDisk) -> extdeps.storage.device_identification.ReportedDeviceIdentity {
+  disk.identity
+}
+
+fn installer_view_is_this_disk(
+  view: extdeps.storage.installer_disk_serial.InstallerUdevDiskReading,
+  device: std.types.NonEmptyStr,
+  sn_token: extdeps.storage.device_identification.DeviceIdentificationToken,
+) -> Bool {
+  let sn_text = extdeps.storage.device_identification.device_identification_token_text(token: sn_token) as String
+  let same_device = (view.device as String) == (device as String)
+  let same_sn = match view.id_serial_short {
+    std.optional.Present { value: short } => (short as String) == sn_text
+    std.optional.Absent => false
+  }
+  same_device && same_sn
+}
+
 type InstallTargetDiskWithheldCause
   = TargetDiskNeverRead { host: product.host_identity.HostIdentity, why: std.types.NonEmptyStr }
   | NoTargetDiskReported {
@@ -84,25 +103,17 @@ type InstallTargetDiskWithheldCause
       decided_at: std.types.EpochMs,
       deadline: std.types.EpochMs,
     }
+  | InstallerReadingNotTaken { host: product.host_identity.HostIdentity, device: std.types.NonEmptyStr, read_to_do: std.types.NonEmptyStr }
+  | InstallerViewIsNotThisDisk { host: product.host_identity.HostIdentity, device: std.types.NonEmptyStr, reported_sn: String, id_serial_short: std.optional.Optional<String> }
+  | InstallerViewRefused { host: product.host_identity.HostIdentity, cause: extdeps.storage.installer_disk_serial.InstallerDiskSerialRefusal }
 
 type InstallTargetDiskAdmission
   = InstallTargetDiskAdmitted { target: InstallTargetDisk }
   | InstallTargetDiskWithheld { host: product.host_identity.HostIdentity, cause: InstallTargetDiskWithheldCause }
 
-fn install_target_disk_pinned_match(identity: extdeps.storage.device_identification.ReportedDeviceIdentity) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin> {
-  match extdeps.storage.device_identification.reported_device_identity_serial(identity: identity) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: serial } => std.optional.Present {
-      value: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
-        serial: serial,
-        model: extdeps.storage.device_identification.reported_device_identity_model(identity: identity),
-      ),
-    }
-  }
-}
-
 fn admit_install_target_disk(
   reading: TargetDiskReading,
+  image_udev_version: std.types.NonEmptyStr,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
 ) -> InstallTargetDiskAdmission {
@@ -122,6 +133,7 @@ fn admit_install_target_disk(
       device: device,
       reported_serial: reported_serial,
       reported_model: reported_model,
+      installer_view: installer_view,
       source: source,
       captured_in: _,
       read_at: read_at,
@@ -140,23 +152,55 @@ fn admit_install_target_disk(
         cause: TargetDiskIdentityUnusable { host: host, source: source, cause: cause },
       }
       extdeps.storage.device_identification.ReportedDeviceIdentityAdmitted { identity: admitted_identity } =>
-        match install_target_disk_pinned_match(identity: admitted_identity) {
+        match extdeps.storage.device_identification.reported_device_identity_serial(identity: admitted_identity) {
           std.optional.Absent => InstallTargetDiskWithheld {
             host: host,
             cause: TargetDiskSerialNotReported {
               host: host, source: source, reported: admitted_identity,
             },
           }
-          std.optional.Present { value: pin } => install_target_disk_admit_time(
-            host: host,
-            device: device,
-            identity: admitted_identity,
-            pin: pin,
-            source: source,
-            read_at: read_at,
-            decided_at: decided_at,
-            window: window,
-          )
+          std.optional.Present { value: sn_token } => match installer_view {
+            std.optional.Absent => InstallTargetDiskWithheld {
+              host: host,
+              cause: InstallerReadingNotTaken {
+                host: host,
+                device: device,
+                read_to_do: join(["udevadm info --query=property --name=/dev/", device as String, "; dpkg-query -W -f=", "$", "{", "Version", "} udev"], "") as std.types.NonEmptyStr,
+              },
+            }
+            std.optional.Present { value: view } =>
+              if (installer_view_is_this_disk(view: view, device: device, sn_token: sn_token) == false) {
+                InstallTargetDiskWithheld {
+                  host: host,
+                  cause: InstallerViewIsNotThisDisk {
+                    host: host,
+                    device: device,
+                    reported_sn: extdeps.storage.device_identification.device_identification_token_text(token: sn_token) as String,
+                    id_serial_short: view.id_serial_short,
+                  },
+                }
+              } else {
+                match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(reading: view, image_udev_version: image_udev_version) {
+                  extdeps.storage.installer_disk_serial.Refused { cause: refusal } => InstallTargetDiskWithheld {
+                    host: host,
+                    cause: InstallerViewRefused { host: host, cause: refusal },
+                  }
+                  extdeps.storage.installer_disk_serial.Admitted { serial: serial } => install_target_disk_admit_time(
+                    host: host,
+                    device: device,
+                    identity: admitted_identity,
+                    pin: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
+                      serial: serial,
+                      model: extdeps.storage.device_identification.reported_device_identity_model(identity: admitted_identity),
+                    ),
+                    source: source,
+                    read_at: read_at,
+                    decided_at: decided_at,
+                    window: window,
+                  )
+                }
+              }
+          }
         }
     }
   }
