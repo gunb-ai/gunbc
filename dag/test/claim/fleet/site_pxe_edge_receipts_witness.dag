@@ -1,15 +1,5 @@
 module test.claim.fleet.site_pxe_edge_receipts_witness
 
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn synthetic_mac(last: Int) -> extdeps.network.mac.Eui48Address {
@@ -402,17 +392,23 @@ data probe_attempt_source: String = probe_header + "fn outside(e: SuppliedEdgeOf
 data probe_digests_source: String = probe_header + "fn outside(e: SuppliedEdgeOffer, c: SuppliedClientExchange) -> SuppliedExchangeBinding { bind_matched_digests(edge: e, client: c) }\n"
 
 test data the_lawful_entry_is_not_refused_by_any_seal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_supplied_netboot_exchange", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_attempt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    located_row(source: probe_control_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_digests", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fleet.site_pxe_edge_receipts_witness.probe_control_source)),
+    "src/probe_site_pxe_edge_receipts.rs",
+    ["crate::gunbc_fleet_site_pxe_edge_receipts::bind_supplied_netboot_exchange(c, es)"],
+    [])
 
 test data an_outside_caller_cannot_reach_the_attempt_check_directly: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: probe_attempt_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_attempt", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fleet.site_pxe_edge_receipts_witness.probe_attempt_source)),
+    "src/probe_site_pxe_edge_receipts.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "bind_matched_attempt")])
 
 test data an_outside_caller_cannot_mint_agreement_from_the_digest_compare_alone: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  located_row(source: probe_digests_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "bind_matched_digests", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fleet.site_pxe_edge_receipts_witness.probe_digests_source)),
+    "src/probe_site_pxe_edge_receipts.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "bind_matched_digests")])
 
 fn lone_offer_to_other_server() -> std.types.List<gunbc.fleet.site_pxe_edge_receipts.SuppliedEdgeOffer> {
   offer_from(server_last: 2, digest: none, at: 20)

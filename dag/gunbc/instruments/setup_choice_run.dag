@@ -1,0 +1,32 @@
+module gunbc.instruments.setup_choice_run
+
+
+data results: gunbc.serving.task_benchmark.TaskResults = gunbc.serving.task_benchmark_20261231.results
+
+fn fleet_candidates() -> std.types.List<gunbc.serving.setup_choice.Candidate> {
+  map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => gunbc.serving.setup_choice.candidate(
+    setup: s,
+    cells: gunbc.serving.compute_benchmark_results.covered(results: gunbc.instruments.compute_benchmark_run.latest, setup: s, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: []),
+    runs: results.runs, prices: gunbc.serving.setup_prices.prices_20261228,
+  ))
+}
+
+fn at_volume(r: gunbc.serving.setup_choice.Requirement, volume: std.nat.Nat) -> gunbc.serving.setup_choice.Requirement {
+  gunbc.serving.setup_choice.Requirement { succeeded_per_hour: volume, minimum_success: r.minimum_success, slots: r.slots, watts: r.watts, budget: r.budget, holding: r.holding, electricity: r.electricity }
+}
+
+fn choose(succeeded_per_hour: Int, minimum_percent: Int, slots: Int, watts: Int, budget_dollars: Int, months_kept: Int) -> std.process.ProcessExit {
+  let given = [succeeded_per_hour, minimum_percent, slots, watts, budget_dollars, months_kept]
+  if any(given, n => n < 1) || minimum_percent > 100 { std.process.exit_failure(reason: "every number must be at least 1, and the minimum success at most 100") } else {
+    let r = gunbc.serving.setup_choice.Requirement {
+      succeeded_per_hour: succeeded_per_hour, minimum_success: std.measure.permille(count: minimum_percent * 10), slots: slots, watts: std.measure.watt(count: watts),
+      budget: gunbc.serving.setup_prices.dollars(count: budget_dollars), holding: std.measure.amortization_months(count: months_kept),
+      electricity: gunbc.fleet.fleet_work_energy_cost.site_electricity_rate,
+    }
+    let candidates = fleet_candidates()
+    let choice = gunbc.serving.setup_choice.choose(candidates: candidates, runs: results.runs, r: r)
+    let others = map([1, 10, 50, 200, 1000], v => gunbc.serving.setup_choice.choose(candidates: candidates, runs: results.runs, r: at_volume(r: r, volume: v)))
+    let text = gunbc.serving.setup_choice_report.report(c: choice, others: others, prices: gunbc.serving.setup_prices.known_cards, sources: concat(map(gunbc.serving.setup_choice.evidence_refs(e: gunbc.serving.setup_choice.choice_evidence), d => std.decl_ref.declaration_ref_display_key(ref: d)), [results.task_set as String, results.archive.name]))
+    gunbc.instruments.compute_benchmark_run.exit_of(o: gunbc.instruments.compute_benchmark_run.save(path: "target/setup-choice.md", content: text))
+  }
+}

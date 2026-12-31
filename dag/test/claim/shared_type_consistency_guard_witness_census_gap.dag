@@ -1,0 +1,54 @@
+module test.claim.shared_type_consistency_guard_witness_census_gap
+
+test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(test.claim.shared_type_consistency_guard_witness.guard_red_source)
+  (test.claim.shared_type_consistency_guard_witness_census_gap.blocking_rows_at(census, "SharedTypeSharingDisagreement", "Set") |> count) >= 1
+    && test.claim.shared_type_consistency_guard_witness_census_gap.blocking_rows_are_only_sharing_disagreement(census: census)
+}
+
+test fn w_route_rust_emission_refuses_the_representation_disagreement() -> Bool {
+  match gunbc.instruments.multi_module_compile_fixture.compile_dag_multi_module_fixture(test.claim.shared_type_consistency_guard_witness.route_paths(), test.claim.shared_type_consistency_guard_witness.route_contents(), "fx/route/entry.dag") {
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileRefused { module_count: _, diagnostics: d, source_digest: _, compiler_digest: _ } => test.claim.shared_type_consistency_guard_witness_census_gap.rows_are_only_sharing_disagreement(rows: d)
+    gunbc.instruments.multi_module_compile_fixture.FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
+    gunbc.instruments.multi_module_compile_fixture.FixtureInstrumentRefused { cause: _ } => false
+  }
+}
+
+test fn w_foreign_variant_homonym_is_refused_before_lowering() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(test.claim.shared_type_consistency_guard_witness.foreign_opt_clash_source)
+  (test.claim.shared_type_consistency_guard_witness_census_gap.blocking_rows_at(census, "VariantCollision", "Present") |> count) >= 1
+    && (test.claim.shared_type_consistency_guard_witness_census_gap.blocking_rows_at(census, "VariantCollision", "Absent") |> count) >= 1
+}
+
+fn blocking_rows(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_rows_at(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
+  match census {
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_rows_are_only_sharing_disagreement(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
+  let blocking = test.claim.shared_type_consistency_guard_witness_census_gap.blocking_rows(census)
+  (blocking |> count) > 0
+    && (gunbc.compile_diagnostic_census.census_rows_of_class(rows: blocking, wanted: "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+fn rows_are_only_sharing_disagreement(rows: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Bool {
+  let blocking = gunbc.instruments.multi_module_compile_fixture.fixture_blocking_rows(rows)
+  (blocking |> count) > 0
+    && (gunbc.instruments.multi_module_compile_fixture.fixture_rows_of_class(blocking, "SharedTypeSharingDisagreement") |> count) == (blocking |> count)
+}
+
+
+test fn w_route_resolution_admits_the_subject_rust_refuses() -> Bool {
+  gunbc.instruments.multi_module_compile_fixture.claim_scope_was_accepted(
+    gunbc.instruments.multi_module_compile_fixture.claim_scope_dag_multi_module_fixture(test.claim.shared_type_consistency_guard_witness.route_paths(), test.claim.shared_type_consistency_guard_witness.route_contents(), "fx.route.entry")
+  )
+}
