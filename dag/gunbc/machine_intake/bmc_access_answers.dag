@@ -36,11 +36,11 @@ fn answer_is_taken(answer: ControllerAnswer) -> Bool {
 }
 
 fn taken_answer_rows(rows: std.types.List<ControllerAnswerRow>) -> std.types.List<ControllerAnswerRow> {
-  std.list.filter(xs: rows, keep: row => answer_is_taken(answer: row.answer))
+  filter(rows, row => answer_is_taken(answer: row.answer))
 }
 
 fn observed_surfaces_of(rows: std.types.List<ControllerAnswerRow>) -> std.types.List<extdeps.bmc.access_profile.BmcAccessSurface> {
-  std.list.map(xs: taken_answer_rows(rows: rows), f: row => row.surface)
+  map(taken_answer_rows(rows: rows), row => row.surface)
 }
 
 fn answers_digest(rows: std.types.List<ControllerAnswerRow>) -> std.content_hash.ContentHash {
@@ -79,7 +79,7 @@ fn chassis_part_number_of_fru(fru_body: String) -> std.types.NonEmptyStr? {
 fn boot_control_routes_of(
   answer: ControllerAnswer,
   ipmi_cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
-  at: extdeps.clock.CapturedInstant,
+  at: std.types.EpochMs,
   raw_response: std.content_hash.ContentHash,
 ) -> std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation> {
   match answer {
@@ -180,7 +180,7 @@ fn bmc_access_observation_from_answers(
                                 boot_control_routes: boot_control_routes_of(
                                   answer: boot_parameter_answer,
                                   ipmi_cipher_suite: ipmi_cipher_suite,
-                                  at: at,
+                                  at: instant.millis,
                                   raw_response: boot_parameter_digest(answer: boot_parameter_answer),
                                 ),
                                 redfish_virtual_media_probe: none,
