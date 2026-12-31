@@ -39,7 +39,11 @@ fn entry_named_present(entries: std.types.List<gunbc.machine_intake.bmc_secure.B
   entries.any(e => e.name == target)
 }
 
-fn assemble_account_state_transport(captures: BmcAccountStateCaptures) -> BmcAccountStateCaptureOutcome
+fn assemble_account_state_transport(
+  captures: BmcAccountStateCaptures,
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+) -> BmcAccountStateCaptureOutcome
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "assembled"),
     decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_live", decl_name: "bmc_account_state_live_read"),
@@ -48,27 +52,49 @@ fn assemble_account_state_transport(captures: BmcAccountStateCaptures) -> BmcAcc
   match gunbc.machine_intake.bmc_account_state_parsers.redfish_service_root_verdict_from_body(body: captures.redfish_surface_answer.response) {
     gunbc.machine_intake.bmc_account_state_parsers.ServiceRootUnrecognized { detail: d } =>
       CapturedTransportUndecodable { cause: RedfishSurfaceUndecodable { detail: d } }
-    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootServed => assemble_break_glass(captures: captures, surface_served: true)
-    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootNotServed { detail: _ } => assemble_break_glass(captures: captures, surface_served: false)
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootServed => assemble_rows(captures: captures, surface_served: true, managed: managed, break_glass: break_glass)
+    gunbc.machine_intake.bmc_account_state_parsers.ServiceRootNotServed { detail: _ } => assemble_rows(captures: captures, surface_served: false, managed: managed, break_glass: break_glass)
   }
 }
 
-fn assemble_break_glass(captures: BmcAccountStateCaptures, surface_served: Bool) -> BmcAccountStateCaptureOutcome {
-  assemble_rows(
-    captures: captures,
-    surface_served: surface_served,
-    bg: gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: "break-glass is the managed generation on this board; no separate user-test was captured" as std.types.NonEmptyStr }
-  )
+fn break_glass_reading(
+  captures: BmcAccountStateCaptures,
+  managed_accepted: Bool,
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+) -> gunbc.machine_intake.bmc_secure.BmcBreakGlassReading {
+  if gunbc.machine_intake.bmc_secure.managed_reference_same(a: managed, b: break_glass) {
+    gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: managed_accepted, answer: captures.census_answer }
+  } else {
+    gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: concat("the break-glass generation is another credential than the managed one, and no user-test was captured for the account ", break_glass.account as String) as std.types.NonEmptyStr }
+  }
 }
 
-fn assemble_rows(captures: BmcAccountStateCaptures, surface_served: Bool, bg: gunbc.machine_intake.bmc_secure.BmcBreakGlassReading) -> BmcAccountStateCaptureOutcome {
+fn assemble_rows(
+  captures: BmcAccountStateCaptures,
+  surface_served: Bool,
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+) -> BmcAccountStateCaptureOutcome {
   match gunbc.machine_intake.bmc_account_state_parsers.ipmi_authenticated_census_read(text: captures.census_answer.response, channel: captures.channel) {
     gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusUnreadable { detail: d } =>
       CapturedTransportUndecodable { cause: UserAccessRowsUndecodable { detail: d } }
     gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAccepted { rows: rows } =>
-      assemble_build(captures: captures, surface_served: surface_served, bg: bg, managed_accepted: true, user_access: rows)
+      assemble_build(
+        captures: captures,
+        surface_served: surface_served,
+        bg: break_glass_reading(captures: captures, managed_accepted: true, managed: managed, break_glass: break_glass),
+        managed_accepted: true,
+        user_access: rows,
+      )
     gunbc.machine_intake.bmc_account_state_parsers.IpmiCensusAuthenticationRefused { detail: _ } =>
-      assemble_build(captures: captures, surface_served: surface_served, bg: bg, managed_accepted: false, user_access: [])
+      assemble_build(
+        captures: captures,
+        surface_served: surface_served,
+        bg: break_glass_reading(captures: captures, managed_accepted: false, managed: managed, break_glass: break_glass),
+        managed_accepted: false,
+        user_access: [],
+      )
   }
 }
 
