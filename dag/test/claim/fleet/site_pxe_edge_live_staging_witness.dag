@@ -9,10 +9,10 @@ data staging_image_bytes: std.types.NonEmptyStr = "2000000000"
 data staging_small_bytes: std.types.NonEmptyStr = "1999999999"
 data staging_free_bytes: std.types.NonEmptyStr = "9000000000"
 data staging_tight_bytes: std.types.NonEmptyStr = "5999999999"
-data staging_stage_prefix: std.types.NonEmptyStr = "live.iso.gunbc-stage."
+data staging_private_prefix: std.types.NonEmptyStr = "gunbc-private."
 data staging_stage_suffix: std.types.NonEmptyStr = "Q7kZp2Rt9"
-data staging_leftover_one: std.types.NonEmptyStr = "live.iso.gunbc-stage.Aaaa1111"
-data staging_leftover_two: std.types.NonEmptyStr = "live.iso.gunbc-stage.Bbbb2222"
+data staging_leftover_one: std.types.NonEmptyStr = "gunbc-private.Aaaa1111"
+data staging_leftover_two: std.types.NonEmptyStr = "gunbc-private.Bbbb2222"
 
 fn staging_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
   gunbc.host.host_image_manifest.HostImageManifest {
@@ -157,6 +157,11 @@ type SitePxeEdgeLiveStagingScenario sole_constructor {
   leftovers: std.types.List<String>
   copy_never_sent: Bool
   sync_fails: Bool
+  private_dir_fails: Bool
+  chmod_fails: Bool
+  record_link_fails: Bool
+  receipt_link_fails: Bool
+  sync_dir_fails: Bool
 }
 
 fn staging_clear() -> SitePxeEdgeLiveStagingScenario {
@@ -184,6 +189,11 @@ fn staging_clear() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -212,6 +222,11 @@ fn staging_flush_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: true,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -240,6 +255,11 @@ fn staging_with_receipt(state: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingS
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -268,6 +288,11 @@ fn staging_with_free(bytes: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingScen
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -296,6 +321,11 @@ fn staging_with_stage_bytes(bytes: std.types.NonEmptyStr) -> SitePxeEdgeLiveStag
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -324,6 +354,11 @@ fn staging_copy_hex(hex: std.types.NonEmptyStr) -> SitePxeEdgeLiveStagingScenari
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -352,6 +387,11 @@ fn staging_fails_copy_install() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -380,6 +420,11 @@ fn staging_record_install_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -408,6 +453,11 @@ fn staging_upload_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -436,6 +486,11 @@ fn staging_receipt_reads_back_other_bytes() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -464,6 +519,11 @@ fn staging_dirs_absent() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -492,6 +552,11 @@ fn staging_df_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -520,6 +585,11 @@ fn staging_digest_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -581,43 +651,72 @@ fn staging_never_started() -> SitePxeEdgeLiveStagingReply {
 }
 
 fn staging_find_reply(s: SitePxeEdgeLiveStagingScenario, words: std.types.List<String>) -> SitePxeEdgeLiveStagingReply {
-  let probed: String = staging_word_at(words: words, wanted: 1)
-  let property_probe: Bool = any(xs: words, predicate: w => w == "-user")
-  let image: String = staging_image_path() as String
-  let dirs: String = staging_record_dir()
-  let stands: Bool =
-    if probed == image { s.destination_present }
-    else if probed == dirs { s.dirs_present }
-    else if probed == (staging_record_path() as String) { !s.record_absent }
-    else if probed == (staging_source as String) { !s.source_absent }
-    else { true }
-  if stands {
-    if property_probe { staging_replied(code: 0, out: join([probed, "\n"], ""), err: "") } else { staging_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], "")) }
-  } else if property_probe {
-    staging_replied(code: 0, out: "", err: "")
+  if staging_words_contain(words: words, wanted: "-perm") {
+    staging_replied(code: 1, out: "", err: join(["find: ", staging_last_word(words: words), ": permissions-nope"], ""))
+  } else if staging_words_contain(words: words, wanted: "-user") {
+    staging_replied(code: 1, out: "", err: "no such file")
+  } else if staging_words_contain(words: words, wanted: staging_live_dir()) {
+    if s.dirs_present { staging_replied(code: 0, out: join([staging_live_dir(), "\n"], ""), err: "") } else { staging_replied(code: 1, out: "", err: "no such file") }
+  } else if staging_words_contain(words: words, wanted: staging_image_name()) {
+    if s.destination_present { staging_replied(code: 0, out: join([staging_image_file(), "\n"], ""), err: "") } else { staging_replied(code: 1, out: "", err: "no such file") }
+  } else if staging_words_contain(words: words, wanted: (extdeps.tools.findutils.find_directory_flag as String)) {
+    if s.dirs_present { staging_replied(code: 0, out: join([staging_record_dir(), "\n"], ""), err: "") } else { staging_replied(code: 1, out: "", err: "no such file") }
+  } else if staging_words_contain(words: words, wanted: staging_record_name()) {
+    if s.record_absent { staging_replied(code: 1, out: "", err: "no such file") } else { staging_replied(code: 0, out: join([staging_record_path(), "\n"], ""), err: "") }
+  } else if staging_words_contain(words: words, wanted: staging_receipt_name()) {
+    staging_replied(code: 0, out: join([staging_receipt_path(), "\n"], ""), err: "")
+  } else if any(xs: words, predicate: w => starts_with(s: w, prefix: staging_private_prefix as String)) {
+    staging_replied(code: 0, out: join([staging_private_dir(), "\n"], ""), err: "")
+  } else if s.source_absent {
+    staging_replied(code: 1, out: "", err: "no such file")
   } else {
-    staging_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], ""))
+    staging_replied(code: 0, out: join([staging_source_path(), "\n"], ""), err: "")
   }
 }
 
 fn staging_cat_reply(s: SitePxeEdgeLiveStagingScenario, target: String) -> SitePxeEdgeLiveStagingReply {
-  if target == (staging_record_path() as String) {
+  if target == staging_private_record_path() {
+    if s.record_readback == "differs" {
+      staging_replied(code: 0, out: join(["digest=", staging_other_digest, "\nsize=", staging_image_bytes, "\n"], ""), err: "")
+    } else {
+      match get(map: staging_uploaded_contents(frame: staging_frame()), key: staging_private_record_path()) {
+        std.optional.Present { value: text } => staging_replied(code: 0, out: text, err: "")
+        std.optional.Absent =>
+          if s.record_absent { staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], "")) }
+          else { staging_replied(code: 1, out: "", err: "cat: unreadable") }
+      }
+    }
+  } else if target == staging_private_receipt_path() {
+    if s.receipt_state == "absent" {
+      staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], ""))
+    } else if s.receipt_state == "differs" {
+      staging_replied(code: 0, out: "digest=d
+size=1
+image=live.iso
+", err: "")
+    } else {
+      match get(map: staging_uploaded_contents(frame: staging_frame()), key: staging_private_receipt_path()) {
+        std.optional.Present { value: text } => staging_replied(code: 0, out: text, err: "")
+        std.optional.Absent => staging_replied(code: 1, out: "", err: "cat: unreadable")
+      }
+    }
+  } else if ends_with(s: target, suffix: staging_record_suffix as String) {
     if s.record_absent {
       staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], ""))
-    } else if s.record_readback == "absent" {
-      staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], ""))
     } else if s.record_readback == "differs" {
-      staging_replied(code: 0, out: join(["digest=", staging_other_digest as String, "\nsize=1\n"], ""), err: "")
+      staging_replied(code: 0, out: join(["digest=", staging_other_digest, "\nsize=1\n"], ""), err: "")
     } else {
       staging_replied(code: 0, out: staging_record_text(), err: "")
     }
-  } else if target == (staging_receipt_path() as String) {
+  } else if ends_with(s: target, suffix: staging_receipt_name() as String) {
     if s.receipt_state == "absent" {
       staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], ""))
-    } else if s.receipt_state == "unreadable" {
-      staging_replied(code: 2, out: "", err: join(["cat: ", target, ": Permission denied"], ""))
+    } else if s.receipt_state == "differs" {
+      staging_replied(code: 0, out: "digest=d\nsize=1\nimage=live.iso\n", err: "")
+    } else if s.receipt_state == "names" {
+      staging_replied(code: 0, out: staging_receipt_text(), err: "")
     } else {
-      staging_replied(code: 0, out: staging_receipt_lines(state: s.receipt_state), err: "")
+      staging_replied(code: 0, out: join(["digest=", staging_digest, "\nsize=", staging_image_bytes, "\nimage=live.iso\n"], ""), err: "")
     }
   } else {
     staging_replied(code: 1, out: "", err: join(["cat: ", target, ": No such file or directory"], ""))
@@ -627,11 +726,14 @@ fn staging_cat_reply(s: SitePxeEdgeLiveStagingScenario, target: String) -> SiteP
 fn staging_install_reply(s: SitePxeEdgeLiveStagingScenario, target: String) -> SitePxeEdgeLiveStagingReply {
   if target == staging_stage_path() {
     if s.copy_never_sent { staging_never_started() }
-    else if s.copy_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create regular file") } else { staging_replied(code: 0, out: "", err: "") }
-  } else if target == (staging_record_path() as String) {
-    if s.record_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create") } else { staging_replied(code: 0, out: "", err: "") }
-  } else if target == (staging_receipt_path() as String) {
-    if s.receipt_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create") } else { staging_replied(code: 0, out: "", err: "") }
+    else if s.copy_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create regular file") }
+    else if !(staging_upload_recorded(frame: staging_frame(), upload: staging_upload_of(record: staging_source_path()))) {
+      staging_replied(code: 1, out: "", err: "install: cannot stat source")
+    } else { staging_replied(code: 0, out: "", err: "") }
+  } else if target == staging_private_record_path() {
+    if s.record_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create") } else { staging_record_upload(s: s, target: target) }
+  } else if target == staging_private_receipt_path() {
+    if s.receipt_install_fails { staging_replied(code: 1, out: "", err: "install: cannot create") } else { staging_record_upload(s: s, target: target) }
   } else {
     staging_replied(code: 1, out: "", err: "install: refusing an unexpected destination")
   }
@@ -898,16 +1000,7 @@ fn staging_count_of(route: std.types.List<v2.std.operation_realization.DispatchR
 }
 
 fn staging_exact_flush(route: std.types.List<v2.std.operation_realization.DispatchRecord>, tool: String) -> Bool {
-  let flushes: std.types.List<std.types.List<String>> = staging_words_of(route: route, tool: tool, needle: "")
-  length(flushes) == 1
-    && all(
-      xs: flushes,
-      predicate: w => length(w) == 5
-        && staging_word_at(words: w, wanted: 0) == (extdeps.tools.gnu_coreutils.sync_program as String)
-        && staging_word_at(words: w, wanted: 1) == (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)
-        && staging_word_at(words: w, wanted: 2) == staging_stage_path()
-        && staging_word_at(words: w, wanted: 3) == (staging_record_path() as String)
-        && staging_word_at(words: w, wanted: 4) == (staging_receipt_path() as String))
+  staging_exact_files_flush(route: route) && staging_exact_dir_flush(route: route)
 }
 
 fn staging_words_of(route: std.types.List<v2.std.operation_realization.DispatchRecord>, tool: String, needle: String) -> std.types.List<std.types.List<String>> {
@@ -1264,6 +1357,11 @@ fn staging_copy_never_sent() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: true,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -1292,6 +1390,11 @@ fn staging_with_leftovers() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [staging_leftover_one as String, staging_leftover_two as String],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -1320,6 +1423,11 @@ fn staging_ls_fails() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -1348,6 +1456,11 @@ fn staging_ls_unterminated() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [staging_leftover_one as String],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -1376,6 +1489,11 @@ fn staging_record_missing_beside_a_standing_image() -> SitePxeEdgeLiveStagingSce
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
@@ -1404,6 +1522,11 @@ fn staging_source_invisible() -> SitePxeEdgeLiveStagingScenario {
     leftovers: [],
     copy_never_sent: false,
     sync_fails: false,
+    private_dir_fails: false,
+    chmod_fails: false,
+    record_link_fails: false,
+    receipt_link_fails: false,
+    sync_dir_fails: false,
   }
 }
 
