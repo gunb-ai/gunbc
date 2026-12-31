@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 
 use crate::module_path_index::{
@@ -109,10 +109,7 @@ pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
 pub(crate) use entry_resolve::*;
 
-pub use entry_resolve::{
-    process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,
-    resolve_entry_with_index_typed, resolve_seeded_compile_closure, EntryResolveRefusal,
-};
+pub use entry_resolve::{resolve_seeded_compile_closure, EntryResolveRefusal};
 mod p1_cohort;
 pub(crate) use census_heads::*;
 #[cfg(any(test, feature = "test_hooks"))]
@@ -6122,7 +6119,7 @@ pub(crate) fn reset_process_shared_index_for_test() {
 }
 
 pub struct MultiEntryIndex {
-    /// Opaque identity of THIS index, minted at construction (see `next_index_generation`).
+    #[cfg(test)]
     generation: u64,
     source_files: ModuleSourceIndex,
     module_graph_facts: ModuleGraphFactsLive,
@@ -6185,15 +6182,10 @@ fn build_multi_entry_index_primary_precedence(source_roots: &[String]) -> MultiE
     )
 }
 
-/// Monotone per-process index identity.
-///
-/// The manifest's subject must be minted by the thing that PRODUCED the facts, never handed in by
-/// a caller. A caller-supplied string can be paired with facts from any workspace — the comparison
-/// then proves only that two strings match, which is the shape of the question it was meant to
-/// answer. A counter is opaque, unforgeable from outside, and distinguishes two indices built over
-/// byte-identical source roots, which a content hash of the roots would not.
+/// Distinguish freshly built indices even when they cover identical roots.
+#[cfg(test)]
 fn next_index_generation() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 

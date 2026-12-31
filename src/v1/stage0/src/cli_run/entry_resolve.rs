@@ -149,11 +149,6 @@ fn try_build_module_path_index_uncached(
     }
 }
 
-#[cfg(test)]
-pub fn build_module_path_index_from_witness_roots() -> HashMap<String, String> {
-    build_module_path_index(&default_source_roots())
-}
-
 /// The CLI boundary for the module-index-build refusal: print the located refusal and exit 1.
 /// The library build path (`try_build_module_index`, `try_build_module_index_primary_precedence`)
 /// only returns the refusal; the infallible consumers call this, never a unit-test path.
@@ -254,16 +249,16 @@ pub fn resolve_virtual_entry_compile_closure(
 mod import_closure_dag_files_controls {
     use super::*;
 
-    const ENTRY: &str = "entry.dag";
-    const MID: &str = "mid.dag";
-    const PROVIDER: &str = "provider.dag";
-    const BROKEN: &str = "broken.dag";
+    pub(super) const ENTRY: &str = "entry.dag";
+    pub(super) const MID: &str = "mid.dag";
+    pub(super) const PROVIDER: &str = "provider.dag";
+    pub(super) const BROKEN: &str = "broken.dag";
 
-    const ENTRY_SRC: &str = "module class.b.closure.entry\n\
+    pub(super) const ENTRY_SRC: &str = "module class.b.closure.entry\n\
 import class.b.closure.mid { mid_ok }\n\
 fn use_mid() -> Int { mid_ok() }\n";
 
-    const MID_SRC: &str = "module class.b.closure.mid\n\
+    pub(super) const MID_SRC: &str = "module class.b.closure.mid\n\
 fn mid_ok() -> Int { 1 }\n\
 fn uses_provider() -> class.b.closure.provider.ProviderToken {\n\
   class.b.closure.provider.ProviderToken { n: 1 }\n\
@@ -274,11 +269,11 @@ type ProviderToken {\n\
   n: Int\n\
 }\n";
 
-    const BROKEN_SRC: &str = "module class.b.closure.broken\n\
+    pub(super) const BROKEN_SRC: &str = "module class.b.closure.broken\n\
 import class.b.closure.mid { mid_ok }\n\
 fn broken() -> Int { no_such_function_anywhere() }\n";
 
-    fn fixture_tree() -> PathBuf {
+    pub(super) fn fixture_tree() -> PathBuf {
         let dir = process_workspace_root().join("target").join(format!(
             "import_closure_dag_files_{}_{}",
             std::process::id(),
@@ -407,52 +402,14 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
 mod virtual_entry_compile_closure_controls {
     use super::*;
 
-    const ENTRY: &str = "entry.dag";
-    const MID: &str = "mid.dag";
-    const PROVIDER: &str = "provider.dag";
-    const BROKEN: &str = "broken.dag";
-
-    const ENTRY_SRC: &str = "module virtual.entry.closure.entry\n\
-import virtual.entry.closure.mid { mid_ok }\n\
-fn use_mid() -> Int { mid_ok() }\n";
-
-    const MID_SRC: &str = "module virtual.entry.closure.mid\n\
-fn mid_ok() -> Int { 1 }\n\
-fn uses_provider() -> virtual.entry.closure.provider.ProviderToken {\n\
-  virtual.entry.closure.provider.ProviderToken { n: 1 }\n\
-}\n";
-
-    const PROVIDER_SRC: &str = "module virtual.entry.closure.provider\n\
-type ProviderToken {\n\
-  n: Int\n\
-}\n";
-
-    const BROKEN_SRC: &str = "module virtual.entry.closure.broken\n\
-import virtual.entry.closure.mid { mid_ok }\n\
-fn broken() -> Int { no_such_function_anywhere() }\n";
-
-    fn fixture_tree() -> PathBuf {
-        let dir = process_workspace_root().join("target").join(format!(
-            "virtual_entry_compile_closure_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(ENTRY), ENTRY_SRC).unwrap();
-        std::fs::write(dir.join(MID), MID_SRC).unwrap();
-        std::fs::write(dir.join(PROVIDER), PROVIDER_SRC).unwrap();
-        std::fs::write(dir.join(BROKEN), BROKEN_SRC).unwrap();
-        dir
-    }
+    use super::import_closure_dag_files_controls::{
+        fixture_tree, BROKEN, BROKEN_SRC, ENTRY, ENTRY_SRC, MID, MID_SRC, PROVIDER,
+    };
 
     #[test]
     fn a_supplied_seed_owns_its_module_when_an_import_reaches_it_again() {
         let dir = fixture_tree();
-        let virtual_body =
-            "module virtual.entry.closure.provider\nfn virtual_only() -> Int { 5 }\n";
+        let virtual_body = "module class.b.closure.provider\nfn virtual_only() -> Int { 5 }\n";
         let seeds = vec![
             Rc::new(v1_compiler_compile::SourceFile {
                 path: dir.join(MID).display().to_string(),
@@ -468,7 +425,7 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
         let providers: Vec<_> = sources
             .iter()
             .filter(|s| {
-                extract_module_path(&s.content).as_deref() == Some("virtual.entry.closure.provider")
+                extract_module_path(&s.content).as_deref() == Some("class.b.closure.provider")
             })
             .collect();
         assert_eq!(providers.len(), 1);
@@ -479,7 +436,7 @@ fn broken() -> Int { no_such_function_anywhere() }\n";
 
     fn provider_in(sources: &[Rc<v1_compiler_compile::SourceFile>]) -> bool {
         sources.iter().any(|s| {
-            s.content.contains("module virtual.entry.closure.provider")
+            s.content.contains("module class.b.closure.provider")
                 || Path::new(&s.path)
                     .file_name()
                     .is_some_and(|n| n == PROVIDER)
@@ -741,7 +698,8 @@ pub(crate) fn load_sources_for_entry_with_pool(
     Ok(sources)
 }
 
-pub fn resolve_entry_graph(
+#[cfg(test)]
+pub(super) fn resolve_entry_graph(
     source_roots: &[String],
     entry_file: &str,
 ) -> Result<
@@ -800,17 +758,6 @@ pub(crate) fn canonical_shared_index_roots(source_roots: &[String]) -> Vec<Strin
             }
         })
         .collect()
-}
-
-#[track_caller]
-pub fn process_shared_index_or_refuse(source_roots: &[String]) -> Rc<MultiEntryIndex> {
-    match try_process_shared_index(source_roots) {
-        Ok(index) => index,
-        Err(refusal) => {
-            eprintln!("shared index refused: {refusal}");
-            std::process::exit(1)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -992,14 +939,15 @@ pub(crate) fn memoized_process_shared_index(
     PROCESS_RESOLVE_INDEX.with(|s| s.borrow()[0].get(&roots_key).cloned())
 }
 
-/// Fallible twin of `process_shared_index`. The MEMO IS ONLY WRITTEN ON SUCCESS -- a failed
-/// discovery must not install a partial index that every later caller in the process would
-/// then read as complete.
+#[cfg(test)]
 #[track_caller]
-pub fn try_process_shared_index(source_roots: &[String]) -> Result<Rc<MultiEntryIndex>, String> {
+pub(super) fn try_process_shared_index(
+    source_roots: &[String],
+) -> Result<Rc<MultiEntryIndex>, String> {
     try_process_shared_index_for_pool(source_roots, false)
 }
 
+/// Only memoize successful discovery so a refusal cannot leave a partial index.
 #[track_caller]
 pub fn try_process_shared_index_for_pool(
     source_roots: &[String],
@@ -1067,6 +1015,7 @@ pub(super) fn new_multi_entry_index_acquired(
     acquired_syntax: super::provider_acquire::ParsedSources,
 ) -> MultiEntryIndex {
     MultiEntryIndex {
+        #[cfg(test)]
         generation: next_index_generation(),
         source_files,
         module_graph_facts,
@@ -1081,7 +1030,8 @@ pub(super) fn new_multi_entry_index_acquired(
     }
 }
 
-pub fn resolve_entry_with_index(
+#[cfg(test)]
+pub(super) fn resolve_entry_with_index(
     index: &MultiEntryIndex,
     entry_file: &str,
 ) -> Result<
@@ -1156,7 +1106,8 @@ impl EntryResolveRefusal {
 /// `resolve_entry_with_index` with the refusal's cause kept typed. The entry's own source is
 /// asked for first (`entry_source_from_index_or_disk` fails only when the entry is absent or
 /// unreadable); after that the resolver's own `ResolveFailure` decides finding versus no observation.
-pub fn resolve_entry_with_index_typed(
+#[cfg(test)]
+pub(super) fn resolve_entry_with_index_typed(
     index: &MultiEntryIndex,
     entry_file: &str,
 ) -> Result<
@@ -2073,14 +2024,14 @@ mod live_pool_thread_tests {
         let (root, roots) = one_module_pool("route");
         let first = {
             let roots = roots.clone();
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let second = {
             let roots = roots.clone();
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let elsewhere =
-            std::thread::spawn(move || process_shared_index_or_refuse(&roots).generation)
+            std::thread::spawn(move || try_process_shared_index(&roots).unwrap().generation)
                 .join()
                 .unwrap();
         let _ = std::fs::remove_dir_all(root);
@@ -2100,12 +2051,12 @@ mod live_pool_thread_tests {
         let (root, roots) = one_module_pool("release");
         let (other_root, other_roots) = one_module_pool("release-other");
         let generation = |roots: Vec<String>| {
-            on_live_pool_thread(move || process_shared_index_or_refuse(&roots).generation)
+            on_live_pool_thread(move || try_process_shared_index(&roots).unwrap().generation)
         };
         let first = generation(roots.clone());
         let held = generation(roots.clone());
         std::thread::spawn(move || {
-            process_shared_index_or_refuse(&other_roots);
+            try_process_shared_index(&other_roots).unwrap();
         })
         .join()
         .unwrap();

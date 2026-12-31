@@ -15,11 +15,7 @@
 // `|> count` -- kernel method dispatch, the shape dag/std relies on throughout -- must still lower
 // to a method call on the receiver.
 //
-// HERMETIC BY CONSTRUCTION. Every case hands `compile_sources` in-memory sources, so this test
-// reads no repository file and needs no module index. That is why it can be a test at all: the
-// `compile_dag_*` builtins backing the `.dag` witness family resolve against
-// `build_module_path_index_from_witness_roots`, which walks the live tree, so a witness on them
-// declares `ReadsLiveTree` and is declined by the required floor rather than executed.
+// Every case hands `compile_sources` in-memory sources. None needs a module index or live files.
 
 use std::rc::Rc;
 
