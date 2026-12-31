@@ -1,0 +1,21 @@
+module gunbc.planning.piece.a_piece_in_hand_is_not_offered
+
+
+data piece_in_hand_not_offered_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.roadmap.piece_in_hand_not_offered_witness")
+
+data a_piece_in_hand_is_not_offered: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-piece-in-hand-is-not-offered"),
+  identity: gunbc.planning.piece.minted(s: "rn_W2KFIN7BEYB2R6I7K4AZYUBTYV"),
+  owner: gunbc.planning.piece.RoadmapOwner,
+  name: "A piece whose work is in an open or merged pull request is not offered",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.roadmap.roadmap_start_offer", decl_name: "start_offer_candidates"),
+    gunbc.planning.piece.changes(module_path: "gunbc.roadmap.roadmap_start_offer", decl_name: "start_offered"),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.a_piece_in_hand_is_not_offered.piece_in_hand_not_offered_witness_module),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.the_start_offered_follows_result_rank_then_longest_path.the_start_offered_follows_result_rank_then_longest_path.id],
+  code_behavior: "The offer pass asks what exists: a pull request in hand is not re-offered, and an unreadable list says so, never none in hand.",
+  witness_behavior: "Rows fall when a piece named by an open or merged pull request is still offered, when a merged one is still offered, when a piece named only by another piece's pull request is withheld, or when an unreadable pull-request list yields silence or a false none-in-hand.",
+  checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.a_piece_in_hand_is_not_offered.piece_in_hand_not_offered_witness_module)],
+}
