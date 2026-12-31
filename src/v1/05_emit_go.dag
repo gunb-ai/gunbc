@@ -129,14 +129,14 @@ fn emit_go_operation_test(projection: v1.compiler.emit_core_support.TestProjecti
 
 fn emit_go_mock_prop_setup(mock_prop: v1.std.core.Node, depth: Int, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   concat(
-    v1.compiler.emit.emit_ident(name: v1.std.core.field_init_node_name_at(n: mock_prop, source_indices: source_indices), target: v1.compiler.artifact.Go),
+    v1.compiler.emit_core_support.emit_ident(name: v1.std.core.field_init_node_name_at(n: mock_prop, source_indices: source_indices), target: v1.compiler.artifact.Go),
     " := ",
     v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: mock_prop), target: v1.compiler.artifact.Go, source_indices: source_indices))
 }
 
 fn emit_go_module(typed_module: v1.compiler.infer_items.TypedModule, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> v1.std.core.TextFile {
   let m = typed_module.module
-  let scope = v1.compiler.emit.module_emit_scope(typed_module: typed_module)
+  let scope = v1.compiler.emit_core_support.module_emit_scope(typed_module: typed_module)
   let si = typed_module.type_env.source_indices
   let mod_name_str = v1.std.core.authored_name_at(source_indices: si, node: m)
   let pkg_name = go_package_name(module_name: mod_name_str)
@@ -347,7 +347,7 @@ fn emit_go_func_def(
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
   scope: v1.compiler.infer_queries.InferScope
 ) -> String {
-  let service_names = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name })) {
+  let service_names = match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name })) {
     Present { value: info } => info.service_names
     Absent => []
   }
@@ -366,7 +366,7 @@ fn emit_go_func_def(
 fn emit_go_func_params(params: List<v1.std.core.Node>, uses: List<v1.std.core.Node>, service_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   let param_strs = params |> map(p => v1.compiler.emit.emit_param_shared(param: p, target: v1.compiler.artifact.Go, source_indices: source_indices))
   let resource_strs = uses |> map(u =>
-    concat(v1.compiler.emit.emit_ident(name: v1.std.core.resource_use_name_at(n: u, source_indices: source_indices), target: v1.compiler.artifact.Go), " ", v1.compiler.emit.emit_node_type(n: v1.std.core.resource_use_resource(n: u), target: v1.compiler.artifact.Go, source_indices: source_indices))
+    concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.resource_use_name_at(n: u, source_indices: source_indices), target: v1.compiler.artifact.Go), " ", v1.compiler.emit.emit_node_type(n: v1.std.core.resource_use_resource(n: u), target: v1.compiler.artifact.Go, source_indices: source_indices))
   )
   let service_strs = service_names |> map(sn =>
     concat(v1.compiler.emit_core_support.service_var_name(service_name: sn), " *", v1.compiler.emit_core_support.sanitize_service_name(name: sn))
@@ -435,7 +435,7 @@ fn emit_go_resource_def(item: v1.std.core.Node, env: v1.compiler.infer_env.TypeE
 
 fn emit_go_capability_method(cap_node: v1.std.core.Node, depth: Int, env: v1.compiler.infer_env.TypeEnv) -> String {
   let input_params = cap_node.params |> map(p =>
-    concat(v1.compiler.emit.emit_ident(name: v1.std.core.param_node_name_at(n: p, source_indices: env.source_indices), target: v1.compiler.artifact.Go), " ", v1.compiler.emit.emit_node_type(n: v1.std.core.param_node_type_expr(n: p), target: v1.compiler.artifact.Go, source_indices: env.source_indices))
+    concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.param_node_name_at(n: p, source_indices: env.source_indices), target: v1.compiler.artifact.Go), " ", v1.compiler.emit.emit_node_type(n: v1.std.core.param_node_type_expr(n: p), target: v1.compiler.artifact.Go, source_indices: env.source_indices))
   )
   let params_str = input_params |> join(separator: ", ")
 

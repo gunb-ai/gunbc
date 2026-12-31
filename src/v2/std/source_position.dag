@@ -22,27 +22,22 @@ fn source_newline_byte_offsets(text: String) -> std.algebra.FreeMonoid<Int> {
 }
 
 type SourcePositionIndex {
-  line_starts: std.algebra.FreeMonoid<Int>
+  newlines: std.algebra.FreeMonoid<Int>
   line_count: Int
-  strides: v2.std.sorted_floor.SortedFloorStrides
 }
 
 fn source_position_index(text: String) -> SourcePositionIndex {
-  let starts = std.algebra.Cons { head: 0, tail: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: source_newline_byte_offsets(text: text), empty: std.algebra.Empty, cons: fn(acc, nl) {
-    std.algebra.Cons { head: nl + 1, tail: acc }
-  })) }
-  let strides = std.algebra.fold_list(xs: starts, empty: v2.std.sorted_floor.sorted_floor_strides_empty(), cons: fn(acc, _) { v2.std.sorted_floor.sorted_floor_strides_grown(s: acc) })
-  SourcePositionIndex { line_starts: starts, line_count: strides.count, strides: strides }
+  let newlines = source_newline_byte_offsets(text: text)
+  SourcePositionIndex { newlines: newlines, line_count: std.algebra.length(xs: newlines) + 1 }
 }
 
 fn source_line_col_in(index: SourcePositionIndex, offset: Int) -> SourceLineCol {
-  let line = match v2.std.sorted_floor.sorted_floor_position(strides: index.strides, key: offset, key_at: fn(i) { std.algebra.list_at_optional(xs: index.line_starts, index: i) }) {
-    std.optional.Present { value: at } => at
-    std.optional.Absent => 0
-  }
-  let start = match std.algebra.list_at_optional(xs: index.line_starts, index: line) {
-    std.optional.Present { value: at } => at
-    std.optional.Absent => 0
+  let line = std.algebra.sorted_int_lower_bound(xs: index.newlines, key: offset)
+  let start = if line == 0 { 0 } else {
+    match std.algebra.list_at_optional(xs: index.newlines, index: line - 1) {
+      std.optional.Present { value: at } => at + 1
+      std.optional.Absent => 0
+    }
   }
   SourceLineCol { line: line + 1, byte_column: SourceByteColumn { value: offset - start + 1 } }
 }

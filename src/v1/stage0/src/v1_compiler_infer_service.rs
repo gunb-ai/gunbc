@@ -442,7 +442,7 @@ if has_no_body.clone() {
             } else {
                 {
                     let called = entry.called.clone();
-let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().cloned() { for __item in (*match (*edge.clone()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, .. } => match v1_rt::map_get(&reg2, crate::v1_std_core::callable_identity(callee_identity.clone())) {
     Some(callee_info) => callee_info.service_names.clone(),
     std::option::Option::None => Rc::new(vec![]),
@@ -451,7 +451,7 @@ let extra = Rc::new({ let mut __result = Vec::new(); for edge in called.iter().c
     crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
-}).iter().cloned()); } __result });
+}).iter().cloned() { __result.push(__item); } } __result });
 let seeded = Rc::new(UniqueAccum {
     seen: info.service_names.clone().iter().cloned().fold(v1_rt::rc_empty_map::<String, bool>(), |seen: Rc<HashMap<String, bool>>, svc: String| v1_rt::rc_map_insert(seen, svc.clone(), true)),
     result: info.service_names.clone(),
@@ -541,7 +541,7 @@ pub fn unresolved_callee_edges(
     Rc::new({
         let mut __result = Vec::new();
         for m in module_callees.iter().cloned() {
-            __result.extend((*Rc::new({ let mut __result = Vec::new(); for entry in m.items.clone().iter().cloned() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+            for __item in (*Rc::new({ let mut __result = Vec::new(); for entry in m.items.clone().iter().cloned() { for __item in (*Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { for __item in (*match (*edge.clone()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, call_site, .. } => Rc::new(vec![Rc::new(EffectIncompleteness::UnresolvedCalleeEdge {
     item_identity: entry.item_identity.clone(),
     spelling: spelling.clone(),
@@ -551,7 +551,7 @@ pub fn unresolved_callee_edges(
     crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee { call_site: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { .. } => Rc::new(vec![]),
-}).iter().cloned()); } __result })).iter().cloned()); } __result })).iter().cloned());
+}).iter().cloned() { __result.push(__item); } } __result })).iter().cloned() { __result.push(__item); } } __result })).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -564,12 +564,12 @@ pub fn unjoinable_callee_edges(
     Rc::new({
         let mut __result = Vec::new();
         for m in module_callees.iter().cloned() {
-            __result.extend((*Rc::new({ let mut __result = Vec::new(); for entry in m.items.clone().iter().cloned() { __result.extend((*match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(entry.item_identity.clone())) {
+            for __item in (*Rc::new({ let mut __result = Vec::new(); for entry in m.items.clone().iter().cloned() { for __item in (*match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(entry.item_identity.clone())) {
     std::option::Option::None => Rc::new(vec![]),
     Some(_) => if !entry.has_body.clone() {
         Rc::new(vec![])
     } else {
-        Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { __result.extend((*match (*edge.clone()).clone() {
+        Rc::new({ let mut __result = Vec::new(); for edge in entry.called.clone().iter().cloned() { for __item in (*match (*edge.clone()).clone() {
     crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity: callee_identity, call_site, .. } => match v1_rt::map_get(&registry, crate::v1_std_core::callable_identity(callee_identity.clone())) {
     Some(_) => Rc::new(vec![]),
     std::option::Option::None => Rc::new(vec![Rc::new(EffectIncompleteness::ResolvedCalleeRegistryRowAbsent {
@@ -589,9 +589,9 @@ pub fn unjoinable_callee_edges(
 })]),
     crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => Rc::new(vec![]),
     crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { .. } => Rc::new(vec![]),
-}).iter().cloned()); } __result })
+}).iter().cloned() { __result.push(__item); } } __result })
     },
-}).iter().cloned()); } __result })).iter().cloned());
+}).iter().cloned() { __result.push(__item); } } __result })).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -953,20 +953,17 @@ pub fn operation_input_string_type(
     name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for p in op.params.clone().iter().cloned() {
             if (crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone())
                 == name.clone())
             {
-                __result.push(p);
+                __result = __result.or(std::option::Option::Some(p));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(p) => {
             let declared = crate::v1_std_core::param_node_type_expr(p.clone());
             if crate::v1_compiler_infer_types::type_is_kernel_string(
@@ -1003,18 +1000,18 @@ pub fn service_endpoint_answer(
 ) -> Rc<ServiceEndpointSupply> {
     {
         let probe_name = endpoint_reader_probe_name(service.clone(), source_indices.clone());
-        let rest_total = (Rc::new({
-            let mut __result = Vec::new();
+        let rest_total = {
+            let mut __result = 0i64;
             for op in operations.iter().cloned() {
                 if service_operation_is_rest(op.clone(), service.clone(), source_indices.clone()) {
-                    __result.push(op);
+                    let _ = op;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64);
-        let rest_unbound = (Rc::new({
-            let mut __result = Vec::new();
+        };
+        let rest_unbound = {
+            let mut __result = 0i64;
             for op in operations.iter().cloned() {
                 if (service_operation_is_rest(op.clone(), service.clone(), source_indices.clone())
                     && (operation_input_string_type(
@@ -1023,12 +1020,12 @@ pub fn service_endpoint_answer(
                         source_indices.clone(),
                     ) == std::option::Option::None))
                 {
-                    __result.push(op);
+                    let _ = op;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64);
+        };
         service_endpoint_supply(
             service.clone(),
             operations.clone(),
@@ -1065,20 +1062,17 @@ pub fn module_data_string_literal(
     name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for d in data_values.iter().cloned() {
             if (crate::v1_std_core::authored_name_at(source_indices.clone(), d.clone())
                 == name.clone())
             {
-                __result.push(d);
+                __result = __result.or(std::option::Option::Some(d));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(d) => data_string_literal_text(d.clone()),
         std::option::Option::None => {
             imported_data_string_literal(imported_data_values, name.clone(), source_indices.clone())
@@ -1091,20 +1085,17 @@ pub fn imported_data_string_literal(
     name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for d in imported_data_values.iter().cloned() {
             if (crate::v1_std_core::authored_name_at(source_indices.clone(), d.clone())
                 == name.clone())
             {
-                __result.push(d);
+                __result = __result.or(std::option::Option::Some(d));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(d) => data_string_literal_text(d.clone()),
         std::option::Option::None => std::option::Option::None,
     }

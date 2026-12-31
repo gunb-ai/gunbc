@@ -346,10 +346,25 @@ test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
   let inference_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [inference], rows: rows)
   let analysis = "v1-stage0-v1-analysis"
   let semantics = "v1-stage0-v1-semantics"
+  let execution = "v1-stage0-v1-execution"
+  let common = "v1-stage0-v1-emit"
+  let declarations = "v1-stage0-v1-emit-decls"
+  let declaration_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [declarations], rows: rows)
+  let execution_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [execution], rows: rows)
+  let languages_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: ["v1-stage0-extdeps-languages"], rows: rows)
   let analysis_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [analysis], rows: rows)
   (std.algebra.length(xs: deps) == 3)
     && any(xs: deps, predicate: fn(p) { p == inference })
-    && any(xs: deps, predicate: fn(p) { p == analysis })
+    && any(xs: deps, predicate: fn(p) { p == execution })
+    && any(xs: execution_closure, predicate: fn(p) { p == analysis })
+    && !any(xs: execution_closure, predicate: fn(p) { p == emitter || p == inference || p == common || p == declarations })
+    && any(xs: emitter_closure, predicate: fn(p) { p == declarations })
+    && any(xs: emitter_closure, predicate: fn(p) { p == common })
+    && !any(xs: declaration_closure, predicate: fn(p) { p == common })
+    && !any(xs: languages_closure, predicate: fn(p) { p == "v1-stage0-std-nodes" })
+    && any(xs: rows, predicate: fn(row) {
+      row.package_name == execution && any(xs: row.modules, predicate: fn(m) { m == "v1_interpreter" })
+    })
     && any(xs: analysis_closure, predicate: fn(p) { p == parser })
     && any(xs: analysis_closure, predicate: fn(p) { p == semantics })
     && !any(xs: analysis_closure, predicate: fn(p) { p == inference || p == emitter })

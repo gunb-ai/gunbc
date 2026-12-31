@@ -73,5 +73,11 @@ pub mod v1_compiler_type_head_exposure;
 #[path = "../../stage0/src/v1_compiler_rest_cause_text.rs"]
 pub mod v1_compiler_rest_cause_text;
 #[rustfmt::skip]
+#[path = "../../stage0/src/v1_compiler_call_keys.rs"]
+pub mod v1_compiler_call_keys;
+#[rustfmt::skip]
+#[path = "../../stage0/src/v1_compiler_rust_wire.rs"]
+pub mod v1_compiler_rust_wire;
+#[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_infer_queries.rs"]
 pub mod v1_compiler_infer_queries;
