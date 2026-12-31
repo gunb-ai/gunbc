@@ -221,7 +221,7 @@ test fn a_change_that_fails_is_put_back() -> Bool {
 
 fn answers_for(cap: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   let otherwise = live(seats: "2", cap: cap)
-  step => if step.payload == gunbc.serving.benchmark_engine.claim_launch || step.payload == gunbc.serving.benchmark_engine.take_over_claim { gunbc.instruments.compute_benchmark_run.Done { output: concat("token ", cap) } }
+  step => if step.payload == gunbc.serving.benchmark_engine.claim_launch { gunbc.instruments.compute_benchmark_run.Done { output: cap } }
     else if any(step.argv, w => w == "is-active" || w == "show") { gunbc.instruments.compute_benchmark_run.Done { output: "inactive\n" } }
     else { otherwise(step) }
 }
@@ -235,7 +235,7 @@ fn router_breaks(words: std.types.List<String>, reason: String) -> fn(gunbc.inst
 
 data released: String = "nothing is left to do, but the saved record is still there: RELEASED"
 
-fn claim(state: String) -> gunbc.instruments.compute_benchmark_run.Claim { gunbc.instruments.compute_benchmark_run.Claim { token: "token", former: ["1", "6", state] } }
+fn was(state: String) -> std.types.List<String> { ["1", "6", state] }
 
 fn finish(f: gunbc.instruments.compute_benchmark_run.Finished) -> String {
   match f {
@@ -245,7 +245,7 @@ fn finish(f: gunbc.instruments.compute_benchmark_run.Finished) -> String {
 }
 
 test fn the_old_launch_is_kept_until_the_router_has_taken_the_card_back() -> Bool {
-  let restarted = fn(words) { finish(f: gunbc.instruments.compute_benchmark_run.restart_with(act: router_breaks(words: words, reason: ""), b: card(), seats: seats(2, 2), claim: claim(state: "in"))) }
+  let restarted = fn(words) { finish(f: gunbc.instruments.compute_benchmark_run.restart_with(act: router_breaks(words: words, reason: ""), b: card(), seats: seats(2, 2), former: was(state: "in"))) }
   restarted(["in", "2"]) == "finished: put back after: router broken"
     && restarted(["serving", "2"]) == "finished: put back after: router broken"
     && restarted(["openresty", "-t"]) == "unfinished: NOT RESTORED: router broken"
@@ -259,7 +259,7 @@ test fn a_card_that_could_not_be_taken_out_is_returned_or_named() -> Bool {
 }
 
 test fn a_lost_reply_is_put_back_and_a_plain_refusal_is_left_alone() -> Bool {
-  let left = fn(reason) { finish(f: gunbc.instruments.compute_benchmark_run.drain_and_restart(act: router_breaks(words: ["out"], reason: reason), b: card(), seats: seats(3, 3), claim: claim(state: "in"))) }
+  let left = fn(reason) { finish(f: gunbc.instruments.compute_benchmark_run.drain_and_restart(act: router_breaks(words: ["out"], reason: reason), b: card(), seats: seats(3, 3), former: was(state: "in"))) }
   left("connection closed") == "finished: the card could not be emptied, so its engine was left running"
     && left("AssertionError: row already out") == "finished: the card was taken out by something else, so nothing was changed"
 }
@@ -270,30 +270,22 @@ test fn a_card_another_change_holds_is_not_touched() -> Bool {
   ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: refuses, b: card(), seats: seats(3, 3))) == "the card was not claimed: held"
 }
 
-fn row_edits(claim: gunbc.instruments.compute_benchmark_run.Claim) -> std.types.List<std.types.List<String>> { map(filter(gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), claim: claim), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set || s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => std.algebra.skip(xs: s.argv, n: 2)) }
+fn row_edits(former: std.types.List<String>) -> std.types.List<std.types.List<String>> { map(filter(gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), former: former), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set || s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => std.algebra.skip(xs: s.argv, n: 2)) }
 
 test fn a_card_goes_back_exactly_as_it_was_found() -> Bool {
   let row = card().router.row
-  row_edits(claim: claim(state: "in")) == [[row, "in", "1", "6"], ["-", row, "serving", "1"]]
-    && row_edits(claim: claim(state: "out")) == [[row, "hold", "1", "6"], ["-", row, "withdrawn"]]
+  row_edits(former: was(state: "in")) == [[row, "in", "1", "6"], ["-", row, "serving", "1"]]
+    && row_edits(former: was(state: "out")) == [[row, "hold", "1", "6"], ["-", row, "withdrawn"]]
 }
 
-test fn an_interrupted_change_is_put_back_only_by_whoever_takes_it_over() -> Bool {
-  let recovered = fn(words) { ending(o: gunbc.instruments.compute_benchmark_run.put_back_interrupted(act: router_breaks(words: words, reason: ""), b: card())) }
-  let otherwise = answers_for(cap: "1 6 in")
-  let refused = fn(step) { if step.payload == gunbc.serving.benchmark_engine.take_over_claim { gunbc.instruments.compute_benchmark_run.Stopped { step: "held", reason: "" } } else if step.payload == gunbc.instruments.compute_benchmark_run.router_set { gunbc.instruments.compute_benchmark_run.Stopped { step: "TOUCHED", reason: "" } } else { otherwise(step) } }
-  ending(o: gunbc.instruments.compute_benchmark_run.put_back_interrupted(act: refused, b: card())) == "no interrupted change could be taken over"
-    && recovered(["no such word"]) == released && recovered(["resting"]) == "NOT RESTORED: router broken" && recovered(["serving"]) == "NOT RESTORED: router broken"
-}
-
-test fn recovery_waits_for_an_engine_that_is_still_running() -> Bool {
+test fn a_card_that_took_traffic_again_is_emptied_before_it_is_put_back() -> Bool {
   let otherwise = answers_for(cap: "1 6 in")
   let running = fn(step) {
     if step == gunbc.instruments.compute_benchmark_run.state_read(b: card(), unit: card().serving_unit) { gunbc.instruments.compute_benchmark_run.Done { output: "active\n" } }
     else if step == gunbc.instruments.compute_benchmark_run.drain_step(b: card()) { gunbc.instruments.compute_benchmark_run.Stopped { step: "busy", reason: "" } }
     else { otherwise(step) }
   }
-  ending(o: gunbc.instruments.compute_benchmark_run.put_back_interrupted(act: running, b: card())) == "NOT RESTORED: busy"
+  ending(o: gunbc.instruments.compute_benchmark_run.empty_and_undo(act: running, b: card(), former: was(state: "in"))) == "busy"
 }
 
 test fn the_running_router_is_asked_about_every_change() -> Bool {
@@ -316,7 +308,7 @@ test fn a_check_wants_the_published_number_and_the_state_the_file_says() -> Bool
 }
 
 test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool {
-  let steps = gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), claim: claim(state: "in"))
+  let steps = gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), former: was(state: "in"))
   position(steps: steps, word: "restart") > 0 && position(steps: steps, word: "in") > position(steps: steps, word: "restart") + 1
     && match first(steps) { std.optional.Present { value: s } => s.payload == gunbc.serving.benchmark_engine.put_requests_back, std.optional.Absent => false }
 }

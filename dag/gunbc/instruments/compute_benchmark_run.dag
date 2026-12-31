@@ -573,9 +573,9 @@ fn launch_step(b: Bench, program: String, words: std.types.List<String>) -> Step
 
 fn drain_step(b: Bench) -> Step { engine_step(login: b.login, as_owner: b.as_owner, engine: b.serving, act: gunbc.serving.benchmark_engine.wait_idle(kind: b.serving.kind)) }
 
-fn change_steps(b: Bench, claim: Claim, requests: std.nat.Nat) -> std.types.List<Step> {
+fn change_steps(b: Bench, requests: std.nat.Nat) -> std.types.List<Step> {
   concat([
-    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: [claim.token, to_string(requests)]),
+    launch_step(b: b, program: gunbc.serving.benchmark_engine.write_requests, words: [to_string(requests)]),
   ], restart_steps(b: b))
 }
 
@@ -584,37 +584,25 @@ type Seats {
   router: std.nat.Nat
 }
 
-type Claim {
-  token: String
-  former: std.types.List<String>
-}
-
 type Finished
   = AsBefore { outcome: Outcome }
   | Unfinished { outcome: Outcome }
 
 fn words_of(line: String) -> std.types.List<String> { filter(split(s: std.algebra.trim(s: line), delimiter: " "), w => w != "") }
 
-fn claim_of(line: String) -> Claim {
-  match words_of(line: line) {
-    std.algebra.Cons { head: token, tail: former } => Claim { token: token, former: former }
-    _ => Claim { token: "", former: [] }
-  }
-}
+fn served_before(former: std.types.List<String>) -> Bool { count(former) == 0 || any(former, w => w == "in") }
 
-fn served_before(claim: Claim) -> Bool { count(claim.former) == 0 || any(claim.former, w => w == "in") }
+fn limits_of(former: std.types.List<String>) -> std.types.List<String> { filter(former, w => w != "in" && w != "out") }
 
-fn former_limits(claim: Claim) -> std.types.List<String> { filter(claim.former, w => w != "in" && w != "out") }
-
-fn router_back(b: Bench, claim: Claim) -> std.types.List<Step> {
-  let served = served_before(claim: claim)
-  router_edit(b: b, change: concat([if served { "in" } else { "hold" }], former_limits(claim: claim)), wanted: live_wanted(served: served, cap: former_limits(claim: claim).take(n: 1)))
+fn router_back(b: Bench, former: std.types.List<String>) -> std.types.List<Step> {
+  let served = served_before(former: former)
+  router_edit(b: b, change: concat([if served { "in" } else { "hold" }], limits_of(former: former)), wanted: live_wanted(served: served, cap: limits_of(former: former).take(n: 1)))
 }
 
 fn live_wanted(served: Bool, cap: std.types.List<String>) -> std.types.List<String> { if served { concat(["serving"], cap) } else { ["withdrawn"] } }
 
-fn undo_steps(b: Bench, claim: Claim) -> std.types.List<Step> {
-  concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [claim.token])], concat(restart_steps(b: b), router_back(b: b, claim: claim)))
+fn undo_steps(b: Bench, former: std.types.List<String>) -> std.types.List<Step> {
+  concat([launch_step(b: b, program: gunbc.serving.benchmark_engine.put_requests_back, words: [])], concat(restart_steps(b: b), router_back(b: b, former: former)))
 }
 
 fn undone(undo: Outcome, step: String, reason: String) -> Finished {
@@ -631,52 +619,52 @@ fn engine_idle(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   }
 }
 
-fn empty_and_undo(act: fn(Step) -> Outcome, b: Bench, claim: Claim) -> Outcome {
+fn empty_and_undo(act: fn(Step) -> Outcome, b: Bench, former: std.types.List<String>) -> Outcome {
   match execute_all(act: act, steps: router_change(b: b, change: ["hold"])) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: _ } => match engine_idle(act: act, b: b) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-      Done { output: _ } => execute_all(act: act, steps: undo_steps(b: b, claim: claim))
+      Done { output: _ } => execute_all(act: act, steps: undo_steps(b: b, former: former))
     }
   }
 }
 
-fn restart_with(act: fn(Step) -> Outcome, b: Bench, seats: Seats, claim: Claim) -> Finished {
-  let changed = match execute_all(act: act, steps: change_steps(b: b, claim: claim, requests: seats.engine)) {
+fn restart_with(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
+  let changed = match execute_all(act: act, steps: change_steps(b: b, requests: seats.engine)) {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: _ } => verify(act: act, b: with_requests(b: b, requests: seats.engine))
   }
   match changed {
-    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: undo_steps(b: b, claim: claim)), step: concat("put back after: ", s), reason: r)
+    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: undo_steps(b: b, former: former)), step: concat("put back after: ", s), reason: r)
     Done { output: _ } => match execute_all(act: act, steps: router_change(b: b, change: concat(["in"], router_limits(kind: b.serving.kind, requests: seats.router)))) {
-      Stopped { step: s, reason: r } => undone(undo: empty_and_undo(act: act, b: b, claim: claim), step: concat("put back after: ", s), reason: r)
+      Stopped { step: s, reason: r } => undone(undo: empty_and_undo(act: act, b: b, former: former), step: concat("put back after: ", s), reason: r)
       Done { output: row } => AsBefore { outcome: Done { output: row } }
     }
   }
 }
 
-fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, seats: Seats, claim: Claim) -> Finished {
-  if !served_before(claim: claim) { AsBefore { outcome: Stopped { step: "the card is not in service, so nothing was changed", reason: join(claim.former, " ") } } } else {
+fn drain_and_restart(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
+  if !served_before(former: former) { AsBefore { outcome: Stopped { step: "the card is not in service, so nothing was changed", reason: join(former, " ") } } } else {
     match execute_all(act: act, steps: concat(router_steps(b: b, state: "out"), [drain_step(b: b)])) {
-      Done { output: _ } => restart_with(act: act, b: b, seats: seats, claim: claim)
+      Done { output: _ } => restart_with(act: act, b: b, seats: seats, former: former)
       Stopped { step: _, reason: r } => if string_contains(s: r, pattern: "row already out") { AsBefore { outcome: Stopped { step: "the card was taken out by something else, so nothing was changed", reason: r } } } else {
-        undone(undo: execute_all(act: act, steps: router_back(b: b, claim: claim)), step: "the card could not be emptied, so its engine was left running", reason: r)
+        undone(undo: execute_all(act: act, steps: router_back(b: b, former: former)), step: "the card could not be emptied, so its engine was left running", reason: r)
       }
     }
   }
 }
 
-fn change_limits(act: fn(Step) -> Outcome, b: Bench, limits: std.types.List<String>, claim: Claim) -> Finished {
-  match execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits), wanted: live_wanted(served: served_before(claim: claim), cap: limits.take(n: 1)))) {
+fn change_limits(act: fn(Step) -> Outcome, b: Bench, limits: std.types.List<String>, former: std.types.List<String>) -> Finished {
+  match execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits), wanted: live_wanted(served: served_before(former: former), cap: limits.take(n: 1)))) {
     Done { output: row } => AsBefore { outcome: Done { output: row } }
-    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], former_limits(claim: claim)), wanted: live_wanted(served: served_before(claim: claim), cap: former_limits(claim: claim).take(n: 1)))), step: concat("put back after: ", s), reason: r)
+    Stopped { step: s, reason: r } => undone(undo: execute_all(act: act, steps: router_edit(b: b, change: concat(["keep"], limits_of(former: former)), wanted: live_wanted(served: served_before(former: former), cap: limits_of(former: former).take(n: 1)))), step: concat("put back after: ", s), reason: r)
   }
 }
 
-fn change_claimed(act: fn(Step) -> Outcome, b: Bench, seats: Seats, claim: Claim) -> Finished {
+fn change_claimed(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
   match compare(act: act, b: with_requests(b: b, requests: seats.engine)) {
-    Same { facts: _ } => change_limits(act: act, b: b, limits: router_limits(kind: b.serving.kind, requests: seats.router), claim: claim)
-    OnlySeatsDiffer { reason: _ } => drain_and_restart(act: act, b: b, seats: seats, claim: claim)
+    Same { facts: _ } => change_limits(act: act, b: b, limits: router_limits(kind: b.serving.kind, requests: seats.router), former: former)
+    OnlySeatsDiffer { reason: _ } => drain_and_restart(act: act, b: b, seats: seats, former: former)
     Differs { reason: r } => AsBefore { outcome: Stopped { step: "more than the number of requests differs, so nothing was changed", reason: r } }
     NotRead { step: s, reason: r } => AsBefore { outcome: Stopped { step: s, reason: r } }
   }
@@ -684,10 +672,10 @@ fn change_claimed(act: fn(Step) -> Outcome, b: Bench, seats: Seats, claim: Claim
 
 fn router_row(act: fn(Step) -> Outcome, b: Bench) -> Outcome { if b.router.row == "" { Done { output: "" } } else { act(router_read(b: b)) } }
 
-fn change_from(act: fn(Step) -> Outcome, b: Bench, seats: Seats, claim: Claim) -> Finished {
+fn change_from(act: fn(Step) -> Outcome, b: Bench, seats: Seats, former: std.types.List<String>) -> Finished {
   match router_row(act: act, b: b) {
     Stopped { step: s, reason: r } => AsBefore { outcome: Stopped { step: s, reason: r } }
-    Done { output: row } => if words_of(line: row) == claim.former { change_claimed(act: act, b: b, seats: seats, claim: claim) } else {
+    Done { output: row } => if words_of(line: row) == former { change_claimed(act: act, b: b, seats: seats, former: former) } else {
       AsBefore { outcome: Stopped { step: "the router row changed while the card was being claimed, so nothing was changed", reason: row } }
     }
   }
@@ -700,10 +688,10 @@ fn claimed(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
   }
 }
 
-fn release_when_finished(act: fn(Step) -> Outcome, b: Bench, claim: Claim, finished: Finished) -> Outcome {
+fn release_when_finished(act: fn(Step) -> Outcome, b: Bench, finished: Finished) -> Outcome {
   match finished {
     Unfinished { outcome: o } => o
-    AsBefore { outcome: o } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.release_launch, words: [claim.token])) {
+    AsBefore { outcome: o } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.release_launch, words: [])) {
       Done { output: _ } => o
       Stopped { step: s, reason: r } => Stopped { step: concat("nothing is left to do, but the saved record is still there: ", s), reason: r }
     }
@@ -712,31 +700,14 @@ fn release_when_finished(act: fn(Step) -> Outcome, b: Bench, claim: Claim, finis
 
 fn owns_launch(b: Bench) -> Bool { b.bench_unit == b.serving_unit && starts_with(s: b.serving.launch, prefix: "/") }
 
-fn may_change(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
-  if !owns_launch(b: b) { Stopped { step: "this setup has no launch file of its own", reason: b.setup.name as String } } else { no_earlier_hold(act: act, b: b) }
-}
-
 fn change_requests(act: fn(Step) -> Outcome, b: Bench, seats: Seats) -> Outcome {
-  match may_change(act: act, b: b) {
+  match if owns_launch(b: b) { no_earlier_hold(act: act, b: b) } else { Stopped { step: "this setup has no launch file of its own", reason: b.setup.name as String } } {
     Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
     Done { output: _ } => match execute_all(act: act, steps: b.checks) {
       Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
       Done { output: _ } => match claimed(act: act, b: b) {
         Stopped { step: s, reason: r } => Stopped { step: concat("the card was not claimed: ", s), reason: r }
-        Done { output: line } => release_when_finished(act: act, b: b, claim: claim_of(line: line), finished: change_from(act: act, b: b, seats: seats, claim: claim_of(line: line)))
-      }
-    }
-  }
-}
-
-fn put_back_interrupted(act: fn(Step) -> Outcome, b: Bench) -> Outcome {
-  match may_change(act: act, b: b) {
-    Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-    Done { output: _ } => match act(launch_step(b: b, program: gunbc.serving.benchmark_engine.take_over_claim, words: [])) {
-      Stopped { step: _, reason: r } => Stopped { step: "no interrupted change could be taken over", reason: r }
-      Done { output: line } => match not_restored(o: empty_and_undo(act: act, b: b, claim: claim_of(line: line))) {
-        Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
-        Done { output: row } => release_when_finished(act: act, b: b, claim: claim_of(line: line), finished: AsBefore { outcome: Done { output: row } })
+        Done { output: line } => release_when_finished(act: act, b: b, finished: change_from(act: act, b: b, seats: seats, former: words_of(line: line)))
       }
     }
   }
@@ -812,10 +783,6 @@ fn trial_requests(act: fn(Step) -> Outcome, b: Bench, requests: Int, published: 
 
 fn try_requests(deployment: String, requests: Int) -> std.process.ProcessExit {
   for_deployment(deployment: deployment, run: b => at_published(b: b, run: (act, n) => trial_requests(act: act, b: b, requests: requests, published: n)))
-}
-
-fn recover_requests(deployment: String) -> std.process.ProcessExit {
-  for_deployment(deployment: deployment, run: b => with_known_hosts(run: act => put_back_interrupted(act: act, b: b)))
 }
 
 fn deployed_as_published(act: fn(Step) -> Outcome, b: Bench, published: std.nat.Nat) -> Outcome {
