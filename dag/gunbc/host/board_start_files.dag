@@ -12,6 +12,7 @@ type StoredSystem {
   title: std.types.NonEmptyStr
   kernel: std.types.NonEmptyStr
   initrd: std.types.NonEmptyStr
+  payload: std.types.List<extdeps.crypto.hash.Digest>
   arguments: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
 }
 
@@ -153,14 +154,15 @@ fn confirm_files(order: std.types.List<StartEntry>) -> std.types.List<StartFile>
   fold(order, init: [], f: (acc, _) => append(acc, items: [StartFile { name: confirm_unit_name(entry: acc.length()), content: unit_text(unit: confirm_unit(entry: acc.length())) }]))
 }
 
-fn contents_identity(own: std.types.List<StartFile>, entries: std.types.List<extdeps.bootloader.grub.GrubMenuEntry>) -> std.types.NonEmptyStr {
-  std.content_hash.sha256_hex_of_text(text: join(append(map(own, f => f.content), items: map(entries, e => extdeps.bootloader.grub.grub_menuentry_render(entry: e))), "\n")) as std.types.NonEmptyStr
+fn contents_identity(own: std.types.List<StartFile>, entries: std.types.List<extdeps.bootloader.grub.GrubMenuEntry>, payload: std.types.List<extdeps.crypto.hash.Digest>) -> std.types.NonEmptyStr {
+  let texts = append(map(own, f => f.content), items: map(entries, e => extdeps.bootloader.grub.grub_menuentry_render(entry: e)))
+  std.content_hash.sha256_hex_of_text(text: join(append(texts, items: map(payload, d => d.hex as String)), "\n")) as std.types.NonEmptyStr
 }
 
 fn with_menu(start: gunbc.host.board_boot_fixes.BoardStart, board_name: std.types.NonEmptyStr, usual: StoredSystem, fallback: StoredSystem, own: std.types.List<StartFile>) -> StartFiles {
   let order = start_order(start: start, usual: usual, fallback: fallback)
   let entries = menu_entries(start: start, board_name: board_name, order: order)
-  let menu = StartFile { name: "grub.cfg", content: start_menu(start: start, order: order, entries: entries, contents: contents_identity(own: own, entries: entries)) }
+  let menu = StartFile { name: "grub.cfg", content: start_menu(start: start, order: order, entries: entries, contents: contents_identity(own: own, entries: entries, payload: append(usual.payload, items: fallback.payload))) }
   StartFilesReady { files: append(append(own, items: [menu]), items: confirm_files(order: order)) }
 }
 
@@ -188,32 +190,69 @@ fn write_files(out_dir: String, files: std.types.List<StartFile>) -> std.process
   }
 }
 
-fn from_disk(root: String, kernel_release: String) -> StoredSystem {
+fn from_disk(root: String, payload: std.types.List<extdeps.crypto.hash.Digest>) -> StoredSystem {
   StoredSystem {
-    title: concat("Installed system ", kernel_release) as std.types.NonEmptyStr,
+    title: "Installed system",
     kernel: "/disk/vmlinuz",
     initrd: "/disk/initrd",
+    payload: payload,
     arguments: [extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "root", value: concat("UUID=", root) }, extdeps.firmware.kernel_cmdline.KernelFlag { name: "ro" }],
   }
 }
 
-data from_memory: StoredSystem = StoredSystem {
-  title: "Backup system, runs from memory",
-  kernel: "/memory/vmlinuz",
-  initrd: "/memory/initrd",
-  arguments: [extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "iso-scan/filename", value: "/memory/ubuntu-24.04.3-live-server-amd64.iso" }],
+fn from_memory(payload: std.types.List<extdeps.crypto.hash.Digest>) -> StoredSystem {
+  StoredSystem {
+    title: "Backup system, runs from memory",
+    kernel: "/memory/vmlinuz",
+    initrd: "/memory/initrd",
+    payload: payload,
+    arguments: [extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "iso-scan/filename", value: "/memory/ubuntu-24.04.3-live-server-amd64.iso" }],
+  }
 }
 
-fn write_start_files(board_name: String, firmware_version: String, shipped_table: String, root: String, kernel_release: String, out_dir: String) -> std.process.ProcessExit {
-  let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: shipped_table)
-  if board_name == "" || firmware_version == "" || root == "" || kernel_release == "" || out_dir == "" {
-    std.process.exit_failure(reason: "board_name, firmware_version, shipped_table, root, kernel_release and out_dir are all required")
-  } else if !table.success {
-    std.process.exit_failure(reason: concat("the board's own hardware table could not be read: ", table.error))
+type PayloadRead
+  = PayloadDigests { digests: std.types.List<extdeps.crypto.hash.Digest> }
+  | PayloadUnreadable { path: std.types.NonEmptyStr, reason: String }
+
+fn payload_read(paths: std.types.List<std.types.NonEmptyStr>) -> PayloadRead {
+  fold(paths, init: PayloadDigests { digests: [] }, f: (acc, path) => match acc {
+    PayloadUnreadable { path: p, reason: r } => PayloadUnreadable { path: p, reason: r }
+    PayloadDigests { digests } => match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path) {
+      extdeps.tools.sha256sum.Sha256FileDigest { digest } => PayloadDigests { digests: append(digests, items: [digest]) }
+      extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } => PayloadUnreadable { path: p, reason: r }
+    }
+  })
+}
+
+fn write_from(board_name: std.types.NonEmptyStr, firmware_version: std.types.NonEmptyStr, shipped_table: String, usual: StoredSystem, fallback: StoredSystem, out_dir: String) -> std.process.ProcessExit {
+  match start_files(board_name: board_name, firmware_version: firmware_version, shipped_table: shipped_table, usual: usual, fallback: fallback) {
+    StartFilesRefused { cause } => std.process.exit_failure(reason: cause as String)
+    StartFilesReady { files } => write_files(out_dir: out_dir, files: files)
+  }
+}
+
+fn write_start_files(board_name: String, firmware_version: String, shipped_table: String, root: String, disk_kernel: String, disk_initrd: String, memory_kernel: String, memory_initrd: String, out_dir: String) -> std.process.ProcessExit {
+  if any([board_name, firmware_version, shipped_table, root, disk_kernel, disk_initrd, memory_kernel, memory_initrd, out_dir], a => a == "") {
+    std.process.exit_failure(reason: "every argument is required")
   } else {
-    match start_files(board_name: board_name as std.types.NonEmptyStr, firmware_version: firmware_version as std.types.NonEmptyStr, shipped_table: table.content, usual: from_disk(root: root, kernel_release: kernel_release), fallback: from_memory) {
-      StartFilesRefused { cause } => std.process.exit_failure(reason: cause as String)
-      StartFilesReady { files } => write_files(out_dir: out_dir, files: files)
+    let table = extdeps.filesystem.filesystem_io.Filesystem.Read(path: shipped_table)
+    if !table.success {
+      std.process.exit_failure(reason: concat("the board's own hardware table could not be read: ", table.error))
+    } else {
+      match payload_read(paths: [disk_kernel as std.types.NonEmptyStr, disk_initrd as std.types.NonEmptyStr]) {
+        PayloadUnreadable { path, reason } => std.process.exit_failure(reason: concat(path as String, ": ", reason))
+        PayloadDigests { digests: on_disk } => match payload_read(paths: [memory_kernel as std.types.NonEmptyStr, memory_initrd as std.types.NonEmptyStr]) {
+          PayloadUnreadable { path, reason } => std.process.exit_failure(reason: concat(path as String, ": ", reason))
+          PayloadDigests { digests: in_memory } => write_from(
+            board_name: board_name as std.types.NonEmptyStr,
+            firmware_version: firmware_version as std.types.NonEmptyStr,
+            shipped_table: table.content,
+            usual: from_disk(root: root, payload: on_disk),
+            fallback: from_memory(payload: in_memory),
+            out_dir: out_dir,
+          )
+        }
+      }
     }
   }
 }

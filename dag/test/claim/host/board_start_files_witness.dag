@@ -140,15 +140,21 @@ test fn every_processor_node_gets_every_route() -> Bool {
     && commands.first() == std.optional.Present { value: "setpci -s 0000:00:18.1 a4.l=bfffff12" }
 }
 
-fn files_on(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, kernel_release: String) -> std.types.List<gunbc.host.board_start_files.StartFile> {
-  match gunbc.host.board_start_files.start_files(board_name: board, firmware_version: firmware, shipped_table: shipped_at(address: "CFEB4064"), usual: gunbc.host.board_start_files.from_disk(root: "r", kernel_release: kernel_release), fallback: gunbc.host.board_start_files.from_memory) {
+fn digest_of(sign: String) -> extdeps.crypto.hash.Digest {
+  extdeps.crypto.hash.sha256_digest(hex: std.content_hash.sha256_hex_of_text(text: sign) as std.types.NonEmptyStr)
+}
+
+fn payload_with(initrd: String) -> std.types.List<extdeps.crypto.hash.Digest> { [digest_of(sign: "kernel"), digest_of(sign: initrd)] }
+
+fn files_on(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, initrd: String) -> std.types.List<gunbc.host.board_start_files.StartFile> {
+  match gunbc.host.board_start_files.start_files(board_name: board, firmware_version: firmware, shipped_table: shipped_at(address: "CFEB4064"), usual: gunbc.host.board_start_files.from_disk(root: "r", payload: payload_with(initrd: initrd)), fallback: gunbc.host.board_start_files.from_memory(payload: [])) {
     gunbc.host.board_start_files.StartFilesReady { files } => files
     gunbc.host.board_start_files.StartFilesRefused { cause: _ } => []
   }
 }
 
 fn files_for(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> std.types.List<gunbc.host.board_start_files.StartFile> {
-  files_on(board: board, firmware: firmware, kernel_release: "6.8.0-71-generic")
+  files_on(board: board, firmware: firmware, initrd: "a")
 }
 
 fn menu_of(files: std.types.List<gunbc.host.board_start_files.StartFile>) -> String {
@@ -188,7 +194,7 @@ test fn a_board_without_peculiarities_starts_as_shipped() -> Bool {
 }
 
 test fn a_table_the_correction_does_not_know_writes_no_files() -> Bool {
-  match gunbc.host.board_start_files.start_files(board_name: "H8DG6/H8DGi", firmware_version: "3.5c", shipped_table: "", usual: gunbc.host.board_start_files.from_disk(root: "r", kernel_release: "6.8.0-71-generic"), fallback: gunbc.host.board_start_files.from_memory) {
+  match gunbc.host.board_start_files.start_files(board_name: "H8DG6/H8DGi", firmware_version: "3.5c", shipped_table: "", usual: gunbc.host.board_start_files.from_disk(root: "r", payload: []), fallback: gunbc.host.board_start_files.from_memory(payload: [])) {
     gunbc.host.board_start_files.StartFilesReady { files: _ } => false
     gunbc.host.board_start_files.StartFilesRefused { cause: _ } => true
   }
@@ -208,9 +214,9 @@ fn identity_line(menu: String) -> String {
   }
 }
 
-test fn a_new_kernel_gives_the_correction_a_new_attempt() -> Bool {
-  let before = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", kernel_release: "6.8.0-71-generic")))
-  let after = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", kernel_release: "6.8.0-90-generic")))
+test fn a_start_image_replaced_at_the_same_path_gives_the_correction_a_new_attempt() -> Bool {
+  let before = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", initrd: "a")))
+  let after = identity_line(menu: menu_of(files: files_on(board: "H8DG6/H8DGi", firmware: "3.5c", initrd: "b")))
   before != "" && before != after && before == identity_line(menu: menu_of(files: files_for(board: "H8DG6/H8DGi", firmware: "3.5c")))
 }
 
