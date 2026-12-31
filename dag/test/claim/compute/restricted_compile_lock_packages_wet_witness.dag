@@ -1,0 +1,47 @@
+module test.claim.compute.restricted_compile_lock_packages_wet_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+type Answer = NotAsked { reason: String } | Asked { derivation: gunbc.compute.restricted_compile_serve.RestrictedCompileSubjectDerivation }
+
+fn asked(change: fn(String) -> String, paths: std.types.List<String>) -> Answer {
+  let approved = gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64)
+  let lock = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "Cargo.lock")
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "lock")
+  if dir == "" || !lock.success { NotAsked { reason: "no folder, or no Cargo.lock to read" } } else {
+    let staged = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/Cargo.lock"), content: change(lock.content)).success
+      && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/Cargo.toml"), content: "[workspace]\n").success
+    let answer = match approved {
+      gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelected { bundle } =>
+        if staged { Asked { derivation: gunbc.compute.restricted_compile_serve.restricted_compile_keyed(bundle: bundle, src: dir, composition: gunbc.compute.work_request.work_claim_run_source, paths: paths) } }
+        else { NotAsked { reason: "the lockfile was not written" } }
+      _ => NotAsked { reason: "no approved bundle" }
+    }
+    if test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir]) { answer } else { NotAsked { reason: "the folder was not removed" } }
+  }
+}
+
+fn refused_for(answer: Answer, why: String) -> Bool {
+  match answer {
+    Asked { derivation: gunbc.compute.restricted_compile_serve.RestrictedCompileSubjectRefused { text } } => std.algebra.string_contains(s: text, pattern: why)
+    _ => false
+  }
+}
+
+test fn a_tree_with_one_more_package_of_our_own_is_admitted() -> Bool {
+  match asked(change: text => concat(text, "\n[[package]]\nname = \"ours-split\"\nversion = \"0.1.0\"\n"), paths: ["Cargo.lock", "Cargo.toml"]) {
+    Asked { derivation: gunbc.compute.restricted_compile_serve.RestrictedCompileSubjectDerived { subject: _ } } => true
+    _ => false
+  }
+}
+
+test fn a_tree_with_one_more_external_package_is_refused() -> Bool {
+  refused_for(
+    answer: asked(change: text => concat(text, "\n[[package]]\nname = \"zz\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"00\"\n"), paths: ["Cargo.lock", "Cargo.toml"]),
+    why: "external packages ("
+  )
+}
+
+test fn a_tree_without_a_lockfile_is_refused() -> Bool {
+  refused_for(answer: asked(change: text => text, paths: ["Cargo.toml"]), why: "the submitted tree has no Cargo.lock")
+}

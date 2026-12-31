@@ -1960,7 +1960,7 @@ pub fn global_bare_unique_chain_candidate(
     {
         let chain = global_bare_chain_candidates(env_module_path, candidates);
         match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { __result.push(c.module_path.clone()); } __result }))).clone() {
-    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: owner, .. } => Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { if (c.module_path.clone() == owner.clone()) { __result.push(c); } } __result }).first().cloned(),
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: owner, .. } => { let mut __result = std::option::Option::None; for c in chain.iter().cloned() { if (c.module_path.clone() == owner.clone()) { __result = __result.or(std::option::Option::Some(c)); } } __result },
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => std::option::Option::None,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => std::option::Option::None,
 }
@@ -2639,18 +2639,15 @@ pub fn lookup_unit_variant_phantom_type(
                         v1_rt::int_add(acc, c.count.clone())
                     });
                 if (total.clone() == 1) {
-                    match Rc::new({
-                        let mut __result = Vec::new();
+                    match {
+                        let mut __result = std::option::Option::None;
                         for c in Rc::new(v1_rt::map_values(&contribs)).iter().cloned() {
                             if (c.count.clone() == 1) {
-                                __result.push(c);
+                                __result = __result.or(std::option::Option::Some(c));
                             }
                         }
                         __result
-                    })
-                    .first()
-                    .cloned()
-                    {
+                    } {
                         Some(single) => {
                             Rc::new(UnitVariantPhantomLookup::UnitVariantPhantomPresent {
                                 variant: single.variant.clone(),
@@ -3415,28 +3412,29 @@ pub fn census_owner_import_decl(
             }
             .into_iter()
             {
-                __result.extend(
-                    (*match symbol_index_lookup(
-                        census.clone(),
-                        if is_qualified.clone() {
-                            name.clone()
-                        } else {
-                            [
-                                (r.src_module.clone()).as_str(),
-                                ([".", (name).as_str()].concat()).as_str(),
-                            ]
-                            .concat()
-                        },
-                    ) {
-                        Some(n) => Rc::new(vec![Rc::new(CensusImportHit {
-                            src_module: r.src_module.clone(),
-                            node: n.clone(),
-                        })]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match symbol_index_lookup(
+                    census.clone(),
+                    if is_qualified.clone() {
+                        name.clone()
+                    } else {
+                        [
+                            (r.src_module.clone()).as_str(),
+                            ([".", (name).as_str()].concat()).as_str(),
+                        ]
+                        .concat()
+                    },
+                ) {
+                    Some(n) => Rc::new(vec![Rc::new(CensusImportHit {
+                        src_module: r.src_module.clone(),
+                        node: n.clone(),
+                    })]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -3514,7 +3512,7 @@ pub fn type_reference_declaration(
         } else {
             std::option::Option::None
         },
-    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => match Rc::new({ let mut __result = Vec::new(); for c in cands.iter().cloned() { if binding_declares_span(c.binding.clone(), sp.clone()) { __result.push(c); } } __result }).first().cloned() {
+    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => match { let mut __result = std::option::Option::None; for c in cands.iter().cloned() { if binding_declares_span(c.binding.clone(), sp.clone()) { __result = __result.or(std::option::Option::Some(c)); } } __result } {
     Some(c) => Some(Rc::new(crate::std_operator_realization::OperandDeclaration {
     declaration: crate::std_decl_ref::decl_ref(c.module_path.clone(), decl_name.clone()),
     provenance: crate::v1_std_core::declaration_provenance_of(c.binding.resolved.clone()),
@@ -3572,18 +3570,15 @@ pub fn operand_declaration_from_qualified_name(
                     candidates: cands,
                     ..
                 },
-            ) => match Rc::new({
-                let mut __result = Vec::new();
+            ) => match {
+                let mut __result = std::option::Option::None;
                 for c in cands.iter().cloned() {
                     if (c.module_path.clone() == module_prefix.clone()) {
-                        __result.push(c);
+                        __result = __result.or(std::option::Option::Some(c));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned()
-            {
+            } {
                 Some(c) => match c.binding.resolved.ident_span.clone() {
                     Some(_) => Some(Rc::new(
                         crate::std_operator_realization::OperandDeclaration {
@@ -3726,7 +3721,7 @@ pub fn declaration_ref_of_declaration_node(
         } else {
             std::option::Option::None
         },
-    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => match Rc::new({ let mut __result = Vec::new(); for c in cands.iter().cloned() { if binding_declares_span(c.binding.clone(), sp.clone()) { __result.push(c); } } __result }).first().cloned() {
+    Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding { candidates: cands, .. }) => match { let mut __result = std::option::Option::None; for c in cands.iter().cloned() { if binding_declares_span(c.binding.clone(), sp.clone()) { __result = __result.or(std::option::Option::Some(c)); } } __result } {
     Some(c) => Some(crate::std_decl_ref::decl_ref(c.module_path.clone(), decl_name.clone())),
     std::option::Option::None => std::option::Option::None,
 },
@@ -3859,18 +3854,15 @@ pub fn declaration_node_of_ref(d: Rc<DeclarationRef>, env: Rc<TypeEnv>) -> Optio
                     candidates: cands,
                     ..
                 },
-            ) => match Rc::new({
-                let mut __result = Vec::new();
+            ) => match {
+                let mut __result = std::option::Option::None;
                 for c in cands.iter().cloned() {
                     if (c.module_path.clone() == want_module.clone()) {
-                        __result.push(c);
+                        __result = __result.or(std::option::Option::Some(c));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned()
-            {
+            } {
                 Some(c) => Some(c.binding.resolved.clone()),
                 std::option::Option::None => std::option::Option::None,
             },
@@ -3931,18 +3923,15 @@ pub fn declaration_binding_of_ref(
         Some(crate::v1_compiler_infer_env::GlobalBareLookupState::GlobalBareAmbiguousBinding {
             candidates: cands,
             ..
-        }) => match Rc::new({
-            let mut __result = Vec::new();
+        }) => match {
+            let mut __result = std::option::Option::None;
             for c in cands.iter().cloned() {
                 if (c.module_path.clone() == d.module_path.clone()) {
-                    __result.push(c);
+                    __result = __result.or(std::option::Option::Some(c));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(c) => Some(c.binding.clone()),
             std::option::Option::None => std::option::Option::None,
         },
@@ -4395,33 +4384,28 @@ pub fn settled_parameterized_alias(
     } else {
         {
             let slot_seed = v1_rt::rc_empty_map::<String, Rc<Node>>();
-            let slot_bindings = Rc::new(
-                alias
-                    .params
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
-            .fold(
-                slot_seed.clone(),
-                |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, String)| match use_args
-                    .clone()
-                    .get((pair.0.clone()) as usize)
-                    .cloned()
-                {
-                    Some(arg) => v1_rt::rc_map_insert(
-                        acc.clone(),
-                        pair.1.clone(),
-                        generic_actual_position_type(arg.clone()),
-                    ),
-                    std::option::Option::None => acc.clone(),
-                },
-            );
+            let slot_bindings = alias
+                .params
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .fold(
+                    slot_seed.clone(),
+                    |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, String)| match use_args
+                        .clone()
+                        .get((pair.0.clone()) as usize)
+                        .cloned()
+                    {
+                        Some(arg) => v1_rt::rc_map_insert(
+                            acc.clone(),
+                            pair.1.clone(),
+                            generic_actual_position_type(arg.clone()),
+                        ),
+                        std::option::Option::None => acc.clone(),
+                    },
+                );
             let substituted = substitute_type_slots_mode(
                 alias.rhs.clone(),
                 slot_bindings,
@@ -4852,17 +4836,15 @@ pub fn alias_rhs_of_declaration_raw(
         let declaring = if (env.module_path.clone() == item_ref.module_path.clone()) {
             Some(env.clone())
         } else {
-            Rc::new({
-                let mut __result = Vec::new();
+            {
+                let mut __result = std::option::Option::None;
                 for p in env.parents.clone().iter().cloned() {
                     if (p.module_path.clone() == item_ref.module_path.clone()) {
-                        __result.push(p);
+                        __result = __result.or(std::option::Option::Some(p));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned()
+            }
         };
         let from_env = match declaring.clone() {
             std::option::Option::None => std::option::Option::None,
@@ -4976,17 +4958,7 @@ pub fn settled_args_agree(
 ) -> bool {
     {
         let mut __all = true;
-        for pair in Rc::new(
-            left.clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        {
+        for pair in left.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
             if !(match right.clone().get((pair.0.clone()) as usize).cloned() {
                 Some(r) => agree(pair.1.clone(), r.clone()),
                 std::option::Option::None => false,

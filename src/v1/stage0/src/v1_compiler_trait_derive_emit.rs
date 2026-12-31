@@ -284,14 +284,15 @@ pub fn v1_map_key_head_type_exprs(
             Rc::new({
                 let mut __result = Vec::new();
                 for ch in type_expr.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*v1_map_key_head_type_exprs(
-                            crate::v1_compiler_infer_types::child_type_node(ch.clone()),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*v1_map_key_head_type_exprs(
+                        crate::v1_compiler_infer_types::child_type_node(ch.clone()),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -359,15 +360,16 @@ pub fn v1_type_expr_head_declared_identities(
             Rc::new({
                 let mut __result = Vec::new();
                 for ch in type_expr.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*v1_type_expr_head_declared_identities(
-                            crate::v1_compiler_infer_types::child_type_node(ch.clone()),
-                            type_decl_items.clone(),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*v1_type_expr_head_declared_identities(
+                        crate::v1_compiler_infer_types::child_type_node(ch.clone()),
+                        type_decl_items.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -3402,18 +3404,18 @@ pub fn v1_item_field_type_exprs(
         Rc::new({
             let mut __result = Vec::new();
             for variant in item.children.clone().iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for f in variant.children.clone().iter().cloned() {
-                            __result
-                                .push(crate::v1_compiler_infer_types::child_type_node(f.clone()));
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for f in variant.children.clone().iter().cloned() {
+                        __result.push(crate::v1_compiler_infer_types::child_type_node(f.clone()));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -4008,11 +4010,12 @@ pub fn v1_type_expr_all_names(
             Rc::new({
                 let mut __result = Vec::new();
                 for c in node.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*v1_type_expr_all_names(c.clone(), source_indices.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*v1_type_expr_all_names(c.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -4047,14 +4050,15 @@ pub fn v1_map_key_nested_names_in_type_expr(
             Rc::new({
                 let mut __result = Vec::new();
                 for ch in type_expr.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*v1_map_key_nested_names_in_type_expr(
-                            crate::v1_compiler_infer_types::child_type_node(ch.clone()),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*v1_map_key_nested_names_in_type_expr(
+                        crate::v1_compiler_infer_types::child_type_node(ch.clone()),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -4077,11 +4081,13 @@ pub fn v1_map_key_bound_seed_for_item(
                     .iter()
                     .cloned()
             {
-                __result.extend(
+                for __item in
                     (*v1_map_key_nested_names_in_type_expr(te.clone(), source_indices.clone()))
                         .iter()
-                        .cloned(),
-                );
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -4422,17 +4428,18 @@ pub fn v1_enum_variant_field_type_exprs(children: Rc<Vec<Rc<Node>>>) -> Rc<Vec<R
     Rc::new({
         let mut __result = Vec::new();
         for variant in children.iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for f in variant.children.clone().iter().cloned() {
-                        __result.push(crate::v1_compiler_infer_types::child_type_node(f.clone()));
-                    }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for f in variant.children.clone().iter().cloned() {
+                    __result.push(crate::v1_compiler_infer_types::child_type_node(f.clone()));
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -4839,14 +4846,15 @@ pub fn v1_shared_codec_type_expr_nodes(
         let nested = Rc::new({
             let mut __result = Vec::new();
             for c in type_expr.children.clone().iter().cloned() {
-                __result.extend(
-                    (*v1_shared_codec_type_expr_nodes(
-                        v1_wf_child_type_node(c.clone(), source_indices.clone()),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*v1_shared_codec_type_expr_nodes(
+                    v1_wf_child_type_node(c.clone(), source_indices.clone()),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -4899,36 +4907,36 @@ pub fn v1_shared_codec_absorb_round(
                 let states = Rc::new({
                     let mut __result = Vec::new();
                     for l in fresh.iter().cloned() {
-                        __result.extend((*Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), l.clone()).iter().cloned() { __result.extend((*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
+                        for __item in (*Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), l.clone()).iter().cloned() { for __item in (*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
     Some(item) => {
                     let param_names = Rc::new({ let mut __result = Vec::new(); for p in item.params.clone().iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
 let declaring_module = crate::v1_compiler_infer_emit_info::type_decl_declaring_module(type_decl_items.clone(), item.clone());
-Rc::new({ let mut __result = Vec::new(); for n in { let mut __result = std::vec::Vec::new(); for te in v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module.clone()).iter().cloned() { __result.extend((*v1_shared_codec_type_expr_nodes(te.clone(), source_indices.clone())).iter().cloned()); } __result }.into_iter() { __result.push(v1_shared_codec_node_state(n.clone(), param_names.clone(), grown_members.clone(), type_decl_items.clone(), source_indices.clone())); } __result })
+Rc::new({ let mut __result = Vec::new(); for n in { let mut __result = std::vec::Vec::new(); for te in v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module.clone()).iter().cloned() { for __item in (*v1_shared_codec_type_expr_nodes(te.clone(), source_indices.clone())).iter().cloned() { __result.push(__item); } } __result }.into_iter() { __result.push(v1_shared_codec_node_state(n.clone(), param_names.clone(), grown_members.clone(), type_decl_items.clone(), source_indices.clone())); } __result })
 },
     std::option::Option::None => Rc::new(vec![]),
-}).iter().cloned()); } __result })).iter().cloned());
+}).iter().cloned() { __result.push(__item); } } __result })).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
                 let next_pending = Rc::new({
                     let mut __result = Vec::new();
                     for s in states.iter().cloned() {
-                        __result.extend((*match (*s.clone()).clone() {
+                        for __item in (*match (*s.clone()).clone() {
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecNeedsMember { leaf: leaf, .. } => Rc::new(vec![leaf.clone()]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecUncovered { leaf: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
                 let new_uncovered = Rc::new({
                     let mut __result = Vec::new();
                     for s in states.iter().cloned() {
-                        __result.extend((*match (*s.clone()).clone() {
+                        for __item in (*match (*s.clone()).clone() {
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecUncovered { leaf: leaf, .. } => Rc::new(vec![leaf.clone()]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
     crate::v1_compiler_trait_derive_emit::SharedCodecLeafState::CodecNeedsMember { leaf: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
@@ -5054,26 +5062,27 @@ pub fn v1_shared_codec_derive(
         let refused = Rc::new({
             let mut __result = Vec::new();
             for r in roots.iter().cloned() {
-                __result.extend(
-                    (*if (v1_rt::set_contains(
-                        &round.members.clone(),
-                        crate::v1_compiler_emit_core_support::to_pascal(
-                            (r.decl_name.clone()).to_string(),
-                        ),
-                    ) && ((round.uncovered.clone().len() as i64) == 0))
-                    {
-                        Rc::new(vec![])
-                    } else {
-                        Rc::new(vec![[
-                            ((r.module_path.clone()).to_string()).as_str(),
-                            ".",
-                            ((r.decl_name.clone()).to_string()).as_str(),
-                        ]
-                        .concat()])
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*if (v1_rt::set_contains(
+                    &round.members.clone(),
+                    crate::v1_compiler_emit_core_support::to_pascal(
+                        (r.decl_name.clone()).to_string(),
+                    ),
+                ) && ((round.uncovered.clone().len() as i64) == 0))
+                {
+                    Rc::new(vec![])
+                } else {
+                    Rc::new(vec![[
+                        ((r.module_path.clone()).to_string()).as_str(),
+                        ".",
+                        ((r.decl_name.clone()).to_string()).as_str(),
+                    ]
+                    .concat()])
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -5297,17 +5306,11 @@ pub fn v1_shared_codec_enum_impl(
         let args = v1_shared_codec_bare_generics(generic_param_names.clone());
         let enc_arms = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                children
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in children
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push({
                     let vname = crate::v1_compiler_emit_core_support::to_pascal(
@@ -5370,17 +5373,11 @@ pub fn v1_shared_codec_enum_impl(
         });
         let dec_arms = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                children
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in children
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push({
                     let vname = crate::v1_compiler_emit_core_support::to_pascal(
@@ -5529,10 +5526,10 @@ pub fn v1_shared_codec_impls_source(
         let bodies = Rc::new({
             let mut __result = Vec::new();
             for name in member_names.iter().cloned() {
-                __result.extend((*if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).len() as i64) == 0) {
+                for __item in (*if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).len() as i64) == 0) {
             Rc::new(vec![v1_trait_derive_refuse(["SHARED-CODEC DERIVE: member ", (name).as_str(), " names no type declaration in the graph."].concat())])
         } else {
-            Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).iter().cloned() { __result.extend((*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
+            Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).iter().cloned() { for __item in (*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
     Some(item) => if v1_shared_codec_is_alias_item(item.clone(), source_indices.clone()) {
                 Rc::new(vec![])
             } else {
@@ -5572,8 +5569,8 @@ if ((unused.clone().len() as i64) > 0) {
 }
             },
     std::option::Option::None => Rc::new(vec![v1_trait_derive_refuse(["SHARED-CODEC DERIVE: member ", (name).as_str(), " has a declaration this index cannot render."].concat())]),
-}).iter().cloned()); } __result })
-        }).iter().cloned());
+}).iter().cloned() { __result.push(__item); } } __result })
+        }).iter().cloned() { __result.push(__item); }
             }
             __result
         });

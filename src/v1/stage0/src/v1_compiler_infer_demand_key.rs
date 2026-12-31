@@ -87,7 +87,9 @@ pub fn demand_key_rows_of(texpr: Rc<Node>) -> Rc<Vec<Rc<DemandKeyRow>>> {
             Rc::new({
                 let mut __result = Vec::new();
                 for c in texpr.children.clone().iter().cloned() {
-                    __result.extend((*demand_key_rows_of(c.clone())).iter().cloned());
+                    for __item in (*demand_key_rows_of(c.clone())).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -99,14 +101,15 @@ pub fn demand_key_rows_of_module(m: Rc<TypedModule>) -> Rc<Vec<Rc<DemandKeyRow>>
     Rc::new({
         let mut __result = Vec::new();
         for item in m.items.clone().iter().cloned() {
-            __result.extend(
-                (*match item.body.clone() {
-                    Some(body) => demand_key_rows_of(body.clone()),
-                    std::option::Option::None => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match item.body.clone() {
+                Some(body) => demand_key_rows_of(body.clone()),
+                std::option::Option::None => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -226,8 +229,10 @@ pub fn builtin_result_reads(result: Rc<Node>) -> Rc<Vec<Rc<SourceDemand>>> {
                         Rc::new({
                             let mut __result = Vec::new();
                             for child in result.children.clone().iter().cloned() {
-                                __result
-                                    .extend((*builtin_result_reads(child.clone())).iter().cloned());
+                                for __item in (*builtin_result_reads(child.clone())).iter().cloned()
+                                {
+                                    __result.push(__item);
+                                }
                             }
                             __result
                         }),
@@ -263,14 +268,15 @@ pub fn kernel_reads(
                     }
                     .into_iter()
                     {
-                        __result.extend(
-                            (*crate::v1_compiler_infer::realization_row_edges(
-                                item.clone(),
-                                source_indices.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*crate::v1_compiler_infer::realization_row_edges(
+                            item.clone(),
+                            source_indices.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }
@@ -305,13 +311,13 @@ pub fn kernel_reads(
                 .iter()
                 .cloned()
             {
-                __result.extend((*match v1_rt::map_get(&carriers, row.spelling.clone()) {
+                for __item in (*match v1_rt::map_get(&carriers, row.spelling.clone()) {
     std::option::Option::None => Rc::new(vec![]),
     Some(_) => match (*crate::std_kernel_spelling::kernel_declaration_home(row.clone())).clone() {
     crate::std_kernel_spelling::KernelDeclarationHome::KernelDeclarationHomeDeclared { declaration, .. } => Rc::new(vec![declared_demand(declaration.clone())]),
     _ => Rc::new(vec![]),
 },
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         })
@@ -332,25 +338,26 @@ pub fn operation_reads(
         .iter()
         .cloned()
         {
-            __result.extend(
-                (*match crate::v1_compiler_infer::realization_record_string_field(
-                    literal.clone(),
-                    "path".to_string(),
-                    source_indices.clone(),
-                ) {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(path) => Rc::new(vec![Rc::new(OperationSourceDemand {
-                        path: path.clone(),
-                        service: crate::v1_compiler_infer::realization_record_string_field(
-                            literal.clone(),
-                            "service".to_string(),
-                            source_indices.clone(),
-                        ),
-                    })]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match crate::v1_compiler_infer::realization_record_string_field(
+                literal.clone(),
+                "path".to_string(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(path) => Rc::new(vec![Rc::new(OperationSourceDemand {
+                    path: path.clone(),
+                    service: crate::v1_compiler_infer::realization_record_string_field(
+                        literal.clone(),
+                        "service".to_string(),
+                        source_indices.clone(),
+                    ),
+                })]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -412,7 +419,7 @@ pub fn rest_declaration_reads(
             let transports = Rc::new({
                 let mut __result = Vec::new();
                 for op in service.children.clone().iter().cloned() {
-                    __result.extend(
+                    for __item in
                         (*match crate::v1_compiler_infer_service::service_operation_rest_transport(
                             op.clone(),
                             service.clone(),
@@ -422,8 +429,10 @@ pub fn rest_declaration_reads(
                             std::option::Option::None => Rc::new(vec![]),
                         })
                         .iter()
-                        .cloned(),
-                    );
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -537,14 +546,16 @@ pub fn declaration_reads(
         let results = Rc::new({
             let mut __result = Vec::new();
             for name in callees.iter().cloned() {
-                __result.extend(
+                for __item in
                     (*match crate::v1_compiler_infer_method::builtin_signature(name.clone()) {
                         Some(signature) => builtin_result_reads(signature.returns.clone()),
                         std::option::Option::None => Rc::new(vec![]),
                     })
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -552,11 +563,12 @@ pub fn declaration_reads(
         let rest = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*rest_declaration_reads(item.clone(), source_indices.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*rest_declaration_reads(item.clone(), source_indices.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -598,11 +610,12 @@ pub fn declaration_reads(
             operations: Rc::new({
                 let mut __result = Vec::new();
                 for item in items.iter().cloned() {
-                    __result.extend(
-                        (*operation_reads(item.clone(), source_indices.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*operation_reads(item.clone(), source_indices.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -624,28 +637,29 @@ pub fn key_readers(owner: String) -> Rc<Vec<Rc<KeyReader>>> {
             .iter()
             .cloned()
         {
-            __result.extend(
-                (*match (*reader.clone()).clone() {
-                    crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
-                        name,
-                        reader_module,
-                        row_name,
-                        ..
-                    } => {
-                        if (owner.clone() == reader_module.clone()) {
-                            Rc::new(vec![Rc::new(KeyReader {
-                                reader: name.clone(),
-                                row: row_name.clone(),
-                            })])
-                        } else {
-                            Rc::new(vec![])
-                        }
+            for __item in (*match (*reader.clone()).clone() {
+                crate::v1_compiler_infer::RuntimeKeyReader::DeclaredKeyRow {
+                    name,
+                    reader_module,
+                    row_name,
+                    ..
+                } => {
+                    if (owner.clone() == reader_module.clone()) {
+                        Rc::new(vec![Rc::new(KeyReader {
+                            reader: name.clone(),
+                            row: row_name.clone(),
+                        })])
+                    } else {
+                        Rc::new(vec![])
                     }
-                    _ => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+                }
+                _ => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -655,51 +669,50 @@ pub fn declared_row_keys(owner: String, items: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<R
     Rc::new({
         let mut __result = Vec::new();
         for reader in key_readers(owner).iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for item in {
-                        let mut __result = std::vec::Vec::new();
-                        for item in items.iter().cloned() {
-                            if ((item.module_item_kind.clone()
-                                == ParsedModuleItemKind::ModuleItemDataValue)
-                                && (item.name.clone() == reader.row.clone()))
-                            {
-                                __result.push(item);
-                            }
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for item in {
+                    let mut __result = std::vec::Vec::new();
+                    for item in items.iter().cloned() {
+                        if ((item.module_item_kind.clone()
+                            == ParsedModuleItemKind::ModuleItemDataValue)
+                            && (item.name.clone() == reader.row.clone()))
+                        {
+                            __result.push(item);
                         }
-                        __result
-                    }
-                    .into_iter()
-                    {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for key in crate::v1_compiler_infer::runtime_key_declared_row_keys(
-                                    item.clone(),
-                                )
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(Rc::new(
-                                        crate::v1_compiler_infer::RealizationEdge {
-                                            reader: reader.reader.clone(),
-                                            name: key.clone(),
-                                            span: item.span.clone(),
-                                        },
-                                    ));
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
                     }
                     __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                .into_iter()
+                {
+                    for __item in (*Rc::new({
+                        let mut __result = Vec::new();
+                        for key in
+                            crate::v1_compiler_infer::runtime_key_declared_row_keys(item.clone())
+                                .iter()
+                                .cloned()
+                        {
+                            __result.push(Rc::new(crate::v1_compiler_infer::RealizationEdge {
+                                reader: reader.reader.clone(),
+                                name: key.clone(),
+                                span: item.span.clone(),
+                            }));
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -718,22 +731,21 @@ pub fn visible_reads(
         let own = Rc::new({
             let mut __result = Vec::new();
             for name in references.iter().cloned() {
-                __result.extend(
-                    (*match crate::v1_std_core::module_path_segments(name.clone())
-                        .first()
-                        .cloned()
-                    {
+                for __item in (*match crate::v1_std_core::module_path_segments(name.clone())
+                    .first()
+                    .cloned()
+                {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(head) => match v1_rt::map_get(&local_names, head.clone()) {
+                        Some(_) => Rc::new(vec![declaration_demand(owner.clone(), head.clone())]),
                         std::option::Option::None => Rc::new(vec![]),
-                        Some(head) => match v1_rt::map_get(&local_names, head.clone()) {
-                            Some(_) => {
-                                Rc::new(vec![declaration_demand(owner.clone(), head.clone())])
-                            }
-                            std::option::Option::None => Rc::new(vec![]),
-                        },
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    },
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -778,20 +790,21 @@ pub fn visible_reads(
         let inherited = Rc::new({
             let mut __result = Vec::new();
             for path in visible.iter().cloned() {
-                __result.extend(
-                    (*v1_rt::rc_list_push(
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for member in pending.iter().cloned() {
-                                __result.push(declaration_demand(path.clone(), member.clone()));
-                            }
-                            __result
-                        }),
-                        module_demand(path.clone()),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*v1_rt::rc_list_push(
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for member in pending.iter().cloned() {
+                            __result.push(declaration_demand(path.clone(), member.clone()));
+                        }
+                        __result
+                    }),
+                    module_demand(path.clone()),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -799,33 +812,32 @@ pub fn visible_reads(
             Rc::new({
                 let mut __result = Vec::new();
                 for i in imports.iter().cloned() {
-                    __result.extend(
-                        (*{
-                            let names = if crate::v1_std_core::import_is_all(i.clone()) {
-                                Rc::new(vec![])
-                            } else {
-                                crate::v1_std_core::import_specific_names_at(
-                                    i.clone(),
-                                    source_indices.clone(),
-                                )
-                            };
-                            v1_rt::rc_list_push(
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for member in names.iter().cloned() {
-                                        __result.push(declaration_demand(
-                                            i.name.clone(),
-                                            member.clone(),
-                                        ));
-                                    }
-                                    __result
-                                }),
-                                module_demand(i.name.clone()),
+                    for __item in (*{
+                        let names = if crate::v1_std_core::import_is_all(i.clone()) {
+                            Rc::new(vec![])
+                        } else {
+                            crate::v1_std_core::import_specific_names_at(
+                                i.clone(),
+                                source_indices.clone(),
                             )
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                        };
+                        v1_rt::rc_list_push(
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for member in names.iter().cloned() {
+                                    __result
+                                        .push(declaration_demand(i.name.clone(), member.clone()));
+                                }
+                                __result
+                            }),
+                            module_demand(i.name.clone()),
+                        )
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             })
@@ -888,42 +900,36 @@ pub fn bind_module_headers(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ModuleSelection> {
     {
-        let bindings = Rc::new(
-            items
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            selection.bindings.clone(),
-            |index: Rc<HashMap<String, Rc<Vec<i64>>>>, pair: (i64, Rc<Node>)| {
-                crate::v1_compiler_resolve::get_declared_names(
-                    pair.1.clone(),
-                    source_indices.clone(),
-                )
-                .iter()
-                .cloned()
-                .fold(
-                    index,
-                    |acc: Rc<HashMap<String, Rc<Vec<i64>>>>, name: String| {
-                        let entries = match v1_rt::map_get(&acc, name.clone()) {
-                            Some(existing) => existing.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        };
-                        v1_rt::rc_map_insert(
-                            acc.clone(),
-                            name.clone(),
-                            v1_rt::rc_list_push(entries.clone(), pair.0.clone()),
-                        )
-                    },
-                )
-            },
-        );
+        let bindings = items
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                selection.bindings.clone(),
+                |index: Rc<HashMap<String, Rc<Vec<i64>>>>, pair: (i64, Rc<Node>)| {
+                    crate::v1_compiler_resolve::get_declared_names(
+                        pair.1.clone(),
+                        source_indices.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    .fold(
+                        index,
+                        |acc: Rc<HashMap<String, Rc<Vec<i64>>>>, name: String| {
+                            let entries = match v1_rt::map_get(&acc, name.clone()) {
+                                Some(existing) => existing.clone(),
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            v1_rt::rc_map_insert(
+                                acc.clone(),
+                                name.clone(),
+                                v1_rt::rc_list_push(entries.clone(), pair.0.clone()),
+                            )
+                        },
+                    )
+                },
+            );
         request_members(
             Rc::new(ModuleSelection {
                 bindings: bindings.clone(),
@@ -949,14 +955,16 @@ pub fn next_declaration_batch(selection: Rc<ModuleSelection>) -> Rc<DeclarationB
             for i in {
                 let mut __result = std::vec::Vec::new();
                 for name in selection.pending.clone().iter().cloned() {
-                    __result.extend(
-                        (*match v1_rt::map_get(&selection.bindings.clone(), name.clone()) {
-                            Some(indices) => indices.clone(),
-                            std::option::Option::None => Rc::new(vec![]),
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*match v1_rt::map_get(&selection.bindings.clone(), name.clone())
+                    {
+                        Some(indices) => indices.clone(),
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }
@@ -1054,17 +1062,11 @@ pub fn project_declarations(
         let mut __result = Vec::new();
         for pair in {
             let mut __result = std::vec::Vec::new();
-            for pair in Rc::new(
-                items
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in items
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 if (v1_rt::map_get(&selection.expanded.clone(), pair.0.clone())
                     != std::option::Option::None)
@@ -1285,41 +1287,42 @@ pub fn service_operation_keys(
             Rc::new({
                 let mut __result = Vec::new();
                 for op in item.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*{
-                            let operation = crate::v1_std_core::authored_name_at(
-                                source_indices.clone(),
-                                op.clone(),
-                            );
-                            if (operation.clone() == "".to_string()) {
-                                Rc::new(vec![])
-                            } else {
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for service in {
-                                        let mut __result = std::vec::Vec::new();
-                                        for service in names.iter().cloned() {
-                                            if (service.clone() != "".to_string()) {
-                                                __result.push(service);
-                                            }
+                    for __item in (*{
+                        let operation = crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            op.clone(),
+                        );
+                        if (operation.clone() == "".to_string()) {
+                            Rc::new(vec![])
+                        } else {
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for service in {
+                                    let mut __result = std::vec::Vec::new();
+                                    for service in names.iter().cloned() {
+                                        if (service.clone() != "".to_string()) {
+                                            __result.push(service);
                                         }
-                                        __result
-                                    }
-                                    .into_iter()
-                                    {
-                                        __result.push(Rc::new(OperationKey {
-                                            name: [(service).as_str(), ".", (operation).as_str()]
-                                                .concat(),
-                                            span: op.span.clone(),
-                                        }));
                                     }
                                     __result
-                                })
-                            }
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                                }
+                                .into_iter()
+                                {
+                                    __result.push(Rc::new(OperationKey {
+                                        name: [(service).as_str(), ".", (operation).as_str()]
+                                            .concat(),
+                                        span: op.span.clone(),
+                                    }));
+                                }
+                                __result
+                            })
+                        }
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             })
