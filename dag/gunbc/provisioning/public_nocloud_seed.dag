@@ -20,7 +20,6 @@ type PublicSeedSchema
   | SeedIntExactly { lexeme: String }
   | SeedStringOneOf { values: std.types.List<String> }
   | SeedPublicKeyLine
-  | SeedPosixName
   | SeedDeviceIdentityToken
 
 type PublicSeedField {
@@ -32,7 +31,7 @@ type PublicSeedField {
 data public_seed_public_keys: PublicSeedSchema = SeedNonEmptySequenceOf { element: SeedPublicKeyLine }
 
 data public_seed_user_schema: PublicSeedSchema = SeedMappingOf { fields: [
-  PublicSeedField { key: "name", schema: SeedPosixName, required: true },
+  PublicSeedField { key: "name", schema: SeedStringOneOf { values: [gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String] }, required: true },
   PublicSeedField { key: "lock_passwd", schema: SeedBoolExactly { value: true }, required: false },
   PublicSeedField { key: "ssh_authorized_keys", schema: public_seed_public_keys, required: true },
   PublicSeedField { key: "shell", schema: SeedStringOneOf { values: ["/bin/bash", "/bin/sh"] }, required: false },
@@ -93,14 +92,8 @@ fn seed_key_path(path: String, key: String) -> String {
   if path == "" { key } else { join([path, ".", key], "") }
 }
 
-data seed_account_name_max_length: Int = 32
-
 fn seed_public_key_line(line: String) -> Bool {
   line.starts_with(prefix: concat(extdeps.ssh.keys.ssh_key_algorithm_token(a: extdeps.ssh.keys.Ed25519) as String, " ")) && extdeps.ssh.keys.ssh_canonical_public_key_line_admitted(line: line)
-}
-
-fn seed_account_name_within_limit(text: String) -> Bool {
-  std.algebra.length(xs: std.coercion.unicode_scalar_unfold(s: text)) <= seed_account_name_max_length
 }
 
 fn seed_string_backstop(document: SeedDocument, path: String, text: String) -> std.types.List<PublicSeedFinding> {
@@ -113,13 +106,6 @@ fn seed_device_identity_token(text: String) -> Bool {
   match extdeps.storage.device_identification.admit_device_identification_token(spelling: text) {
     extdeps.storage.device_identification.DeviceIdentificationAdmitted { token: _ } => true
     extdeps.storage.device_identification.DeviceIdentificationRefused { spelling: _, cause: _ } => false
-  }
-}
-
-fn seed_posix_name(text: String) -> Bool {
-  match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: text) {
-    extdeps.posix.shell_command_language.PosixShellNameAdmitted { name: _ } => true
-    extdeps.posix.shell_command_language.PosixShellNameRefused { spelling: _ } => false
   }
 }
 
@@ -164,15 +150,6 @@ fn seed_leaf_finding(document: SeedDocument, path: String, schema: PublicSeedSch
       extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
       extdeps.languages.yaml.types.YamlSequence { elements: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
       extdeps.languages.yaml.types.YamlMapping { entries: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
-    }
-    SeedPosixName => match value {
-      extdeps.languages.yaml.types.YamlString { value: t } => if seed_posix_name(text: t) && seed_account_name_within_limit(text: t) { seed_string_backstop(document: document, path: path, text: t) } else { not_admitted }
-      extdeps.languages.yaml.types.YamlNull => not_admitted
-      extdeps.languages.yaml.types.YamlBool { value: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlFloat { lexeme: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlSequence { elements: _ } => not_admitted
-      extdeps.languages.yaml.types.YamlMapping { entries: _ } => not_admitted
     }
     SeedDeviceIdentityToken => match value {
       extdeps.languages.yaml.types.YamlString { value: t } =>
@@ -287,7 +264,6 @@ fn seed_schema_findings(document: SeedDocument, path: String, schema: PublicSeed
     SeedStringOneOf { values: _ } => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedDeviceIdentityToken => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
     SeedPublicKeyLine => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
-    SeedPosixName => seed_leaf_finding(document: document, path: path, schema: schema, value: value)
   }
 }
 

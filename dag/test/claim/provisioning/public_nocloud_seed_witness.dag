@@ -22,7 +22,7 @@ fn ssh_section(allow_pw: Bool, keys: std.types.List<extdeps.languages.yaml.types
 
 fn key_only_user() -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [
-    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String)),
     extdeps.languages.yaml.types.kv(key: "lock_passwd", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
     extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])),
     extdeps.languages.yaml.types.kv(key: "shell", value: extdeps.languages.yaml.types.yaml_string(s: "/bin/bash")),
@@ -168,7 +168,7 @@ fn user_data_with_user_data(user_data: extdeps.languages.yaml.types.YamlValue) -
 
 fn user_with_empty_keys() -> extdeps.languages.yaml.types.YamlValue {
   extdeps.languages.yaml.types.yaml_mapping(entries: [
-    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String)),
     extdeps.languages.yaml.types.kv(key: "lock_passwd", value: extdeps.languages.yaml.types.yaml_bool(b: true)),
     extdeps.languages.yaml.types.kv(key: "ssh_authorized_keys", value: extdeps.languages.yaml.types.yaml_sequence(elements: [])),
     extdeps.languages.yaml.types.kv(key: "shell", value: extdeps.languages.yaml.types.yaml_string(s: "/bin/bash")),
@@ -237,9 +237,9 @@ fn user_data_with_storage(storage: extdeps.languages.yaml.types.YamlValue) -> ex
 
 data broken_rsa_key_line: String = "ssh-rsa AAAAB3NzaC1yc2EA"
 
-data account_name_of_thirty_two_characters: String = "abcdefghijklmnopqrstuvwxyz012345"
+data account_name_of_an_existing_login: String = "daemon"
 
-data account_name_of_thirty_three_characters: String = "abcdefghijklmnopqrstuvwxyz0123456"
+data account_name_of_another_name: String = "gunbcadmin"
 
 test fn the_installer_section_with_empty_keys_refuses() -> Bool {
   with_mac(claim: m => refused_with(
@@ -366,33 +366,40 @@ test fn a_truncated_rsa_key_line_in_the_installer_section_refuses() -> Bool {
 
 test fn a_truncated_rsa_key_line_in_the_account_list_refuses() -> Bool {
   with_mac(claim: m => refused_with(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: "ubuntu", keys: [extdeps.languages.yaml.types.yaml_string(s: broken_rsa_key_line)])]))),
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String, keys: [extdeps.languages.yaml.types.yaml_string(s: broken_rsa_key_line)])]))),
     finding: gunbc.provisioning.public_nocloud_seed.SeedAuthorizedKeyNotPublic { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.ssh_authorized_keys" },
-  ) && match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: "ubuntu", keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))) {
+  ) && match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))) {
     gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: _ } => true
     gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => false
   })
 }
 
-test fn an_account_name_of_thirty_two_characters_admits() -> Bool {
-  with_mac(claim: m => match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: account_name_of_thirty_two_characters, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))) {
-    gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: _ } => true
-    gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => false
-  })
-}
-
-test fn an_account_name_of_thirty_three_characters_refuses() -> Bool {
-  with_mac(claim: m => refused_with(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: account_name_of_thirty_three_characters, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))),
-    finding: gunbc.provisioning.public_nocloud_seed.SeedValueNotAdmitted { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.name" },
-  ))
-}
-
-test fn a_document_whose_only_account_is_not_admissible_refuses() -> Bool {
+test fn an_account_named_daemon_as_only_account_refuses() -> Bool {
   with_mac(claim: m => refused_alone(
-    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: account_name_of_thirty_three_characters, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))),
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: account_name_of_an_existing_login, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))),
     finding: gunbc.provisioning.public_nocloud_seed.SeedValueNotAdmitted { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.name" },
   ))
+}
+
+test fn an_account_under_another_name_as_only_account_refuses() -> Bool {
+  with_mac(claim: m => refused_alone(
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: account_name_of_another_name, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedValueNotAdmitted { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.name" },
+  ))
+}
+
+test fn a_second_account_under_another_name_refuses() -> Bool {
+  with_mac(claim: m => refused_with(
+    a: gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [key_only_user(), account_with_name(name: account_name_of_another_name, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))),
+    finding: gunbc.provisioning.public_nocloud_seed.SeedValueNotAdmitted { document: gunbc.provisioning.public_nocloud_seed.SeedUserData, path: "autoinstall.user-data.users.name" },
+  ))
+}
+
+test fn the_principals_own_name_as_only_account_admits() -> Bool {
+  with_mac(claim: m => match gunbc.provisioning.public_nocloud_seed.admit_public_nocloud_seed(client_mac: m, user_data: user_data_with_users(users: extdeps.languages.yaml.types.yaml_sequence(elements: [account_with_name(name: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String, keys: [extdeps.languages.yaml.types.yaml_string(s: public_key_line)])]))) {
+    gunbc.provisioning.public_nocloud_seed.PublicSeedAdmitted { seed: _ } => true
+    gunbc.provisioning.public_nocloud_seed.PublicSeedRefused { findings: _ } => false
+  })
 }
 
 test fn the_ssh_section_missing_refuses() -> Bool {
@@ -509,7 +516,7 @@ test fn the_real_producers_identity_password_shape_still_refuses_by_name() -> Bo
 
 test fn every_credential_field_refuses_by_name() -> Bool {
   let user = extdeps.languages.yaml.types.yaml_mapping(entries: [
-    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: "ubuntu")),
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login as String)),
     extdeps.languages.yaml.types.kv(key: "passwd", value: extdeps.languages.yaml.types.yaml_string(s: "x")),
     extdeps.languages.yaml.types.kv(key: "hashed_passwd", value: extdeps.languages.yaml.types.yaml_string(s: "x")),
     extdeps.languages.yaml.types.kv(key: "plain_text_passwd", value: extdeps.languages.yaml.types.yaml_string(s: "x")),
