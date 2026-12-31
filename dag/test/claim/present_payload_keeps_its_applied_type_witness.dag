@@ -4,20 +4,6 @@ fn single_module(source: String) -> gunbc.instruments.multi_module_compile_fixtu
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-data arow_source: String = "module test.fixture.present_payload_arow\n\n\ntype Row { a: Int }\n"
-
-data zrow_source: String = "module test.fixture.present_payload_zrow\n\n\ntype Row { a: Int }\n"
-
-fn cross_fixture(provider_path: String, provider_source: String, user_path: String, user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: provider_path, content: provider_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: user_path, content: user_source)
-    ],
-    entry: user_path
-  )
-}
-
 fn right_field_accepted(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, emitted_file: String, includes: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: fixture,
@@ -236,27 +222,27 @@ test data ppk_sum_arm_wrong_field_refused: gunbc.instruments.multi_module_compil
 
 test data ppk_cross_arow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.present_payload_keeps_its_applied_type_witness.right_field_accepted(
-    fixture: test.claim.present_payload_keeps_its_applied_type_witness.cross_fixture(provider_path: "test/fixture/present_payload_arow.dag", provider_source: test.claim.present_payload_keeps_its_applied_type_witness.arow_source, user_path: "test/fixture/present_payload_puser_arow_right.dag", user_source: test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_arow_right_field_accepted_source),
+    fixture: test.claim.present_payload_keeps_its_applied_type_witness.single_module(test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_arow_right_field_accepted_source),
     emitted_file: "src/present_payload_puser_arow_right.rs",
-    includes: ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub use crate::test_fixture_present_payload_arow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_cross_arow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.present_payload_keeps_its_applied_type_witness.wrong_field_refused(
-    fixture: test.claim.present_payload_keeps_its_applied_type_witness.cross_fixture(provider_path: "test/fixture/present_payload_arow.dag", provider_source: test.claim.present_payload_keeps_its_applied_type_witness.arow_source, user_path: "test/fixture/present_payload_puser_arow_wrong.dag", user_source: test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_arow_wrong_field_refused_source),
+    fixture: test.claim.present_payload_keeps_its_applied_type_witness.single_module(test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_arow_wrong_field_refused_source),
     rendered_path: "src/present_payload_puser_arow_wrong.rs"
 )
 
 test data ppk_cross_zrow_right_field_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.present_payload_keeps_its_applied_type_witness.right_field_accepted(
-    fixture: test.claim.present_payload_keeps_its_applied_type_witness.cross_fixture(provider_path: "test/fixture/present_payload_zrow.dag", provider_source: test.claim.present_payload_keeps_its_applied_type_witness.zrow_source, user_path: "test/fixture/present_payload_puser_zrow_right.dag", user_source: test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_zrow_right_field_accepted_source),
+    fixture: test.claim.present_payload_keeps_its_applied_type_witness.single_module(test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_zrow_right_field_accepted_source),
     emitted_file: "src/present_payload_puser_zrow_right.rs",
-    includes: ["pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
+    includes: ["pub use crate::test_fixture_present_payload_zrow::{Row};", "pub fn t(m: Rc<HashMap<i64, Rc<Vec<Row>>>>) -> i64 {", "Some(es) => es.iter().cloned().fold(0, |a: i64, e: Row| v1_rt::int_add(a, e.a.clone())),"]
 )
 
 test data ppk_cross_zrow_wrong_field_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.present_payload_keeps_its_applied_type_witness.wrong_field_refused(
-    fixture: test.claim.present_payload_keeps_its_applied_type_witness.cross_fixture(provider_path: "test/fixture/present_payload_zrow.dag", provider_source: test.claim.present_payload_keeps_its_applied_type_witness.zrow_source, user_path: "test/fixture/present_payload_puser_zrow_wrong.dag", user_source: test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_zrow_wrong_field_refused_source),
+    fixture: test.claim.present_payload_keeps_its_applied_type_witness.single_module(test.claim.present_payload_keeps_its_applied_type_witness.ppk_puser_cross_zrow_wrong_field_refused_source),
     rendered_path: "src/present_payload_puser_zrow_wrong.rs"
 )
 
