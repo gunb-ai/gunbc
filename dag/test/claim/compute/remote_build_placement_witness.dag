@@ -201,9 +201,10 @@ fn w_request() -> gunbc.compute.remote_build.RemoteBuildRequest? {
 
 test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats() -> Bool {
   let supplied_measuring = gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(
-    table: [gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
+    table: [gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, processors: [extdeps.cpu.amd.epyc_7702p_catalog], work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
+    processor: gunbc.compute.restricted_compile_time_rule.restricted_compile_host_processor(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
   )
   let measuring = match supplied_measuring {
     gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true

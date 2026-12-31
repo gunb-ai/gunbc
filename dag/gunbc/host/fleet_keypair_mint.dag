@@ -40,8 +40,22 @@ data mtcollins1_host_keypair_mint_subject: FleetKeypairMintSubject = FleetKeypai
   receipt_prefix: "host_key" as std.types.NonEmptyStr,
 }
 
+data lionel_host_keypair_mint_subject: FleetKeypairMintSubject = FleetKeypairMintSubject {
+  lane: concat(gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_lionel) as String, " ssh host key") as std.types.NonEmptyStr,
+  privkey_secret: gunbc.fleet.fleet_ssh_access.lionel_ssh_host_key_secret,
+  comment: gunbc.fleet.fleet_ssh_access.lionel_ssh_host_key_secret.secret as String,
+  mint_dir: concat("/dev/shm/gunbc-", gunbc.fleet.fleet_ssh_access.lionel_ssh_host_key_secret.secret as String, "-mint"),
+  key_file_name: "key" as std.types.NonEmptyStr,
+  mint_target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+    module: "gunbc.host.lionel_ssh_host_key_mint",
+    function: "lionel_host_key_mint_wet",
+  ),
+  receipt_path: concat("target/", gunbc.fleet.fleet_ssh_access.lionel_ssh_host_key_secret.secret as String, "-mint.txt"),
+  receipt_prefix: "host_key" as std.types.NonEmptyStr,
+}
+
 fn fleet_keypair_mint_subject_rows() -> std.types.List<FleetKeypairMintSubject> {
-  [boot_medium_reader_keypair_mint_subject, mtcollins1_host_keypair_mint_subject]
+  [boot_medium_reader_keypair_mint_subject, mtcollins1_host_keypair_mint_subject, lionel_host_keypair_mint_subject]
 }
 
 fn fleet_keypair_mint_subject_for(lane: String) -> FleetKeypairMintSubject? {
