@@ -10130,7 +10130,7 @@ fn dispatch_modeled_operation(
                     )),
                 }
                 .map_err(&harness_fault)
-                .map(|file| map_file_outputs(&file, op_node, ctx))
+                .map(|file| Ok(map_file_outputs(&file, op_node, ctx)))
             };
             let projected = projected?;
             log(
@@ -15550,7 +15550,7 @@ fn dispatch_service_wet(
 
     if is_file_transport(transport.clone(), ctx.si()) {
         let result = dispatch_file(op_node, transport, param_env, ctx)?;
-        return map_file_outputs(&result, op_node, ctx);
+        return Ok(map_file_outputs(&result, op_node, ctx));
     }
 
     dispatch_rest(service_node, op_node, transport, param_env, ctx)
@@ -15564,32 +15564,17 @@ fn shell_result_projection(
     op_node: &Rc<Node>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    let outcome_field = transport_outcome_output_field(op_node, ctx, "ShellOutcome");
-    match (dispatched, outcome_field) {
-        (Ok(result), None) => map_shell_outputs(&result, op_node, ctx),
-        (Ok(result), Some(field)) => {
-            let mapped = map_shell_outputs(&result, op_node, ctx)?;
-            Ok(attach_transport_outcome(
-                Some(mapped),
-                op_node,
-                &field,
-                variant_value(ctx, "ShellOutcome", "ShellExited", vec![]),
-                ctx,
-            ))
-        }
+    let field = transport_outcome_output_field(op_node, ctx, "ShellOutcome");
+    match (dispatched, field) {
+        (Ok(result), field) => Ok(map_shell_outputs(&result, op_node, ctx, field)),
         (Err(InterpError::ShellSpawnRefused { argv0, cause }), Some(field)) => {
-            Ok(attach_transport_outcome(
-                None,
-                op_node,
-                &field,
-                variant_value(
-                    ctx,
-                    "ShellOutcome",
-                    "ShellSpawnRefused",
-                    vec![("program", str_value(argv0)), ("cause", str_value(cause))],
-                ),
+            let refusal = variant_value(
                 ctx,
-            ))
+                "ShellOutcome",
+                "ShellSpawnRefused",
+                vec![("program", str_value(argv0)), ("cause", str_value(cause))],
+            );
+            Ok(attach_transport_outcome(op_node, ctx, field, refusal))
         }
         (Err(err), _) => Err(err),
     }
@@ -17645,32 +17630,6 @@ fn shell_spawn_refused(argv0: &str, err: &std::io::Error) -> InterpError {
     }
 }
 
-/// Outputs of a detached-spawn operation OTHER than the `ProcessSpawnOutcome` field (StartDetached
-/// declares none today; fail-closed Nulls keep a future extra field honest instead of guessed).
-fn map_detached_outputs(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<Value> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return Ok(Value::Unit),
-    };
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in return_type.children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let short = field_name.rsplit('.').next().unwrap_or(&field_name);
-        if short == "spawn" {
-            continue;
-        }
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, Value::Null, ctx),
-        ));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    })
-}
-
 /// Detached children of THIS process, keyed by pid. `posix.Process.Reap` is answerable only about
 /// these (waitpid(3) semantics: a pid that is not our child is ECHILD, and an arbitrary pid is
 /// simply not ours to wait on). A spawned-but-never-reaped child stays a zombie until this
@@ -17820,50 +17779,50 @@ fn dispatch_start_detached_native(
     let stdin_path = (intent == "posix.Process.StartDetachedFromFile")
         .then(|| stdio_path_input(param_env, ctx, "stdin_file"))
         .transpose()?;
-    spawn_shell_detached(&argv, stdin_path.as_deref(), &stdout_path, &stderr_path, intent)
-        .and_then(|pid| {
-            let mapped = map_detached_outputs(op_node, ctx)?;
-            let field = transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")
-                .ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "posix.Process.StartDetached detached a child (pid {pid}) but the operation declares no `ProcessSpawnOutcome` field to answer with"
-                    ),
-                })?;
-            Ok(attach_transport_outcome(
-                Some(mapped),
-                op_node,
-                &field,
-                variant_value(ctx, "ProcessSpawnOutcome",
-                    "Spawned",
-                    vec![("pid", Value::Int(pid as i64))],
+    let result = spawn_shell_detached(
+        &argv,
+        stdin_path.as_deref(),
+        &stdout_path,
+        &stderr_path,
+        intent,
+    );
+    let output_field = |observed: std::fmt::Arguments<'_>| {
+        transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!(
+                    "posix.Process.StartDetached {observed} but the operation declares no `ProcessSpawnOutcome` field to answer with"
                 ),
+        })
+    };
+    match result {
+        Ok(pid) => {
+            let field = output_field(format_args!("detached a child (pid {pid})"))?;
+            let outcome = variant_value(
                 ctx,
+                "ProcessSpawnOutcome",
+                "Spawned",
+                vec![("pid", Value::Int(i64::from(pid)))],
+            );
+            Ok(operation_output_record(
+                op_node,
+                ctx,
+                Some((field, outcome)),
+                || Value::Unit,
+                |_, name| (name.rsplit('.').next() != Some("spawn")).then_some(Value::Null),
             ))
-        })
-        .or_else(|err| match err {
-            InterpError::ShellSpawnRefused { argv0, cause } => {
-                let field = transport_outcome_output_field(op_node, ctx, "ProcessSpawnOutcome")
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: format!(
-                            "posix.Process.StartDetached spawn refused ({cause}) but the operation declares no `ProcessSpawnOutcome` field to answer with"
-                        ),
-                    })?;
-                Ok(attach_transport_outcome(
-                    None,
-                    op_node,
-                    &field,
-                    variant_value(ctx, "ProcessSpawnOutcome",
-                        "SpawnRefused",
-                        vec![
-                            ("program", str_value(argv0)),
-                            ("cause", str_value(cause)),
-                        ],
-                    ),
-                    ctx,
-                ))
-            }
-            other => Err(other),
-        })
+        }
+        Err(InterpError::ShellSpawnRefused { argv0, cause }) => {
+            let field = output_field(format_args!("spawn refused ({cause})"))?;
+            let outcome = variant_value(
+                ctx,
+                "ProcessSpawnOutcome",
+                "SpawnRefused",
+                vec![("program", str_value(argv0)), ("cause", str_value(cause))],
+            );
+            Ok(attach_transport_outcome(op_node, ctx, field, outcome))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> InterpResult<String> {
@@ -17997,11 +17956,10 @@ fn dispatch_process_reap_native(
             msg: "posix.Process.Reap declares no ProcessReapOutcome output field".to_string(),
         })?;
     Ok(attach_transport_outcome(
-        None,
         op_node,
-        &outcome_field,
-        outcome,
         ctx,
+        outcome_field,
+        outcome,
     ))
 }
 
@@ -18029,8 +17987,8 @@ pub(crate) fn shell_result_from_capture(
 
 fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
     match from_key {
-        "stdout" => Some(str_value(result.stdout.retained_text.clone())),
-        "stderr" => Some(str_value(result.stderr.retained_text.clone())),
+        "stdout" => Some(str_value(&result.stdout.retained_text)),
+        "stderr" => Some(str_value(&result.stderr.retained_text)),
         "stdout_total_bytes" => Some(Value::Int(result.stdout.total_bytes as i64)),
         "stderr_total_bytes" => Some(Value::Int(result.stderr.total_bytes as i64)),
         "stdout_retained_bytes" => Some(Value::Int(result.stdout.retained_bytes as i64)),
@@ -18038,11 +17996,11 @@ fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
         "stdout_truncated" => Some(Value::Bool(result.stdout.truncated)),
         "stderr_truncated" => Some(Value::Bool(result.stderr.truncated)),
         "stdout_digest_hex" => Some(match &result.stdout.digest_hex {
-            Some(digest) => str_value(digest.clone()),
+            Some(digest) => str_value(digest),
             None => Value::Null,
         }),
         "stderr_digest_hex" => Some(match &result.stderr.digest_hex {
-            Some(digest) => str_value(digest.clone()),
+            Some(digest) => str_value(digest),
             None => Value::Null,
         }),
         // Set ONLY by the sink's own per-leg wall kill. `overran` is the Bool that drives the
@@ -18063,75 +18021,108 @@ fn shell_evidence_value(result: &ShellResult, from_key: &str) -> Option<Value> {
     }
 }
 
+// The transport owns its outcome field. All other declared fields follow the same
+// cardinality and ordering rules for actual and modeled observations.
+fn operation_output_record(
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+    outcome: Option<(String, Value)>,
+    unresolved: impl FnOnce() -> Value,
+    project: impl Fn(&Rc<Node>, &str) -> Option<Value>,
+) -> Value {
+    let Some(InferredNode::Resolved { node }) = op_node.inferred.as_deref() else {
+        return unresolved();
+    };
+    if node.children.is_empty() {
+        return Value::Unit;
+    }
+    let fields = node
+        .children
+        .iter()
+        .filter_map(|child| {
+            let name = authored_name_at(ctx.si(), child.clone());
+            let value = match &outcome {
+                Some((slot, value)) if slot == &name => value.clone(),
+                _ => declared_optional_field(child, project(child, &name)?, ctx),
+            };
+            Some((ctx.sym(&name), value))
+        })
+        .collect();
+    Value::Record {
+        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
+        fields: Rc::new(sorted_fields(fields)),
+    }
+}
+
+// When a process did not run there is no captured evidence. Optional fields
+// receive Absent, and the declared outcome carries the observation.
+fn attach_transport_outcome(
+    op_node: &Rc<Node>,
+    ctx: &InterpContext,
+    field: String,
+    outcome: Value,
+) -> Value {
+    operation_output_record(
+        op_node,
+        ctx,
+        Some((field, outcome)),
+        || Value::Unit,
+        |_, _| Some(Value::Null),
+    )
+}
+
 fn map_shell_outputs(
     result: &ShellResult,
     op_node: &Rc<Node>,
     ctx: &InterpContext,
-) -> InterpResult<Value> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => {
-            return Ok(str_value(result.stdout.retained_text.clone()));
-        }
-    };
-
-    let children = &return_type.children;
-    if children.is_empty() {
-        return Ok(Value::Unit);
-    }
-
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let from_key = extract_from_key(child, ctx);
-        let is_optional_field = child.return_cardinality == Cardinality::CardOptional;
-        if is_optional_field
-            && result.exit_code != 0
-            && matches!(from_key.as_deref(), Some("stdout" | "stderr"))
-        {
-            fields.push((
-                ctx.sym(&field_name),
-                declared_optional_field(child, Value::Null, ctx),
-            ));
-            continue;
-        }
-        let value = match from_key.as_deref() {
-            Some(key) => shell_evidence_value(result, key).unwrap_or_else(|| match key {
-                "exit_success" => Value::Bool(result.exit_code == 0),
-                "exit_code" => Value::Int(result.exit_code as i64),
-                "stdout_lines" => {
-                    let lines: Vec<Value> =
-                        result.stdout.retained_text.lines().map(str_value).collect();
-                    list_value(lines)
-                }
-                _ => Value::Null,
-            }),
-            None => Value::Null,
-        };
-        if matches!(value, Value::Null) {
-            if let Some(v) = match field_name.as_str() {
-                "success" => Some(Value::Bool(result.exit_code == 0)),
-                "exit_code" => Some(Value::Int(result.exit_code as i64)),
-                "stdout" => Some(str_value(result.stdout.retained_text.clone())),
-                "stderr" => Some(str_value(result.stderr.retained_text.clone())),
-                "exists" => Some(Value::Bool(result.exit_code == 0)),
-                _ => None,
-            } {
-                fields.push((ctx.sym(&field_name), declared_optional_field(child, v, ctx)));
-                continue;
+    outcome_field: Option<String>,
+) -> Value {
+    let outcome = outcome_field.map(|field| {
+        (
+            field,
+            variant_value(ctx, "ShellOutcome", "ShellExited", vec![]),
+        )
+    });
+    let success = result.exit_code == 0;
+    operation_output_record(
+        op_node,
+        ctx,
+        outcome,
+        || str_value(&result.stdout.retained_text),
+        |child, name| {
+            let from = extract_from_key(child, ctx);
+            if !success
+                && child.return_cardinality == Cardinality::CardOptional
+                && matches!(from.as_deref(), Some("stdout" | "stderr"))
+            {
+                return Some(Value::Null);
             }
-        }
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, value, ctx),
-        ));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    })
+            let value = match from.as_deref() {
+                Some("exit_success") => Value::Bool(success),
+                Some("exit_code") => Value::Int(i64::from(result.exit_code)),
+                Some("stdout_lines") => list_value(
+                    result
+                        .stdout
+                        .retained_text
+                        .lines()
+                        .map(str_value)
+                        .collect::<RrbVector<_>>(),
+                ),
+                Some(key) => shell_evidence_value(result, key).unwrap_or(Value::Null),
+                None => Value::Null,
+            };
+            Some(match value {
+                Value::Null => match name {
+                    "success" | "exists" => Value::Bool(success),
+                    "exit_code" => Value::Int(i64::from(result.exit_code)),
+                    "stdout" => str_value(&result.stdout.retained_text),
+                    "stderr" => str_value(&result.stderr.retained_text),
+                    _ => Value::Null,
+                },
+                value => value,
+            })
+        },
+    )
 }
 
 // ONE SPELLING, read from the authority the parser mints against
@@ -19167,53 +19158,32 @@ fn dispatch_file(
     Ok(file_io_result(path, result))
 }
 
-fn map_file_outputs(
-    result: &FileResult,
-    op_node: &Rc<Node>,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    let return_type = match op_node.inferred.as_deref() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => {
+fn map_file_outputs(result: &FileResult, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
+    operation_output_record(
+        op_node,
+        ctx,
+        None,
+        || {
             if result.content.is_empty() {
-                return Ok(Value::Bool(result.success));
-            }
-            return Ok(str_value(result.content.clone()));
-        }
-    };
-
-    let children = &return_type.children;
-    if children.is_empty() {
-        return Ok(Value::Unit);
-    }
-
-    let mut fields: Vec<(Symbol, Value)> = Vec::new();
-    for child in children.iter() {
-        let field_name = authored_name_at(ctx.si(), child.clone());
-        let from_key = extract_from_key(child, ctx);
-        let key = from_key.as_deref().unwrap_or(field_name.as_str());
-        let value = match key {
-            "write_success" | "read_success" | "delete_success" | "list_success" | "success" => {
                 Value::Bool(result.success)
+            } else {
+                str_value(&result.content)
             }
-            "bytes_written" | "bytes" | "byte_count" => Value::Int(result.byte_count),
-            "path" => str_value(result.path.clone()),
-            "error" => str_value(result.error.clone()),
-            "error_kind" => str_value(result.error_kind.clone()),
-            "content" | "entries" => str_value(result.content.clone()),
-            _ => Value::Null,
-        };
-        fields.push((
-            ctx.sym(&field_name),
-            declared_optional_field(child, value, ctx),
-        ));
-    }
-    fields.sort_unstable_by_key(|(k, _)| k.0);
-
-    Ok(Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    })
+        },
+        |child, name| {
+            let from = extract_from_key(child, ctx);
+            Some(match from.as_deref().unwrap_or(name) {
+                "write_success" | "read_success" | "delete_success" | "list_success"
+                | "success" => Value::Bool(result.success),
+                "bytes_written" | "bytes" | "byte_count" => Value::Int(result.byte_count),
+                "path" => str_value(&result.path),
+                "error" => str_value(&result.error),
+                "error_kind" => str_value(&result.error_kind),
+                "content" | "entries" => str_value(&result.content),
+                _ => Value::Null,
+            })
+        },
+    )
 }
 
 /// Standard base64 (RFC 4648 §4, with `=` padding) — the fixed alphabet an HTTP Basic
@@ -19806,52 +19776,6 @@ fn decide_rest_exchange(
         return refused(rest_body_undecodable_value(ctx, status, cause));
     }
     rest_answered_value(ctx, mapped)
-}
-
-/// Project a shell observation into the operation's declared output record. On a non-success
-/// ShellOutcome the transport-derived fields are Null: the outcome is the only inhabited branch
-/// and so the only consumable fact. On ShellExited keep the mapped fields and replace just the
-/// outcome field. REST does not come through here: its result is the `RestResult` coproduct.
-fn attach_transport_outcome(
-    mapped: Option<Value>,
-    op_node: &Rc<Node>,
-    outcome_field: &str,
-    outcome: Value,
-    ctx: &InterpContext,
-) -> Value {
-    let mut fields = match mapped {
-        Some(Value::Record { ref fields, .. }) => (**fields).clone(),
-        _ => op_node
-            .inferred
-            .as_deref()
-            .and_then(|inferred| match inferred {
-                InferredNode::Resolved { node } => Some(node),
-                _ => None,
-            })
-            .map(|return_type| {
-                return_type
-                    .children
-                    .iter()
-                    .map(|field| {
-                        (
-                            ctx.sym(&authored_name_at(ctx.si(), field.clone())),
-                            declared_optional_field(field, Value::Null, ctx),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-    };
-    let outcome_sym = ctx.sym(outcome_field);
-    match fields.iter_mut().find(|(name, _)| *name == outcome_sym) {
-        Some((_, value)) => *value = outcome,
-        None => fields.push((outcome_sym, outcome)),
-    }
-    fields.sort_unstable_by_key(|(name, _)| name.0);
-    Value::Record {
-        type_name: ctx.sym(&authored_name_at(ctx.si(), op_node.clone())),
-        fields: Rc::new(fields),
-    }
 }
 
 fn dispatch_rest(
@@ -25546,8 +25470,8 @@ mod map_shell_outputs_optional_stream_tests {
             &shell_result_fixture(exit_code, "captured-stdout", "captured-stderr"),
             &op_node,
             &ctx,
-        )
-        .expect("map_shell_outputs");
+            None,
+        );
         let Value::Record { fields, .. } = &mapped else {
             panic!("expected record, got {mapped:?}");
         };
