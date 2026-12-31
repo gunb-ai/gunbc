@@ -58,11 +58,7 @@ pub fn compile_dag_named_with_source_roots(
 
 /// Run the standalone entry transaction. A failure to load the entry must
 /// never pass a negative check on the compiler's diagnostics or output.
-pub fn compile_rust_entry(
-    entry: &str,
-    roots: &[&str],
-    primary_precedence: bool,
-) -> Rc<PipelineResult> {
+pub fn compile_rust_entry(entry: &str, roots: &[&str]) -> Rc<PipelineResult> {
     use v1_compiler::cli_run::{compile_entry_emission, CompileDisposition};
     use v1_compiler::v1_compiler_artifact::RustEmitOutputForm;
 
@@ -70,7 +66,7 @@ pub fn compile_rust_entry(
     let run = compile_entry_emission(
         &roots.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
         entry,
-        primary_precedence,
+        true,
         RenderTarget::Rust,
         RustEmitOutputForm::StandaloneAssembly,
     );
@@ -88,9 +84,9 @@ pub fn compile_rust_entry(
     emission.result.clone()
 }
 
-pub fn emit_fixture(entry: &str, primary_precedence: bool) -> Rc<PipelineResult> {
+pub fn emit_fixture(entry: &str) -> Rc<PipelineResult> {
     let (dir, _) = entry.rsplit_once('/').expect("fixture directory");
-    compile_rust_entry(entry, &["dag", "src/v2", dir], primary_precedence)
+    compile_rust_entry(entry, &["dag", "src/v2", dir])
 }
 
 pub fn emitted_file<'a>(result: &'a PipelineResult, name: &str) -> &'a str {

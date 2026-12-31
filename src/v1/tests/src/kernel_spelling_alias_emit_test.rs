@@ -39,7 +39,7 @@ const PROBE_ENTRY: &str = "fixtures/kernel_spelling_alias/fx_client.dag";
 
 fn emit_client() -> String {
     emitted_file(
-        &emit_fixture(PROBE_ENTRY, true),
+        &emit_fixture(PROBE_ENTRY),
         "fixtures_kernel_spelling_alias_fx_client.rs",
     )
     .to_owned()
@@ -115,7 +115,7 @@ fn red_user_bool_by_full_path_must_not_collapse_to_kernel_primitive() {
 // host carrier.
 
 fn emit_text_pair() -> (String, String) {
-    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_text_client.dag", true);
+    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_text_client.dag");
     (
         emitted_file(&result, "fixtures_kernel_spelling_alias_fx_text_client.rs").to_owned(),
         emitted_file(&result, "v2_std_text.rs").to_owned(),
@@ -177,7 +177,7 @@ fn accepted_twin_bare_string_still_emits_host_carrier() {
 // KEY position. It keeps its RHS traversal and the Eq/Hash the keyed map imposes.
 
 fn emit_alias() -> String {
-    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_alias.dag", true);
+    let result = emit_fixture("fixtures/kernel_spelling_alias/fx_alias.dag");
     emitted_file(&result, "fixtures_kernel_spelling_alias_fx_alias.rs").to_owned()
 }
 

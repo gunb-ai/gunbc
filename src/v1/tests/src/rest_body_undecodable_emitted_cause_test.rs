@@ -33,7 +33,7 @@ const PROBE_ENTRY: &str = "fixtures/rest_emitted_leak_probe/probe.dag";
 
 #[test]
 fn emitted_rest_body_undecodable_cause_carries_declared_text_not_body_derived_error() {
-    let result = emit_fixture(PROBE_ENTRY, true);
+    let result = emit_fixture(PROBE_ENTRY);
     let emitted: String = result
         .files
         .iter()

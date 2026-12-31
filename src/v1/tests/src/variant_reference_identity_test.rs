@@ -17,7 +17,7 @@ const ROOTS: [&str; 5] = [
 
 fn refused(entry: &str, ty: &str, arms: &[&str]) {
     let source = std::fs::read_to_string(workspace_root().join(entry)).unwrap();
-    let result = compile_rust_entry(entry, &ROOTS, true);
+    let result = compile_rust_entry(entry, &ROOTS);
     for arm in arms {
         // Resolve the planted arm independently of the compiler's newline index.
         let mut lines = source.lines().enumerate().filter(|(_, line)| {
@@ -68,7 +68,7 @@ fn refused(entry: &str, ty: &str, arms: &[&str]) {
 }
 
 fn accepted(entry: &str, needle: &str) {
-    let result = compile_rust_entry(entry, &ROOTS, true);
+    let result = compile_rust_entry(entry, &ROOTS);
     assert!(
         result
             .files

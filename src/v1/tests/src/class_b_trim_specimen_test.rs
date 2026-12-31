@@ -14,7 +14,7 @@ const NARROW: &str = "fixtures/class_b_trim/narrow_pool";
 const BARE: &str = "function 'trim' not found in scope";
 
 fn refused(entry: &str, roots: &[&str], cause: &str, count: usize) -> Rc<PipelineResult> {
-    let result = compile_rust_entry(entry, roots, true);
+    let result = compile_rust_entry(entry, roots);
     assert!(result.files.is_empty(), "{entry}: emitted despite refusal");
     let hits = result
         .diagnostics
@@ -61,7 +61,7 @@ fn trim_free_call_refuses_in_narrow_pool_without_algebra_authority() {
 }
 
 fn qualified_calls(roots: &[&str]) -> String {
-    let result = compile_rust_entry(SPECIMEN_ENTRY, roots, true);
+    let result = compile_rust_entry(SPECIMEN_ENTRY, roots);
     assert!(reached_algebra(&result));
     let source = emitted_file(&result, "test_claim_class_b_trim_specimen.rs");
     assert_eq!(source.matches("v1_rt::trim(s)").count(), 2, "{source}");
@@ -97,7 +97,7 @@ fn trim_method_form_fails_on_freemonoid_receiver() {
 
 #[test]
 fn wire_projection_method_form_compiles_on_service_op_string_field() {
-    let result = emit_fixture("fixtures/class_b_trim/wire_projection_specimen.dag", true);
+    let result = emit_fixture("fixtures/class_b_trim/wire_projection_specimen.dag");
     let source = emitted_file(
         &result,
         "test_claim_class_b_trim_wire_projection_specimen.rs",
