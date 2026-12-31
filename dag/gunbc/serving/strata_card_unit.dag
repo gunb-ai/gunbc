@@ -13,7 +13,7 @@ type StrataCardRenderResult
   = StrataCardRendered { render: StrataCardRender }
   | StrataCardRenderRefused { cause: std.types.NonEmptyStr }
 
-fn strata_card_server_config(i: gunbc.serving.serving_deployment.CardInstall, weights: String, launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch, row: gunbc.serving.serving_layout.ServingCardRow, deployment: std.types.NonEmptyStr) -> String {
+fn strata_card_server_config(i: gunbc.serving.serving_deployment.CardInstall, weights: String, launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch, row: gunbc.serving.serving_layout.ServingCardRow, deployment: std.types.NonEmptyStr, uuid: std.types.NonEmptyStr) -> String {
   let base = [
     extdeps.languages.json.emit.json_kv(key: "exe", value: extdeps.languages.json.emit.json_string(s: gunbc.serving.serving_deployment.card_path(i: i, rel: concat("strata/build-q4lite-sm", concat(launch.build.cuda_arch as String, "/strata-q4-lite"))))),
     extdeps.languages.json.emit.json_kv(key: "args", value: extdeps.languages.json.emit.json_array(elements: [
@@ -41,11 +41,11 @@ fn strata_card_server_config(i: gunbc.serving.serving_deployment.CardInstall, we
     ]
     extdeps.strata.q4_lite.StrataQ4LiteNoDrafter => [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
   }
-  let env = match launch.packing {
-    extdeps.strata.q4_lite.StrataQ4LiteNoPack => [extdeps.languages.json.emit.json_kv(key: "env", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "STRATA_Q4_NO_PACK", value: extdeps.languages.json.emit.json_string(s: "1"))]))]
+  let packing = match launch.packing {
+    extdeps.strata.q4_lite.StrataQ4LiteNoPack => [extdeps.languages.json.emit.json_kv(key: "STRATA_Q4_NO_PACK", value: extdeps.languages.json.emit.json_string(s: "1"))]
     extdeps.strata.q4_lite.StrataQ4LitePackedS8Copies => [] as std.types.List<extdeps.languages.json.emit.JsonKeyValue>
   }
-  concat(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(base, concat(mtp, env)))), "\n")
+  concat(extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(base, concat(mtp, [extdeps.languages.json.emit.json_kv(key: "env", value: extdeps.languages.json.emit.json_object(members: concat([extdeps.languages.json.emit.json_kv(key: "CUDA_VISIBLE_DEVICES", value: extdeps.languages.json.emit.json_string(s: uuid as String))], packing)))])))), "\n")
 }
 
 fn strata_card_replica(layout: gunbc.serving.serving_layout.ServingLayoutResult, group: std.types.NonEmptyStr) -> gunbc.serving.serving_layout.ServingReplicaConfig? {
@@ -62,7 +62,7 @@ fn strata_card_cap_watts(caps: std.types.List<gunbc.serving.gpu_power_state_poli
   }
 }
 
-fn strata_card_unit_file(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serving.serving_deployment.CardInstall, row: gunbc.serving.serving_layout.ServingCardRow, deployment: std.types.NonEmptyStr, replica: gunbc.serving.serving_layout.ServingReplicaConfig, memory_high: std.measure.ByteSize, cap_watts: std.nat.Nat) -> extdeps.systemd.unit_file.SystemdUnitFile {
+fn strata_card_unit_file(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serving.serving_deployment.CardInstall, row: gunbc.serving.serving_layout.ServingCardRow, deployment: std.types.NonEmptyStr, replica: gunbc.serving.serving_layout.ServingReplicaConfig, memory_high: std.measure.ByteSize, cap_watts: std.nat.Nat, uuid: std.types.NonEmptyStr) -> extdeps.systemd.unit_file.SystemdUnitFile {
   let index = std.nat.nat_to_decimal_string(value: row.card)
   extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
@@ -75,12 +75,11 @@ fn strata_card_unit_file(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serv
       extdeps.systemd.unit_file.ServiceGroup { name: i.user },
       extdeps.systemd.unit_file.WorkingDirectory { path: gunbc.serving.serving_deployment.card_path(i: i, rel: "strata/terminal") as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.Environment { assignment: concat("HOME=/home/", i.user as String) as std.types.NonEmptyStr },
-      extdeps.systemd.unit_file.Environment { assignment: "CUDA_DEVICE_ORDER=PCI_BUS_ID" as std.types.NonEmptyStr },
-      extdeps.systemd.unit_file.Environment { assignment: concat("CUDA_VISIBLE_DEVICES=", index) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Environment { assignment: concat("CUDA_VISIBLE_DEVICES=", uuid as String) as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.Environment { assignment: "STRATA_Q4_SOLO=0" as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.Environment { assignment: "STRATA_PARALLEL_SOLO=0" as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.EnvironmentFile { path: gunbc.serving.serving_deployment.card_key_file(i: i) as std.types.NonEmptyStr },
-      extdeps.systemd.unit_file.ExecStartPre { command: concat("+/usr/bin/nvidia-smi -i ", concat(index, concat(" -pl ", std.nat.nat_to_decimal_string(value: cap_watts)))) as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStartPre { command: concat("+/usr/bin/nvidia-smi -i ", concat(uuid as String, concat(" -pl ", std.nat.nat_to_decimal_string(value: cap_watts)))) as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.ExecStart { command: concat(i.python as String, concat(" serve/server.py --engine strata --config ", concat(gunbc.serving.serving_deployment.card_launch_file(i: i, unit: deployment), concat(" --host 0.0.0.0 --port ", std.nat.nat_to_decimal_string(value: row.port))))) as std.types.NonEmptyStr },
       extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_high(bytes: memory_high) },
       extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_max(bytes: replica.memory_max) },
@@ -92,7 +91,7 @@ fn strata_card_unit_file(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serv
   }
 }
 
-fn strata_card_render_one(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serving.serving_deployment.CardInstall, row: gunbc.serving.serving_layout.ServingCardRow) -> StrataCardRenderResult {
+fn strata_card_render_one(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.serving.serving_deployment.CardInstall, row: gunbc.serving.serving_layout.ServingCardRow, uuid: std.types.NonEmptyStr) -> StrataCardRenderResult {
   let names = gunbc.serving.serving_deployment.machine_names(m: p.machine)
   let deployment = gunbc.serving.strata_names.strata_card_deployment(names: names, card: row.card)
   let group = gunbc.serving.strata_names.strata_card_group(names: names, bus: row.bus)
@@ -108,9 +107,9 @@ fn strata_card_render_one(p: gunbc.serving.serving_layout.CardPlan, i: gunbc.ser
           std.optional.Present { value: launch } => StrataCardRendered { render: StrataCardRender {
             deployment: deployment,
             unit_name: concat(deployment as String, ".service"),
-            unit_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: strata_card_unit_file(p: p, i: i, row: row, deployment: deployment, replica: replica, memory_high: high, cap_watts: w)),
+            unit_text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: strata_card_unit_file(p: p, i: i, row: row, deployment: deployment, replica: replica, memory_high: high, cap_watts: w, uuid: uuid)),
             config_path: gunbc.serving.serving_deployment.card_launch_file(i: i, unit: deployment),
-            config_text: strata_card_server_config(i: i, weights: p.setup.configuration.model as String, launch: launch, row: row, deployment: deployment),
+            config_text: strata_card_server_config(i: i, weights: p.setup.configuration.model as String, launch: launch, row: row, deployment: deployment, uuid: uuid),
           } }
         }
       }
@@ -124,8 +123,9 @@ fn strata_deployment_render(d: gunbc.serving.serving_deployment.ServingDeploymen
     gunbc.serving.serving_deployment.UnitByHand { installed: i } => StrataCardRenderRefused { cause: concat(i.unit, " was installed by hand; nothing renders it") as std.types.NonEmptyStr }
     gunbc.serving.serving_deployment.UnitFromLayout { install: i } => match first(filter(p.cards, r => r.card == d.card)) {
       std.optional.Absent => StrataCardRenderRefused { cause: concat(gunbc.serving.serving_deployment.deployment_name(d: d), " names no board") as std.types.NonEmptyStr }
-      std.optional.Present { value: row } => if gunbc.serving.serving_deployment.driver_counts_it_as(card: row.card, host: p.grant.host, board: row.board, seen: facts.boards) { strata_card_render_one(p: p, i: i, row: row) } else {
-        StrataCardRenderRefused { cause: join([gunbc.serving.serving_deployment.deployment_name(d: d), " names board ", row.board as String, ", and the driver does not count that board as card ", to_string(row.card)], "") as std.types.NonEmptyStr }
+      std.optional.Present { value: row } => match gunbc.serving.serving_deployment.board_uuid(host: p.grant.host, board: row.board, seen: facts.boards) {
+        std.optional.Present { value: uuid } => strata_card_render_one(p: p, i: i, row: row, uuid: uuid)
+        std.optional.Absent => StrataCardRenderRefused { cause: join([gunbc.serving.serving_deployment.deployment_name(d: d), " names board ", row.board as String, ", whose permanent id was never read on that machine"], "") as std.types.NonEmptyStr }
       }
     }
   }

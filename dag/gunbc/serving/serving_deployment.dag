@@ -139,17 +139,12 @@ fn found_boards(host: product.host_identity.HostIdentity, boards: std.types.List
   }))
 }
 
-fn driver_index(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.nat.Nat? {
-  let on_host = flat_map(filter(seen, o => product.host_identity.host_identity_eq(a: gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o), b: host)), o => found_boards(host: host, boards: [gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o)], seen: [o]))
-  let in_order = map(sort_by(filter(on_host, b => !b.amd), b => b.address), b => b.address)
-  match first(found_boards(host: host, boards: [board], seen: seen)) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: own } => if own.amd { std.optional.Absent } else { first(filter([0, 1, 2, 3, 4, 5, 6, 7].take(n: count(in_order)), n => get(xs: in_order, index: n) == std.optional.Present { value: own.address })) }
-  }
-}
-
-fn driver_counts_it_as(card: std.nat.Nat, host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> Bool {
-  match driver_index(host: host, board: board, seen: seen) { std.optional.Present { value: n } => n == card, std.optional.Absent => false }
+fn board_uuid(host: product.host_identity.HostIdentity, board: product.placement_supply.PhysicalAssetIdentity, seen: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>) -> std.types.NonEmptyStr? {
+  first(flat_map(seen, o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: h, board: b, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } =>
+      if product.host_identity.host_identity_eq(a: h, b: host) && (b as String) == (board as String) { match u { std.optional.Present { value: id } => [id], std.optional.Absent => [] } } else { [] }
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => []
+  }))
 }
 
 fn board_catalog(board: product.placement_supply.PhysicalAssetIdentity, assets: std.types.List<product.placement_supply.PhysicalAsset>) -> std.decl_ref.DeclarationRef? {

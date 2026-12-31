@@ -25,18 +25,19 @@ fn refused(r: gunbc.serving.strata_card_unit.StrataCardRenderResult) -> Bool {
 test fn srv3_card_zero_renders_the_measured_launch_under_its_derived_ceiling_and_the_hosts_cap() -> Bool {
   let r = gunbc.serving.strata_card_unit.strata_card_render(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, card: 0)
   rendered_unit_has(r: r, needles: [
-    "ExecStartPre=+/usr/bin/nvidia-smi -i 0 -pl 40\n",
+    "ExecStartPre=+/usr/bin/nvidia-smi -i GPU-18d7308a-e1fe-ffe6-c8e2-93c1d19b2b45 -pl 40\n",
     "--port 18080\n",
     "MemoryHigh=6442450944\n",
     "MemoryMax=10737418240\n",
     "MemorySwapMax=0\n",
-    "Environment=CUDA_VISIBLE_DEVICES=0\n",
+    "Environment=CUDA_VISIBLE_DEVICES=GPU-18d7308a-e1fe-ffe6-c8e2-93c1d19b2b45\n",
     "EnvironmentFile=/home/ubuntu/qwen4-percard/api_key.env\n",
   ])
     && rendered_config_has(r: r, needles: [
       "\"--max-ctx\", \"229376\"",
       "\"--kv\", \"int8\"",
-      "\"parallel\": 2",
+      "\"parallel\": 1",
+      "\"CUDA_VISIBLE_DEVICES\": \"GPU-18d7308a-e1fe-ffe6-c8e2-93c1d19b2b45\"",
       "\"STRATA_Q4_NO_PACK\": \"1\"",
       "build-q4lite-sm89/strata-q4-lite",
     ])
@@ -45,9 +46,9 @@ test fn srv3_card_zero_renders_the_measured_launch_under_its_derived_ceiling_and
 
 test fn srv4_card_one_carries_srv4s_own_cap_and_port() -> Bool {
   rendered_unit_has(r: gunbc.serving.strata_card_unit.strata_card_render(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, card: 1), needles: [
-    "ExecStartPre=+/usr/bin/nvidia-smi -i 1 -pl 30\n",
+    "ExecStartPre=+/usr/bin/nvidia-smi -i GPU-26d6f19d-9190-6cc0-69a9-06138fbd1fc5 -pl 30\n",
     "--port 18081\n",
-    "Environment=CUDA_VISIBLE_DEVICES=1\n",
+    "Environment=CUDA_VISIBLE_DEVICES=GPU-26d6f19d-9190-6cc0-69a9-06138fbd1fc5\n",
     "/home/ubuntu/qwen4-percard/venv/bin/python serve/server.py",
   ])
 }
@@ -57,7 +58,7 @@ fn with_class(p: gunbc.serving.serving_layout.CardPlan, class: gunbc.serving.ser
 }
 
 fn rendered_with(class: gunbc.serving.serving_layout.ServingCardClass, row: gunbc.serving.serving_layout.ServingCardRow) -> gunbc.serving.strata_card_unit.StrataCardRenderResult {
-  gunbc.serving.strata_card_unit.strata_card_render_one(p: with_class(p: test.claim.serving.card_fixtures.srv3, class: class), i: gunbc.serving.serving_deployment.install_74c35a, row: row)
+  gunbc.serving.strata_card_unit.strata_card_render_one(p: with_class(p: test.claim.serving.card_fixtures.srv3, class: class), i: gunbc.serving.serving_deployment.install_74c35a, row: row, uuid: "GPU-fixture" as std.types.NonEmptyStr)
 }
 
 fn card_zero() -> gunbc.serving.serving_layout.ServingCardRow { test.claim.serving.card_fixtures.row(p: test.claim.serving.card_fixtures.srv3, card: 0) }

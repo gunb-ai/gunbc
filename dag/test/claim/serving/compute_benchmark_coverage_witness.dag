@@ -321,3 +321,16 @@ test fn two_setups_with_one_name_are_noticed() -> Bool {
   gunbc.serving.compute_benchmark_records.sharing_a_name(setups: [s, s, gunbc.serving.compute_benchmark_coverage.srv4_ada]) == ([] as std.types.List<String>)
     && count(gunbc.serving.compute_benchmark_records.sharing_a_name(setups: [srv4_at(limit: 30), srv4_at(limit: 40)])) == 1
 }
+
+test fn a_saved_run_is_not_read_for_a_setup_that_drafts_differently() -> Bool {
+  let w = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let s = srv4_at(limit: 30)
+  let never = gunbc.serving.compute_benchmark_coverage.ServingSetup {
+    key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: gunbc.serving.compute_benchmark_coverage.NeverDrafts, engine: s.engine,
+    configuration: s.configuration, power_limits: s.power_limits, memory: s.memory, access: s.access,
+  }
+  let receipt = gunbc.serving.compute_benchmark_records.receipt_with(setup: s, workload: w, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: "m\nv\n1\nunreported\nk"))
+  s.drafting != never.drafting
+    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: s, workload: w, receipt: receipt) != std.optional.Absent
+    && gunbc.serving.compute_benchmark_records.admitted_evidence(setup: never, workload: w, receipt: receipt) == std.optional.Absent
+}

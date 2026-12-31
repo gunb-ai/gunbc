@@ -204,10 +204,10 @@ data breaker_a_current: std.measure.Ampere = std.measure.ampere(count: 20)
 data breaker_b_current: std.measure.Ampere = std.measure.ampere(count: 20)
 data breaker_remote_location_1_current: std.measure.Ampere = std.measure.ampere(count: 15)
 
-data breaker_listing: extdeps.standards.nfpa_70.DeviceListing = extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read on the breaker's label whether it is listed for continuous operation at 100 % of its rating" as std.types.NonEmptyStr }
+data breaker_assembly_listing: extdeps.standards.nfpa_70.AssemblyListing = extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read on the panel and the breaker's label whether the whole assembly, breaker and enclosure, is listed for continuous operation at 100 % of its rating" as std.types.NonEmptyStr }
 
 data breaker_a_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: breaker_assembly_listing },
   identity: breaker_a,
   label: breaker_label(carrying: "breaker carrying srv1 + srv2 + srv3 + srv4 + butch", current: breaker_a_current),
   members: [
@@ -230,7 +230,7 @@ data breaker_a_circuit: SharedPowerCircuit = SharedPowerCircuit {
 }
 
 data breaker_b_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: breaker_assembly_listing },
   identity: breaker_b,
   label: breaker_label(carrying: "breaker carrying john + john-tok + sam + ken + bobo + lionel", current: breaker_b_current),
   members: [
@@ -254,7 +254,7 @@ data breaker_b_circuit: SharedPowerCircuit = SharedPowerCircuit {
 }
 
 data breaker_remote_location_1_circuit: SharedPowerCircuit = SharedPowerCircuit {
-  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: breaker_listing },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: breaker_assembly_listing },
   identity: breaker_remote_location_1,
   label: breaker_label(carrying: "breaker at remote_location_1 carrying dan", current: breaker_remote_location_1_current),
   members: [
@@ -402,11 +402,9 @@ fn rating_assumptions(r: CircuitRating) -> std.types.List<CircuitAssumption> {
 }
 
 fn circuit_assumptions(c: SharedPowerCircuit) -> std.types.List<CircuitAssumption> {
-  if any(nothing_else_on_the_breakers.about, r => std.decl_ref.declaration_ref_eq(a: r, b: c.identity)) {
-    concat(rating_assumptions(r: c.rating), [CircuitAssumption { assumed: nothing_else_on_the_breakers.assumed, read_obligation: nothing_else_on_the_breakers.read_obligation }])
-  } else {
-    rating_assumptions(r: c.rating)
-  }
+  let about_the_rule = map(gunbc.fleet.circuit_allowable_load.unsettled_in(reach: extdeps.standards.nfpa_70.continuous_load_rule_reach(installation: c.installation)), u => CircuitAssumption { assumed: u.assumed, read_obligation: u.read_obligation })
+  let alone = if any(nothing_else_on_the_breakers.about, r => std.decl_ref.declaration_ref_eq(a: r, b: c.identity)) { [CircuitAssumption { assumed: nothing_else_on_the_breakers.assumed, read_obligation: nothing_else_on_the_breakers.read_obligation }] } else { [] }
+  concat(concat(rating_assumptions(r: c.rating), about_the_rule), alone)
 }
 
 fn circuit_member_draw_bound(c: SharedPowerCircuit) -> MemberDrawBound { c.member_draw_bound }

@@ -5,10 +5,15 @@ type LoadBound
   = RatingOfTheEquipment { limit: std.nat.Nat }
   | ContinuousLoadRule { limit: std.nat.Nat, unsettled: std.types.NonEmptyStr? }
 
+type Unsettled {
+  assumed: std.types.NonEmptyStr
+  read_obligation: std.types.NonEmptyStr
+}
+
 type AllowableLoad {
   limit: std.nat.Nat
   bounds: std.types.List<LoadBound>
-  unsettled: std.types.List<std.types.NonEmptyStr>
+  unsettled: std.types.List<Unsettled>
 }
 
 fn limit_of(b: LoadBound) -> std.nat.Nat {
@@ -20,16 +25,17 @@ fn rule_bounds(rating: std.nat.Nat, reach: extdeps.standards.nfpa_70.RuleReach, 
   match reach {
     extdeps.standards.nfpa_70.RuleApplies => [ContinuousLoadRule { limit: share, unsettled: std.optional.Absent }]
     extdeps.standards.nfpa_70.RuleReachUnknown { read_obligation: o } => [ContinuousLoadRule { limit: share, unsettled: std.optional.Present { value: o } }]
-    extdeps.standards.nfpa_70.RuleExempts { because: _ } => []
+    extdeps.standards.nfpa_70.RuleExempts => []
     extdeps.standards.nfpa_70.NoRuleOnRecord { read_obligation: _ } => []
   }
 }
 
-fn unsettled_in(reach: extdeps.standards.nfpa_70.RuleReach) -> std.types.List<std.types.NonEmptyStr> {
+fn unsettled_in(reach: extdeps.standards.nfpa_70.RuleReach) -> std.types.List<Unsettled> {
   match reach {
-    extdeps.standards.nfpa_70.RuleReachUnknown { read_obligation: o } => [join(["the continuous-load rule is taken to apply, which is not known: ", o as String], "") as std.types.NonEmptyStr]
-    extdeps.standards.nfpa_70.NoRuleOnRecord { read_obligation: o } => [join(["no continuous-load rule is on record for it, so its rating alone bounds it: ", o as String], "") as std.types.NonEmptyStr]
-    _ => []
+    extdeps.standards.nfpa_70.RuleReachUnknown { read_obligation: o } => [Unsettled { assumed: "the continuous-load rule is assumed to apply to it: its listing is unread" as std.types.NonEmptyStr, read_obligation: o }]
+    extdeps.standards.nfpa_70.NoRuleOnRecord { read_obligation: o } => [Unsettled { assumed: "no continuous-load rule is assumed to apply to it, so its rating alone bounds it: the code itself is unread" as std.types.NonEmptyStr, read_obligation: o }]
+    extdeps.standards.nfpa_70.RuleApplies => []
+    extdeps.standards.nfpa_70.RuleExempts => []
   }
 }
 

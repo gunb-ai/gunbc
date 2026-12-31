@@ -168,7 +168,7 @@ fn known_host(host: product.host_identity.HostIdentity, psu_rated: std.nat.Nat, 
 
 fn circuit_of(carry: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-    installation: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardListing },
+    installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing },
     identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "fixture_circuit"),
     label: "fixture circuit" as std.types.NonEmptyStr,
     members: [host_a, host_b],
@@ -337,7 +337,7 @@ fn john_with_floor(stated_by_override: Bool) -> gunbc.fleet.host_power_constrain
 }
 
 data breaker_as_stated_2026_11_28: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-  installation: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardListing },
+  installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing },
   identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: "breaker_as_stated_2026_11_28"),
   label: "fixture: the 15 A breaker with the four members of 2026-11-28" as std.types.NonEmptyStr,
   members: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_ba61f9, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7],
@@ -464,7 +464,7 @@ fn strip_with(name: String, members: std.types.List<product.host_identity.HostId
 fn circuit_with(name: String, members: std.types.List<product.host_identity.HostIdentity>, carry: std.nat.Nat, bound: std.nat.Nat?) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   let cited = extdeps.external_authority.CitedToAuthority { authority: fixture_authority }
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-    installation: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardListing },
+    installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing },
     identity: std.decl_ref.decl_ref(module_path: "test.claim.fleet.gpu_cap_policy_derivation_witness", decl_name: name),
     label: name as std.types.NonEmptyStr,
     members: members,
@@ -676,7 +676,7 @@ test fn the_500_watts_stay_provisional_for_exactly_the_hosts_whose_supply_is_unr
 fn breaker_in_amperes(amperes: std.nat.Nat) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   let c = circuit_of(carry: 3000)
   gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
-    installation: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardListing },
+    installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing },
     identity: c.identity, label: c.label, members: c.members, member_draw_bound: c.member_draw_bound, trips: c.trips,
     rating: gunbc.fleet.fleet_power_circuit.RatingOperatorStated {
       stated_current: std.measure.ampere(count: amperes),
@@ -800,5 +800,20 @@ fn budget_under(installation: extdeps.standards.nfpa_70.Installation) -> std.typ
 }
 
 test fn a_strip_is_bounded_by_its_rating_and_an_installed_circuit_by_the_code_as_well() -> Bool {
-  budget_under(installation: extdeps.standards.nfpa_70.CordConnectedProduct) == [125] && budget_under(installation: extdeps.standards.nfpa_70.InstalledCircuit { device: extdeps.standards.nfpa_70.StandardListing }) == [80]
+  budget_under(installation: extdeps.standards.nfpa_70.CordConnectedProduct) == [125] && budget_under(installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }) == [80]
+}
+
+fn conditions_under(installation: extdeps.standards.nfpa_70.Installation) -> std.types.List<String> {
+  let base = fleet(carry: 3000, b_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit, fraction: cited_fraction, a_rows: [known_host(host: host_a, psu_rated: 1600, non_gpu: 200)])
+  let c = circuit_of(carry: 3000)
+  let inputs = with_circuits(base: base, circuits: [gunbc.fleet.fleet_power_circuit.SharedPowerCircuit { installation: installation, identity: c.identity, label: c.label, members: c.members, rating: c.rating, member_draw_bound: c.member_draw_bound, trips: c.trips }], strips: [])
+  match first(map(inputs.circuits, x => gunbc.fleet.gpu_cap_policy_derivation.resolve_circuit(inputs: inputs, c: x))) {
+    std.optional.Present { value: gunbc.fleet.gpu_cap_policy_derivation.CircuitResolved { circuit: _, members: _, binding: b, budget: _, minima: _, targets: _ } } => map(gunbc.fleet.gpu_cap_policy_derivation.binding_assumptions(b: b), a => a.read_obligation as String)
+    _ => ["unresolved"]
+  }
+}
+
+test fn a_cap_carries_the_unread_listing_of_the_circuit_it_rests_on() -> Bool {
+  let unread = extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.ListingUnread { read_obligation: "read the panel" as std.types.NonEmptyStr } }
+  any(conditions_under(installation: unread), o => o == "read the panel") && !any(conditions_under(installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }), o => o == "read the panel" || o == "unresolved")
 }

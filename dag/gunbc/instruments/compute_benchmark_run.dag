@@ -79,30 +79,34 @@ fn deployment_bench(d: gunbc.serving.serving_deployment.ServingDeployment, facts
 }
 
 type CardServer {
+  answers_to: String
   script: String
   sha256: String
   launch: String
 }
 
-data compact_server: CardServer = CardServer { script: "/home/ubuntu/qwen4/serve.sh", sha256: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152", launch: "/home/ubuntu/qwen4/cfg-g" }
+data compact_server: CardServer = CardServer { answers_to: "qwen4-35b-a3b-compact", script: "/home/ubuntu/qwen4/serve.sh", sha256: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152", launch: "/home/ubuntu/qwen4/cfg-g" }
 
-data balanced_server: CardServer = CardServer { script: "/home/ubuntu/quant-20261231/serve-Balanced.sh", sha256: "2340fb64576c5f9467bf224006c35042d4a6ee2235733af765c9b255eea96130", launch: "/home/ubuntu/quant-20261231/cfg-Balanced-g" }
+data balanced_server: CardServer = CardServer { answers_to: "qwen4-35b-a3b-compact", script: "/home/ubuntu/quant-20261231/serve-Balanced.sh", sha256: "2340fb64576c5f9467bf224006c35042d4a6ee2235733af765c9b255eea96130", launch: "/home/ubuntu/quant-20261231/cfg-Balanced-g" }
 
 fn local_engine(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, port: std.nat.Nat, key_file: String, launch: String) -> gunbc.serving.benchmark_engine.EngineAccess {
   gunbc.serving.benchmark_engine.EngineAccess { kind: setup.engine, url: concat("http://127.0.0.1:", to_string(port)), key_file: key_file, trust: gunbc.serving.benchmark_engine.PlainHttp, launch: launch }
 }
 
+data card_is_the_board: String = "test \"$(nvidia-smi -i \"$1\" --query-gpu=uuid --format=csv,noheader)\" = \"$2\"\n"
+
 fn one_card_bench(instead_of: gunbc.serving.serving_deployment.ServingDeployment, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, server: CardServer) -> Bench {
   let usual = deployment_bench(d: instead_of, facts: gunbc.serving.serving_layout.fleet_facts)
   let seats = to_string(setup.configuration.seats)
   let context = to_string(std.measure.token_count_value(t: setup.configuration.context))
+  let uuid = match gunbc.serving.serving_deployment.board_uuid(host: gunbc.serving.serving_deployment.host_of(d: instead_of), board: board, seen: gunbc.serving.serving_layout.fleet_facts.boards) { std.optional.Present { value: u } => u as String, std.optional.Absent => "unread" }
   Bench {
     setup: setup, login: usual.login, router: usual.router, serving_unit: usual.serving_unit, serving: usual.serving,
-    checks: [Step { login: usual.login, argv: ["sha256sum", "--check", "-"], payload: join([server.sha256, "  ", server.script, "\n"], "") }],
+    checks: [Step { login: usual.login, argv: ["sha256sum", "--check", "-"], payload: join([server.sha256, "  ", server.script, "\n"], "") }, Step { login: usual.login, argv: ["bash", "-s", "--", to_string(card), uuid], payload: card_is_the_board }],
     start: [command(login: usual.login, argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", server.script, to_string(card), seats, context])],
     bench_unit: concat("qwen4-g", to_string(card)),
     measured: local_engine(setup: setup, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", seats, "-c", context, ".json"], "")),
-    model: setup.serves.name as String, sampler: if gunbc.serving.serving_deployment.driver_counts_it_as(card: card, host: gunbc.serving.serving_deployment.host_of(d: instead_of), board: board, seen: gunbc.serving.serving_layout.fleet_facts.boards) { sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts) } else { NoCardFound { deployment: setup.name as String } }, as_owner: usual.as_owner,
+    model: server.answers_to, sampler: sampler_of(d: instead_of, boards: [board], facts: gunbc.serving.serving_layout.fleet_facts), as_owner: usual.as_owner,
   }
 }
 
@@ -838,10 +842,10 @@ fn point_text(p: gunbc.serving.decode_policy.OperatingPoint?, setup: gunbc.servi
 fn request_counts() -> std.process.ProcessExit {
   let policy = gunbc.serving.decode_policy.fleet_policy
   let rows = map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => {
-    let d = gunbc.serving.request_count.decision(deployed: s, ways: gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: s), counted: w => working_count(setup: w), policy: policy)
+    let d = gunbc.serving.request_count.decision(deployed: s, ways: gunbc.serving.compute_benchmark_coverage.ways_to_run(setup: s), evidence: w => gunbc.serving.request_count.WayEvidence { counted: working_count(setup: w), cells: gunbc.serving.request_count.measured_of(cells: cells_of(setup: w)) }, runs: gunbc.serving.task_benchmark_20261231.results.runs, policy: policy)
     let points = d.points
     let own = working_count(setup: s)
-    join(["|", s.name as String, "|", point_text(p: d.best, setup: s), "|", match d.pending { std.optional.Present { value: w } => concat("change it to ", w.name as String), std.optional.Absent => "-" }, "|", match own { gunbc.serving.request_count.NeedsOneTest { requests: n, sizings: _ } => join([to_string(n), " at once"], ""), _ => point_text(p: gunbc.serving.decode_policy.worth_testing(points: points, policy: policy), setup: s) },
+    join(["|", s.name as String, "|", point_text(p: d.best, setup: s), "|", match d.pending { std.optional.Present { value: w } => concat("change it to ", w.name as String), std.optional.Absent => if count(d.not_taken) == 0 { "-" } else { join(map(d.not_taken, n => join([n.way.name as String, " is not considered: ", gunbc.serving.request_count.why_text(why: n.why)], "")), "; ") } }, "|", match own { gunbc.serving.request_count.NeedsOneTest { requests: n, sizings: _ } => join([to_string(n), " at once"], ""), _ => point_text(p: gunbc.serving.decode_policy.worth_testing(points: points, policy: policy), setup: s) },
       "|", point_text(p: gunbc.serving.decode_policy.held_back(points: points, policy: policy), setup: s), "|", gunbc.serving.request_count.sizings_text(c: own), "|"], " ")
   })
   let guesses = gunbc.serving.request_count.real_guesses

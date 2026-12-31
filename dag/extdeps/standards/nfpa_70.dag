@@ -27,26 +27,26 @@ type ContinuousLoadFraction {
 
 data device_rating_per_continuous_load: std.measure.Percent = std.measure.percent(count: 125)
 
-type DeviceListing
+type AssemblyListing
   = StandardListing
-  | ListedForFullLoad
+  | ListedForFullLoad { standing: extdeps.external_authority.CitedFigureStanding }
   | ListingUnread { read_obligation: std.types.NonEmptyStr }
 
 type Installation
-  = InstalledCircuit { device: DeviceListing }
+  = InstalledCircuit { assembly: AssemblyListing }
   | CordConnectedProduct
 
 type RuleReach
   = RuleApplies
-  | RuleExempts { because: std.types.NonEmptyStr }
+  | RuleExempts
   | RuleReachUnknown { read_obligation: std.types.NonEmptyStr }
   | NoRuleOnRecord { read_obligation: std.types.NonEmptyStr }
 
 fn continuous_load_rule_reach(installation: Installation) -> RuleReach {
   match installation {
-    InstalledCircuit { device: StandardListing } => RuleApplies
-    InstalledCircuit { device: ListedForFullLoad } => RuleExempts { because: "the device and its enclosure are listed for continuous operation at full rating" }
-    InstalledCircuit { device: ListingUnread { read_obligation: o } } => RuleReachUnknown { read_obligation: o }
+    InstalledCircuit { assembly: StandardListing } => RuleApplies
+    InstalledCircuit { assembly: ListedForFullLoad { standing: s } } => match extdeps.external_authority.cited_figure_read_obligation(standing: s) { std.optional.Absent => RuleExempts, std.optional.Present { value: o } => RuleReachUnknown { read_obligation: o } }
+    InstalledCircuit { assembly: ListingUnread { read_obligation: o } } => RuleReachUnknown { read_obligation: o }
     CordConnectedProduct => NoRuleOnRecord { read_obligation: "Read NFPA 70 and the product's own listing standard, UL 1363, for a continuous-load rule on a cord-connected power tap; the summaries read name only the installed branch circuit and feeder." }
   }
 }

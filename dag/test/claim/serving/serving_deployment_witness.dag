@@ -86,18 +86,20 @@ fn on_srv2(card: std.nat.Nat) -> gunbc.serving.serving_deployment.ServingDeploym
 
 fn new_board(card: std.nat.Nat) -> product.placement_supply.PhysicalAssetIdentity { concat("fixture-ada-", to_string(card)) as product.placement_supply.PhysicalAssetIdentity }
 
-fn seen_at(card: std.nat.Nat, address: String) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation {
+fn seen_at(card: std.nat.Nat, address: String, read: Bool) -> gunbc.fleet.gpu_device_observation.GpuDeviceObservation {
   gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
-    host: srv2, board: new_board(card: card), gpu_uuid: std.optional.Absent, pci_address: address as extdeps.pci.identity.PciAddress,
+    host: srv2, board: new_board(card: card), gpu_uuid: if read { std.optional.Present { value: concat("GPU-fixture-", to_string(card)) as std.types.NonEmptyStr } } else { std.optional.Absent }, pci_address: address as extdeps.pci.identity.PciAddress,
     power_limit_minimum: std.measure.watt(count: 30), power_limit_maximum: std.measure.watt(count: 70), power_limit_current: std.measure.watt(count: 40), power_limit_default: std.optional.Absent,
     power_limit_control: gunbc.fleet.gpu_device_observation.NvidiaSmiPowerLimit, read_on: "fixture" as std.types.NonEmptyStr,
   }
 }
 
-fn with_srv2(first_address: String, second_address: String) -> gunbc.serving.serving_layout.FleetFacts {
+fn with_srv2(first_address: String, second_address: String) -> gunbc.serving.serving_layout.FleetFacts { with_srv2_ids(first_address: first_address, second_address: second_address, read: true) }
+
+fn with_srv2_ids(first_address: String, second_address: String, read: Bool) -> gunbc.serving.serving_layout.FleetFacts {
   gunbc.serving.serving_layout.FleetFacts {
     memory: concat(known.memory, [gunbc.serving.serving_layout.card_host_ram(host: srv2, kibibytes: 526643036)]),
-    boards: concat(known.boards, [seen_at(card: 0, address: first_address), seen_at(card: 1, address: second_address)]),
+    boards: concat(known.boards, [seen_at(card: 0, address: first_address, read: read), seen_at(card: 1, address: second_address, read: read)]),
     caps: concat(known.caps, map([0, 1], c => gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent { host: srv2, board: new_board(card: c), selection: gunbc.serving.gpu_power_state_policy.srv3_rtx_2000_ada_cap_decision })),
     assets: concat(known.assets, map([0, 1], c => product.placement_supply.PhysicalAsset { identity: new_board(card: c), catalog: gunbc.serving.serving_layout.rtx_2000_ada_board, physical_serial: std.optional.Absent, procurement: std.optional.Absent })),
     figures: known.figures,
@@ -111,15 +113,16 @@ test fn a_third_machine_with_the_same_cards_needs_only_its_own_rows() -> Bool {
   let checked = filter(gunbc.instruments.compute_benchmark_run.running_of(roster: of, facts: facts), r => starts_with(s: r.name, prefix: "srv2-"))
   count(rows) == 2 && all(rows, u => u.in_service && starts_with(s: u.host, prefix: "srv2.") && u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) })
     && map(checked, r => r.bench.sampler) == [gunbc.instruments.compute_benchmark_run.NvidiaSampler { cards: ["-i", "0000:01:00.0"] }, gunbc.instruments.compute_benchmark_run.NvidiaSampler { cards: ["-i", "0004:01:00.0"] }]
-    && says(unit: unit_in(d: on_srv2(card: 1), of: of, facts: facts), words: ["srv2-strata-1.service", "CUDA_VISIBLE_DEVICES=1", "nvidia-smi -i 1 -pl 40", "--port 18081"])
+    && says(unit: unit_in(d: on_srv2(card: 1), of: of, facts: facts), words: ["srv2-strata-1.service", "CUDA_VISIBLE_DEVICES=GPU-fixture-1", "nvidia-smi -i GPU-fixture-1 -pl 40", "--port 18081"])
     && filter(rows_in(of: of, facts: facts), u => !starts_with(s: u.name, prefix: "srv2-")) == rows_of(of: roster)
 }
 
-test fn a_card_whose_board_the_driver_counts_elsewhere_refuses_to_render() -> Bool {
+test fn a_card_is_chosen_by_its_boards_permanent_id_wherever_the_driver_counts_it() -> Bool {
   let of = concat(roster, [on_srv2(card: 0), on_srv2(card: 1)])
   let swapped = with_srv2(first_address: "0004:01:00.0", second_address: "0000:01:00.0")
-  unit_in(d: on_srv2(card: 0), of: of, facts: swapped) == std.optional.Absent && unit_in(d: on_srv2(card: 1), of: of, facts: swapped) == std.optional.Absent
-    && unit_in(d: on_srv2(card: 0), of: of, facts: with_srv2(first_address: "0000:01:00.0", second_address: "0004:01:00.0")) != std.optional.Absent
+  let usual = with_srv2(first_address: "0000:01:00.0", second_address: "0004:01:00.0")
+  let unread = with_srv2_ids(first_address: "0000:01:00.0", second_address: "0004:01:00.0", read: false)
+  all([0, 1], c => says(unit: unit_in(d: on_srv2(card: c), of: of, facts: swapped), words: [concat("CUDA_VISIBLE_DEVICES=GPU-fixture-", to_string(c))]) && unit_in(d: on_srv2(card: c), of: of, facts: usual) != std.optional.Absent && unit_in(d: on_srv2(card: c), of: of, facts: unread) == std.optional.Absent)
 }
 
 test fn two_models_on_identical_cards_of_one_machine_do_not_mix() -> Bool {
@@ -128,7 +131,9 @@ test fn two_models_on_identical_cards_of_one_machine_do_not_mix() -> Bool {
   let facts = read_for(model: "Qwen4-35B-A3B-Balanced.strata", kv_cache: "int8")
   plan_in(d: zero, of: of).deployments == [zero] && plan_in(d: other, of: of).deployments == [other]
     && unit_in(d: zero, of: of, facts: facts) == unit_text(d: zero, of: roster) && unit_text(d: zero, of: roster) != std.optional.Absent
-    && says(unit: unit_in(d: other, of: of, facts: facts), words: ["models/Qwen4-35B-A3B-Balanced.strata"])
+    && says(unit: unit_in(d: other, of: of, facts: facts), words: ["models/Qwen4-35B-A3B-Balanced.strata", "qwen4-35b-a3b-balanced"])
+    && map(filter(rows_in(of: of, facts: facts), u => u.model == "qwen4-35b-a3b-balanced"), u => u.name) == [gunbc.serving.serving_deployment.deployment_name(d: other)]
+    && !any(filter(rows_in(of: of, facts: facts), u => u.model == "qwen4-35b-a3b-compact"), u => u.name == gunbc.serving.serving_deployment.deployment_name(d: other))
     && unit_text(d: other, of: of) == std.optional.Absent
 }
 

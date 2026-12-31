@@ -248,12 +248,35 @@ fn deployed(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std
   match settled(c: published(setup: setup)) { std.optional.Present { value: n } => n, std.optional.Absent => 0 }
 }
 
-type WayRefused = OutputNotGraded | NoTaskSucceeded
+type WayRefused = OutputNotGraded | NoTaskSucceeded | DraftingNotSeen
 
-fn way_refused(way: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> WayRefused? {
-  match gunbc.serving.task_benchmark.profile_of(runs: gunbc.serving.task_benchmark_20261231.results.runs, setup: way) {
+type WayNotTaken {
+  way: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  why: WayRefused
+}
+
+fn drafts_seen(cells: std.types.List<Measured>) -> Bool {
+  any(cells, c => c.width > 1 && (match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: _ } => match d.drafts {
+      gunbc.serving.compute_benchmark.DraftsCounted { written: _, offered: o, accepted: _ } => tokens(t: o) > 0
+      gunbc.serving.compute_benchmark.DraftsNotCounted => false
+    }
+    _ => false
+  }))
+}
+
+fn way_refused(way: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, cells: std.types.List<Measured>) -> WayRefused? {
+  match gunbc.serving.task_benchmark.profile_of(runs: filter(runs, r => any(r.ran_on, k => k == way.key)), setup: way) {
     std.optional.Absent => std.optional.Present { value: OutputNotGraded }
-    std.optional.Present { value: w } => if w.succeeded == 0 { std.optional.Present { value: NoTaskSucceeded } } else { std.optional.Absent }
+    std.optional.Present { value: w } => if w.succeeded == 0 { std.optional.Present { value: NoTaskSucceeded } } else if way.drafting == gunbc.serving.compute_benchmark_coverage.DraftsInBatches && !drafts_seen(cells: cells) { std.optional.Present { value: DraftingNotSeen } } else { std.optional.Absent }
+  }
+}
+
+fn why_text(why: WayRefused) -> String {
+  match why {
+    OutputNotGraded => "its answers were not graded in this setup"
+    NoTaskSucceeded => "no graded task succeeded"
+    DraftingNotSeen => "it never drafted with more than one request"
   }
 }
 
@@ -262,15 +285,22 @@ type DecodeDecision {
   best: gunbc.serving.decode_policy.OperatingPoint?
   points: std.types.List<gunbc.serving.decode_policy.OperatingPoint>
   pending: gunbc.serving.compute_benchmark_coverage.ServingSetup?
+  not_taken: std.types.List<WayNotTaken>
 }
 
-fn decision(deployed: gunbc.serving.compute_benchmark_coverage.ServingSetup, ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, counted: fn(gunbc.serving.compute_benchmark_coverage.ServingSetup) -> RequestCount, policy: gunbc.serving.decode_policy.DecodePolicy) -> DecodeDecision {
-  let admitted = filter(ways, w => w.key == deployed.key || way_refused(way: w) == std.optional.Absent)
-  let points = flat_map(admitted, w => sizings(c: counted(w)))
-  let now = proven(c: counted(deployed))
+type WayEvidence {
+  counted: RequestCount
+  cells: std.types.List<Measured>
+}
+
+fn decision(deployed: gunbc.serving.compute_benchmark_coverage.ServingSetup, ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, evidence: fn(gunbc.serving.compute_benchmark_coverage.ServingSetup) -> WayEvidence, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, policy: gunbc.serving.decode_policy.DecodePolicy) -> DecodeDecision {
+  let not_taken = flat_map(filter(ways, w => w.key != deployed.key), w => match way_refused(way: w, runs: runs, cells: evidence(w).cells) { std.optional.Present { value: why } => [WayNotTaken { way: w, why: why }], std.optional.Absent => [] })
+  let admitted = filter(ways, w => !any(not_taken, n => n.way.key == w.key))
+  let points = flat_map(admitted, w => sizings(c: evidence(w).counted))
+  let now = proven(c: evidence(deployed).counted)
   let best = gunbc.serving.decode_policy.deployed_or_better(deployed: now, other: gunbc.serving.decode_policy.confirmed(points: points, policy: policy), policy: policy)
   DecodeDecision {
-    deployed: now, best: best, points: points,
+    deployed: now, best: best, points: points, not_taken: not_taken,
     pending: match best { std.optional.Present { value: b } => first(filter(admitted, w => w.key == b.setup && w.key != deployed.key)), std.optional.Absent => std.optional.Absent },
   }
 }
