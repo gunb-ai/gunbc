@@ -4,7 +4,7 @@ module gunbc.machine_intake.bmc_firmware_hpm_read
 type BmcHpmCheckTransport
   = HpmCheckTransportOk { table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, retained_path: std.types.NonEmptyStr, at: std.types.NonEmptyStr }
   | HpmCheckTransportFailed { exit_code: Int, transport_stderr: String, at: std.types.NonEmptyStr }
-  | HpmCheckRetentionFailed { retained_path: std.types.NonEmptyStr, write_error: String, at: std.types.NonEmptyStr }
+  | HpmCheckRetentionFailed { retained_path: std.types.NonEmptyStr, at: std.types.NonEmptyStr }
 
 fn bmc_hpm_check_transport(
   controller_host: std.types.NonEmptyStr,
@@ -29,7 +29,7 @@ fn bmc_hpm_check_transport(
     if retained.success {
       HpmCheckTransportOk { table: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: r.stdout), retained_path: retained_path, at: at }
     } else {
-      HpmCheckRetentionFailed { retained_path: retained_path, write_error: retained.error, at: at }
+      gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, at: at }
     }
   } else {
     HpmCheckTransportFailed { exit_code: r.exit_code, transport_stderr: r.transport_stderr, at: at }

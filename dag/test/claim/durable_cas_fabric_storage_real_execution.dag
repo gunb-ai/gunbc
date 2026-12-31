@@ -107,3 +107,49 @@ fn dcel_head_object(store: gunbc.fabric.fabric_storage_client.FabricStorageBindi
     _ => none
   }
 }
+
+test fn a_head_whose_object_is_gone_refuses_observation_by_its_kind_only_by_real_execution() -> Bool {
+  test.claim.durable_cas_fabric_storage_real_execution.dcel_one_binding(body: fn(store) {
+    let key = "vanished-slot" as std.types.NonEmptyStr
+    test.claim.durable_cas_fabric_storage_real_execution.dcel_commits_at(store: store, key: key, expected_generation: 0, value: "held" as std.types.NonEmptyStr, generation: 1)
+      && (match store {
+            gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops } =>
+              match test.claim.durable_cas_fabric_storage_real_execution.dcel_head_object(store: store, key: key) {
+                std.optional.Absent => false
+                std.optional.Present { value: o } =>
+                  let gone = extdeps.shell.shell.Remove.RecursiveForce(path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: ops, object: o))
+                  let wire = std.fabric_storage.fabric_object_ref_wire(object: o) as String
+                  match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_observe_cas_slot_head(store: store, key: key) {
+                    gunbc.fabric.durable_cas_fabric_storage.CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: d } } =>
+                      (d as String) == "object-missing" && gone.success && !std.algebra.string_contains(s: d as String, pattern: wire)
+                    _ => false
+                  }
+              }
+            _ => false
+          })
+  })
+}
+
+test fn an_append_onto_a_forged_object_refuses_publication_by_its_kind_only_by_real_execution() -> Bool {
+  test.claim.durable_cas_fabric_storage_real_execution.dcel_one_binding(body: fn(store) {
+    let key = "forged-slot" as std.types.NonEmptyStr
+    let value = "held" as std.types.NonEmptyStr
+    let content = std.content_hash.content_hash_of_value(value: value)
+    let target = std.fabric_storage.fabric_object_addressed(object: gunbc.fabric.durable_cas_fabric_storage.cas_slot_object(value: value, content: content, generation: std.durable_compare_and_set.cas_generation_first()))
+    let wire = std.fabric_storage.fabric_object_ref_wire(object: target.ref) as String
+    match store {
+      gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops } =>
+        let forged = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: gunbc.fabric.fabric_storage_file_store.fabric_storage_object_path(root: ops, object: target.ref), content: "bytes that are no fabric object")
+        match test.claim.durable_cas_fabric_storage_real_execution.dcel_verified(key: key, expected_generation: 0, value: value) {
+          std.optional.Absent => false
+          std.optional.Present { value: v } =>
+            match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store, verified: v) {
+              std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } } =>
+                (d as String) == "object-corrupt" && forged.success && !std.algebra.string_contains(s: d as String, pattern: wire)
+              _ => false
+            }
+        }
+      _ => false
+    }
+  })
+}

@@ -1,0 +1,20 @@
+module test.claim.machine_intake.bmc_secure_goal_forged_probe_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+
+data forged_goal_builder_source: String = "module probe_bmc_goal_builder_forged\n\nfn a_goal_from_a_row_of_my_own(row: gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow, accessor: extdeps.cloud.gcp.secret_ref.SecretRef) -> gunbc.machine_intake.bmc_secure.BmcSecureGoalBuild {\n  gunbc.machine_intake.bmc_secure.bmc_secure_goal_build_from_row(row: row, managed_account: \"probe\" as std.types.NonEmptyStr, accessor: accessor, credential_epoch: 1)\n}\n"
+
+
+test fn the_goal_builder_refuses_a_row_from_an_outside_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_goal_builder_source)),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe_bmc_goal_builder_forged.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "bmc_secure_goal_build_from_row"),
+      ]
+    )
+  )
+}
