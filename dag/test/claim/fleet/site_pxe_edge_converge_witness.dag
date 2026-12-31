@@ -1602,6 +1602,7 @@ type StaleTreeState {
 }
 
 type StaleTreeWitness {
+  reading: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading
   standing: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleStanding
   route: std.types.List<String>
 }
@@ -2535,7 +2536,7 @@ fn stale_tree_run_with(
         keep_dirs: keep_dirs,
         refused_dirs: refused_dirs,
       )
-      gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_decision(
+      gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_run(
         reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs),
         mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
         desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] },
@@ -2545,7 +2546,7 @@ fn stale_tree_run_with(
     },
   ) {
     v2.std.witness_evaluation.WitnessReturned { value: value, route: route } =>
-      std.optional.Present { value: StaleTreeWitness { standing: value, route: live_read_route(route: route) } }
+      std.optional.Present { value: StaleTreeWitness { reading: value.reading, standing: value.standing, route: live_read_route(route: route) } }
     v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => std.optional.Absent
     v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => std.optional.Absent
   }
@@ -3589,7 +3590,7 @@ fn leftover_texts(
   )
 }
 
-data leftover_of_another_machine: String = "left in place: /srv/gunbc-site-pxe-edge/tftp/grub/install/ac:1f:6b:e3:f7:fe.cfg: it belongs to ac:1f:6b:e3:f7:fe, which would still get it at its next network boot; only a run for that machine removes it"
+data leftover_of_another_machine: String = "left in place: /srv/gunbc-site-pxe-edge/tftp/grub/install/ac:1f:6b:e3:f7:fe.cfg: it belongs to ac:1f:6b:e3:f7:fe and stands where that machine may find it at a network boot; only a run for that machine removes it"
 
 data leftover_not_served: String = "left in place: /srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg: it belongs to ac:1f:6b:e6:75:eb and is not served; only a run for that machine removes it"
 
@@ -3610,6 +3611,77 @@ test fn a_wanted_file_is_no_leftover_whoever_it_belongs_to() -> Bool {
     scope: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_scope,
   }
   leftover_texts(desired: [wanted], remover: stale_own_remover) == [leftover_not_served, leftover_of_nobody, leftover_of_two]
+}
+
+fn planned_removal(
+  files: std.types.List<String>,
+  folders: std.types.List<String>,
+  desired: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile>,
+  remover: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRemover,
+) -> std.types.List<String> {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_removal_plan(
+    reading: gunbc.fleet.site_pxe_edge_converge.TreeReadingRead {
+      entries: map(files, p => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "f", path: p })
+        + map(folders, p => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: p }),
+    },
+    desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: desired },
+    remover: remover,
+  ) {
+    std.optional.Absent => []
+    std.optional.Present { value: plan } => plan.stale + plan.emptied
+  }
+}
+
+test fn a_copy_of_the_tree_inside_the_tree_hides_no_address() -> Bool {
+  let copy = "/srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c/srv/gunbc-site-pxe-edge/staging/"
+  let of_two = concat(copy, "copy/ac-1f-6b-e6-75-eb.cfg")
+  let of_one = concat(copy, "user-data")
+  planned_removal(files: [of_two, of_one], folders: [], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesOwn { client: hand_staged_client }) == []
+    && planned_removal(files: [of_two, of_one], folders: [], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesUnowned) == []
+    && planned_removal(files: [of_two, of_one], folders: [], desired: [], remover: stale_own_remover) == [of_one]
+}
+
+test fn a_folder_that_stays_keeps_the_folders_above_it() -> Bool {
+  let archive = "/srv/gunbc-site-pxe-edge/staging/archive"
+  let archived = "/srv/gunbc-site-pxe-edge/staging/archive/9c-6b-00-e7-ca-9c"
+  let own = "/srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c"
+  let of_two = "/srv/gunbc-site-pxe-edge/staging/9c-6b-00-e7-ca-9c/ac-1f-6b-e6-75-eb"
+  planned_removal(files: [], folders: [archive, archived], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesUnowned) == []
+    && planned_removal(files: [], folders: [archive], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesUnowned) == [archive]
+    && planned_removal(files: [], folders: [own, of_two], desired: [], remover: stale_own_remover) == []
+    && planned_removal(files: [], folders: [own], desired: [], remover: stale_own_remover) == [own]
+}
+
+test fn a_wanted_file_of_the_run_s_own_machine_stays_beside_its_unwanted_one() -> Bool {
+  let wanted = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile {
+    subject: "witness: the run's own install file" as std.types.NonEmptyStr,
+    path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/user-data" as std.types.FilePath,
+    content: "#cloud-config",
+    scope: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_scope,
+  }
+  let unwanted = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c/meta-data"
+  let folder = "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"
+  planned_removal(files: [wanted.path as String, unwanted], folders: [folder], desired: [wanted], remover: stale_own_remover) == [unwanted]
+    && planned_removal(files: [wanted.path as String, unwanted], folders: [folder], desired: [], remover: stale_own_remover) == [wanted.path as String, unwanted, folder]
+}
+
+test fn a_foreign_file_that_appears_during_the_cleanup_is_named_as_left_in_place() -> Bool {
+  match stale_second_reading_witness(
+    files_records: stale_second_reading_files(),
+    dirs_records: stale_second_reading_dirs(),
+    appearing_records: [stale_record(kind: "f", path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/ac:1f:6b:e3:f7:fe.cfg")],
+    keep_files: [],
+    unreadable_from_call: stale_tree_unreachable_call,
+    name: "stale-tree-foreign-arrival",
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: seen } =>
+      serving_of(standing: seen.standing).completion
+        && map(
+          gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_leftovers(reading: seen.reading, desired_set: gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: [] }, remover: stale_own_remover),
+          l => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_leftover_text(leftover: l),
+        ) == [leftover_of_another_machine]
+  }
 }
 
 test fn a_leftover_of_another_machine_withholds_no_completion() -> Bool {
