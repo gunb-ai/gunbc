@@ -77,11 +77,11 @@ fn used_from(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, 
   gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: entries, seen: none_yet, files: none_yet, budget: gunbc.roadmap.piece_test_files.most_reads)
 }
 
-fn used_on_either_side(before: fn(String) -> FileText, after: fn(String) -> FileText, all_files: std.types.List<TestFile>, entries: std.types.List<String>) -> Files {
-  match gunbc.roadmap.piece_test_files.used_from(read: before, all_files: all_files, entries: entries) {
+fn used_on_either_side(before: fn(String) -> FileText, files_before: std.types.List<TestFile>, after: fn(String) -> FileText, files_after: std.types.List<TestFile>, entries: std.types.List<String>) -> Files {
+  match gunbc.roadmap.piece_test_files.used_from(read: before, all_files: files_before, entries: entries) {
     gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_test_files.NotComparable { why: why }
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
-    gunbc.roadmap.piece_test_files.FilesRead { files: earlier } => match gunbc.roadmap.piece_test_files.used_from(read: after, all_files: all_files, entries: entries) {
+    gunbc.roadmap.piece_test_files.FilesRead { files: earlier } => match gunbc.roadmap.piece_test_files.used_from(read: after, all_files: files_after, entries: entries) {
       gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_test_files.NotComparable { why: why }
       gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
       gunbc.roadmap.piece_test_files.FilesRead { files: later } => gunbc.roadmap.piece_test_files.within_limit(files: gunbc.roadmap.piece_test_files.distinct(names: concat(earlier, later)))
