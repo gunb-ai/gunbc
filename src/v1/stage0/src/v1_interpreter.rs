@@ -22005,15 +22005,8 @@ fn require_permitted_transport(admission_arg: Option<&Value>, intrinsic: &str) -
     }
 }
 
-fn emit_host_admitted_names(
-    operation: &str,
-    environment_arg: Option<&Value>,
-) -> InterpResult<Vec<String>> {
-    let val = environment_arg
-        .ok_or_else(|| {
-            type_error(format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)"))
-        })?;
-    let items = free_monoid_to_vec(val).ok_or_else(|| {
+fn emit_host_admitted_names(operation: &str, val: &Value) -> InterpResult<Vec<String>> {
+    let items = value_to_list_carrier(val).ok_or_else(|| {
         type_error(format!(
             "{operation}: environment must be a List<String> of admitted variable names"
         ))
@@ -22036,20 +22029,17 @@ struct EmitHostProcess {
 
 fn decode_emit_host_process(
     operation: &str,
-    arguments: &str,
-    files_arg: Option<&Value>,
-    build_arg: Option<&Value>,
-    run_arg: Option<&Value>,
+    files_val: &Value,
+    build_val: &Value,
+    run_arg: &Value,
 ) -> InterpResult<EmitHostProcess> {
-    let files_val = files_arg
-        .ok_or_else(|| type_error(format!("{operation} requires ({arguments}) arguments")))?;
-    let files = free_monoid_to_vec(files_val).ok_or_else(|| {
+    let files = value_to_list_carrier(files_val).ok_or_else(|| {
         type_error(format!(
             "{operation}: files must be a List of {{path, text}} records"
         ))
     })?;
     let mut workspace_files: Vec<(String, String)> = Vec::with_capacity(files.len());
-    for f in &files {
+    for f in files.iter() {
         match f {
             Value::Record { fields, .. } => {
                 let field = |name: &str| {
@@ -22070,13 +22060,10 @@ fn decode_emit_host_process(
         }
     }
 
-    let build_val = build_arg
-        .ok_or_else(|| type_error(format!("{operation} requires ({arguments}) arguments")))?;
-    let build_lists = free_monoid_to_vec(build_val)
+    let build_lists = value_to_list_carrier(build_val)
         .ok_or_else(|| type_error(format!("{operation}: build must be a List of argv Lists")))?;
-    let argv = |input: Option<&Value>, kind: &str, label: &str| -> InterpResult<Vec<String>> {
-        let items = input
-            .and_then(free_monoid_to_vec)
+    let argv = |input: &Value, kind: &str, label: &str| -> InterpResult<Vec<String>> {
+        let items = value_to_list_carrier(input)
             .ok_or_else(|| type_error(format!("{operation}: {label} must be a List<String>")))?;
         if items.is_empty() {
             return Err(type_error(format!("{operation}: empty {kind} argv")));
@@ -22095,7 +22082,7 @@ fn decode_emit_host_process(
     };
     let build_argvs = build_lists
         .iter()
-        .map(|v| argv(Some(v), "build", "build argv"))
+        .map(|v| argv(v, "build", "build argv"))
         .collect::<InterpResult<_>>()?;
     let run_argv = argv(run_arg, "run", "run")?;
     Ok(EmitHostProcess {
@@ -22111,16 +22098,10 @@ fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution(
     let run = list_value(vec![str_value("tool"), str_value("two words")]);
     let build = list_value(vec![run.clone()]);
     for op in ["emit_host_run_transport", "emit_host_run_transport_cached"] {
-        let decode = |build, run| {
-            decode_emit_host_process(
-                op,
-                "files, build, run",
-                Some(&empty),
-                Some(build),
-                Some(run),
-            )
-        };
+        let decode = |build, run| decode_emit_host_process(op, &empty, build, run);
+        let before = flatten_counters_snapshot();
         let spec = decode(&build, &run).unwrap();
+        assert_eq!(flatten_counters_snapshot(), before);
         assert_eq!(spec.run_argv, ["tool", "two words"]);
         assert_eq!(spec.build_argvs, [spec.run_argv]);
         let bad_build = list_value(vec![empty.clone()]);
@@ -22135,40 +22116,53 @@ fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution(
 
 #[allow(clippy::disallowed_macros)]
 fn eval_emit_host_run_transport_builtin(
-    admission_arg: Option<&Value>,
-    files_arg: Option<&Value>,
-    build_arg: Option<&Value>,
-    run_arg: Option<&Value>,
-    environment_arg: Option<&Value>,
+    operation: &str,
+    args: &[(Option<String>, Value)],
+    cached: bool,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
     note_effect_observation(ctx);
-    require_permitted_transport(admission_arg, "emit_host_run_transport")?;
-    let admitted_names = emit_host_admitted_names("emit_host_run_transport", environment_arg)?;
-    let build_environment = emit_host_constructed_build_environment(&admitted_names);
+    require_permitted_transport(args.first().map(|(_, v)| v), operation)?;
 
-    let process = decode_emit_host_process(
-        "emit_host_run_transport",
-        "files, build, run",
-        files_arg,
-        build_arg,
-        run_arg,
-    )?;
+    // The cached transport inserts its workspace after admission. Both
+    // require the environment before decoding any file or command.
+    let first = if cached { 2 } else { 1 };
+    let Some([(_, files), (_, build), (_, run), (_, environment), ..]) = args.get(first..) else {
+        return Err(type_error(format!("{operation} requires an `environment` argument: the target's HostTransportDescriptor.build_environment.ambient_names (v2.std.host_transport HostBuildEnvironment)")));
+    };
+    let admitted_names = emit_host_admitted_names(operation, environment)?;
+    let directory = if cached {
+        Some(
+            free_monoid_to_string(&args[1].1)
+                .ok_or_else(|| type_error(format!("{operation}: workspace_dir must be String")))?,
+        )
+    } else {
+        None
+    };
+    let process = decode_emit_host_process(operation, files, build, run)?;
+    if let Some(dir) = directory {
+        return run_cached_process_spec(ctx, dir, &process, &admitted_names);
+    }
+
+    use std::os::unix::fs::DirBuilderExt;
     use std::sync::atomic::{AtomicU64, Ordering};
     static EMIT_HOST_WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
-    let workspace = std::env::temp_dir().join(format!(
+    let base = std::env::temp_dir();
+    let workspace = base.join(format!(
         "gunbc-emit-host-{}-{}",
         std::process::id(),
         EMIT_HOST_WORKSPACE_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::create_dir_all(&workspace).map_err(|e| {
-        InterpError::host_io("emit_host_run_transport: workspace create", &workspace, &e)
-    })?;
-
+    // Only a workspace this invocation created may be removed on return.
+    std::fs::create_dir_all(&base)
+        .and_then(|()| std::fs::DirBuilder::new().mode(0o700).create(&workspace))
+        .map_err(|e| {
+            InterpError::host_io("emit_host_run_transport: workspace create", &workspace, &e)
+        })?;
     let result = emit_host_run_transport_in_workspace(
         &workspace,
         &process,
-        &build_environment,
+        &emit_host_constructed_build_environment(&admitted_names),
         EmitHostWorkspace::Temporary,
         ctx,
     );
@@ -22328,36 +22322,6 @@ mod native_cache_root_tests {
             "/tmp/other/x"
         );
     }
-}
-
-fn eval_emit_host_run_transport_cached_builtin(
-    admission_arg: Option<&Value>,
-    workspace_dir_arg: Option<&Value>,
-    files_arg: Option<&Value>,
-    build_arg: Option<&Value>,
-    run_arg: Option<&Value>,
-    environment_arg: Option<&Value>,
-    ctx: &InterpContext,
-) -> InterpResult<Value> {
-    note_effect_observation(ctx);
-    require_permitted_transport(admission_arg, "emit_host_run_transport_cached")?;
-    let admitted_names =
-        emit_host_admitted_names("emit_host_run_transport_cached", environment_arg)?;
-    let workspace_dir = free_monoid_to_string(workspace_dir_arg.ok_or_else(|| {
-        type_error(
-            "emit_host_run_transport_cached requires (workspace_dir, files, build, run) arguments",
-        )
-    })?)
-    .ok_or_else(|| type_error("emit_host_run_transport_cached: workspace_dir must be String"))?;
-
-    let process = decode_emit_host_process(
-        "emit_host_run_transport_cached",
-        "workspace_dir, files, build, run",
-        files_arg,
-        build_arg,
-        run_arg,
-    )?;
-    run_cached_process_spec(ctx, workspace_dir, &process, &admitted_names)
 }
 
 fn run_cached_process_spec(
@@ -23537,24 +23501,13 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(eval_toolchain_home_interference_probe_builtin($ctx)))
             },
 
-            arm "free_call.emit_host_run_transport" { "emit_host_run_transport" } => Ok(Some(eval_emit_host_run_transport_builtin(
-                argument(0),
-                argument(1),
-                argument(2),
-                argument(3),
-                argument(4),
-                $ctx,
-            )?)),
+            arm "free_call.emit_host_run_transport" { "emit_host_run_transport" } => {
+                eval_emit_host_run_transport_builtin($name, $positional, false, $ctx).map(Some)
+            },
 
-            arm "free_call.emit_host_run_transport_cached" { "emit_host_run_transport_cached" } => Ok(Some(eval_emit_host_run_transport_cached_builtin(
-                argument(0),
-                argument(1),
-                argument(2),
-                argument(3),
-                argument(4),
-                argument(5),
-                $ctx,
-            )?)),
+            arm "free_call.emit_host_run_transport_cached" { "emit_host_run_transport_cached" } => {
+                eval_emit_host_run_transport_builtin($name, $positional, true, $ctx).map(Some)
+            },
 
             arm "free_call.contiguous_loop_elementwise_kernel" { "contiguous_loop_elementwise_kernel" } => {
                 let op_codes = expect_int_list_flex(argument(0), $name)?;
