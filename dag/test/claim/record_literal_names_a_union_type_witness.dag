@@ -26,134 +26,47 @@ data zz_unknown_name: String = "module zz_union_probe_unknown\ntype ZzA { x: Int
 
 data zz_record_still_accepted: String = "module zz_union_probe_record\ntype ZzA { x: Int }\ntype ZzU = ZzNamed { property: ZzA, value: Int } | ZzEmpty\ntype ZzAlias = ZzA\ndata zz_r: ZzA = ZzA { x: 1 }\ndata zz_a: ZzAlias = ZzA { x: 2 }\n"
 
-data zz_union_named_class: String = "TypeNameCarriesNoRecordConstructor"
 
-test data a_record_literal_naming_a_union_refuses_at_a_data_binding: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_data)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    )
+test fn a_record_literal_naming_a_union_refuses_at_a_data_binding() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_data)), rendered_path: "src/zz_union_probe_data.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")])
+}
 
-test data a_record_literal_naming_a_union_refuses_at_a_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_return)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    )
+test fn a_record_literal_naming_a_union_refuses_at_a_return() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_return)), rendered_path: "src/zz_union_probe_ret.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")])
+}
 
-test data a_record_literal_naming_a_union_refuses_at_a_list_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_list_element)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    )
+test fn a_record_literal_naming_a_union_refuses_at_a_list_element() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_list_element)), rendered_path: "src/zz_union_probe_list.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")])
+}
 
-test data a_record_literal_naming_a_union_refuses_at_a_call_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_call_argument)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    )
+test fn a_record_literal_naming_a_union_refuses_at_a_call_argument() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_call_argument)), rendered_path: "src/zz_union_probe_call.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")])
+}
 
-test data the_constructor_question_is_asked_before_the_fields: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_missing_field)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_bogus_field)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_data)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    ),
+test fn the_constructor_question_is_asked_before_the_fields() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_missing_field)), rendered_path: "src/zz_union_probe_missing.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_bogus_field)), rendered_path: "src/zz_union_probe_bogus.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_at_data)), rendered_path: "src/zz_union_probe_data.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzU")])
   ])
+}
 
-test data a_record_literal_naming_an_alias_of_a_union_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_through_alias)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 1,
-    )
+test fn a_record_literal_naming_an_alias_of_a_union_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_union_named_through_alias)), rendered_path: "src/zz_union_probe_alias.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeNameCarriesNoRecordConstructor", subject: "ZzT")])
+}
 
-test data the_fielded_arm_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_named_arm)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 0,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_named_arm)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  ),
-  ])
+test fn the_fielded_arm_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_named_arm)), emitted_file: "src/zz_union_probe_named_arm.rs", includes: ["pub fn zz_d() -> Rc<ZzU> {\n    thread_local! {\n        static CACHED: Rc<ZzU> = {\n            Rc::new(ZzU::ZzNamed {\n    property: ZzA {\n    x: 1,\n},\n    value: 2,\n})\n        };\n    }\n    CACHED.with(|c: &Rc<ZzU>| c.clone())\n}"], excludes: ["compile_error!("])
+}
 
-test data the_empty_arm_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_empty_arm)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 0,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_empty_arm)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  ),
-  ])
+test fn the_empty_arm_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_variant_empty_arm)), emitted_file: "src/zz_union_probe_empty_arm.rs", includes: ["pub fn zz_d() -> Rc<ZzU> {\n    thread_local! {\n        static CACHED: Rc<ZzU> = {\n            Rc::new(ZzU::ZzEmpty)\n        };\n    }\n    CACHED.with(|c: &Rc<ZzU>| c.clone())\n}"], excludes: ["compile_error!("])
+}
 
-test data a_record_and_an_alias_of_a_record_are_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_record_still_accepted)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 0,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_record_still_accepted)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  ),
-  ])
+test fn a_record_and_an_alias_of_a_record_are_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_record_still_accepted)), emitted_file: "src/zz_union_probe_record.rs", includes: ["pub fn zz_r() -> ZzA {\n    thread_local! {\n        static CACHED: ZzA = {\n            serde_json::from_str(\"{\\\"x\\\": 1}\")\n                .expect(\"valid data definition\")\n        };\n    }\n    CACHED.with(|c: &ZzA| c.clone())\n}","pub fn zz_a() -> ZzAlias {\n    thread_local! {\n        static CACHED: ZzAlias = {\n            ZzA {\n    x: 2,\n}\n        };\n    }\n    CACHED.with(|c: &ZzAlias| c.clone())\n}"], excludes: ["compile_error!("])
+}
 
-test data an_unknown_name_keeps_its_own_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_unknown_name)),
-    classes: [zz_union_named_class],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 0,
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_unknown_name)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  ),
-  ])
+test fn an_unknown_name_keeps_its_own_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: zz_unknown_name)), rendered_path: "src/zz_union_probe_unknown.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "ZzNowhere")])
+}
