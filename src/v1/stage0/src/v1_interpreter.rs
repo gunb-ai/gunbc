@@ -9404,151 +9404,95 @@ fn char_value(c: char) -> Value {
     Value::Int(c as i64)
 }
 
-fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
-    let anchor = Value::Record {
-        type_name: ctx.sym("LocusAnchor"),
-        fields: Rc::new(vec![(ctx.sym("at"), str_value("map_lookup_port"))]),
-    };
-    let locus = Value::Variant {
-        type_name: ctx.sym("Locus"),
-        variant_name: ctx.sym("PortLocus"),
-        fields: Rc::new(vec![(ctx.sym("anchor"), anchor)]),
-    };
-    let correction = Value::Variant {
-        type_name: ctx.sym("Correction"),
-        variant_name: ctx.sym("Unavailable"),
-        fields: Rc::new(vec![(
-            ctx.sym("reason"),
-            Value::Variant {
-                type_name: ctx.sym("NoCorrectionReason"),
-                variant_name: ctx.sym("ExternalContractUnknown"),
-                fields: Rc::new(vec![]),
-            },
-        )]),
-    };
-    Value::Record {
-        type_name: ctx.sym("Diagnostic"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("at"), locus),
-            (ctx.sym("correction"), correction),
-            (ctx.sym("reason"), str_value("map_key_absent")),
-        ])),
-    }
+fn port_diagnostic(ctx: &InterpContext, at: &str, reason: &str) -> Value {
+    let anchor = record_value(ctx, "LocusAnchor", vec![("at", str_value(at))]);
+    let locus = variant_value(ctx, "Locus", "PortLocus", vec![("anchor", anchor)]);
+    let unavailable = variant_value(ctx, "NoCorrectionReason", "ExternalContractUnknown", vec![]);
+    let correction = variant_value(
+        ctx,
+        "Correction",
+        "Unavailable",
+        vec![("reason", unavailable)],
+    );
+    record_value(
+        ctx,
+        "Diagnostic",
+        vec![
+            ("at", locus),
+            ("correction", correction),
+            ("reason", str_value(reason)),
+        ],
+    )
 }
 
-// HAND-RUST GATE explicit deferral (review 46616): bounded growth in the seed interpreter, not
-// a new Rust authority. The evaluation-boundary POLICY is modeled — `v2.std.witness_evaluation`
-// owns `WitnessEvaluation`/`WitnessEvaluationFrame`, `extdeps.transports.rest`
-// `rest_exchange_resolution` owns lookup, equality and handler selection; here lives only the
-// dynamic-extent realization of pushing/popping a frame, which no modeled construct can express
-// while the seed is the evaluator.
-//
-// Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS,
-// witness-realization-plan (plan doc deleted 2026-08-28)) — the lane
-// `extdeps.realization.emit_on_demand_host` the `emit_on_demand_host_seed_deferral_note` annotation defers
-// to; counted against `v1-honest-frontier`, terminating at
-// `v1-interpreter-delete`.
-//
-// Deletion condition, checkable by execution: witnesses emit to native code and the emitted
-// runtime realizes the evaluation frame; then this stack, its `WITNESS_EVALUATION_MODULE`
-// dispatch, and `witness_evaluation_diagnostic_value` delete together while
-// `rest_replay_binding_does_not_escape_its_frame` stays green without them — that witness is
-// the regression control for the deletion as well as the frame, failing if a binding survives
-// its frame under either realization.
-//
-// Citation note: the two sibling deferrals here and in the `emit_on_demand_host_seed_deferral_note` annotation
-// name a `dag/gunbc/v1/v1_deletion_plan.dag ^witness_realization_kernel` deletion row that no
-// longer exists — its brick ledger was retired 2026-07-28 by that file's the `v1_exit_model_doc` annotation,
-// which moved per-node acceptance onto roadmap tickets. This deferral names the live roadmap
-// node instead; repointing the two stale siblings is left to their owning lane.
+// The frame and the model that answers its operations have one lifetime.
+// Retire this stack when the native evaluator realizes the same boundary
+// and rest_replay_binding_does_not_escape_its_frame holds there.
+struct ActiveWitnessFrame {
+    frame: Value,
+    modeled: Option<ModeledRealizationSlot>,
+}
+
 thread_local! {
-    /// Dynamically scoped witness frames; the .dag carrier owns their contents, this stack is
-    /// only the v1 seed realization of the boundary. Pushed immediately before the subject
-    /// closure, removed by `WitnessFramePop`'s Drop on every exit path — returned, refused, or
-    /// unwound — so replay bindings cannot become ambient.
-    static WITNESS_EVALUATION_FRAMES: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    static WITNESS_EVALUATION_FRAMES: RefCell<Vec<ActiveWitnessFrame>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Pops the frame its constructor's caller pushed, on EVERY exit path including unwind. The
-/// pop used to be a statement after `apply_closure`, holding only because no path between
-/// returned early — a property of the current body, not the code, so the "removed on both
-/// returned/refused paths" comment was a promise the shape did not keep (review 46767).
-///
-/// Closed by construction because a leaked frame is not merely a stale binding:
-/// `dispatch_service` consults `current_witness_evaluation_frame()` to decide whether a
-/// hermetic op routes to the real dispatcher, so an escaped frame would silently route
-/// *subsequent* ops out of the mock layer. Drop makes the escape unwritable (gunbc.design_argument::fail_closed).
 struct WitnessFramePop;
 
 impl Drop for WitnessFramePop {
     fn drop(&mut self) {
-        WITNESS_EVALUATION_FRAMES.with(|frames| {
-            let _ = frames.borrow_mut().pop();
-        });
-        MODELED_REALIZATION_SLOTS.with(|slots| {
-            let _ = slots.borrow_mut().pop();
-        });
+        WITNESS_EVALUATION_FRAMES.with_borrow_mut(Vec::pop);
     }
+}
+
+fn run_witness_subject(
+    frame: Value,
+    modeled: Option<ModeledRealizationSlot>,
+    subject: impl FnOnce() -> InterpResult<Value>,
+) -> (InterpResult<Value>, Option<ModeledRealizationSlot>) {
+    WITNESS_EVALUATION_FRAMES
+        .with_borrow_mut(|frames| frames.push(ActiveWitnessFrame { frame, modeled }));
+    let _pop = WitnessFramePop;
+    let result = subject();
+    let slot =
+        WITNESS_EVALUATION_FRAMES.with_borrow_mut(|frames| frames.last_mut()?.modeled.take());
+    (result, slot)
+}
+
+#[test]
+fn a_witness_frame_restores_its_caller_on_unwind() {
+    let (result, _) = run_witness_subject(Value::Int(1), None, || {
+        let unwind = std::panic::catch_unwind(|| {
+            run_witness_subject(Value::Int(2), None, || {
+                assert_eq!(current_witness_evaluation_frame(), Some(Value::Int(2)));
+                panic!("witness subject")
+            })
+        });
+        assert!(
+            matches!(unwind, Err(ref p) if p.downcast_ref::<&str>() == Some(&"witness subject"))
+        );
+        assert_eq!(current_witness_evaluation_frame(), Some(Value::Int(1)));
+        Ok(Value::Unit)
+    });
+    assert_eq!(result.unwrap(), Value::Unit);
+    assert!(current_witness_evaluation_frame().is_none());
+}
+
+// A modeled handler may re-enter the evaluator. Release the stack borrow
+// before evaluating any DAG function.
+fn with_modeled_slot<T>(read: impl FnOnce(&mut ModeledRealizationSlot) -> T) -> Option<T> {
+    WITNESS_EVALUATION_FRAMES
+        .with_borrow_mut(|frames| frames.last_mut()?.modeled.as_mut().map(read))
 }
 
 pub(crate) const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
 
-fn witness_evaluation_diagnostic_value(
-    ctx: &InterpContext,
-    call_node: &Rc<Node>,
-    error: &InterpError,
-) -> Value {
-    let at = format!("{}:{}", call_node.span.file, call_node.span.start);
-    let locus = Value::Variant {
-        type_name: ctx.sym("Locus"),
-        variant_name: ctx.sym("PortLocus"),
-        fields: Rc::new(vec![(
-            ctx.sym("anchor"),
-            Value::Record {
-                type_name: ctx.sym("LocusAnchor"),
-                fields: Rc::new(vec![(ctx.sym("at"), str_value(at))]),
-            },
-        )]),
-    };
-    let correction = Value::Variant {
-        type_name: ctx.sym("Correction"),
-        variant_name: ctx.sym("Unavailable"),
-        fields: Rc::new(vec![(
-            ctx.sym("reason"),
-            Value::Variant {
-                type_name: ctx.sym("NoCorrectionReason"),
-                variant_name: ctx.sym("ExternalContractUnknown"),
-                fields: Rc::new(vec![]),
-            },
-        )]),
-    };
-    Value::Record {
-        type_name: ctx.sym("Diagnostic"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("at"), locus),
-            (ctx.sym("correction"), correction),
-            (ctx.sym("reason"), str_value(error.to_string())),
-        ])),
-    }
-}
-
 fn current_witness_evaluation_frame() -> Option<Value> {
-    WITNESS_EVALUATION_FRAMES.with(|frames| frames.borrow().last().cloned())
+    WITNESS_EVALUATION_FRAMES.with_borrow(|frames| frames.last().map(|active| active.frame.clone()))
 }
 
-// HAND-RUST GATE, seed-retained, admitted by `gunbc.modeled_operation_realization_seed_growth`
-// `modeled_operation_realization_seed_growth_justification` (gunbc#12486, #12423 decision
-// 5858742863). This is the seed realization of a .dag contract: selection
-// (`operation_handler_selection`), duplicate admission, the virtual clock and every scenario
-// transition are .dag; this code keeps a state value, a clock value and the dispatch log, and
-// dispatches. Lane: ROADMAP `v1-materialization-kernel` (rn_53JPH6BB7G588K7DMZNWM0E3AS), with the
-// witness-frame stack above. Deletion condition, checkable by execution: the emitted runtime realizes
-// the evaluation frame and its modeled realization, and `test.claim.operation_realization_witness`
-// stays green without this code.
-/// The dynamic-extent state of one witness frame's modeled operation realization. The model is
-/// `.dag` (`v2.std.operation_realization`): this slot only holds its current state, the virtual
-/// clock and the dispatch log the dispatcher writes. It is pushed and popped with its frame, so a
-/// nested frame has its own slot and an outer slot is untouched by an inner scenario.
+// v2.std.operation_realization owns admission, selection, the clock and
+// transitions. This state belongs only to the admitted subject.
 struct ModeledRealizationSlot {
     envelope: Value,
     realization: Value,
@@ -9571,8 +9515,6 @@ struct ModeledRealizationSlot {
 }
 
 thread_local! {
-    static MODELED_REALIZATION_SLOTS: RefCell<Vec<Option<ModeledRealizationSlot>>> =
-        const { RefCell::new(Vec::new()) };
     /// Nonzero while a modeled handler or advance function is being applied.
     static MODELED_HANDLER_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
@@ -9706,8 +9648,8 @@ fn admit_modeled_realization(
     // the same. Any nested frame would sit above the active slot and could only weaken it (a
     // realization-less frame would let the dispatcher fall through to ordinary dispatch while the
     // parent is still in force). The refusal is independent of what the nested frame carries.
-    let enclosing_modeled =
-        MODELED_REALIZATION_SLOTS.with(|slots| slots.borrow().iter().any(|slot| slot.is_some()));
+    let enclosing_modeled = WITNESS_EVALUATION_FRAMES
+        .with_borrow(|frames| frames.iter().any(|active| active.modeled.is_some()));
     if enclosing_modeled {
         return Err(modeled_refused(
             "(frame)",
@@ -9994,20 +9936,16 @@ fn dispatch_modeled_operation(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Option<Value>> {
-    let snapshot = MODELED_REALIZATION_SLOTS.with(|slots| {
-        slots.borrow().last().and_then(|slot| {
-            slot.as_ref().map(|s| {
-                (
-                    s.envelope.clone(),
-                    s.realization.clone(),
-                    s.index.clone(),
-                    s.identity.clone(),
-                    s.state.clone(),
-                    s.now.clone(),
-                    s.route.len() as i64,
-                )
-            })
-        })
+    let snapshot = with_modeled_slot(|s| {
+        (
+            s.envelope.clone(),
+            s.realization.clone(),
+            s.index.clone(),
+            s.identity.clone(),
+            s.state.clone(),
+            s.now.clone(),
+            s.route.len() as i64,
+        )
     });
     let Some((envelope, realization, index, identity, state, now, ordinal)) = snapshot else {
         return Ok(None);
@@ -10029,16 +9967,14 @@ fn dispatch_modeled_operation(
                     ("outcome", outcome),
                 ],
             );
-            MODELED_REALIZATION_SLOTS.with(|slots| {
-                if let Some(Some(slot)) = slots.borrow_mut().last_mut() {
-                    slot.route.push(record.clone());
-                    slot.now = completed;
-                    if let Some(s) = state {
-                        slot.state = s;
-                    }
-                    if interrupted {
-                        slot.interrupted = Some(record.clone());
-                    }
+            with_modeled_slot(|slot| {
+                slot.route.push(record.clone());
+                slot.now = completed;
+                if let Some(s) = state {
+                    slot.state = s;
+                }
+                if interrupted {
+                    slot.interrupted = Some(record.clone());
                 }
             });
             record
@@ -10048,12 +9984,8 @@ fn dispatch_modeled_operation(
         "{}#{}.{}#{}",
         op_node.span.file, service_name, op_name, readonly
     );
-    let remembered = MODELED_REALIZATION_SLOTS.with(|slots| {
-        slots.borrow().last().and_then(|slot| {
-            slot.as_ref()
-                .and_then(|s| s.selections.get(&selection_key).cloned())
-        })
-    });
+    let remembered =
+        with_modeled_slot(|slot| slot.selections.get(&selection_key).cloned()).flatten();
     let selection = match remembered {
         Some(v) => v,
         None => {
@@ -10068,11 +10000,8 @@ fn dispatch_modeled_operation(
                     (Some("readonly".to_string()), Value::Bool(readonly)),
                 ],
             )?;
-            MODELED_REALIZATION_SLOTS.with(|slots| {
-                if let Some(Some(slot)) = slots.borrow_mut().last_mut() {
-                    slot.selections
-                        .insert(selection_key.clone(), decided.clone());
-                }
+            with_modeled_slot(|slot| {
+                slot.selections.insert(selection_key, decided.clone());
             });
             decided
         }
@@ -10444,7 +10373,7 @@ fn try_witness_evaluation_dispatch(
             // no memo may store a value computed from it.
             note_effect_observation(ctx);
             Some(Ok(Value::Bool(
-                WITNESS_EVALUATION_FRAMES.with(|frames| !frames.borrow().is_empty()),
+                WITNESS_EVALUATION_FRAMES.with_borrow(|frames| !frames.is_empty()),
             )))
         }
         WitnessFrameHandler::RenderedReason => {
@@ -10474,92 +10403,57 @@ fn try_witness_evaluation_dispatch(
                     msg: "evaluate_in_witness_frame requires a subject".to_string(),
                 }));
             };
-            let empty_route = || list_value(Vec::<Value>::new());
-            let absent_state = || variant_value(ctx, "Optional", "Absent", vec![]);
-            // A route gap, or a declaration the run did not load, is no observation of the subject:
-            // either leaves the frame as the error, never as a `WitnessRefused` verdict value.
-            let admitted = match admit_modeled_realization(call_node, &frame, env, ctx) {
-                Ok(slot) => slot,
-                Err(error) if error.escapes_witness_frame() => return Some(Err(error)),
-                Err(error) => {
-                    return Some(Ok(variant_value(
-                        ctx,
-                        "WitnessEvaluation",
-                        "WitnessRefused",
-                        vec![
-                            (
-                                "diagnostic",
-                                witness_evaluation_diagnostic_value(ctx, call_node, &error),
-                            ),
-                            ("route", empty_route()),
-                            ("state", absent_state()),
-                        ],
-                    )))
-                }
+            let (evaluated, slot) = match admit_modeled_realization(call_node, &frame, env, ctx) {
+                Err(error) => (Err(error), None),
+                Ok(admitted) => run_witness_subject(frame, admitted, || {
+                    apply_closure(&subject, &[Value::Bool(true)], env, ctx)
+                }),
             };
-            WITNESS_EVALUATION_FRAMES.with(|frames| frames.borrow_mut().push(frame));
-            MODELED_REALIZATION_SLOTS.with(|slots| slots.borrow_mut().push(admitted));
-            let (evaluated, slot) = {
-                let _pop = WitnessFramePop;
-                let evaluated = apply_closure(&subject, &[Value::Bool(true)], env, ctx);
-                let slot = MODELED_REALIZATION_SLOTS
-                    .with(|slots| slots.borrow_mut().last_mut().and_then(|s| s.take()));
-                (evaluated, slot)
-            };
-            // A route gap or an unloaded declaration raised inside the subject is no observation
-            // either, so it leaves the frame as the error and never as a `WitnessRefused` value.
+            // A route gap or missing declaration is no observation of the subject.
             if evaluated
                 .as_ref()
                 .is_err_and(|error| error.escapes_witness_frame())
             {
                 return Some(evaluated);
             }
-            let (route, state, interrupted, clock) = match slot {
-                Some(slot) => (
-                    list_value(slot.route),
-                    Some(slot.state),
-                    slot.interrupted,
-                    Some(slot.now),
-                ),
-                None => (empty_route(), None, None, None),
+            let (route, state) = match slot {
+                Some(slot) => {
+                    let route = list_value(slot.route);
+                    if let (Err(InterpError::ModeledWorkerKilled { .. }), Some(at)) =
+                        (&evaluated, slot.interrupted)
+                    {
+                        return Some(Ok(variant_value(
+                            ctx,
+                            "WitnessEvaluation",
+                            "WitnessInterrupted",
+                            vec![
+                                ("at", at),
+                                ("route", route),
+                                ("state", slot.state),
+                                ("now", slot.now),
+                            ],
+                        )));
+                    }
+                    (route, optional_present(slot.state, ctx))
+                }
+                None => (list_value(RrbVector::new()), optional_absent(ctx)),
             };
-            let present = |v: Value| variant_value(ctx, "Optional", "Present", vec![("value", v)]);
-            Some(Ok(match (evaluated, interrupted, state, clock) {
-                (
-                    Err(InterpError::ModeledWorkerKilled { .. }),
-                    Some(at),
-                    Some(state),
-                    Some(now),
-                ) => variant_value(
-                    ctx,
-                    "WitnessEvaluation",
-                    "WitnessInterrupted",
-                    vec![("at", at), ("route", route), ("state", state), ("now", now)],
-                ),
-                (Ok(value), _, state, _) => variant_value(
-                    ctx,
-                    "WitnessEvaluation",
-                    "WitnessReturned",
-                    vec![
-                        ("value", value),
-                        ("route", route),
-                        ("state", state.map(present).unwrap_or_else(absent_state)),
-                    ],
-                ),
-                (Err(error), _, state, _) => variant_value(
-                    ctx,
-                    "WitnessEvaluation",
-                    "WitnessRefused",
-                    vec![
-                        (
-                            "diagnostic",
-                            witness_evaluation_diagnostic_value(ctx, call_node, &error),
-                        ),
-                        ("route", route),
-                        ("state", state.map(present).unwrap_or_else(absent_state)),
-                    ],
-                ),
-            }))
+            let (arm, answer) = match evaluated {
+                Ok(value) => ("WitnessReturned", ("value", value)),
+                Err(error) => {
+                    let at = format!("{}:{}", call_node.span.file, call_node.span.start);
+                    (
+                        "WitnessRefused",
+                        ("diagnostic", port_diagnostic(ctx, &at, &error.to_string())),
+                    )
+                }
+            };
+            Some(Ok(variant_value(
+                ctx,
+                "WitnessEvaluation",
+                arm,
+                vec![answer, ("route", route), ("state", state)],
+            )))
         }
     }
 }
@@ -10835,7 +10729,9 @@ fn match_pattern(
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
                             let field_val = match field_name.0 {
-                                "diagnostic" => native_map_absent_diagnostic_value(ctx),
+                                "diagnostic" => {
+                                    port_diagnostic(ctx, "map_lookup_port", "map_key_absent")
+                                }
                                 _ => return None,
                             };
                             let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
@@ -15577,7 +15473,7 @@ fn eval_service_call(
         // `rest_transport_failure_is_persistable` stays green under the corpus runner without
         // it — that witness is this arm's regression control, not merely the frame's, and reds
         // if the mock layer ever preempts a replay frame again.
-        if current_witness_evaluation_frame().is_some() {
+        if WITNESS_EVALUATION_FRAMES.with_borrow(|frames| !frames.is_empty()) {
             if is_shell_transport(transport.clone())
                 || is_file_transport(transport.clone(), ctx.si())
             {
