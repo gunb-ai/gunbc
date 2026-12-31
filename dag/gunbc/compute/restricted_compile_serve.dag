@@ -406,8 +406,8 @@ fn restricted_compile_serving_program(identity: gunbc.compute.remote_build_serve
   }
 }
 
-fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, slots: std.nat.Nat) -> RestrictedCompileEnvironment {
-  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
+fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, slots: std.nat.Nat, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> RestrictedCompileEnvironment {
+  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots, cotenancy: cotenancy) {
     gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => RestrictedCompileEnvironmentUnread { reason: reason }
     gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } =>
       match restricted_compile_serving_program(identity: gunbc.compute.remote_build_serve.read_serve_binary_identity(serve_binary: serve_binary)) {
@@ -796,7 +796,7 @@ fn restricted_compile_in_repository(instance: gunbc.roadmap.roadmap_dashboard_in
 }
 
 fn restricted_compile_with_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String) -> gunbc.cli_wire.CliWireResponse {
-  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance)) {
+  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity)) {
     RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
     RestrictedCompileEnvironmentRead { digest: before } => {
       let service = instance.repo_root as String
@@ -956,7 +956,7 @@ fn restricted_compile_derived(instance: gunbc.roadmap.roadmap_dashboard_instance
                 RestrictedCompileSubjectCannotServe { text } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: text) }
                 RestrictedCompileSubjectRefused { text } => gunbc.compute.prerequisites.Failed { error: restricted_compile_refused(text: text) }
                 RestrictedCompileSubjectDerived { subject: derived } => {
-                  let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+                  let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
                   if !restricted_compile_environment_unchanged(standing: restricted_compile_environment_standing(before: before, after: after)) {
                     gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: "the build environment changed or could not be read again while the submitted tree was derived") }
                   } else {
@@ -1673,7 +1673,7 @@ fn restricted_compile_transfer(instance: gunbc.roadmap.roadmap_dashboard_instanc
       let time = RestrictedUnitTimeGrant { per_command_seconds: command_seconds, elapsed_upper_seconds: restricted_unit_elapsed_upper_seconds(launched: launched, answered: extdeps.clock.clock_unix_millis_read()) }
       let reading = answered.reading
       let transfer = exchange.transfer
-      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
       let environment = restricted_compile_environment_standing(before: before, after: after)
       match transfer {
         TransferNeverConnected { exit_code } =>
@@ -2694,7 +2694,7 @@ fn restricted_compile_compiler_transfer(instance: gunbc.roadmap.roadmap_dashboar
       let build_unit = if head.success { restricted_compile_answer_unit_of_head(head: head.text) } else { none }
       let time = RestrictedUnitTimeGrant { per_command_seconds: command_seconds, elapsed_upper_seconds: restricted_unit_elapsed_upper_seconds(launched: launched, answered: extdeps.clock.clock_unix_millis_read()) }
       let end = restricted_compile_build_end_awaited(workdir: scratch, transfer: exchange.transfer, unit: build_unit, limits: limits, command_seconds: command_seconds)
-      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
       let build = restricted_compile_compiler_answered(run: run, exchange: exchange, build_unit: build_unit, answer: answer, bound: bound, scratch: scratch, limits: limits, time: time, environment: restricted_compile_environment_standing(before: before, after: after), subject: subject, build_manifest: build_manifest, store: store, request: request, identity: identity)
       RestrictedCompilerConnected { build: build, transfer: exchange.transfer, unit: build_unit, end: end }
     }
