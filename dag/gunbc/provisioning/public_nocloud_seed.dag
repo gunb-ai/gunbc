@@ -93,8 +93,14 @@ fn seed_key_path(path: String, key: String) -> String {
   if path == "" { key } else { join([path, ".", key], "") }
 }
 
+data seed_account_name_max_length: Int = 32
+
 fn seed_public_key_line(line: String) -> Bool {
-  extdeps.ssh.keys.ssh_canonical_public_key_line_admitted(line: line)
+  line.starts_with(prefix: concat(extdeps.ssh.keys.ssh_key_algorithm_token(a: extdeps.ssh.keys.Ed25519) as String, " ")) && extdeps.ssh.keys.ssh_canonical_public_key_line_admitted(line: line)
+}
+
+fn seed_account_name_within_limit(text: String) -> Bool {
+  std.algebra.length(xs: std.coercion.unicode_scalar_unfold(s: text)) <= seed_account_name_max_length
 }
 
 fn seed_string_backstop(document: SeedDocument, path: String, text: String) -> std.types.List<PublicSeedFinding> {
@@ -160,7 +166,7 @@ fn seed_leaf_finding(document: SeedDocument, path: String, schema: PublicSeedSch
       extdeps.languages.yaml.types.YamlMapping { entries: _ } => [SeedAuthorizedKeyNotPublic { document: document, path: path }]
     }
     SeedPosixName => match value {
-      extdeps.languages.yaml.types.YamlString { value: t } => if seed_posix_name(text: t) { seed_string_backstop(document: document, path: path, text: t) } else { not_admitted }
+      extdeps.languages.yaml.types.YamlString { value: t } => if seed_posix_name(text: t) && seed_account_name_within_limit(text: t) { seed_string_backstop(document: document, path: path, text: t) } else { not_admitted }
       extdeps.languages.yaml.types.YamlNull => not_admitted
       extdeps.languages.yaml.types.YamlBool { value: _ } => not_admitted
       extdeps.languages.yaml.types.YamlInt { lexeme: _ } => not_admitted
