@@ -51,19 +51,32 @@ fn case_answer_of_bobo(rows: std.types.List<gunbc.fleet.fleet_fan_lost_readings.
 fn has_no_one_answer(answer: gunbc.fleet.fleet_fan_lost_readings.GroupLostReading) -> Bool {
   match answer {
     gunbc.fleet.fleet_fan_lost_readings.NoOneAnswer { cause: _ } => true
-    gunbc.fleet.fleet_fan_lost_readings.OneAnswerForBothReadings { response: _ } => false
+    gunbc.fleet.fleet_fan_lost_readings.OneAnswerForEachReading { fan_speed: _, temperature: _ } => false
   }
 }
 
-test fn w_a_group_has_one_answer_only_where_both_readings_agree() -> Bool {
+fn each(fan_speed: product.fleet_fan_policy.LostReadingResponse, temperature: product.fleet_fan_policy.LostReadingResponse) -> gunbc.fleet.fleet_fan_lost_readings.GroupLostReading {
+  gunbc.fleet.fleet_fan_lost_readings.OneAnswerForEachReading { fan_speed: fan_speed, temperature: temperature }
+}
+
+test fn w_a_group_has_one_answer_for_each_of_the_two_readings() -> Bool {
   let full = both(response: product.fleet_fan_policy.FullCoolingAndLessHeat)
   let own = both(response: product.fleet_fan_policy.KeepTheFansOwnDuty)
   let mixed = product.fleet_fan_policy.LostReadingAnswers { fan_speed: own.fan_speed, temperature: full.temperature }
   count(case_rows_of_bobo(answers: own)) > 0
-    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: own)) == gunbc.fleet.fleet_fan_lost_readings.OneAnswerForBothReadings { response: product.fleet_fan_policy.KeepTheFansOwnDuty }
-    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: full)) == gunbc.fleet.fleet_fan_lost_readings.OneAnswerForBothReadings { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
-    && has_no_one_answer(answer: case_answer_of_bobo(rows: case_rows_of_bobo(answers: mixed)))
+    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: own)) == each(fan_speed: product.fleet_fan_policy.KeepTheFansOwnDuty, temperature: product.fleet_fan_policy.KeepTheFansOwnDuty)
+    && case_answer_of_bobo(rows: case_rows_of_bobo(answers: mixed)) == each(fan_speed: product.fleet_fan_policy.KeepTheFansOwnDuty, temperature: product.fleet_fan_policy.FullCoolingAndLessHeat)
     && has_no_one_answer(answer: case_answer_of_bobo(rows: []))
+}
+
+test fn w_fans_of_one_group_with_different_answers_have_no_one_answer() -> Bool {
+  let full = both(response: product.fleet_fan_policy.FullCoolingAndLessHeat).temperature
+  let own = both(response: product.fleet_fan_policy.KeepTheFansOwnDuty).temperature
+  gunbc.fleet.fleet_fan_lost_readings.same_answer(answers: [full, full]) == gunbc.fleet.fleet_fan_lost_readings.AllAnswer { response: product.fleet_fan_policy.FullCoolingAndLessHeat }
+    && match gunbc.fleet.fleet_fan_lost_readings.same_answer(answers: [full, own]) {
+      gunbc.fleet.fleet_fan_lost_readings.NotAllAnswerAlike { cause: _ } => true
+      gunbc.fleet.fleet_fan_lost_readings.AllAnswer { response: _ } => false
+    }
 }
 
 fn grounded_in_the_dropouts(row: gunbc.fleet.fleet_fan_lost_readings.LostReadingRow) -> Bool {

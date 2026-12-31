@@ -387,8 +387,13 @@ fn fan_control_occasion_label(occasion: FanControlOccasion) -> std.types.NonEmpt
   }
 }
 
+type WorkWhileTheReadingIsLost
+  = WorkIsReduced { evidence: std.decl_ref.DeclarationRef }
+  | WorkGoesOn { read_obligation: std.types.NonEmptyStr }
+
 type FansWithoutControl
   = FansKeepTheirOwnDuty { evidence: std.decl_ref.DeclarationRef }
+  | FansTurnAtFull { evidence: std.decl_ref.DeclarationRef, work: WorkWhileTheReadingIsLost }
   | FansDrivenByTheBoard { duty: std.measure.Percent, evidence: std.decl_ref.DeclarationRef }
   | FansWithoutControlUnread { read_obligation: std.types.NonEmptyStr }
 
@@ -404,6 +409,8 @@ fn occasions_without_one_row(rows: std.types.List<FansWithoutControlRow>) -> std
 type KnownSafeGap
   = TheBoardDrivesTheFans { duty: std.measure.Percent, evidence: std.decl_ref.DeclarationRef }
   | FullCoolingNotInForce { evidence: std.decl_ref.DeclarationRef }
+  | FullCoolingNotWanted { evidence: std.decl_ref.DeclarationRef }
+  | LessHeatNotInForce { read_obligation: std.types.NonEmptyStr }
   | FansNotReadYet { read_obligation: std.types.NonEmptyStr }
 
 fn answer_for_a_lost_reading(occasion: FanControlOccasion, answers: product.fleet_fan_policy.LostReadingAnswers) -> product.fleet_fan_policy.LostReadingAnswer? {
@@ -427,6 +434,14 @@ fn known_safe_gap(row: FansWithoutControlRow, wanted: product.fleet_fan_policy.L
   match row.fans {
     FansWithoutControlUnread { read_obligation: o } => Present { value: FansNotReadYet { read_obligation: o } }
     FansKeepTheirOwnDuty { evidence: e } => if full { Present { value: FullCoolingNotInForce { evidence: e } } } else { Absent }
+    FansTurnAtFull { evidence: e, work: w } => if full {
+      match w {
+        WorkIsReduced { evidence: _ } => Absent
+        WorkGoesOn { read_obligation: o } => Present { value: LessHeatNotInForce { read_obligation: o } }
+      }
+    } else {
+      Present { value: FullCoolingNotWanted { evidence: e } }
+    }
     FansDrivenByTheBoard { duty: d, evidence: e } => if full && std.measure.percent_count(d) == 100 { Absent } else { Present { value: TheBoardDrivesTheFans { duty: d, evidence: e } } }
   }
 }
@@ -435,6 +450,8 @@ fn known_safe_gap_text(row: FansWithoutControlRow, gap: KnownSafeGap) -> std.typ
   let why = match gap {
     TheBoardDrivesTheFans { duty: d, evidence: e } => join(["the board drives the fans at ", to_string(std.measure.percent_count(d)), " % (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
     FullCoolingNotInForce { evidence: e } => join(["the policy asks for full cooling and the fans keep their own duty (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
+    FullCoolingNotWanted { evidence: e } => join(["the policy asks for the fans' own duty and they turn at full (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
+    LessHeatNotInForce { read_obligation: o } => concat("the fans turn at full and the work goes on: ", o as String)
     FansNotReadYet { read_obligation: o } => concat("not read: ", o as String)
   }
   join([fan_control_occasion_label(occasion: row.occasion) as String, ": ", why], "") as std.types.NonEmptyStr
