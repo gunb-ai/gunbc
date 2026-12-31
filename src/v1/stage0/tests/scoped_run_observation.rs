@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static FIXTURE_ID: AtomicUsize = AtomicUsize::new(0);
+use v1_compiler::cli_run::{create_private_probe_root, PrivateProbeRoot};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -11,13 +9,8 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-fn primary_fixture() -> (PathBuf, PathBuf) {
-    let root = repo_root().join("target").join(format!(
-        "gunbc-scoped-run-primary-{}-{}",
-        std::process::id(),
-        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).expect("create primary fixture root");
+fn primary_fixture() -> (PrivateProbeRoot, PathBuf) {
+    let root = create_private_probe_root(&repo_root().join("target")).unwrap();
     let entry = root.join("scoped_run_observation.dag");
     std::fs::write(
         &entry,
@@ -52,7 +45,6 @@ fn run_function(root: &Path, entry: Option<&Path>, function: &str) -> Output {
 fn a_function_without_an_entry_reports_the_missing_entry() {
     let (root, _) = primary_fixture();
     let output = run_function(&root, None, "exit_failure");
-    std::fs::remove_dir_all(root).unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("--entry <file.dag> is required"),
@@ -66,7 +58,6 @@ fn an_entry_run_reports_the_function_exit_or_its_located_failure() {
     let exit_failure = run_function(&root, Some(&entry), "exit_failure");
     let wrong_return = run_function(&root, Some(&entry), "claim_true");
     let runtime_error = run_function(&root, Some(&entry), "missing_function");
-    std::fs::remove_dir_all(root).unwrap();
     assert_eq!(exit_failure.status.code(), Some(7), "{exit_failure:?}");
     assert!(
         String::from_utf8_lossy(&exit_failure.stderr).contains("legacy failure reason\n"),
@@ -98,12 +89,7 @@ fn an_entry_run_reports_the_function_exit_or_its_located_failure() {
 /// layout closure must not change `gunbc run`'s result or exit code.
 #[test]
 fn unparseable_outside_closure_leaves_gunbc_run_exit_unchanged() {
-    let root = repo_root().join("target").join(format!(
-        "gunbc-run-garbage-sibling-{}-{}",
-        std::process::id(),
-        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).expect("fixture");
+    let root = create_private_probe_root(&repo_root().join("target")).unwrap();
     let entry = root.join("entry.dag");
     std::fs::write(
         &entry,
@@ -131,7 +117,6 @@ fn unparseable_outside_closure_leaves_gunbc_run_exit_unchanged() {
     };
     let without = run(false);
     let with = run(true);
-    let _ = std::fs::remove_dir_all(&root);
     assert_eq!(
         without.status.code(),
         with.status.code(),
@@ -142,12 +127,7 @@ fn unparseable_outside_closure_leaves_gunbc_run_exit_unchanged() {
 
 #[test]
 fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
-    let root = repo_root().join("target").join(format!(
-        "gunbc-scoped-run-unresolved-{}-{}",
-        std::process::id(),
-        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).expect("create fixture root");
+    let root = create_private_probe_root(&repo_root().join("target")).unwrap();
     let entry = root.join("unresolved.dag");
     std::fs::write(
         &entry,
@@ -155,7 +135,6 @@ fn a_run_whose_entry_does_not_resolve_still_reports_its_pre_entry_receipt() {
     )
     .expect("write fixture");
     let output = run_function(&root, Some(&entry), "main");
-    std::fs::remove_dir_all(root).unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     for phase in ["closure_load", "closure_resolve", "closure_typecheck"] {
@@ -194,10 +173,10 @@ fn reuse_requires_the_linked_sources_and_the_complete_toolchain_stamp() {
     let verify = |stamp: &str| {
         Command::new(env!("CARGO_BIN_EXE_gunbc"))
             .args(["stage0", "verify-compiler"])
-            .arg(&root)
+            .arg(root.path())
             .arg(&rustc)
             .env("STAMP", stamp)
-            .env("CANDIDATE", &root)
+            .env("CANDIDATE", root.path())
             .output()
             .unwrap()
     };
@@ -216,7 +195,6 @@ fn reuse_requires_the_linked_sources_and_the_complete_toolchain_stamp() {
     assert!(!verify("").status.success());
     fs::write(root.join("Cargo.toml"), "changed").unwrap();
     assert!(!verify(&stamp).status.success());
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -257,7 +235,7 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
     let prepare = |binary: &Path| {
         let mut command = Command::new(binary);
         command
-            .current_dir(&root)
+            .current_dir(root.path())
             .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
             .env_remove("GUNBC_WORKSPACE_ROOT")
             .args(["stage0", "prepare-programs", "--source-root"])
@@ -275,7 +253,7 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
     };
     let run = |path: &Path, function: &str| {
         Command::new(&installed)
-            .current_dir(&root)
+            .current_dir(root.path())
             .env("GIT_CEILING_DIRECTORIES", root.parent().unwrap())
             .env_remove("GUNBC_WORKSPACE_ROOT")
             .args(["run", "--source-root"])
@@ -410,21 +388,15 @@ fn prepare_verifies_the_programs_the_installed_binary_will_run_without_calling_t
         "{reverse:?}"
     );
     assert_eq!(keys(&reverse)[1], keys(&warm)[0]);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn a_selected_release_reuses_its_prepared_program_and_refuses_damaged_bytes() {
     use std::fs;
-    use std::os::unix::fs::{symlink, DirBuilderExt};
+    use std::os::unix::fs::symlink;
 
     // A delivered pair lives outside the checkout and has neither .git nor Cargo.toml.
-    let base = std::env::temp_dir().join(format!(
-        "gunbc-selected-release-{}-{}",
-        std::process::id(),
-        FIXTURE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+    let base = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let release = base.join("release");
     let current = base.join("current");
     let source = release.join("source");
@@ -476,5 +448,4 @@ fn a_selected_release_reuses_its_prepared_program_and_refuses_damaged_bytes() {
     assert!(!refused.status.success(), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("refusing the stored entry"));
     assert_eq!(fs::read(record).unwrap(), b"damaged");
-    fs::remove_dir_all(base).unwrap();
 }

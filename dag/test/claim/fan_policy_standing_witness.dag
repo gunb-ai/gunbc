@@ -114,7 +114,7 @@ test fn witness_unparsed_chassis_and_undecodable_thermal_are_not_off_and_silent(
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => !on
     _ => false
   } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : unknown\n") {
-    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => string_contains(c, "unknown")
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => c == "the System Power line carried a value this decoder does not recognise"
     _ => false
   } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         :\n") {
     extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true

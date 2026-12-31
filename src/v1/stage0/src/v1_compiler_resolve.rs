@@ -171,7 +171,7 @@ pub fn resolve_modules_with_occurrence_transport(
         let topo_result = topological_sort(
             Rc::new({
                 let mut __result = Vec::new();
-                for m in modules.iter().cloned() {
+                for m in modules.iter() {
                     __result.push(m.name.clone());
                 }
                 __result
@@ -353,7 +353,7 @@ pub fn resolve_module_imports(
         });
         let diags = Rc::new({
             let mut __result = Vec::new();
-            for r in results.iter().cloned() {
+            for r in results.iter() {
                 for __item in (*r.diagnostics.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -363,7 +363,7 @@ pub fn resolve_module_imports(
         Rc::new(ModuleResolveResult {
             dependencies: Rc::new({
                 let mut __result = Vec::new();
-                for r in found.iter().cloned() {
+                for r in found.iter() {
                     __result.push(r.resolved.module_path.clone());
                 }
                 __result

@@ -1,0 +1,35 @@
+module test.claim.serving.card_fixtures
+
+
+fn plan_in(d: gunbc.serving.serving_deployment.ServingDeployment) -> gunbc.serving.serving_layout.CardPlan {
+  gunbc.serving.serving_layout.card_plan(d: d, roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts)
+}
+
+data srv3: gunbc.serving.serving_layout.CardPlan = plan_in(d: gunbc.serving.serving_deployment.card_74c35a_0)
+data srv4: gunbc.serving.serving_layout.CardPlan = plan_in(d: gunbc.serving.serving_deployment.card_ab7230_0)
+
+data t10_class: gunbc.serving.serving_layout.ServingCardClass = gunbc.serving.serving_layout.card_class(setup: gunbc.serving.compute_benchmark_coverage.lionel_t10, board: gunbc.serving.serving_layout.tesla_t10_board, figures: gunbc.serving.serving_layout.fleet_facts.figures)
+
+data t10_launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch = gunbc.serving.serving_layout.q4_lite_launch(served_as: gunbc.serving.compute_benchmark_coverage.lionel_t10.serves.name, cuda_arch: "75", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack, kv_format: extdeps.strata.serve_flags.StrataKvInt8, requests: 1)
+
+fn row(p: gunbc.serving.serving_layout.CardPlan, card: std.nat.Nat) -> gunbc.serving.serving_layout.ServingCardRow {
+  let missing = gunbc.serving.serving_layout.ServingCardRow { bus: "no such card", card: 99, board: "no such card" as product.placement_supply.PhysicalAssetIdentity, port: 0, vram: p.class.usable_vram }
+  match first(filter(p.cards, r => r.card == card)) { std.optional.Present { value: r } => r, std.optional.Absent => missing }
+}
+
+fn group(p: gunbc.serving.serving_layout.CardPlan, card: std.nat.Nat) -> std.types.NonEmptyStr {
+  gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.serving_deployment.machine_names(m: p.machine), bus: row(p: p, card: card).bus)
+}
+
+fn replica(p: gunbc.serving.serving_layout.CardPlan, card: std.nat.Nat) -> gunbc.serving.serving_replica_profile.ServingReplicaProfile {
+  gunbc.serving.serving_replica_profile.card_profile(plan: p, row: row(p: p, card: card), figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: p.setup))
+}
+
+data unread_profile: gunbc.serving.serving_replica_profile.ServingReplicaProfile = gunbc.serving.serving_replica_profile.planned_card_profile(
+  id: "srv-strata-unread" as std.types.NonEmptyStr, plan: srv4, row: row(p: srv4, card: 0),
+  figures: gunbc.serving.serving_replica_profile.FiguresUnmeasured { obligation: "fixture: no engine log has been read for this machine" as std.types.NonEmptyStr },
+)
+
+fn configuration(p: gunbc.serving.serving_layout.CardPlan) -> gunbc.serving.serving_replica_configuration.ReplicaConfiguration {
+  gunbc.serving.serving_replica_configuration.per_card_configuration(plan: p, figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: p.setup))
+}

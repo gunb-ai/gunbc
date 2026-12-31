@@ -11,7 +11,9 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 git -C "$repo_root" rev-parse --git-dir >/dev/null 2>&1 || { echo 'InstrumentRefused: derived repo_root is not a git checkout' >&2; exit 2; }
 cd "$repo_root" || { echo 'InstrumentRefused: cannot enter derived repo_root' >&2; exit 2; }
-source "$repo_root/tools/fabric_ci_fci1_bounded_execution_context.env"
+context_env=tools/fabric_ci_fci1_bounded_execution_context.env
+[[ -f $repo_root/$context_env ]] || { echo "InstrumentRefused: $context_env is generated, not committed; run: target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet_one --arg path=$context_env" >&2; exit 2; }
+source "$repo_root/$context_env"
 
 # The outer process does discovery only. The complete instrument re-enters under the typed FCI-1
 # envelope before the first gunbc call, so calibration, assertions and cleanup all inherit the

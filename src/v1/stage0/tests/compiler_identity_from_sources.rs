@@ -31,6 +31,7 @@ use v1_compiler::cli_run::build_slice_identity::{
 use v1_compiler::cli_run::target_invocation_host::{
     CARRIED_BUILD_SLICE_IDENTITY, CARRIED_BUILD_TOOLCHAIN_IDENTITY,
 };
+use v1_compiler::cli_run::{local_emit_compile_probe_root, PrivateProbeRoot};
 use v1_compiler::closure_identity::{
     compiler_identity_from_causes, compiler_identity_from_sources, transform_content_digest,
     CompilerIdentityCause, COMPILER_IDENTITY_TAG,
@@ -94,11 +95,8 @@ fn running_image_digest() -> String {
 
 /// The members `build_slice_roots` requires, written into a scratch tree. Everything here is a
 /// member; everything written later by the controls is deliberately not one.
-fn synthetic_workspace(tag: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("gunbc-compiler-identity-{tag}"));
-    if root.exists() {
-        std::fs::remove_dir_all(&root).expect("a stale scratch tree can be removed");
-    }
+fn synthetic_workspace() -> PrivateProbeRoot {
+    let root = local_emit_compile_probe_root().expect("private synthetic workspace");
     let stage0 = root.join("src/v1/stage0");
     let partition = root.join("src/v1/stage0_partition");
     for dir in [
@@ -241,11 +239,7 @@ fn both_carried_axes_are_the_observations_of_this_checkout_and_this_build() {
 #[test]
 fn two_fresh_processes_over_one_cause_set_print_one_identity() {
     let exe = std::env::current_exe().expect("this test binary is locatable");
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-compiler-identity-cross-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("the scratch directory is creatable");
+    let dir = local_emit_compile_probe_root().expect("private identity reports");
     let mut identities = Vec::new();
     for run in 0..2 {
         let out_path = dir.join(format!("identity-{run}"));
@@ -287,7 +281,6 @@ fn two_fresh_processes_over_one_cause_set_print_one_identity() {
         "identical_causes_one_identity across_processes={}",
         identities.join(",")
     ));
-    std::fs::remove_dir_all(&dir).expect("the scratch directory is removable");
 }
 
 /// Writes the identity for the cross-process control. Asserts rather than merely prints: an empty
@@ -324,7 +317,7 @@ fn worker_prints_the_identity() {
 /// control owns.
 #[test]
 fn changing_one_causal_source_changes_the_identity() {
-    let ws = synthetic_workspace("control-two");
+    let ws = synthetic_workspace();
     let before_read_set = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     let before = compiler_identity_from_sources(&before_read_set, "rustc-pinned");
@@ -360,14 +353,13 @@ fn changing_one_causal_source_changes_the_identity() {
         before != after,
         after != other_toolchain
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 /// A newly added member of the read set moves it too: a source the executable now links where it
 /// linked none before is a causal change, not a stray file.
 #[test]
 fn adding_a_causal_member_changes_the_identity() {
-    let ws = synthetic_workspace("control-two-added");
+    let ws = synthetic_workspace();
     let before = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     std::fs::write(
@@ -386,7 +378,6 @@ fn adding_a_causal_member_changes_the_identity() {
         &before[7..19],
         &after[7..19]
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 // ---------------------------------------------------------------------------
@@ -398,7 +389,7 @@ fn adding_a_causal_member_changes_the_identity() {
 /// digest, and the image embeds the checkout's commit, which any such change arrives with.
 #[test]
 fn changing_a_file_outside_the_read_set_leaves_the_identity_alone() {
-    let ws = synthetic_workspace("control-three");
+    let ws = synthetic_workspace();
     let read_set_before = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     let identity_before = compiler_identity_from_sources(&read_set_before, "rustc-pinned");
@@ -459,7 +450,6 @@ fn changing_a_file_outside_the_read_set_leaves_the_identity_alone() {
         identity_before == identity_later,
         build_slice_files(&ws).expect("enumerable").len()
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 /// Membership is one declared enumeration, and the outsiders above are outside it by that

@@ -1446,7 +1446,7 @@ pub fn instantiate_algebra_type(
                 });
                 let param_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         for __item in (*b.diagnostics.clone()).iter().cloned() {
                             __result.push(__item);
                         }
@@ -1455,7 +1455,7 @@ pub fn instantiate_algebra_type(
                 });
                 let param_nodes = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
@@ -1505,14 +1505,14 @@ pub fn instantiate_algebra_field(
         });
         let param_types = Rc::new({
             let mut __result = Vec::new();
-            for b in param_bs.iter().cloned() {
+            for b in param_bs.iter() {
                 __result.push(b.ty.clone());
             }
             __result
         });
         let param_diags = Rc::new({
             let mut __result = Vec::new();
-            for b in param_bs.iter().cloned() {
+            for b in param_bs.iter() {
                 for __item in (*b.diagnostics.clone()).iter().cloned() {
                     __result.push(__item);
                 }
@@ -1565,14 +1565,14 @@ pub fn enrich_kernel_type(
                 });
                 let fields = Rc::new({
                     let mut __result = Vec::new();
-                    for b in field_bs.iter().cloned() {
+                    for b in field_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
                 });
                 let field_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in field_bs.iter().cloned() {
+                    for b in field_bs.iter() {
                         for __item in (*b.diagnostics.clone()).iter().cloned() {
                             __result.push(__item);
                         }
@@ -2157,14 +2157,14 @@ pub fn apply_type_substitution(
                 });
                 let param_nodes = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
                 });
                 let param_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         for __item in (*b.diagnostics.clone()).iter().cloned() {
                             __result.push(__item);
                         }

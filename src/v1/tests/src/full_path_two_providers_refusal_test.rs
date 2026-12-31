@@ -15,40 +15,19 @@
 //! and are accepted (no census refusal), so the refusal is keyed by the full path and not by
 //! the bare item name.
 
-use std::rc::Rc;
-
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
-use v1_compiler::v1_std_core::{diagnostic_to_message, is_error_diagnostic};
-
-fn src(path: &str, content: &str) -> Rc<SourceFile> {
-    Rc::new(SourceFile {
-        path: path.to_string(),
-        content: content.to_string(),
-    })
-}
-
-fn error_diag_messages(sources: Vec<Rc<SourceFile>>) -> Vec<String> {
-    let resolved = compile_to_resolved(Rc::new(sources.into()));
-    resolved
-        .diagnostics
-        .iter()
-        .filter(|d| is_error_diagnostic(d.diagnostic.clone()))
-        .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-        .collect()
-}
+use crate::helpers::{error_diag_messages, source_file};
 
 /// The refusal arm: two files share one module header path and one item name. The census
 /// must refuse, naming BOTH provider authoring sites.
 #[test]
 fn two_providers_for_one_full_path_refuse_naming_both() {
     let msgs = error_diag_messages(vec![
-        src(
+        source_file(
             "dup_a_one.dag",
             "module dup.a\ntype Thing { x: Int }\nfn use_a(v: Thing) -> Thing { v }\n",
         ),
-        src("dup_a_two.dag", "module dup.a\ntype Thing { y: Int }\n"),
+        source_file("dup_a_two.dag", "module dup.a\ntype Thing { y: Int }\n"),
     ]);
-    eprintln!("[two_providers] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()
@@ -74,16 +53,15 @@ fn two_providers_for_one_full_path_refuse_naming_both() {
 #[test]
 fn one_provider_per_full_path_is_accepted() {
     let msgs = error_diag_messages(vec![
-        src(
+        source_file(
             "ok_a.dag",
             "module ok.a\ntype Thing { x: Int }\nfn use_a(v: Thing) -> Thing { v }\n",
         ),
-        src(
+        source_file(
             "ok_b.dag",
             "module ok.b\ntype Thing { y: Int }\nfn use_b(v: Thing) -> Thing { v }\n",
         ),
     ]);
-    eprintln!("[one_provider] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()
@@ -104,11 +82,10 @@ fn one_provider_per_full_path_is_accepted() {
 /// would silently reopen the intra-module duplicate hole.
 #[test]
 fn intra_module_two_declarations_of_one_name_are_refused_by_the_census() {
-    let msgs = error_diag_messages(vec![src(
+    let msgs = error_diag_messages(vec![source_file(
         "dup_c.dag",
         "module dup.c\ntype Thing { x: Int }\ntype Thing { y: Int }\n",
     )]);
-    eprintln!("[intra_module] error messages:\n{}", msgs.join("\n"));
 
     let named: Vec<&String> = msgs
         .iter()
