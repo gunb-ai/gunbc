@@ -315,17 +315,11 @@ pub fn to_snake(name: String) -> String {
         let chars_list = Rc::new(name.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let result = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                chars_list
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in chars_list
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push({
                     let idx = pair.0.clone();
@@ -604,96 +598,96 @@ pub fn extract_test_projections(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<TestProje
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for item in {
-                        let mut __result = std::vec::Vec::new();
-                        for item in tm.items.clone().iter().cloned() {
-                            if (item.module_item_kind.clone()
-                                == ParsedModuleItemKind::ModuleItemService)
-                            {
-                                __result.push(item);
-                            }
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for item in {
+                    let mut __result = std::vec::Vec::new();
+                    for item in tm.items.clone().iter().cloned() {
+                        if (item.module_item_kind.clone()
+                            == ParsedModuleItemKind::ModuleItemService)
+                        {
+                            __result.push(item);
                         }
-                        __result
                     }
-                    .into_iter()
-                    {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for c in {
-                                    let mut __result = std::vec::Vec::new();
-                                    for c in item.children.clone().iter().cloned() {
-                                        if {
-                                            let mut __found = false;
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __found = true;
-                                                    break;
-                                                }
-                                            }
-                                            __found
-                                        } {
-                                            __result.push(c);
+                    __result
+                }
+                .into_iter()
+                {
+                    for __item in (*Rc::new({
+                        let mut __result = Vec::new();
+                        for c in {
+                            let mut __result = std::vec::Vec::new();
+                            for c in item.children.clone().iter().cloned() {
+                                if {
+                                    let mut __found = false;
+                                    for p in c.properties.clone().iter().cloned() {
+                                        if has_mock_prefix(
+                                            crate::v1_std_core::field_init_node_name_at(
+                                                p.clone(),
+                                                tm.type_env.source_indices.clone(),
+                                            ),
+                                        ) {
+                                            __found = true;
+                                            break;
+                                        }
+                                    }
+                                    __found
+                                } {
+                                    __result.push(c);
+                                }
+                            }
+                            __result
+                        }
+                        .into_iter()
+                        {
+                            __result.push(Rc::new(TestProjection {
+                                module_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    tm.module.clone(),
+                                ),
+                                service_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    item.clone(),
+                                ),
+                                operation_name: crate::v1_std_core::authored_name_at(
+                                    tm.type_env.source_indices.clone(),
+                                    c.clone(),
+                                ),
+                                inferred: crate::v1_compiler_infer_types::resolved_type(c.clone()),
+                                params: c.params.clone(),
+                                mock_field_inits: Rc::new({
+                                    let mut __result = Vec::new();
+                                    for p in c.properties.clone().iter().cloned() {
+                                        if has_mock_prefix(
+                                            crate::v1_std_core::field_init_node_name_at(
+                                                p.clone(),
+                                                tm.type_env.source_indices.clone(),
+                                            ),
+                                        ) {
+                                            __result.push(p);
                                         }
                                     }
                                     __result
-                                }
-                                .into_iter()
-                                {
-                                    __result.push(Rc::new(TestProjection {
-                                        module_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            tm.module.clone(),
-                                        ),
-                                        service_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            item.clone(),
-                                        ),
-                                        operation_name: crate::v1_std_core::authored_name_at(
-                                            tm.type_env.source_indices.clone(),
-                                            c.clone(),
-                                        ),
-                                        inferred: crate::v1_compiler_infer_types::resolved_type(
-                                            c.clone(),
-                                        ),
-                                        params: c.params.clone(),
-                                        mock_field_inits: Rc::new({
-                                            let mut __result = Vec::new();
-                                            for p in c.properties.clone().iter().cloned() {
-                                                if has_mock_prefix(
-                                                    crate::v1_std_core::field_init_node_name_at(
-                                                        p.clone(),
-                                                        tm.type_env.source_indices.clone(),
-                                                    ),
-                                                ) {
-                                                    __result.push(p);
-                                                }
-                                            }
-                                            __result
-                                        }),
-                                        source_indices: tm.type_env.source_indices.clone(),
-                                        type_env: tm.type_env.clone(),
-                                    }));
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
+                                }),
+                                source_indices: tm.type_env.source_indices.clone(),
+                                type_env: tm.type_env.clone(),
+                            }));
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -797,7 +791,7 @@ pub fn emitted_symbol_collision_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend((*{
+            for __item in (*{
         let source_indices = tm.type_env.source_indices.clone();
 let module_name = crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone());
 let result = tm.items.clone().iter().cloned().fold(Rc::new(EmittedSymbolOwners {
@@ -844,7 +838,7 @@ let with_carriers = module_carriers.iter().cloned().fold(result.clone(), |acc: R
 }),
 });
 with_carriers.diagnostics.clone()
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })

@@ -46,10 +46,11 @@ use self::WitnessCtorPathVerdict::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::*;
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::*;
 use crate::extdeps_languages_rust_emit::RustListExtension::*;
+use crate::extdeps_languages_rust_emit::RustSequenceRetention::*;
 use crate::extdeps_languages_rust_emit::RustSequenceUse::*;
 pub use crate::extdeps_languages_rust_emit::{
     HigherOrderMethodSpec, RustHostSeamBridge, RustHostSeamBridgeDecision, RustHostSeamCallShape,
-    RustListExtension, RustSequenceUse,
+    RustListExtension, RustSequenceRetention, RustSequenceUse,
 };
 pub use crate::extdeps_rust_cargo::CargoFeature;
 use crate::gunbc_cli_dispatch_surface::CliOptionValue::*;
@@ -2303,11 +2304,11 @@ pub fn type_node_unit_variant_ownership(
         } {
             Rc::new(TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument)
         } else {
-            match Rc::new({ let mut __result = Vec::new(); for a in child_answers.iter().cloned() { if match (*a.clone()).clone() {
+            match { let mut __result = std::option::Option::None; for a in child_answers.iter().cloned() { if match (*a.clone()).clone() {
     crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasUnitVariantArgument => false,
     crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeHasNoUnitVariantArgument => false,
     crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: _, .. } => true,
-} { __result.push(a); } } __result }).first().cloned().as_deref().cloned() {
+} { __result = __result.or(std::option::Option::Some(a)); } } __result }.as_deref().cloned() {
     Some(crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided { cause_tag: child_tag, .. }) => Rc::new(TypeNodeUnitVariantOwnership::TypeNodeUnitVariantOwnershipUndecided {
     cause_tag: child_tag.clone(),
 }),
@@ -4612,19 +4613,20 @@ pub fn declared_coproduct_wire_rows(
     Rc::new({
         let mut __result = Vec::new();
         for item in items.iter().cloned() {
-            __result.extend(
-                (*match crate::v1_compiler_infer_types::declared_wire_contract_row(
-                    item.clone(),
-                    current_module.clone(),
-                    modules.clone(),
-                    source_indices.clone(),
-                ) {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(row) => Rc::new(vec![row.clone()]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match crate::v1_compiler_infer_types::declared_wire_contract_row(
+                item.clone(),
+                current_module.clone(),
+                modules.clone(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(row) => Rc::new(vec![row.clone()]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -4657,16 +4659,17 @@ pub fn closure_wire_contract_rows(
         for row in {
             let mut __result = std::vec::Vec::new();
             for tm in modules.iter().cloned() {
-                __result.extend(
-                    (*declared_coproduct_wire_rows(
-                        tm.items.clone(),
-                        typed_module_node(tm.clone()),
-                        module_nodes.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*declared_coproduct_wire_rows(
+                    tm.items.clone(),
+                    typed_module_node(tm.clone()),
+                    module_nodes.clone(),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }
@@ -4816,21 +4819,18 @@ pub fn wire_policy_arms_refusal(
     arm_names: Rc<Vec<String>>,
     policy: Rc<RustEnumWireSerde>,
 ) -> Rc<RustEnumWireSerde> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for arm in arm_names.iter().cloned() {
             if match data_path_wire_variant_tag(arm.clone(), policy.clone()) {
                 Some(tag) => (tag.clone() == "".to_string()),
                 std::option::Option::None => true,
             } {
-                __result.push(arm);
+                __result = __result.or(std::option::Option::Some(arm));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         std::option::Option::None => policy.clone(),
         Some(arm) => rust_serde_error_policy(
             [
@@ -5065,28 +5065,27 @@ pub fn resolve_emission_coproduct_wire_policy(
 }
 
 pub fn unreadable_wire_row_problem(wire: Rc<EmissionWireContext>) -> Option<String> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for row in wire.rows.clone().iter().cloned() {
-            __result.extend(
-                (*match row.problem.clone() {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(why) => {
-                        if (row.target.decl_name.clone() == "".to_string()) {
-                            Rc::new(vec![why.clone()])
-                        } else {
-                            Rc::new(vec![])
-                        }
+            for __item in (*match row.problem.clone() {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(why) => {
+                    if (row.target.decl_name.clone() == "".to_string()) {
+                        Rc::new(vec![why.clone()])
+                    } else {
+                        Rc::new(vec![])
                     }
-                })
-                .iter()
-                .cloned(),
-            );
+                }
+            })
+            .iter()
+            .cloned()
+            {
+                __result = __result.or(std::option::Option::Some(__item));
+            }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn emit_coproduct_wire_contract_validations(wire: Rc<EmissionWireContext>) -> String {
@@ -5103,14 +5102,15 @@ pub fn emit_coproduct_wire_contract_validations(wire: Rc<EmissionWireContext>) -
         }
         .into_iter()
         {
-            __result.extend(
-                (*match row.problem.clone() {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(why) => Rc::new(vec![emit_rust_compile_error_item(why.clone())]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match row.problem.clone() {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(why) => Rc::new(vec![emit_rust_compile_error_item(why.clone())]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -5482,16 +5482,17 @@ pub fn ambiguous_leaf_value_ref_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for tm in typed.modules.clone().iter().cloned() {
-            __result.extend(
-                (*ambiguous_leaf_value_ref_diagnostics_in_module(
-                    tm.clone(),
-                    refs.clone(),
-                    typed.item_registry.clone(),
-                    source_indices.clone(),
-                ))
-                .iter()
-                .cloned(),
-            );
+            for __item in (*ambiguous_leaf_value_ref_diagnostics_in_module(
+                tm.clone(),
+                refs.clone(),
+                typed.item_registry.clone(),
+                source_indices.clone(),
+            ))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -5506,29 +5507,30 @@ pub fn shared_type_consistency_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for leaf in shared_types.inconsistent_leaves.clone().iter().cloned() {
-            __result.extend(
-                (*{
-                    let declarers =
-                        ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
-                    match shared_type_first_declaring_site(
-                        typed.clone(),
-                        leaf.clone(),
-                        source_indices.clone(),
-                    ) {
-                        Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
-                            Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
-                                name: leaf.clone(),
-                                declarers: declarers.clone(),
-                                span: site.span.clone(),
-                            }),
-                            site.module_name.clone(),
-                        )]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    }
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*{
+                let declarers =
+                    ambiguous_leaf_owner_candidates(leaf.clone(), typed.item_registry.clone());
+                match shared_type_first_declaring_site(
+                    typed.clone(),
+                    leaf.clone(),
+                    source_indices.clone(),
+                ) {
+                    Some(site) => Rc::new(vec![crate::v1_std_core::make_error_node(
+                        Rc::new(CompilerDiagnostic::SharedTypeSharingDisagreement {
+                            name: leaf.clone(),
+                            declarers: declarers.clone(),
+                            span: site.span.clone(),
+                        }),
+                        site.module_name.clone(),
+                    )]),
+                    std::option::Option::None => Rc::new(vec![]),
+                }
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -5592,40 +5594,43 @@ pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
             Rc::new({
                 let mut __result = Vec::new();
                 for item in tm.items.clone().iter().cloned() {
-                    __result.extend(
-                        (*Rc::new({
-                            let mut __result = Vec::new();
-                            for child in item.children.clone().iter().cloned() {
-                                __result.extend(
-                                    (*ambiguous_leaf_value_ref_nodes(
-                                        child.clone(),
-                                        source_indices.clone(),
-                                    ))
-                                    .iter()
-                                    .cloned(),
-                                );
+                    for __item in (*Rc::new({
+                        let mut __result = Vec::new();
+                        for child in item.children.clone().iter().cloned() {
+                            for __item in (*ambiguous_leaf_value_ref_nodes(
+                                child.clone(),
+                                source_indices.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
                             }
-                            __result
-                        }))
-                        .iter()
-                        .cloned(),
-                    );
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
             Rc::new({
                 let mut __result = Vec::new();
                 for item in tm.items.clone().iter().cloned() {
-                    __result.extend(
-                        (*match item.body.clone() {
-                            Some(b) => {
-                                ambiguous_leaf_value_ref_nodes(b.clone(), source_indices.clone())
-                            }
-                            std::option::Option::None => Rc::new(vec![]),
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*match item.body.clone() {
+                        Some(b) => {
+                            ambiguous_leaf_value_ref_nodes(b.clone(), source_indices.clone())
+                        }
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -5633,17 +5638,18 @@ pub fn ambiguous_leaf_value_ref_diagnostics_in_module(
         Rc::new({
             let mut __result = Vec::new();
             for node in value_ref_nodes.iter().cloned() {
-                __result.extend(
-                    (*ambiguous_leaf_value_ref_refusal_for_node(
-                        node.clone(),
-                        module_name.clone(),
-                        registry.clone(),
-                        refs.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*ambiguous_leaf_value_ref_refusal_for_node(
+                    node.clone(),
+                    module_name.clone(),
+                    registry.clone(),
+                    refs.clone(),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -5671,11 +5677,13 @@ pub fn ambiguous_leaf_value_ref_nodes(
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in node.children.clone().iter().cloned() {
-                        __result.extend(
+                        for __item in
                             (*ambiguous_leaf_value_ref_nodes(c.clone(), source_indices.clone()))
                                 .iter()
-                                .cloned(),
-                        );
+                                .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -6311,7 +6319,9 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
     Rc::new({
         let mut __result = Vec::new();
         for m in markers.iter().cloned() {
-            __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+            for __item in (*phantom_zst_marker_owed_name(m.clone())).iter().cloned() {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -6342,7 +6352,9 @@ pub fn emitted_carrier_bindings(
                     .iter()
                     .cloned()
                     {
-                        __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+                        for __item in (*phantom_zst_marker_owed_name(m.clone())).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }
@@ -6855,68 +6867,63 @@ pub fn build_ownership_results(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Ownershi
         let proofs = Rc::new({
             let mut __result = Vec::new();
             for m in modules.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for item in {
-                            let mut __result = std::vec::Vec::new();
-                            for item in m.items.clone().iter().cloned() {
-                                if (item.body.clone() != std::option::Option::None) {
-                                    __result.push(item);
-                                }
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
+                        for item in m.items.clone().iter().cloned() {
+                            if (item.body.clone() != std::option::Option::None) {
+                                __result.push(item);
                             }
-                            __result
-                        }
-                        .into_iter()
-                        {
-                            __result.push({
-                                let pnames = item.params.clone().iter().cloned().fold(
-                                    v1_rt::rc_empty_set::<_>(),
-                                    |acc: _, p: Rc<crate::v1_std_core::Node>| {
-                                        v1_rt::rc_set_insert(
-                                            acc,
-                                            crate::v1_std_core::param_node_name_at(
-                                                p.clone(),
-                                                m.type_env.source_indices.clone(),
-                                            ),
-                                        )
-                                    },
-                                );
-                                let si = m.type_env.source_indices.clone();
-                                let qualified = [
-                                    (crate::v1_std_core::authored_name_at(
-                                        si.clone(),
-                                        m.module.clone(),
-                                    ))
-                                    .as_str(),
-                                    ".",
-                                    (crate::v1_std_core::authored_name_at(
-                                        si.clone(),
-                                        item.clone(),
-                                    ))
-                                    .as_str(),
-                                ]
-                                .concat();
-                                Rc::new(OwnershipProofEntry {
-                                    name: qualified.clone(),
-                                    proof: crate::v1_compiler_ownership::analyze_ownership(
-                                        crate::v1_std_core::authored_name_at(
-                                            si.clone(),
-                                            item.clone(),
-                                        ),
-                                        item.params.clone(),
-                                        item.body.clone().clone().unwrap(),
-                                        si.clone(),
-                                    ),
-                                    param_names: pnames.clone(),
-                                })
-                            });
                         }
                         __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                    .into_iter()
+                    {
+                        __result.push({
+                            let pnames = item.params.clone().iter().cloned().fold(
+                                v1_rt::rc_empty_set::<_>(),
+                                |acc: _, p: Rc<crate::v1_std_core::Node>| {
+                                    v1_rt::rc_set_insert(
+                                        acc,
+                                        crate::v1_std_core::param_node_name_at(
+                                            p.clone(),
+                                            m.type_env.source_indices.clone(),
+                                        ),
+                                    )
+                                },
+                            );
+                            let si = m.type_env.source_indices.clone();
+                            let qualified = [
+                                (crate::v1_std_core::authored_name_at(
+                                    si.clone(),
+                                    m.module.clone(),
+                                ))
+                                .as_str(),
+                                ".",
+                                (crate::v1_std_core::authored_name_at(si.clone(), item.clone()))
+                                    .as_str(),
+                            ]
+                            .concat();
+                            Rc::new(OwnershipProofEntry {
+                                name: qualified.clone(),
+                                proof: crate::v1_compiler_ownership::analyze_ownership(
+                                    crate::v1_std_core::authored_name_at(si.clone(), item.clone()),
+                                    item.params.clone(),
+                                    item.body.clone().clone().unwrap(),
+                                    si.clone(),
+                                ),
+                                param_names: pnames.clone(),
+                            })
+                        });
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -7100,7 +7107,7 @@ pub fn v1_map_key_seed_type_exprs(
                 .iter()
                 .cloned()
             {
-                __result.extend(
+                for __item in
                     (*match v1_rt::map_get(&type_decl_items.by_identity.clone(), type_name.clone())
                     {
                         Some(item) => {
@@ -7116,29 +7123,33 @@ pub fn v1_map_key_seed_type_exprs(
                         std::option::Option::None => Rc::new(vec![]),
                     })
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let signature_exprs = Rc::new({
             let mut __result = Vec::new();
             for m in modules.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for item in m.items.clone().iter().cloned() {
-                            __result.extend(
-                                (*v1_item_signature_type_exprs(item.clone()))
-                                    .iter()
-                                    .cloned(),
-                            );
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for item in m.items.clone().iter().cloned() {
+                        for __item in (*v1_item_signature_type_exprs(item.clone()))
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(__item);
                         }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -7325,11 +7336,12 @@ pub fn build_emit_rust_context(
         let effectful_recursion_diags = Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*effectful_self_recursion_diagnostics(tm.clone(), registry.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*effectful_self_recursion_diagnostics(tm.clone(), registry.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -7396,17 +7408,18 @@ pub fn emit_rust_reference_derived_rows(
         Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*emit_module_full_with_dispositions(
-                        tm.clone(),
-                        ctx.clone(),
-                        typed.modules.clone(),
-                    )
-                    .reference_rows
-                    .clone())
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*emit_module_full_with_dispositions(
+                    tm.clone(),
+                    ctx.clone(),
+                    typed.modules.clone(),
+                )
+                .reference_rows
+                .clone())
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -7523,17 +7536,16 @@ pub fn emit_rust_selected(
         let published_module_emissions = Rc::new({
             let mut __result = Vec::new();
             for e in module_emissions.iter().cloned() {
-                if ((Rc::new({
-                    let mut __result = Vec::new();
+                if ({
+                    let mut __result = 0i64;
                     for r in e.module_refusals.clone().iter().cloned() {
                         if crate::v1_std_core::is_error_diagnostic(r.diagnostic.clone()) {
-                            __result.push(r);
+                            let _ = r;
+                            __result += 1;
                         }
                     }
                     __result
-                })
-                .len() as i64)
-                    == 0)
+                } == 0)
                 {
                     __result.push(e);
                 }
@@ -7545,17 +7557,16 @@ pub fn emit_rust_selected(
             for e in {
                 let mut __result = std::vec::Vec::new();
                 for e in module_emissions.iter().cloned() {
-                    if ((Rc::new({
-                        let mut __result = Vec::new();
+                    if ({
+                        let mut __result = 0i64;
                         for r in e.module_refusals.clone().iter().cloned() {
                             if crate::v1_std_core::is_error_diagnostic(r.diagnostic.clone()) {
-                                __result.push(r);
+                                let _ = r;
+                                __result += 1;
                             }
                         }
                         __result
-                    })
-                    .len() as i64)
-                        > 0)
+                    } > 0)
                     {
                         __result.push(e);
                     }
@@ -7578,7 +7589,9 @@ pub fn emit_rust_selected(
         let module_refusals = Rc::new({
             let mut __result = Vec::new();
             for e in module_emissions.iter().cloned() {
-                __result.extend((*e.module_refusals.clone()).iter().cloned());
+                for __item in (*e.module_refusals.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -7596,17 +7609,16 @@ pub fn emit_rust_selected(
             }
             .into_iter()
             {
-                if ((Rc::new({
-                    let mut __result = Vec::new();
+                if ({
+                    let mut __result = 0i64;
                     for p in unpublished_module_paths.iter().cloned() {
                         if (p.clone() == path.clone()) {
-                            __result.push(p);
+                            let _ = p;
+                            __result += 1;
                         }
                     }
                     __result
-                })
-                .len() as i64)
-                    == 0)
+                } == 0)
                 {
                     __result.push(path);
                 }
@@ -7627,28 +7639,26 @@ pub fn emit_rust_selected(
             }
             .into_iter()
             {
-                if (((Rc::new({
-                    let mut __result = Vec::new();
+                if (({
+                    let mut __result = 0i64;
                     for p in test_projections.iter().cloned() {
                         if (p.module_name.clone() == name.clone()) {
-                            __result.push(p);
+                            let _ = p;
+                            __result += 1;
                         }
                     }
                     __result
-                })
-                .len() as i64)
-                    > 0)
-                    && ((Rc::new({
-                        let mut __result = Vec::new();
+                } > 0)
+                    && ({
+                        let mut __result = 0i64;
                         for p in unpublished_module_paths.iter().cloned() {
                             if (p.clone() == rust_module_emit_path(name.clone())) {
-                                __result.push(p);
+                                let _ = p;
+                                __result += 1;
                             }
                         }
                         __result
-                    })
-                    .len() as i64)
-                        == 0))
+                    } == 0))
                 {
                     __result.push(name);
                 }
@@ -8067,7 +8077,9 @@ pub fn emit_rust_selected(
                 Rc::new({
                     let mut __result = Vec::new();
                     for e in published_module_emissions.iter().cloned() {
-                        __result.extend((*e.emitted_edges.clone()).iter().cloned());
+                        for __item in (*e.emitted_edges.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -8155,7 +8167,9 @@ pub fn fragment_crate_targets_for(fragments: Rc<Vec<String>>) -> Rc<Vec<String>>
     crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
         let mut __result = Vec::new();
         for f in fragments.iter().cloned() {
-            __result.extend((*emitted_fragment_crate_targets(f.clone())).iter().cloned());
+            for __item in (*emitted_fragment_crate_targets(f.clone())).iter().cloned() {
+                __result.push(__item);
+            }
         }
         __result
     }))
@@ -8304,26 +8318,28 @@ pub fn emitted_fragment_edges(
         let from_published = Rc::new({
             let mut __result = Vec::new();
             for e in emissions.iter().cloned() {
-                __result.extend(
-                    (*inline_path_edges_from_targets(
-                        rust_emitted_module_basename(e.file.path.clone()),
-                        e.fragment_crate_targets.clone(),
-                        module_basenames.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*inline_path_edges_from_targets(
+                    rust_emitted_module_basename(e.file.path.clone()),
+                    e.fragment_crate_targets.clone(),
+                    module_basenames.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let from_generated = Rc::new({
             let mut __result = Vec::new();
             for s in generated_files.iter().cloned() {
-                __result.extend(
-                    (*generated_fragment_edges(s.clone(), module_basenames.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*generated_fragment_edges(s.clone(), module_basenames.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -8463,32 +8479,34 @@ pub fn module_reference_candidate_names(
         let value_names = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*collect_value_ref_names(
-                        item.clone(),
-                        source_indices.clone(),
-                        emit_info.value_refs.type_summaries.clone(),
-                        emit_info.value_refs.variant_to_enum.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*collect_value_ref_names(
+                    item.clone(),
+                    source_indices.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }));
         let item_emit_surface_names = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*collect_item_emit_surface_names(
-                        item.clone(),
-                        source_indices.clone(),
-                        collect_item_type_surface_names(item.clone(), source_indices.clone()),
-                        emit_info.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*collect_item_emit_surface_names(
+                    item.clone(),
+                    source_indices.clone(),
+                    collect_item_type_surface_names(item.clone(), source_indices.clone()),
+                    emit_info.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -8507,16 +8525,17 @@ pub fn module_reference_candidate_names(
             crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
                 let mut __result = Vec::new();
                 for item in items.iter().cloned() {
-                    __result.extend(
-                        (*collect_item_realized_surface_names(
-                            item.clone(),
-                            emit_info.shared_types.clone(),
-                            source_indices.clone(),
-                            emit_info.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*collect_item_realized_surface_names(
+                        item.clone(),
+                        emit_info.shared_types.clone(),
+                        source_indices.clone(),
+                        emit_info.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }));
@@ -8953,16 +8972,17 @@ pub fn record_lit_ref_names(
             let ctor_names = Rc::new({
                 let mut __result = Vec::new();
                 for t in tn_list.iter().cloned() {
-                    __result.extend(
-                        (*record_lit_resolved_ctor_import_names(
-                            t.clone(),
-                            n.clone(),
-                            type_summaries.clone(),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*record_lit_resolved_ctor_import_names(
+                        t.clone(),
+                        n.clone(),
+                        type_summaries.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -9004,7 +9024,7 @@ pub fn collect_items_field_import_surface_names(
         crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for type_name in surface_names.iter().cloned() {
-                __result.extend((*{
+                for __item in (*{
             let summary_lookup = match crate::v1_compiler_infer_emit_info::type_summary_decided(type_summaries.clone(), type_name.clone()) {
     Some(summary) => Some(summary.clone()),
     std::option::Option::None => match v1_rt::map_get(&variant_to_enum, type_name.clone()) {
@@ -9026,7 +9046,7 @@ match summary_lookup.clone() {
 }) { __result.push(field_type); } } __result }),
     std::option::Option::None => Rc::new(vec![]),
 }
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         }))
@@ -9065,14 +9085,15 @@ pub fn collect_pattern_ref_names(
                     Rc::new({
                         let mut __result = Vec::new();
                         for fb in fbs.iter().cloned() {
-                            __result.extend(
-                                (*collect_pattern_ref_names(
-                                    crate::v1_std_core::field_binding_pattern(fb.clone()),
-                                    type_summaries.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*collect_pattern_ref_names(
+                                crate::v1_std_core::field_binding_pattern(fb.clone()),
+                                type_summaries.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -9141,32 +9162,34 @@ pub fn collect_value_ref_occurrences(
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_value_ref_occurrences(
-                                c.clone(),
-                                source_indices.clone(),
-                                type_summaries.clone(),
-                                variant_to_enum.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_value_ref_occurrences(
+                            c.clone(),
+                            source_indices.clone(),
+                            type_summaries.clone(),
+                            variant_to_enum.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.params.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_value_ref_occurrences(
-                                c.clone(),
-                                source_indices.clone(),
-                                type_summaries.clone(),
-                                variant_to_enum.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_value_ref_occurrences(
+                            c.clone(),
+                            source_indices.clone(),
+                            type_summaries.clone(),
+                            variant_to_enum.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9175,32 +9198,34 @@ pub fn collect_value_ref_occurrences(
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.uses.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_value_ref_occurrences(
-                                c.clone(),
-                                source_indices.clone(),
-                                type_summaries.clone(),
-                                variant_to_enum.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_value_ref_occurrences(
+                            c.clone(),
+                            source_indices.clone(),
+                            type_summaries.clone(),
+                            variant_to_enum.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.properties.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_value_ref_occurrences(
-                                c.clone(),
-                                source_indices.clone(),
-                                type_summaries.clone(),
-                                variant_to_enum.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_value_ref_occurrences(
+                            c.clone(),
+                            source_indices.clone(),
+                            type_summaries.clone(),
+                            variant_to_enum.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9349,19 +9374,20 @@ pub fn collect_item_type_surface(
                 Rc::new({
                     let mut __result = Vec::new();
                     for w in param_walks.iter().cloned() {
-                        __result.extend(
-                            (*crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(
-                                Rc::new({
-                                    let mut __result = Vec::new();
-                                    for o in w.iter().cloned() {
-                                        __result.push(o.name.clone());
-                                    }
-                                    __result
-                                }),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(
+                            Rc::new({
+                                let mut __result = Vec::new();
+                                for o in w.iter().cloned() {
+                                    __result.push(o.name.clone());
+                                }
+                                __result
+                            }),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9376,7 +9402,7 @@ pub fn collect_item_type_surface(
                     Rc::new({
                         let mut __result = Vec::new();
                         for w in use_walks.iter().cloned() {
-                            __result.extend(
+                            for __item in
                                 (*crate::v1_compiler_infer_emit_info::dedupe_nonempty_strings(
                                     Rc::new({
                                         let mut __result = Vec::new();
@@ -9387,8 +9413,10 @@ pub fn collect_item_type_surface(
                                     }),
                                 ))
                                 .iter()
-                                .cloned(),
-                            );
+                                .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -9401,7 +9429,9 @@ pub fn collect_item_type_surface(
                 Rc::new({
                     let mut __result = Vec::new();
                     for w in param_walks.iter().cloned() {
-                        __result.extend((*w.clone()).iter().cloned());
+                        for __item in (*w.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9410,7 +9440,9 @@ pub fn collect_item_type_surface(
                     Rc::new({
                         let mut __result = Vec::new();
                         for w in use_walks.iter().cloned() {
-                            __result.extend((*w.clone()).iter().cloned());
+                            for __item in (*w.clone()).iter().cloned() {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -9425,7 +9457,9 @@ pub fn collect_item_type_surface(
                 Rc::new({
                     let mut __result = Vec::new();
                     for w in param_walks.iter().cloned() {
-                        __result.extend((*w.clone()).iter().cloned());
+                        for __item in (*w.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9455,14 +9489,15 @@ pub fn collect_item_type_surface_occurrences(
                 Rc::new({
                     let mut __result = Vec::new();
                     for child in item.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_item_type_surface_occurrences(
-                                child.clone(),
-                                source_indices.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_item_type_surface_occurrences(
+                            child.clone(),
+                            source_indices.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 })
@@ -9554,64 +9589,58 @@ pub fn collect_rc_pattern_prelude_parent_enums(
                     Rc::new({
                         let mut __result = Vec::new();
                         for fb in fbs.iter().cloned() {
-                            __result.extend(
-                                (*{
-                                    let fb_name = crate::v1_std_core::field_binding_name_at(
-                                        fb.clone(),
-                                        source_indices.clone(),
-                                    );
-                                    if (fb_name.clone() == "0".to_string()) {
-                                        {
-                                            let payload_scrut = positional_payload_scrut_type(
-                                                pattern_parent_enum(
-                                                    bare_n.clone(),
-                                                    parent_enum.clone(),
-                                                    scrut_type.clone(),
-                                                    emit_info.value_refs.type_summaries.clone(),
-                                                ),
+                            for __item in (*{
+                                let fb_name = crate::v1_std_core::field_binding_name_at(
+                                    fb.clone(),
+                                    source_indices.clone(),
+                                );
+                                if (fb_name.clone() == "0".to_string()) {
+                                    {
+                                        let payload_scrut = positional_payload_scrut_type(
+                                            pattern_parent_enum(
                                                 bare_n.clone(),
-                                                fb.clone(),
-                                                emit_info.clone(),
-                                                source_indices.clone(),
-                                            );
-                                            let inner_analysis = analyze_rc_pattern(
-                                                crate::v1_std_core::field_binding_pattern(
-                                                    fb.clone(),
-                                                ),
-                                                payload_scrut.clone(),
-                                                shared_types.clone(),
-                                                emit_info.clone(),
-                                                source_indices.clone(),
-                                            );
-                                            collect_rc_pattern_prelude_parent_enums(
-                                                crate::v1_std_core::field_binding_pattern(
-                                                    fb.clone(),
-                                                ),
-                                                inner_analysis.clone(),
-                                                payload_scrut.clone(),
-                                                shared_types.clone(),
-                                                source_indices.clone(),
-                                                emit_info.clone(),
-                                            )
-                                        }
-                                    } else {
-                                        if field_needs_rc_ref(fb_name.clone(), rc_analysis.clone())
-                                        {
-                                            collect_pattern_rc_prelude_parent_enums(
-                                                crate::v1_std_core::field_binding_pattern(
-                                                    fb.clone(),
-                                                ),
-                                                "".to_string(),
+                                                parent_enum.clone(),
+                                                scrut_type.clone(),
                                                 emit_info.value_refs.type_summaries.clone(),
-                                            )
-                                        } else {
-                                            Rc::new(vec![])
-                                        }
+                                            ),
+                                            bare_n.clone(),
+                                            fb.clone(),
+                                            emit_info.clone(),
+                                            source_indices.clone(),
+                                        );
+                                        let inner_analysis = analyze_rc_pattern(
+                                            crate::v1_std_core::field_binding_pattern(fb.clone()),
+                                            payload_scrut.clone(),
+                                            shared_types.clone(),
+                                            emit_info.clone(),
+                                            source_indices.clone(),
+                                        );
+                                        collect_rc_pattern_prelude_parent_enums(
+                                            crate::v1_std_core::field_binding_pattern(fb.clone()),
+                                            inner_analysis.clone(),
+                                            payload_scrut.clone(),
+                                            shared_types.clone(),
+                                            source_indices.clone(),
+                                            emit_info.clone(),
+                                        )
                                     }
-                                })
-                                .iter()
-                                .cloned(),
-                            );
+                                } else {
+                                    if field_needs_rc_ref(fb_name.clone(), rc_analysis.clone()) {
+                                        collect_pattern_rc_prelude_parent_enums(
+                                            crate::v1_std_core::field_binding_pattern(fb.clone()),
+                                            "".to_string(),
+                                            emit_info.value_refs.type_summaries.clone(),
+                                        )
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                }
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     })
@@ -9642,44 +9671,45 @@ pub fn collect_match_pattern_parent_enums(
                     .iter()
                     .cloned()
                 {
-                    __result.extend(
-                        (*{
-                            let arm_pat = crate::v1_std_core::arm_pattern(arm.clone());
-                            let rc_analysis = analyze_rc_pattern(
+                    for __item in (*{
+                        let arm_pat = crate::v1_std_core::arm_pattern(arm.clone());
+                        let rc_analysis = analyze_rc_pattern(
+                            arm_pat.clone(),
+                            scrut_type.clone(),
+                            emit_info.shared_types.clone(),
+                            emit_info.clone(),
+                            source_indices.clone(),
+                        );
+                        v1_rt::concat(
+                            match arm_resolved_parent_enum(
+                                arm.clone(),
+                                scrut_type.clone(),
+                                emit_info.value_refs.type_summaries.clone(),
+                            ) {
+                                Some(parent) => {
+                                    if (parent.clone() != "".to_string()) {
+                                        Rc::new(vec![parent.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                }
+                                std::option::Option::None => Rc::new(vec![]),
+                            },
+                            collect_rc_pattern_prelude_parent_enums(
                                 arm_pat.clone(),
+                                rc_analysis.clone(),
                                 scrut_type.clone(),
                                 emit_info.shared_types.clone(),
-                                emit_info.clone(),
                                 source_indices.clone(),
-                            );
-                            v1_rt::concat(
-                                match arm_resolved_parent_enum(
-                                    arm.clone(),
-                                    scrut_type.clone(),
-                                    emit_info.value_refs.type_summaries.clone(),
-                                ) {
-                                    Some(parent) => {
-                                        if (parent.clone() != "".to_string()) {
-                                            Rc::new(vec![parent.clone()])
-                                        } else {
-                                            Rc::new(vec![])
-                                        }
-                                    }
-                                    std::option::Option::None => Rc::new(vec![]),
-                                },
-                                collect_rc_pattern_prelude_parent_enums(
-                                    arm_pat.clone(),
-                                    rc_analysis.clone(),
-                                    scrut_type.clone(),
-                                    emit_info.shared_types.clone(),
-                                    source_indices.clone(),
-                                    emit_info.clone(),
-                                ),
-                            )
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                                emit_info.clone(),
+                            ),
+                        )
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -9846,32 +9876,34 @@ pub fn collect_value_emit_type_surface_names(
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_record_lit_field_struct_surfaces(
-                                n.clone(),
-                                c.clone(),
-                                source_indices.clone(),
-                                type_summaries.clone(),
-                                variant_to_enum.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_record_lit_field_struct_surfaces(
+                            n.clone(),
+                            c.clone(),
+                            source_indices.clone(),
+                            type_summaries.clone(),
+                            variant_to_enum.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
                 Rc::new({
                     let mut __result = Vec::new();
                     for c in n.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*collect_value_emit_type_surface_names(
-                                crate::v1_std_core::field_init_node_value(c.clone()),
-                                source_indices.clone(),
-                                emit_info.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*collect_value_emit_type_surface_names(
+                            crate::v1_std_core::field_init_node_value(c.clone()),
+                            source_indices.clone(),
+                            emit_info.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -9881,30 +9913,32 @@ pub fn collect_value_emit_type_surface_names(
                     Rc::new({
                         let mut __result = Vec::new();
                         for c in n.children.clone().iter().cloned() {
-                            __result.extend(
-                                (*collect_value_emit_type_surface_names(
-                                    c.clone(),
-                                    source_indices.clone(),
-                                    emit_info.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*collect_value_emit_type_surface_names(
+                                c.clone(),
+                                source_indices.clone(),
+                                emit_info.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
                     Rc::new({
                         let mut __result = Vec::new();
                         for c in n.params.clone().iter().cloned() {
-                            __result.extend(
-                                (*collect_value_emit_type_surface_names(
-                                    c.clone(),
-                                    source_indices.clone(),
-                                    emit_info.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*collect_value_emit_type_surface_names(
+                                c.clone(),
+                                source_indices.clone(),
+                                emit_info.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -9913,30 +9947,32 @@ pub fn collect_value_emit_type_surface_names(
                     Rc::new({
                         let mut __result = Vec::new();
                         for c in n.uses.clone().iter().cloned() {
-                            __result.extend(
-                                (*collect_value_emit_type_surface_names(
-                                    c.clone(),
-                                    source_indices.clone(),
-                                    emit_info.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*collect_value_emit_type_surface_names(
+                                c.clone(),
+                                source_indices.clone(),
+                                emit_info.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
                     Rc::new({
                         let mut __result = Vec::new();
                         for c in n.properties.clone().iter().cloned() {
-                            __result.extend(
-                                (*collect_value_emit_type_surface_names(
-                                    c.clone(),
-                                    source_indices.clone(),
-                                    emit_info.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*collect_value_emit_type_surface_names(
+                                c.clone(),
+                                source_indices.clone(),
+                                emit_info.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -10093,7 +10129,7 @@ pub fn expand_variant_payload_struct_imports(
     Rc::new({
         let mut __result = Vec::new();
         for n in names.iter().cloned() {
-            __result.extend((*match v1_rt::map_get(&variant_to_enum, n.clone()) {
+            for __item in (*match v1_rt::map_get(&variant_to_enum, n.clone()) {
     Some(enum_name) => if (enum_name.clone() == "".to_string()) {
         Rc::new(vec![])
     } else {
@@ -10109,7 +10145,7 @@ pub fn expand_variant_payload_struct_imports(
 }
     },
     std::option::Option::None => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -10136,24 +10172,19 @@ pub fn rust_code_outside_string_literals(s: String) -> String {
         for pair in {
             let mut __result = std::vec::Vec::new();
             for pair in Rc::new(
-                Rc::new(
-                    v1_rt::replace(
-                        v1_rt::replace(s.clone(), "\\\\".to_string(), " ".to_string()),
-                        "\\\"".to_string(),
-                        " ".to_string(),
-                    )
-                    .split(&"\"".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
+                v1_rt::replace(
+                    v1_rt::replace(s.clone(), "\\\\".to_string(), " ".to_string()),
+                    "\\\"".to_string(),
+                    " ".to_string(),
                 )
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
+                .split(&"\"".to_string())
+                .map(|s| s.to_string())
                 .collect::<Vec<_>>(),
             )
             .iter()
             .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
             {
                 if (v1_rt::int_rem(pair.0.clone(), 2) == 0) {
                     __result.push(pair);
@@ -10320,16 +10351,17 @@ pub fn collect_item_realized_surface_names(
         let from_params = Rc::new({
             let mut __result = Vec::new();
             for p in item.params.clone().iter().cloned() {
-                __result.extend(
-                    (*collect_type_node_realized_surface_names(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        shared_types.clone(),
-                        source_indices.clone(),
-                        emit_info.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*collect_type_node_realized_surface_names(
+                    crate::v1_std_core::param_node_type_expr(p.clone()),
+                    shared_types.clone(),
+                    source_indices.clone(),
+                    emit_info.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10370,31 +10402,33 @@ pub fn local_coproduct_variant_names(
         }
         .into_iter()
         {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for child in item.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*{
-                                let vn = crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    child.clone(),
-                                );
-                                if (vn.clone() == "".to_string()) {
-                                    Rc::new(vec![])
-                                } else {
-                                    Rc::new(vec![vn.clone()])
-                                }
-                            })
-                            .iter()
-                            .cloned(),
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for child in item.children.clone().iter().cloned() {
+                    for __item in (*{
+                        let vn = crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            child.clone(),
                         );
+                        if (vn.clone() == "".to_string()) {
+                            Rc::new(vec![])
+                        } else {
+                            Rc::new(vec![vn.clone()])
+                        }
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -10476,7 +10510,7 @@ pub fn reference_derived_row_diagnostics(
     Rc::new({
         let mut __result = Vec::new();
         for r in rows.iter().cloned() {
-            __result.extend((*match (*r.disposition.clone()).clone() {
+            for __item in (*match (*r.disposition.clone()).clone() {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateExportProofFailed { provider_module: p, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::ReferenceDerivedImportExportUnproven {
     name: r.name.clone(),
     referencing_module: r.module_name.clone(),
@@ -10499,7 +10533,7 @@ pub fn reference_derived_row_diagnostics(
     span: module_span.clone(),
 }), r.module_name.clone())]),
 },
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -10667,16 +10701,17 @@ pub fn reference_derived_use_line_plan(
         let value_occurrences = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*collect_value_ref_occurrences(
-                        item.clone(),
-                        source_indices.clone(),
-                        emit_info.value_refs.type_summaries.clone(),
-                        emit_info.value_refs.variant_to_enum.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*collect_value_ref_occurrences(
+                    item.clone(),
+                    source_indices.clone(),
+                    emit_info.value_refs.type_summaries.clone(),
+                    emit_info.value_refs.variant_to_enum.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10690,44 +10725,46 @@ pub fn reference_derived_use_line_plan(
         let item_emit_surface_names = Rc::new({
             let mut __result = Vec::new();
             for row in item_type_surface_rows.iter().cloned() {
-                __result.extend(
-                    (*collect_item_emit_surface_names(
-                        row.item.clone(),
-                        source_indices.clone(),
-                        row.names.clone(),
-                        emit_info.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*collect_item_emit_surface_names(
+                    row.item.clone(),
+                    source_indices.clone(),
+                    row.names.clone(),
+                    emit_info.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let item_emit_surface_occurrences = Rc::new({
             let mut __result = Vec::new();
             for row in item_type_surface_rows.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for nm in collect_item_emit_surface_names(
-                            row.item.clone(),
-                            source_indices.clone(),
-                            row.names.clone(),
-                            emit_info.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(reference_derived_name_occurrence(
-                                nm.clone(),
-                                row.item.span.clone(),
-                            ));
-                        }
-                        __result
-                    }))
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for nm in collect_item_emit_surface_names(
+                        row.item.clone(),
+                        source_indices.clone(),
+                        row.names.clone(),
+                        emit_info.clone(),
+                    )
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                    {
+                        __result.push(reference_derived_name_occurrence(
+                            nm.clone(),
+                            row.item.span.clone(),
+                        ));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10742,31 +10779,32 @@ pub fn reference_derived_use_line_plan(
         let field_surface_occurrences = Rc::new({
             let mut __result = Vec::new();
             for row in item_type_surface_rows.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for nm in collect_items_field_import_surface_names(
-                            collect_item_emit_surface_names(
-                                row.item.clone(),
-                                source_indices.clone(),
-                                row.names.clone(),
-                                emit_info.clone(),
-                            ),
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for nm in collect_items_field_import_surface_names(
+                        collect_item_emit_surface_names(
+                            row.item.clone(),
+                            source_indices.clone(),
+                            row.names.clone(),
                             emit_info.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(reference_derived_name_occurrence(
-                                nm.clone(),
-                                row.item.span.clone(),
-                            ));
-                        }
-                        __result
-                    }))
+                        ),
+                        emit_info.clone(),
+                    )
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                    {
+                        __result.push(reference_derived_name_occurrence(
+                            nm.clone(),
+                            row.item.span.clone(),
+                        ));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10780,34 +10818,35 @@ pub fn reference_derived_use_line_plan(
         let variant_payload_occurrences = Rc::new({
             let mut __result = Vec::new();
             for row in item_type_surface_rows.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for nm in expand_variant_payload_struct_imports(
-                            crate::v1_compiler_emit_core_support::unique_strings(
-                                collect_item_emit_surface_names(
-                                    row.item.clone(),
-                                    source_indices.clone(),
-                                    row.names.clone(),
-                                    emit_info.clone(),
-                                ),
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for nm in expand_variant_payload_struct_imports(
+                        crate::v1_compiler_emit_core_support::unique_strings(
+                            collect_item_emit_surface_names(
+                                row.item.clone(),
+                                source_indices.clone(),
+                                row.names.clone(),
+                                emit_info.clone(),
                             ),
-                            emit_info.value_refs.type_summaries.clone(),
-                            emit_info.value_refs.variant_to_enum.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(reference_derived_name_occurrence(
-                                nm.clone(),
-                                row.item.span.clone(),
-                            ));
-                        }
-                        __result
-                    }))
+                        ),
+                        emit_info.value_refs.type_summaries.clone(),
+                        emit_info.value_refs.variant_to_enum.clone(),
+                    )
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                    {
+                        __result.push(reference_derived_name_occurrence(
+                            nm.clone(),
+                            row.item.span.clone(),
+                        ));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10821,28 +10860,29 @@ pub fn reference_derived_use_line_plan(
         let realized_occurrences = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for nm in collect_item_realized_surface_names(
-                            item.clone(),
-                            shared_types.clone(),
-                            source_indices.clone(),
-                            emit_info.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(reference_derived_name_occurrence(
-                                nm.clone(),
-                                item.span.clone(),
-                            ));
-                        }
-                        __result
-                    }))
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for nm in collect_item_realized_surface_names(
+                        item.clone(),
+                        shared_types.clone(),
+                        source_indices.clone(),
+                        emit_info.clone(),
+                    )
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                    {
+                        __result.push(reference_derived_name_occurrence(
+                            nm.clone(),
+                            item.span.clone(),
+                        ));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -10962,21 +11002,20 @@ pub fn reference_derived_use_line_plan(
         let local_decl_names = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let nm = crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            item.clone(),
-                        );
-                        if (nm.clone() == "".to_string()) {
-                            Rc::new(vec![])
-                        } else {
-                            Rc::new(vec![nm.clone()])
-                        }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*{
+                    let nm =
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
+                    if (nm.clone() == "".to_string()) {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![nm.clone()])
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -11000,7 +11039,7 @@ pub fn reference_derived_use_line_plan(
         let rows = Rc::new({
             let mut __result = Vec::new();
             for name in candidates.iter().cloned() {
-                __result.extend((*if (crate::v1_compiler_infer_types::emit_map_has(already.clone(), name.clone()) || (!rust_witness_parent_leaf(name.clone()) && candidate_path_is_kernel_home(name.clone(), registry.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), module_index.clone()))) {
+                for __item in (*if (crate::v1_compiler_infer_types::emit_map_has(already.clone(), name.clone()) || (!rust_witness_parent_leaf(name.clone()) && candidate_path_is_kernel_home(name.clone(), registry.clone(), typed_modules.clone(), export_sets.clone(), source_indices.clone(), module_index.clone()))) {
             Rc::new(vec![])
         } else {
             Rc::new(vec![Rc::new(crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateRow {
@@ -11009,20 +11048,20 @@ pub fn reference_derived_use_line_plan(
     disposition: reference_derived_candidate_disposition(name.clone(), this_module_name.clone(), emit_info.clone(), registry.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), emit_info.value_refs.type_summaries.clone(), emit_info.value_refs.variant_to_enum.clone(), crate::v1_compiler_infer_types::emit_map_has(type_position_set.clone(), name.clone())),
     occurrence: v1_rt::map_get(&occurrence_index, name.clone()),
 })])
-        }).iter().cloned());
+        }).iter().cloned() { __result.push(__item); }
             }
             __result
         });
         let resolved = Rc::new({
             let mut __result = Vec::new();
             for r in rows.iter().cloned() {
-                __result.extend((*match (*r.disposition.clone()).clone() {
+                for __item in (*match (*r.disposition.clone()).clone() {
     crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition::CandidateSurvived { provider_module: provider, .. } => Rc::new(vec![Rc::new(ReferenceDerivedProviderBinding {
     name: r.name.clone(),
     provider_module: provider.clone(),
 })]),
     _ => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         });
@@ -11051,7 +11090,7 @@ pub fn reference_derived_use_line_plan(
         let typed_lines = Rc::new({
             let mut __result = Vec::new();
             for provider in providers.iter().cloned() {
-                __result.extend((*{
+                for __item in (*{
             let names = canonical_string_set(match v1_rt::map_get(&grouped, provider.clone()) {
     Some(v) => v.clone(),
     std::option::Option::None => Rc::new(vec![]),
@@ -11061,8 +11100,8 @@ let plan_module_env = match v1_rt::map_get(&module_index.by_name.clone(), this_m
     std::option::Option::None => std::option::Option::None,
 };
 let block_lines = emit_specific_import_use_lines(provider.clone(), crate::gunbc_rust_emitted_edge::module_to_filename(provider.clone()), names.clone(), applied_type_argument_names.clone(), emit_info.clone(), registry.clone(), local_type_names.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), plan_module_env.clone());
-let emitted_here = Rc::new({ let mut __result = Vec::new(); for l in block_lines.iter().cloned() { __result.extend((*imported_names_in_use_line(l.text.clone())).iter().cloned()); } __result });
-let fallback = Rc::new({ let mut __result = Vec::new(); for nm in names.iter().cloned() { __result.extend((*if ({ let mut __found = false; for e in emitted_here.iter().cloned() { if (e.clone() == nm.clone()) { __found = true; break; } } __found } || (crate::v1_compiler_infer_emit_info::is_known_variant(emit_info.value_refs.variant_to_enum.clone(), nm.clone()) && !crate::v1_compiler_infer_types::emit_map_has(type_position_set.clone(), nm.clone()))) {
+let emitted_here = Rc::new({ let mut __result = Vec::new(); for l in block_lines.iter().cloned() { for __item in (*imported_names_in_use_line(l.text.clone())).iter().cloned() { __result.push(__item); } } __result });
+let fallback = Rc::new({ let mut __result = Vec::new(); for nm in names.iter().cloned() { for __item in (*if ({ let mut __found = false; for e in emitted_here.iter().cloned() { if (e.clone() == nm.clone()) { __found = true; break; } } __found } || (crate::v1_compiler_infer_emit_info::is_known_variant(emit_info.value_refs.variant_to_enum.clone(), nm.clone()) && !crate::v1_compiler_infer_types::emit_map_has(type_position_set.clone(), nm.clone()))) {
                 Rc::new(vec![])
             } else {
                 if provider_proven_exports_symbol(nm.clone(), provider.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone()) {
@@ -11073,9 +11112,9 @@ let fallback = Rc::new({ let mut __result = Vec::new(); for nm in names.iter().c
                 } else {
                     Rc::new(vec![])
                 }
-            }).iter().cloned()); } __result });
+            }).iter().cloned() { __result.push(__item); } } __result });
 v1_rt::concat(block_lines.clone(), fallback.clone())
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         });
@@ -11121,14 +11160,15 @@ v1_rt::concat(block_lines.clone(), fallback.clone())
                 let rebound_occurrences = Rc::new({
                     let mut __result = Vec::new();
                     for item in items.iter().cloned() {
-                        __result.extend(
-                            (*signature_leaves_bound_to_another_declaration_occurrences(
-                                item.clone(),
-                                tm.type_env.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*signature_leaves_bound_to_another_declaration_occurrences(
+                            item.clone(),
+                            tm.type_env.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -11200,18 +11240,19 @@ pub fn signature_type_reference_nodes(
             Rc::new({
                 let mut __result = Vec::new();
                 for ch in n.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*signature_type_reference_nodes(
-                            if applied.clone() {
-                                ch.clone()
-                            } else {
-                                crate::v1_compiler_infer_types::child_type_node(ch.clone())
-                            },
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*signature_type_reference_nodes(
+                        if applied.clone() {
+                            ch.clone()
+                        } else {
+                            crate::v1_compiler_infer_types::child_type_node(ch.clone())
+                        },
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -11263,40 +11304,39 @@ pub fn signature_surface_occurrences(
     Rc::new({
         let mut __result = Vec::new();
         for row in rows.iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for o in row.signature_occurrences.clone().iter().cloned() {
-                        __result.extend(
-                            (*match o.span.clone() {
-                                Some(sp) => {
-                                    if ((((o.name.clone() == "".to_string())
-                                        || v1_rt::string_contains(
-                                            &o.name.clone(),
-                                            ".".to_string(),
-                                        ))
-                                        || (sp.file.clone() != row.item.span.file.clone()))
-                                        || (sp.end.clone() <= sp.start.clone()))
-                                    {
-                                        Rc::new(vec![])
-                                    } else {
-                                        Rc::new(vec![reference_derived_name_occurrence(
-                                            o.name.clone(),
-                                            sp.clone(),
-                                        )])
-                                    }
-                                }
-                                std::option::Option::None => Rc::new(vec![]),
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for o in row.signature_occurrences.clone().iter().cloned() {
+                    for __item in (*match o.span.clone() {
+                        Some(sp) => {
+                            if ((((o.name.clone() == "".to_string())
+                                || v1_rt::string_contains(&o.name.clone(), ".".to_string()))
+                                || (sp.file.clone() != row.item.span.file.clone()))
+                                || (sp.end.clone() <= sp.start.clone()))
+                            {
+                                Rc::new(vec![])
+                            } else {
+                                Rc::new(vec![reference_derived_name_occurrence(
+                                    o.name.clone(),
+                                    sp.clone(),
+                                )])
+                            }
+                        }
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -11332,14 +11372,15 @@ pub fn signature_leaves_bound_to_another_declaration_occurrences(
                         .iter()
                         .cloned()
                         {
-                            __result.extend(
-                                (*signature_type_reference_nodes(
-                                    t.clone(),
-                                    env.source_indices.clone(),
-                                ))
-                                .iter()
-                                .cloned(),
-                            );
+                            for __item in (*signature_type_reference_nodes(
+                                t.clone(),
+                                env.source_indices.clone(),
+                            ))
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }
@@ -11362,28 +11403,27 @@ pub fn signature_leaves_bound_to_another_declaration_occurrences(
             }
             .into_iter()
             {
-                __result.extend(
-                    (*{
-                        let spelling = crate::v1_std_core::authored_name_at(
-                            env.source_indices.clone(),
-                            n.clone(),
-                        );
-                        match n.ident_span.clone() {
-                            Some(at) => Rc::new(vec![reference_derived_name_occurrence(
+                for __item in (*{
+                    let spelling =
+                        crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
+                    match n.ident_span.clone() {
+                        Some(at) => Rc::new(vec![reference_derived_name_occurrence(
+                            spelling.clone(),
+                            at.clone(),
+                        )]),
+                        std::option::Option::None => {
+                            Rc::new(vec![reference_derived_name_occurrence(
                                 spelling.clone(),
-                                at.clone(),
-                            )]),
-                            std::option::Option::None => {
-                                Rc::new(vec![reference_derived_name_occurrence(
-                                    spelling.clone(),
-                                    n.span.clone(),
-                                )])
-                            }
+                                n.span.clone(),
+                            )])
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -11562,7 +11602,7 @@ pub fn qualified_type_reference_rows(
     Rc::new({
         let mut __result = Vec::new();
         for name in names.iter().cloned() {
-            __result.extend((*if !v1_rt::string_contains(&name, ".".to_string()) {
+            for __item in (*if !v1_rt::string_contains(&name, ".".to_string()) {
         Rc::new(vec![])
     } else {
         {
@@ -11590,7 +11630,7 @@ if ((qualifier.clone() == this_module_name.clone()) || candidate_path_is_kernel_
 }
             }
 }
-    }).iter().cloned());
+    }).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -11730,14 +11770,15 @@ pub fn emit_module_full(
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*crate::v1_std_core::import_specific_names_at(
-                        imp.clone(),
-                        scope.type_env.source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*crate::v1_std_core::import_specific_names_at(
+                    imp.clone(),
+                    scope.type_env.source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -11801,39 +11842,37 @@ pub fn emit_module_full(
                     for occurrence in {
                         let mut __result = std::vec::Vec::new();
                         for row in item_type_surface_rows.iter().cloned() {
-                            __result.extend(
-                                (*{
-                                    let from_decl_children =
-                                        if crate::v1_compiler_emit_core_support::is_type_def_item(
-                                            row.item.clone(),
-                                        ) {
-                                            Rc::new({
-                                                let mut __result = Vec::new();
-                                                for child in
-                                                    row.item.children.clone().iter().cloned()
+                            for __item in (*{
+                                let from_decl_children =
+                                    if crate::v1_compiler_emit_core_support::is_type_def_item(
+                                        row.item.clone(),
+                                    ) {
+                                        Rc::new({
+                                            let mut __result = Vec::new();
+                                            for child in row.item.children.clone().iter().cloned() {
+                                                for __item in
+                                                    (*collect_item_type_surface_occurrences(
+                                                        child.clone(),
+                                                        scope.type_env.source_indices.clone(),
+                                                    ))
+                                                    .iter()
+                                                    .cloned()
                                                 {
-                                                    __result.extend(
-                                                        (*collect_item_type_surface_occurrences(
-                                                            child.clone(),
-                                                            scope.type_env.source_indices.clone(),
-                                                        ))
-                                                        .iter()
-                                                        .cloned(),
-                                                    );
+                                                    __result.push(__item);
                                                 }
-                                                __result
-                                            })
-                                        } else {
-                                            Rc::new(vec![])
-                                        };
-                                    v1_rt::concat(
-                                        row.occurrences.clone(),
-                                        from_decl_children.clone(),
-                                    )
-                                })
-                                .iter()
-                                .cloned(),
-                            );
+                                            }
+                                            __result
+                                        })
+                                    } else {
+                                        Rc::new(vec![])
+                                    };
+                                v1_rt::concat(row.occurrences.clone(), from_decl_children.clone())
+                            })
+                            .iter()
+                            .cloned()
+                            {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }
@@ -11923,7 +11962,9 @@ pub fn emit_module_full(
                 .iter()
                 .cloned()
                 {
-                    __result.extend((*imported_names_in_use_line(l.clone())).iter().cloned());
+                    for __item in (*imported_names_in_use_line(l.clone())).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -11965,26 +12006,27 @@ pub fn emit_module_full(
         let all_svc_names = Rc::new({
             let mut __result = Vec::new();
             for item in typed_module.items.clone().iter().cloned() {
-                __result.extend(
-                    (*match crate::v1_compiler_emit::lookup_item_by_identity(
-                        registry.clone(),
-                        Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
-                            owner_module_path: crate::v1_compiler_infer_env::authored_name(
-                                scope.type_env.clone(),
-                                m.clone(),
-                            ),
-                            decl_name: crate::v1_compiler_infer_env::authored_name(
-                                scope.type_env.clone(),
-                                item.clone(),
-                            ),
-                        }),
-                    ) {
-                        Some(info) => info.service_names.clone(),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match crate::v1_compiler_emit::lookup_item_by_identity(
+                    registry.clone(),
+                    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                        owner_module_path: crate::v1_compiler_infer_env::authored_name(
+                            scope.type_env.clone(),
+                            m.clone(),
+                        ),
+                        decl_name: crate::v1_compiler_infer_env::authored_name(
+                            scope.type_env.clone(),
+                            item.clone(),
+                        ),
+                    }),
+                ) {
+                    Some(info) => info.service_names.clone(),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -11994,17 +12036,35 @@ pub fn emit_module_full(
                 .iter()
                 .cloned()
             {
-                __result.extend((*match v1_rt::map_get(&svc_module_map, sn.clone()) {
-    Some(mod_file) => if (mod_file.clone() == this_mod_filename.clone()) {
-            Rc::new(vec![])
-        } else {
-            Rc::new(vec![Rc::new(RustUseLine {
-    target_module: mod_file.clone(),
-    text: [(rust_visibility_prefix()).as_str(), "use crate::", (mod_file).as_str(), "::", (crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone())).as_str(), ";"].concat(),
-})])
-        },
-    std::option::Option::None => Rc::new(vec![]),
-}).iter().cloned());
+                for __item in (*match v1_rt::map_get(&svc_module_map, sn.clone()) {
+                    Some(mod_file) => {
+                        if (mod_file.clone() == this_mod_filename.clone()) {
+                            Rc::new(vec![])
+                        } else {
+                            Rc::new(vec![Rc::new(RustUseLine {
+                                target_module: mod_file.clone(),
+                                text: [
+                                    (rust_visibility_prefix()).as_str(),
+                                    "use crate::",
+                                    (mod_file).as_str(),
+                                    "::",
+                                    (crate::v1_compiler_emit_core_support::sanitize_service_name(
+                                        sn.clone(),
+                                    ))
+                                    .as_str(),
+                                    ";",
+                                ]
+                                .concat(),
+                            })])
+                        }
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -12662,18 +12722,15 @@ pub fn module_name_from_filename(
     module_index: Rc<ModuleIndex>,
 ) -> Option<String> {
     match v1_rt::map_get(&module_index.by_filename.clone(), mod_filename.clone()) {
-        Some(mods) => Rc::new({
-            let mut __result = Vec::new();
+        Some(mods) => {
+            let mut __result = std::option::Option::None;
             for tm in mods.iter().cloned() {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    tm.module.clone(),
+                __result = __result.or(std::option::Option::Some(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), tm.module.clone()),
                 ));
             }
             __result
-        })
-        .first()
-        .cloned(),
+        }
         std::option::Option::None => std::option::Option::None,
     }
 }
@@ -12737,8 +12794,8 @@ pub fn find_variant_parent_in_module(
         module_index,
     ) {
         std::option::Option::None => std::option::Option::None,
-        Some(tm) => Rc::new({
-            let mut __result = Vec::new();
+        Some(tm) => {
+            let mut __result = std::option::Option::None;
             for item in {
                 let mut __result = std::vec::Vec::new();
                 for item in {
@@ -12775,15 +12832,12 @@ pub fn find_variant_parent_in_module(
             }
             .into_iter()
             {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    item.clone(),
+                __result = __result.or(std::option::Option::Some(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
                 ));
             }
             __result
-        })
-        .first()
-        .cloned(),
+        }
     }
 }
 
@@ -12843,8 +12897,8 @@ pub fn type_name_is_rust_importable_in_module(
         module_index.clone(),
     ) {
         std::option::Option::None => false,
-        Some(tm) => match Rc::new({
-            let mut __result = Vec::new();
+        Some(tm) => match {
+            let mut __result = std::option::Option::None;
             for item in tm.items.clone().iter().cloned() {
                 if ((crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
                     == name.clone())
@@ -12860,14 +12914,11 @@ pub fn type_name_is_rust_importable_in_module(
                         || (item.module_item_kind.clone()
                             == ParsedModuleItemKind::ModuleItemResource)))
                 {
-                    __result.push(item);
+                    __result = __result.or(std::option::Option::Some(item));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             std::option::Option::None => false,
             Some(item) => type_item_has_rust_nominal_shell_authority(
                 item.clone(),
@@ -13077,51 +13128,75 @@ pub fn reexport_source_module_name_with_visited(
                         ) {
                             break Some(import_module.clone());
                         } else {
-                            match find_variant_parent_in_module(name.clone(), import_module.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone()) {
-    Some(_parent) => { break Some(import_module.clone()); },
-    std::option::Option::None => { match Rc::new({ let mut __result = Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter().cloned() { if ((crate::v1_std_core::import_is_all(imp.clone()) == false) && { let mut __found = false; for n in crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone()).iter().cloned() { if (n.clone() == name.clone()) { __found = true; break; } } __found }) { __result.push(imp); } } __result }.into_iter() { __result.push(crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone())); } __result }).first().cloned() {
-    Some(src) => { {
-                    let __tco_0 = name;
-let __tco_1 = src.clone();
-let __tco_2 = v1_rt::rc_list_push(visited, import_module);
-let __tco_3 = typed_modules;
-let __tco_4 = export_sets;
-let __tco_5 = source_indices;
-let __tco_6 = module_index;
-__tco_loop_name = __tco_0;
-__tco_loop_import_module = __tco_1;
-__tco_loop_visited = __tco_2;
-__tco_loop_typed_modules = __tco_3;
-__tco_loop_export_sets = __tco_4;
-__tco_loop_source_indices = __tco_5;
-__tco_loop_module_index = __tco_6;
-continue;
-} },
-    std::option::Option::None => { match Rc::new({ let mut __result = Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter().cloned() { if crate::v1_std_core::import_is_all(imp.clone()) { __result.push(imp); } } __result }.into_iter() { if {
+                            match find_variant_parent_in_module(
+                                name.clone(),
+                                import_module.clone(),
+                                typed_modules.clone(),
+                                source_indices.clone(),
+                                module_index.clone(),
+                            ) {
+                                Some(_parent) => {
+                                    break Some(import_module.clone());
+                                }
+                                std::option::Option::None => {
+                                    match {
+                                        let mut __result = std::option::Option::None;
+                                        for imp in { let mut __result = std::vec::Vec::new(); for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter().cloned() { if ((crate::v1_std_core::import_is_all(imp.clone()) == false) && { let mut __found = false; for n in crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone()).iter().cloned() { if (n.clone() == name.clone()) { __found = true; break; } } __found }) { __result.push(imp); } } __result }.into_iter() { __result = __result.or(std::option::Option::Some(crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()))); }
+                                        __result
+                                    } {
+                                        Some(src) => {
+                                            let __tco_0 = name;
+                                            let __tco_1 = src.clone();
+                                            let __tco_2 =
+                                                v1_rt::rc_list_push(visited, import_module);
+                                            let __tco_3 = typed_modules;
+                                            let __tco_4 = export_sets;
+                                            let __tco_5 = source_indices;
+                                            let __tco_6 = module_index;
+                                            __tco_loop_name = __tco_0;
+                                            __tco_loop_import_module = __tco_1;
+                                            __tco_loop_visited = __tco_2;
+                                            __tco_loop_typed_modules = __tco_3;
+                                            __tco_loop_export_sets = __tco_4;
+                                            __tco_loop_source_indices = __tco_5;
+                                            __tco_loop_module_index = __tco_6;
+                                            continue;
+                                        }
+                                        std::option::Option::None => {
+                                            match {
+                                                let mut __result = std::option::Option::None;
+                                                for imp in { let mut __result = std::vec::Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in crate::v1_std_core::module_imports(tm.module.clone()).iter().cloned() { if crate::v1_std_core::import_is_all(imp.clone()) { __result.push(imp); } } __result }.into_iter() { if {
                     let src_mod = crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone());
 name_in_transitive_export_surface(name.clone(), src_mod.clone(), v1_rt::rc_list_push(visited.clone(), import_module.clone()), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone())
-} { __result.push(imp); } } __result }.into_iter() { __result.push(crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone())); } __result }).first().cloned() {
-    Some(src) => { {
-                    let __tco_0 = name;
-let __tco_1 = src.clone();
-let __tco_2 = v1_rt::rc_list_push(visited, import_module);
-let __tco_3 = typed_modules;
-let __tco_4 = export_sets;
-let __tco_5 = source_indices;
-let __tco_6 = module_index;
-__tco_loop_name = __tco_0;
-__tco_loop_import_module = __tco_1;
-__tco_loop_visited = __tco_2;
-__tco_loop_typed_modules = __tco_3;
-__tco_loop_export_sets = __tco_4;
-__tco_loop_source_indices = __tco_5;
-__tco_loop_module_index = __tco_6;
-continue;
-} },
-    std::option::Option::None => { break std::option::Option::None; },
-} },
-} },
-}
+} { __result.push(imp); } } __result }.into_iter() { __result = __result.or(std::option::Option::Some(crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()))); }
+                                                __result
+                                            } {
+                                                Some(src) => {
+                                                    let __tco_0 = name;
+                                                    let __tco_1 = src.clone();
+                                                    let __tco_2 =
+                                                        v1_rt::rc_list_push(visited, import_module);
+                                                    let __tco_3 = typed_modules;
+                                                    let __tco_4 = export_sets;
+                                                    let __tco_5 = source_indices;
+                                                    let __tco_6 = module_index;
+                                                    __tco_loop_name = __tco_0;
+                                                    __tco_loop_import_module = __tco_1;
+                                                    __tco_loop_visited = __tco_2;
+                                                    __tco_loop_typed_modules = __tco_3;
+                                                    __tco_loop_export_sets = __tco_4;
+                                                    __tco_loop_source_indices = __tco_5;
+                                                    __tco_loop_module_index = __tco_6;
+                                                    continue;
+                                                }
+                                                std::option::Option::None => {
+                                                    break std::option::Option::None;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -13282,31 +13357,32 @@ pub fn wildcard_import_pool_surface_names(
                     }
                     .into_iter()
                     {
-                        __result.extend(
-                            (*{
-                                let src_mod = crate::v1_std_core::authored_name_at(
+                        for __item in (*{
+                            let src_mod = crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                imp.clone(),
+                            );
+                            let direct = match v1_rt::map_get(&export_sets, src_mod.clone()) {
+                                Some(exported) => Rc::new(v1_rt::sorted_map_keys(&exported)),
+                                std::option::Option::None => Rc::new(vec![]),
+                            };
+                            v1_rt::concat(
+                                direct.clone(),
+                                wildcard_import_pool_surface_names(
+                                    src_mod.clone(),
+                                    v1_rt::rc_list_push(visited.clone(), module_name.clone()),
+                                    export_sets.clone(),
+                                    typed_modules.clone(),
                                     source_indices.clone(),
-                                    imp.clone(),
-                                );
-                                let direct = match v1_rt::map_get(&export_sets, src_mod.clone()) {
-                                    Some(exported) => Rc::new(v1_rt::sorted_map_keys(&exported)),
-                                    std::option::Option::None => Rc::new(vec![]),
-                                };
-                                v1_rt::concat(
-                                    direct.clone(),
-                                    wildcard_import_pool_surface_names(
-                                        src_mod.clone(),
-                                        v1_rt::rc_list_push(visited.clone(), module_name.clone()),
-                                        export_sets.clone(),
-                                        typed_modules.clone(),
-                                        source_indices.clone(),
-                                        module_index.clone(),
-                                    ),
-                                )
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                                    module_index.clone(),
+                                ),
+                            )
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -13550,8 +13626,8 @@ pub fn explicit_import_source_module_for_name(
         module_index,
     ) {
         std::option::Option::None => std::option::Option::None,
-        Some(tm) => match Rc::new({
-            let mut __result = Vec::new();
+        Some(tm) => match {
+            let mut __result = std::option::Option::None;
             for imp in {
                 let mut __result = std::vec::Vec::new();
                 for imp in crate::v1_std_core::module_imports(tm.module.clone())
@@ -13581,19 +13657,15 @@ pub fn explicit_import_source_module_for_name(
             }
             .into_iter()
             {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    imp.clone(),
+                __result = __result.or(std::option::Option::Some(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
                 ));
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(src) => Some(src.clone()),
-            std::option::Option::None => match Rc::new({
-                let mut __result = Vec::new();
+            std::option::Option::None => match {
+                let mut __result = std::option::Option::None;
                 for imp in {
                     let mut __result = std::vec::Vec::new();
                     for imp in {
@@ -13629,16 +13701,12 @@ pub fn explicit_import_source_module_for_name(
                 }
                 .into_iter()
                 {
-                    __result.push(crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        imp.clone(),
+                    __result = __result.or(std::option::Option::Some(
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
                     ));
                 }
                 __result
-            })
-            .first()
-            .cloned()
-            {
+            } {
                 Some(src) => Some(src.clone()),
                 std::option::Option::None => std::option::Option::None,
             },
@@ -13889,8 +13957,8 @@ pub fn alias_rhs_base_module_from_import_or_registry(
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
     module_index: Rc<ModuleIndex>,
 ) -> String {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for imp in {
             let mut __result = std::vec::Vec::new();
             for imp in imports.iter().cloned() {
@@ -13917,21 +13985,17 @@ pub fn alias_rhs_base_module_from_import_or_registry(
         }
         .into_iter()
         {
-            __result.push(crate::v1_std_core::authored_name_at(
-                source_indices.clone(),
-                imp.clone(),
+            __result = __result.or(std::option::Option::Some(
+                crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
             ));
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(import_module) => {
             crate::gunbc_rust_emitted_edge::module_to_filename(import_module.clone())
         }
-        std::option::Option::None => match Rc::new({
-            let mut __result = Vec::new();
+        std::option::Option::None => match {
+            let mut __result = std::option::Option::None;
             for imp in {
                 let mut __result = std::vec::Vec::new();
                 for imp in {
@@ -13967,16 +14031,12 @@ pub fn alias_rhs_base_module_from_import_or_registry(
             }
             .into_iter()
             {
-                __result.push(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    imp.clone(),
+                __result = __result.or(std::option::Option::Some(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
                 ));
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(import_module) => {
                 crate::gunbc_rust_emitted_edge::module_to_filename(import_module.clone())
             }
@@ -14006,8 +14066,8 @@ pub fn type_item_by_name_in_module_filename(
             source_indices.clone(),
             module_index.clone(),
         ) {
-            Some(tm) => Rc::new({
-                let mut __result = Vec::new();
+            Some(tm) => {
+                let mut __result = std::option::Option::None;
                 for item in tm.items.clone().iter().cloned() {
                     if ((crate::v1_std_core::authored_name_at(
                         source_indices.clone(),
@@ -14023,13 +14083,11 @@ pub fn type_item_by_name_in_module_filename(
                                 source_indices.clone(),
                             )))
                     {
-                        __result.push(item);
+                        __result = __result.or(std::option::Option::Some(item));
                     }
                 }
                 __result
-            })
-            .first()
-            .cloned(),
+            }
             std::option::Option::None => std::option::Option::None,
         },
         std::option::Option::None => std::option::Option::None,
@@ -15854,75 +15912,76 @@ pub fn emit_specific_import_use_lines(
                 let direct_lines = Rc::new({
                     let mut __result = Vec::new();
                     for def_mod in direct_mods.iter().cloned() {
-                        __result.extend(
-                            (*{
-                                let group = Rc::new({
-                                    let mut __result = Vec::new();
-                                    for n in merged_direct_names.iter().cloned() {
-                                        if (import_name_rendering(
-                                            n.clone(),
-                                            renderings.clone(),
-                                            import_module.clone(),
-                                            mod_name.clone(),
-                                            typed_modules.clone(),
-                                            export_sets.clone(),
-                                            source_indices.clone(),
-                                            module_index.clone(),
-                                        )
-                                        .defining_filename
-                                        .clone()
-                                            == def_mod.clone())
-                                        {
-                                            __result.push(n);
-                                        }
-                                    }
-                                    __result
-                                });
-                                if ((group.clone().len() as i64) > 0) {
+                        for __item in (*{
+                            let group = Rc::new({
+                                let mut __result = Vec::new();
+                                for n in merged_direct_names.iter().cloned() {
+                                    if (import_name_rendering(
+                                        n.clone(),
+                                        renderings.clone(),
+                                        import_module.clone(),
+                                        mod_name.clone(),
+                                        typed_modules.clone(),
+                                        export_sets.clone(),
+                                        source_indices.clone(),
+                                        module_index.clone(),
+                                    )
+                                    .defining_filename
+                                    .clone()
+                                        == def_mod.clone())
                                     {
-                                        let names_str = Rc::new({
-                                            let mut __result = Vec::new();
-                                            for n in group.iter().cloned() {
-                                                __result.push(emit_import_name(
-                                                    import_name_rendering(
-                                                        n.clone(),
-                                                        renderings.clone(),
-                                                        import_module.clone(),
-                                                        mod_name.clone(),
-                                                        typed_modules.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        module_index.clone(),
-                                                    )
-                                                    .owner_path
-                                                    .clone(),
-                                                    n.clone(),
-                                                    registry.clone(),
-                                                ));
-                                            }
-                                            __result
-                                        })
-                                        .join(&", ".to_string());
-                                        Rc::new(vec![Rc::new(RustUseLine {
-                                            target_module: def_mod.clone(),
-                                            text: [
-                                                (rust_visibility_prefix()).as_str(),
-                                                "use crate::",
-                                                (def_mod).as_str(),
-                                                "::{",
-                                                (names_str).as_str(),
-                                                "};",
-                                            ]
-                                            .concat(),
-                                        })])
+                                        __result.push(n);
                                     }
-                                } else {
-                                    Rc::new(vec![])
                                 }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                                __result
+                            });
+                            if ((group.clone().len() as i64) > 0) {
+                                {
+                                    let names_str = Rc::new({
+                                        let mut __result = Vec::new();
+                                        for n in group.iter().cloned() {
+                                            __result.push(emit_import_name(
+                                                import_name_rendering(
+                                                    n.clone(),
+                                                    renderings.clone(),
+                                                    import_module.clone(),
+                                                    mod_name.clone(),
+                                                    typed_modules.clone(),
+                                                    export_sets.clone(),
+                                                    source_indices.clone(),
+                                                    module_index.clone(),
+                                                )
+                                                .owner_path
+                                                .clone(),
+                                                n.clone(),
+                                                registry.clone(),
+                                            ));
+                                        }
+                                        __result
+                                    })
+                                    .join(&", ".to_string());
+                                    Rc::new(vec![Rc::new(RustUseLine {
+                                        target_module: def_mod.clone(),
+                                        text: [
+                                            (rust_visibility_prefix()).as_str(),
+                                            "use crate::",
+                                            (def_mod).as_str(),
+                                            "::{",
+                                            (names_str).as_str(),
+                                            "};",
+                                        ]
+                                        .concat(),
+                                    })])
+                                }
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -15931,8 +15990,8 @@ pub fn emit_specific_import_use_lines(
                         let mut __result = Vec::new();
                         for p in remote_parent_list.iter().cloned() {
                             __result.push({
-                                let rep_variant = Rc::new({
-                                    let mut __result = Vec::new();
+                                let rep_variant = {
+                                    let mut __result = std::option::Option::None;
                                     for n in deduped_names.iter().cloned() {
                                         if match import_name_local_parent(
                                             n.clone(),
@@ -15969,13 +16028,11 @@ pub fn emit_specific_import_use_lines(
                                                 }
                                             }
                                         } {
-                                            __result.push(n);
+                                            __result = __result.or(std::option::Option::Some(n));
                                         }
                                     }
                                     __result
-                                })
-                                .first()
-                                .cloned();
+                                };
                                 match rep_variant.clone() {
                                     Some(v) => variant_parent_defining_module_filename(
                                         p.clone(),
@@ -16001,116 +16058,113 @@ pub fn emit_specific_import_use_lines(
                 let parent_main_lines = Rc::new({
                     let mut __result = Vec::new();
                     for def_mod in parent_defining_mods.iter().cloned() {
-                        __result.extend(
-                            (*{
-                                let group = Rc::new({
-                                    let mut __result = Vec::new();
-                                    for p in remote_parent_list.iter().cloned() {
-                                        if {
-                                            let rep_variant = Rc::new({
-                                                let mut __result = Vec::new();
-                                                for n in deduped_names.iter().cloned() {
-                                                    if match import_name_local_parent(
-                                                        n.clone(),
-                                                        parent_walks.clone(),
-                                                        import_module.clone(),
-                                                        typed_modules.clone(),
-                                                        registry.clone(),
-                                                        type_summaries.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        module_index.clone(),
-                                                        emit_info
-                                                            .value_refs
-                                                            .variant_to_enum
-                                                            .clone(),
-                                                        imported_enums.clone(),
-                                                        import_module_enums.clone(),
-                                                    ) {
-                                                        Some(found) => (found.clone() == p.clone()),
-                                                        std::option::Option::None => {
-                                                            match import_name_reexport_parent(
-                                                                n.clone(),
-                                                                parent_walks.clone(),
-                                                                import_module.clone(),
-                                                                typed_modules.clone(),
-                                                                registry.clone(),
-                                                                type_summaries.clone(),
-                                                                export_sets.clone(),
-                                                                source_indices.clone(),
-                                                                module_index.clone(),
-                                                                emit_info
-                                                                    .value_refs
-                                                                    .variant_to_enum
-                                                                    .clone(),
-                                                                imported_enums.clone(),
-                                                                import_module_enums.clone(),
-                                                            ) {
-                                                                Some(found) => {
-                                                                    (found.clone() == p.clone())
-                                                                }
-                                                                std::option::Option::None => false,
+                        for __item in (*{
+                            let group = Rc::new({
+                                let mut __result = Vec::new();
+                                for p in remote_parent_list.iter().cloned() {
+                                    if {
+                                        let rep_variant = {
+                                            let mut __result = std::option::Option::None;
+                                            for n in deduped_names.iter().cloned() {
+                                                if match import_name_local_parent(
+                                                    n.clone(),
+                                                    parent_walks.clone(),
+                                                    import_module.clone(),
+                                                    typed_modules.clone(),
+                                                    registry.clone(),
+                                                    type_summaries.clone(),
+                                                    export_sets.clone(),
+                                                    source_indices.clone(),
+                                                    module_index.clone(),
+                                                    emit_info.value_refs.variant_to_enum.clone(),
+                                                    imported_enums.clone(),
+                                                    import_module_enums.clone(),
+                                                ) {
+                                                    Some(found) => (found.clone() == p.clone()),
+                                                    std::option::Option::None => {
+                                                        match import_name_reexport_parent(
+                                                            n.clone(),
+                                                            parent_walks.clone(),
+                                                            import_module.clone(),
+                                                            typed_modules.clone(),
+                                                            registry.clone(),
+                                                            type_summaries.clone(),
+                                                            export_sets.clone(),
+                                                            source_indices.clone(),
+                                                            module_index.clone(),
+                                                            emit_info
+                                                                .value_refs
+                                                                .variant_to_enum
+                                                                .clone(),
+                                                            imported_enums.clone(),
+                                                            import_module_enums.clone(),
+                                                        ) {
+                                                            Some(found) => {
+                                                                (found.clone() == p.clone())
                                                             }
+                                                            std::option::Option::None => false,
                                                         }
-                                                    } {
-                                                        __result.push(n);
                                                     }
-                                                }
-                                                __result
-                                            })
-                                            .first()
-                                            .cloned();
-                                            match rep_variant.clone() {
-                                                Some(v) => {
-                                                    (variant_parent_defining_module_filename(
-                                                        p.clone(),
-                                                        v.clone(),
-                                                        import_module.clone(),
-                                                        typed_modules.clone(),
-                                                        export_sets.clone(),
-                                                        source_indices.clone(),
-                                                        registry.clone(),
-                                                        mod_name.clone(),
-                                                        module_index.clone(),
-                                                    ) == def_mod.clone())
-                                                }
-                                                std::option::Option::None => {
-                                                    (item_defining_module_filename(
-                                                        p.clone(),
-                                                        module_index.clone(),
-                                                        mod_name.clone(),
-                                                    ) == def_mod.clone())
+                                                } {
+                                                    __result =
+                                                        __result.or(std::option::Option::Some(n));
                                                 }
                                             }
-                                        } {
-                                            __result.push(p);
+                                            __result
+                                        };
+                                        match rep_variant.clone() {
+                                            Some(v) => {
+                                                (variant_parent_defining_module_filename(
+                                                    p.clone(),
+                                                    v.clone(),
+                                                    import_module.clone(),
+                                                    typed_modules.clone(),
+                                                    export_sets.clone(),
+                                                    source_indices.clone(),
+                                                    registry.clone(),
+                                                    mod_name.clone(),
+                                                    module_index.clone(),
+                                                ) == def_mod.clone())
+                                            }
+                                            std::option::Option::None => {
+                                                (item_defining_module_filename(
+                                                    p.clone(),
+                                                    module_index.clone(),
+                                                    mod_name.clone(),
+                                                ) == def_mod.clone())
+                                            }
                                         }
+                                    } {
+                                        __result.push(p);
                                     }
-                                    __result
-                                });
-                                if ((group.clone().len() as i64) > 0) {
-                                    {
-                                        let names_str = group.clone().join(&", ".to_string());
-                                        Rc::new(vec![Rc::new(RustUseLine {
-                                            target_module: def_mod.clone(),
-                                            text: [
-                                                (rust_visibility_prefix()).as_str(),
-                                                "use crate::",
-                                                (def_mod).as_str(),
-                                                "::{",
-                                                (names_str).as_str(),
-                                                "};",
-                                            ]
-                                            .concat(),
-                                        })])
-                                    }
-                                } else {
-                                    Rc::new(vec![])
                                 }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                                __result
+                            });
+                            if ((group.clone().len() as i64) > 0) {
+                                {
+                                    let names_str = group.clone().join(&", ".to_string());
+                                    Rc::new(vec![Rc::new(RustUseLine {
+                                        target_module: def_mod.clone(),
+                                        text: [
+                                            (rust_visibility_prefix()).as_str(),
+                                            "use crate::",
+                                            (def_mod).as_str(),
+                                            "::{",
+                                            (names_str).as_str(),
+                                            "};",
+                                        ]
+                                        .concat(),
+                                    })])
+                                }
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -16118,7 +16172,7 @@ pub fn emit_specific_import_use_lines(
                 let variant_lines = Rc::new({
                     let mut __result = Vec::new();
                     for parent in parent_list.iter().cloned() {
-                        __result.extend((*if name_realizes_as_native_alias(import_module.clone(), emit_info.type_decl_items.clone(), parent.clone()) {
+                        for __item in (*if name_realizes_as_native_alias(import_module.clone(), emit_info.type_decl_items.clone(), parent.clone()) {
                     Rc::new(vec![])
                 } else {
                     {
@@ -16154,7 +16208,7 @@ Rc::new(vec![Rc::new(RustUseLine {
     text: ["use crate::", (parent_mod).as_str(), "::", (parent).as_str(), "::{", (vars_str).as_str(), "};"].concat(),
 })])
 }
-                }).iter().cloned());
+                }).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
@@ -16653,114 +16707,90 @@ pub fn strip_repeated_use_symbols(lines: Rc<Vec<String>>) -> Rc<Vec<String>> {
         Rc::new({
             let mut __result = Vec::new();
             for line in lines.iter().cloned() {
-                __result.extend(
-                    (*if ((rust_use_crate_marker(line.clone()) == "".to_string())
-                        || v1_rt::contains(line.clone(), "::*".to_string()))
+                for __item in (*if ((rust_use_crate_marker(line.clone()) == "".to_string())
+                    || v1_rt::contains(line.clone(), "::*".to_string()))
+                {
+                    Rc::new(vec![line.clone()])
+                } else {
                     {
-                        Rc::new(vec![line.clone()])
-                    } else {
-                        {
-                            let braced = rust_pub_use_braced_names(line.clone());
-                            if ((braced.clone().len() as i64) > 0) {
-                                {
-                                    let fresh_bounds = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for bound in
-                                            crate::v1_compiler_emit_core_support::unique_strings(
-                                                Rc::new({
-                                                    let mut __result = Vec::new();
-                                                    for entry in braced.iter().cloned() {
-                                                        __result.push(rust_use_bound_symbol(
-                                                            entry.clone(),
-                                                        ));
-                                                    }
+                        let braced = rust_pub_use_braced_names(line.clone());
+                        if ((braced.clone().len() as i64) > 0) {
+                            {
+                                let fresh_bounds = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for bound in
+                                        crate::v1_compiler_emit_core_support::unique_strings(
+                                            Rc::new({
+                                                let mut __result = Vec::new();
+                                                for entry in braced.iter().cloned() {
                                                     __result
-                                                }),
-                                            )
-                                            .iter()
-                                            .cloned()
-                                        {
-                                            if match v1_rt::map_get(&owners, bound.clone()) {
-                                                Some(owner) => (owner.clone() == line.clone()),
-                                                std::option::Option::None => false,
-                                            } {
-                                                __result.push(bound);
-                                            }
-                                        }
-                                        __result
-                                    });
-                                    let kept = Rc::new({
-                                        let mut __result = Vec::new();
-                                        for bound in fresh_bounds.iter().cloned() {
-                                            __result.extend(
-                                                (*match Rc::new({
-                                                    let mut __result = Vec::new();
-                                                    for entry in braced.iter().cloned() {
-                                                        if (rust_use_bound_symbol(entry.clone())
-                                                            == bound.clone())
-                                                        {
-                                                            __result.push(entry);
-                                                        }
-                                                    }
-                                                    __result
-                                                })
-                                                .first()
-                                                .cloned()
-                                                {
-                                                    Some(entry) => Rc::new(vec![entry.clone()]),
-                                                    std::option::Option::None => Rc::new(vec![]),
-                                                })
-                                                .iter()
-                                                .cloned(),
-                                            );
-                                        }
-                                        __result
-                                    });
-                                    if ((kept.clone().len() as i64) == 0) {
-                                        Rc::new(vec![])
-                                    } else {
-                                        if ((kept.clone().len() as i64)
-                                            == (braced.clone().len() as i64))
-                                        {
-                                            Rc::new(vec![line.clone()])
-                                        } else {
-                                            match Rc::new(
-                                                line.clone()
-                                                    .split(&"::{".to_string())
-                                                    .map(|s| s.to_string())
-                                                    .collect::<Vec<_>>(),
-                                            )
-                                            .first()
-                                            .cloned()
-                                            {
-                                                Some(prefix) => Rc::new(vec![[
-                                                    (prefix).as_str(),
-                                                    "::{",
-                                                    (kept.clone().join(&", ".to_string())).as_str(),
-                                                    "};",
-                                                ]
-                                                .concat()]),
-                                                std::option::Option::None => {
-                                                    Rc::new(vec![line.clone()])
+                                                        .push(rust_use_bound_symbol(entry.clone()));
                                                 }
-                                            }
+                                                __result
+                                            }),
+                                        )
+                                        .iter()
+                                        .cloned()
+                                    {
+                                        if match v1_rt::map_get(&owners, bound.clone()) {
+                                            Some(owner) => (owner.clone() == line.clone()),
+                                            std::option::Option::None => false,
+                                        } {
+                                            __result.push(bound);
                                         }
                                     }
-                                }
-                            } else {
-                                {
-                                    let singleton = rust_pub_use_singleton_name(line.clone());
-                                    if (singleton.clone() == "".to_string()) {
-                                        Rc::new(vec![line.clone()])
-                                    } else {
-                                        match v1_rt::map_get(&owners, singleton.clone()) {
-                                            Some(owner) => {
-                                                if (owner.clone() == line.clone()) {
-                                                    Rc::new(vec![line.clone()])
-                                                } else {
-                                                    Rc::new(vec![])
+                                    __result
+                                });
+                                let kept = Rc::new({
+                                    let mut __result = Vec::new();
+                                    for bound in fresh_bounds.iter().cloned() {
+                                        for __item in (*match {
+                                            let mut __result = std::option::Option::None;
+                                            for entry in braced.iter().cloned() {
+                                                if (rust_use_bound_symbol(entry.clone())
+                                                    == bound.clone())
+                                                {
+                                                    __result = __result
+                                                        .or(std::option::Option::Some(entry));
                                                 }
                                             }
+                                            __result
+                                        } {
+                                            Some(entry) => Rc::new(vec![entry.clone()]),
+                                            std::option::Option::None => Rc::new(vec![]),
+                                        })
+                                        .iter()
+                                        .cloned()
+                                        {
+                                            __result.push(__item);
+                                        }
+                                    }
+                                    __result
+                                });
+                                if ((kept.clone().len() as i64) == 0) {
+                                    Rc::new(vec![])
+                                } else {
+                                    if ((kept.clone().len() as i64)
+                                        == (braced.clone().len() as i64))
+                                    {
+                                        Rc::new(vec![line.clone()])
+                                    } else {
+                                        match Rc::new(
+                                            line.clone()
+                                                .split(&"::{".to_string())
+                                                .map(|s| s.to_string())
+                                                .collect::<Vec<_>>(),
+                                        )
+                                        .first()
+                                        .cloned()
+                                        {
+                                            Some(prefix) => Rc::new(vec![[
+                                                (prefix).as_str(),
+                                                "::{",
+                                                (kept.clone().join(&", ".to_string())).as_str(),
+                                                "};",
+                                            ]
+                                            .concat()]),
                                             std::option::Option::None => {
                                                 Rc::new(vec![line.clone()])
                                             }
@@ -16768,11 +16798,32 @@ pub fn strip_repeated_use_symbols(lines: Rc<Vec<String>>) -> Rc<Vec<String>> {
                                     }
                                 }
                             }
+                        } else {
+                            {
+                                let singleton = rust_pub_use_singleton_name(line.clone());
+                                if (singleton.clone() == "".to_string()) {
+                                    Rc::new(vec![line.clone()])
+                                } else {
+                                    match v1_rt::map_get(&owners, singleton.clone()) {
+                                        Some(owner) => {
+                                            if (owner.clone() == line.clone()) {
+                                                Rc::new(vec![line.clone()])
+                                            } else {
+                                                Rc::new(vec![])
+                                            }
+                                        }
+                                        std::option::Option::None => Rc::new(vec![line.clone()]),
+                                    }
+                                }
+                            }
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -16873,7 +16924,7 @@ let block = if mod_has_wildcard.clone() {
                     {
                         let wildcard_line = ["use crate::", (mod_name).as_str(), "::*;"].concat();
 let reexport_surface = wildcard_reexport_surface_names(import_module.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
-let merged_specific = crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(Rc::new({ let mut __result = Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in mod_imports.iter().cloned() { if (crate::v1_std_core::import_is_all(imp.clone()) == false) { __result.push(imp); } } __result }.into_iter() { __result.extend((*crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())).iter().cloned()); } __result }), reexport_surface.clone()));
+let merged_specific = crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(Rc::new({ let mut __result = Vec::new(); for imp in { let mut __result = std::vec::Vec::new(); for imp in mod_imports.iter().cloned() { if (crate::v1_std_core::import_is_all(imp.clone()) == false) { __result.push(imp); } } __result }.into_iter() { for __item in (*crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())).iter().cloned() { __result.push(__item); } } __result }), reexport_surface.clone()));
 let specific_lines = emit_specific_import_use_lines(import_module.clone(), mod_name.clone(), merged_specific.clone(), applied_type_argument_names.clone(), emit_info.clone(), registry.clone(), local_names.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), module_env.clone());
 v1_rt::concat(Rc::new(vec![Rc::new(RustUseLine {
     target_module: mod_name.clone(),
@@ -16882,7 +16933,7 @@ v1_rt::concat(Rc::new(vec![Rc::new(RustUseLine {
 }
                 } else {
                     {
-                        let specific_names = Rc::new({ let mut __result = Vec::new(); for imp in mod_imports.iter().cloned() { __result.extend((*crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())).iter().cloned()); } __result });
+                        let specific_names = Rc::new({ let mut __result = Vec::new(); for imp in mod_imports.iter().cloned() { for __item in (*crate::v1_std_core::import_specific_names_at(imp.clone(), source_indices.clone())).iter().cloned() { __result.push(__item); } } __result });
 let synth_for_module = module_data_field_struct_import_names(supplement_items.clone(), emit_info.value_refs.type_summaries.clone(), import_module.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone());
 let merged_specific = crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(specific_names.clone(), synth_for_module.clone()));
 emit_specific_import_use_lines(import_module.clone(), mod_name.clone(), merged_specific.clone(), applied_type_argument_names.clone(), emit_info.clone(), registry.clone(), local_names.clone(), export_sets.clone(), typed_modules.clone(), source_indices.clone(), module_index.clone(), module_env.clone())
@@ -16896,16 +16947,17 @@ block.clone()
             let import_lines = Rc::new({
                 let mut __result = Vec::new();
                 for block in import_blocks.iter().cloned() {
-                    __result.extend(
-                        (*Rc::new(
-                            rust_use_lines_text(block.clone())
-                                .split(&"\n".to_string())
-                                .map(|s| s.to_string())
-                                .collect::<Vec<_>>(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*Rc::new(
+                        rust_use_lines_text(block.clone())
+                            .split(&"\n".to_string())
+                            .map(|s| s.to_string())
+                            .collect::<Vec<_>>(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -16916,7 +16968,9 @@ block.clone()
                     Rc::new({
                         let mut __result = Vec::new();
                         for block in import_blocks.iter().cloned() {
-                            __result.extend((*block.clone()).iter().cloned());
+                            for __item in (*block.clone()).iter().cloned() {
+                                __result.push(__item);
+                            }
                         }
                         __result
                     }),
@@ -16957,7 +17011,7 @@ pub fn module_data_field_struct_import_names(
         }
         .into_iter()
         {
-            __result.extend((*{
+            for __item in (*{
         let type_name = match item.type_annotation.clone() {
     Some(ta) => crate::v1_std_core::authored_name_at(source_indices.clone(), ta.clone()),
     std::option::Option::None => "".to_string(),
@@ -16976,7 +17030,7 @@ if (type_name.clone() == "".to_string()) {
     std::option::Option::None => Rc::new(vec![]),
 }
         }
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     }))
@@ -17012,16 +17066,17 @@ pub fn emit_prelude(module_name: String) -> String {
         let runtime_modules = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.extend(
-                    (*match edge.provenance.clone() {
-                        crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::RuntimePrelude => {
-                            crate::gunbc_rust_emitted_edge::emitted_edge_target_module(edge.clone())
-                        }
-                        _ => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match edge.provenance.clone() {
+                    crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::RuntimePrelude => {
+                        crate::gunbc_rust_emitted_edge::emitted_edge_target_module(edge.clone())
+                    }
+                    _ => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -17082,7 +17137,7 @@ pub fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) ->
     match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, crate::std_decl_ref::decl_ref(module_name.clone(), item_text.clone()))).clone() {
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAbsent => std::option::Option::None,
     crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingAmbiguous { row_count: _, .. } => Some(emit_rust_compile_error_item(["kernel grounding: ", (module_name).as_str(), ".", (item_text).as_str(), " has more than one gunbc.structural_realization_bindings kernel_grounding_rows row"].concat())),
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match Rc::new({ let mut __result = Vec::new(); for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result.push(cp); } } __result }).first().cloned() {
+    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match { let mut __result = std::option::Option::None; for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result = __result.or(std::option::Option::Some(cp)); } } __result } {
     Some(cp) => Some([(rust_visibility_prefix()).as_str(), "type ", (item_text).as_str(), " = ", (cp.grounding_type.clone()).as_str(), ";"].concat()),
     std::option::Option::None => Some(emit_rust_compile_error_item(["kernel grounding: the Rust target declares no Int checkpoint to realize ", (module_name).as_str(), ".", (item_text).as_str(), " as"].concat())),
 },
@@ -19896,28 +19951,26 @@ pub fn v1_fn_body_derived_clone_param_names(
             __result
         });
         let ret_name = crate::v1_std_core::authored_name_at(si.clone(), inferred.clone());
-        let return_is_bare_generic = ((Rc::new({
-            let mut __result = Vec::new();
+        let return_is_bare_generic = ({
+            let mut __result = 0i64;
             for g in generic_param_names.iter().cloned() {
                 if (g.clone() == ret_name.clone()) {
-                    __result.push(g);
+                    let _ = g;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64)
-            > 0);
-        let body_is_param_ref = ((Rc::new({
-            let mut __result = Vec::new();
+        } > 0);
+        let body_is_param_ref = ({
+            let mut __result = 0i64;
             for n in value_param_names.iter().cloned() {
                 if (n.clone() == body.name.clone()) {
-                    __result.push(n);
+                    let _ = n;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64)
-            > 0);
+        } > 0);
         let derived_clone_param_names =
             crate::v1_compiler_trait_derive_emit::v1_generic_params_needing_clone_bound(
                 generic_param_names.clone(),
@@ -20161,14 +20214,16 @@ pub fn v1_fn_signature_map_key_param_names(
         let from_params = Rc::new({
             let mut __result = Vec::new();
             for p in value_params.iter().cloned() {
-                __result.extend(
+                for __item in
                     (*crate::v1_compiler_trait_derive_emit::v1_map_key_nested_names_in_type_expr(
                         crate::v1_std_core::param_node_type_expr(p.clone()),
                         source_indices.clone(),
                     ))
                     .iter()
-                    .cloned(),
-                );
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -20281,7 +20336,7 @@ pub fn v1_call_forwarding_forwarded_param_names(
                 let forwarded = Rc::new({
                     let mut __result = Vec::new();
                     for cp in callee_value_params.iter().cloned() {
-                        __result.extend((*{
+                        for __item in (*{
                     let callee_param_type_name = crate::v1_compiler_infer_queries::resolved_type_name(cp.clone(), si.clone());
 let callee_param_type_arg_names = Rc::new({ let mut __result = Vec::new(); for c in crate::v1_compiler_infer_types::resolved_type(cp.clone()).children.clone().iter().cloned() { __result.push(crate::v1_std_core::authored_name_at(si.clone(), c.clone())); } __result });
 let arg_type_name = match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
@@ -20293,34 +20348,33 @@ let arg_type_arg_names = match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
     std::option::Option::None => Rc::new(vec![]),
 };
 crate::v1_compiler_trait_bound_witness::v1_call_forwarding_bound_wrapper_param_names(callee_param_type_name.clone(), callee_param_type_arg_names.clone(), callee_generic_param_names.clone(), callee_bound_param_names.clone(), arg_type_name.clone(), arg_type_arg_names.clone(), wrapper_generic_param_names.clone())
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
                 let arrow_forwarded = Rc::new({
                     let mut __result = Vec::new();
                     for cp in callee_value_params.iter().cloned() {
-                        __result.extend(
-                            (*match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
-                                std::option::Option::None => Rc::new(vec![]),
-                                Some(arg_node) => v1_positional_bound_forwarded_names(
-                                    v1_arrow_arg_type_names(
-                                        crate::v1_std_core::param_node_type_expr(cp.clone()),
-                                        si.clone(),
-                                    ),
-                                    v1_arrow_arg_type_names(
-                                        crate::v1_compiler_infer_types::resolved_type(
-                                            arg_node.clone(),
-                                        ),
-                                        si.clone(),
-                                    ),
-                                    callee_bound_param_names.clone(),
-                                    wrapper_generic_param_names.clone(),
+                        for __item in (*match v1_rt::map_get(&arg_by_name, cp.name.clone()) {
+                            std::option::Option::None => Rc::new(vec![]),
+                            Some(arg_node) => v1_positional_bound_forwarded_names(
+                                v1_arrow_arg_type_names(
+                                    crate::v1_std_core::param_node_type_expr(cp.clone()),
+                                    si.clone(),
                                 ),
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                                v1_arrow_arg_type_names(
+                                    crate::v1_compiler_infer_types::resolved_type(arg_node.clone()),
+                                    si.clone(),
+                                ),
+                                callee_bound_param_names.clone(),
+                                wrapper_generic_param_names.clone(),
+                            ),
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -20582,11 +20636,13 @@ pub fn v1_fn_result_record_lits(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                     .iter()
                     .cloned()
                 {
-                    __result.extend(
+                    for __item in
                         (*v1_fn_result_record_lits(crate::v1_std_core::arm_body(arm_node.clone())))
                             .iter()
-                            .cloned(),
-                    );
+                            .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -20605,7 +20661,9 @@ pub fn v1_fn_result_record_lits(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
             crate::v1_std_core::ExprData::ExprReturn => Rc::new({
                 let mut __result = Vec::new();
                 for child in body.children.clone().iter().cloned() {
-                    __result.extend((*v1_fn_result_record_lits(child.clone())).iter().cloned());
+                    for __item in (*v1_fn_result_record_lits(child.clone())).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -20637,7 +20695,7 @@ pub fn v1_fn_result_fn_value_clone_forwarded_param_names(
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => Rc::new(vec![]),
     crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { decl, .. } => {
-            let forwarded = Rc::new({ let mut __result = Vec::new(); for record in { let mut __result = std::vec::Vec::new(); for record in v1_fn_result_record_lits(body).iter().cloned() { if (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(si.clone(), record.clone())) == ret_head.clone()) { __result.push(record); } } __result }.into_iter() { __result.extend((*Rc::new({ let mut __result = Vec::new(); for fi in record.children.clone().iter().cloned() { __result.extend((*{
+            let forwarded = Rc::new({ let mut __result = Vec::new(); for record in { let mut __result = std::vec::Vec::new(); for record in v1_fn_result_record_lits(body).iter().cloned() { if (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(si.clone(), record.clone())) == ret_head.clone()) { __result.push(record); } } __result }.into_iter() { for __item in (*Rc::new({ let mut __result = Vec::new(); for fi in record.children.clone().iter().cloned() { for __item in (*{
                 let value = crate::v1_std_core::field_init_node_value(fi.clone());
 let callee_name = match (*value.expr_data.clone()).clone() {
     crate::v1_std_core::ExprData::ExprVar { binding_kind: bk, .. } => match bk.clone().as_deref().cloned() {
@@ -20660,7 +20718,7 @@ if ((callee_name.clone() == "".to_string()) || { let mut __found = false; for v 
 },
 }
                 }
-}).iter().cloned()); } __result })).iter().cloned()); } __result });
+}).iter().cloned() { __result.push(__item); } } __result })).iter().cloned() { __result.push(__item); } } __result });
 crate::v1_compiler_trait_bound_witness::v1_union_bound_param_names(Rc::new(vec![]), forwarded)
 },
 }
@@ -21051,7 +21109,7 @@ pub fn v1_call_site_forwarded_param_names_from_site(
                 let forwarded = Rc::new({
                     let mut __result = Vec::new();
                     for p in site.pairings.clone().iter().cloned() {
-                        __result.extend((*crate::v1_compiler_trait_bound_witness::v1_call_forwarding_bound_wrapper_param_names(p.callee_param_type_name.clone(), p.callee_param_type_arg_names.clone(), site.callee_generic_param_names.clone(), callee_bound_param_names.clone(), p.arg_type_name.clone(), p.arg_type_arg_names.clone(), wrapper_generic_param_names.clone())).iter().cloned());
+                        for __item in (*crate::v1_compiler_trait_bound_witness::v1_call_forwarding_bound_wrapper_param_names(p.callee_param_type_name.clone(), p.callee_param_type_arg_names.clone(), site.callee_generic_param_names.clone(), callee_bound_param_names.clone(), p.arg_type_name.clone(), p.arg_type_arg_names.clone(), wrapper_generic_param_names.clone())).iter().cloned() { __result.push(__item); }
                     }
                     __result
                 });
@@ -21068,16 +21126,17 @@ pub fn v1_call_site_forwarded_param_names_from_site(
                     }
                     .into_iter()
                     {
-                        __result.extend(
-                            (*v1_positional_bound_forwarded_names(
-                                p.callee_arrow_names.clone(),
-                                p.arg_arrow_names.clone(),
-                                callee_bound_param_names.clone(),
-                                wrapper_generic_param_names.clone(),
-                            ))
-                            .iter()
-                            .cloned(),
-                        );
+                        for __item in (*v1_positional_bound_forwarded_names(
+                            p.callee_arrow_names.clone(),
+                            p.arg_arrow_names.clone(),
+                            callee_bound_param_names.clone(),
+                            wrapper_generic_param_names.clone(),
+                        ))
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -22574,35 +22633,30 @@ pub fn bound_fixpoint_positional_dependent_slots(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new(
-            callee_slots
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+        for pair in callee_slots
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
-            __result.extend(
-                (*match actual_slots.clone().get((pair.0.clone()) as usize).cloned() {
-                    Some(actual_slot) => {
-                        if bound_fixpoint_actual_is_caller_generic(
-                            caller_generic_param_names.clone(),
-                            actual_slot.clone(),
-                        ) {
-                            Rc::new(vec![pair.1.clone()])
-                        } else {
-                            Rc::new(vec![])
-                        }
+            for __item in (*match actual_slots.clone().get((pair.0.clone()) as usize).cloned() {
+                Some(actual_slot) => {
+                    if bound_fixpoint_actual_is_caller_generic(
+                        caller_generic_param_names.clone(),
+                        actual_slot.clone(),
+                    ) {
+                        Rc::new(vec![pair.1.clone()])
+                    } else {
+                        Rc::new(vec![])
                     }
-                    std::option::Option::None => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+                }
+                std::option::Option::None => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -22615,45 +22669,46 @@ pub fn v1_fn_bound_site_dependent_callee_params(
     Rc::new({
         let mut __result = Vec::new();
         for p in site.pairings.clone().iter().cloned() {
-            __result.extend(
-                (*{
-                    let top = if bound_fixpoint_actual_is_caller_generic(
+            for __item in (*{
+                let top = if bound_fixpoint_actual_is_caller_generic(
+                    caller_generic_param_names.clone(),
+                    p.arg_type_name.clone(),
+                ) {
+                    Rc::new(vec![p.callee_param_type_name.clone()])
+                } else {
+                    Rc::new(vec![])
+                };
+                let type_args = if (((p.callee_param_type_arg_names.clone().len() as i64) > 0)
+                    && ((p.callee_param_type_arg_names.clone().len() as i64)
+                        == (p.arg_type_arg_names.clone().len() as i64)))
+                {
+                    bound_fixpoint_positional_dependent_slots(
+                        p.callee_param_type_arg_names.clone(),
+                        p.arg_type_arg_names.clone(),
                         caller_generic_param_names.clone(),
-                        p.arg_type_name.clone(),
-                    ) {
-                        Rc::new(vec![p.callee_param_type_name.clone()])
-                    } else {
-                        Rc::new(vec![])
-                    };
-                    let type_args = if (((p.callee_param_type_arg_names.clone().len() as i64) > 0)
-                        && ((p.callee_param_type_arg_names.clone().len() as i64)
-                            == (p.arg_type_arg_names.clone().len() as i64)))
-                    {
-                        bound_fixpoint_positional_dependent_slots(
-                            p.callee_param_type_arg_names.clone(),
-                            p.arg_type_arg_names.clone(),
-                            caller_generic_param_names.clone(),
-                        )
-                    } else {
-                        Rc::new(vec![])
-                    };
-                    let arrows = if p.has_actual.clone() {
-                        bound_fixpoint_positional_dependent_slots(
-                            p.callee_arrow_names.clone(),
-                            p.arg_arrow_names.clone(),
-                            caller_generic_param_names.clone(),
-                        )
-                    } else {
-                        Rc::new(vec![])
-                    };
-                    v1_rt::concat(
-                        top.clone(),
-                        v1_rt::concat(type_args.clone(), arrows.clone()),
                     )
-                })
-                .iter()
-                .cloned(),
-            );
+                } else {
+                    Rc::new(vec![])
+                };
+                let arrows = if p.has_actual.clone() {
+                    bound_fixpoint_positional_dependent_slots(
+                        p.callee_arrow_names.clone(),
+                        p.arg_arrow_names.clone(),
+                        caller_generic_param_names.clone(),
+                    )
+                } else {
+                    Rc::new(vec![])
+                };
+                v1_rt::concat(
+                    top.clone(),
+                    v1_rt::concat(type_args.clone(), arrows.clone()),
+                )
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -23718,28 +23773,26 @@ pub fn emit_fn_def(
             __result
         });
         let ret_name = crate::v1_std_core::authored_name_at(si.clone(), inferred.clone());
-        let return_is_bare_generic = ((Rc::new({
-            let mut __result = Vec::new();
+        let return_is_bare_generic = ({
+            let mut __result = 0i64;
             for g in generic_param_names.iter().cloned() {
                 if (g.clone() == ret_name.clone()) {
-                    __result.push(g);
+                    let _ = g;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64)
-            > 0);
-        let body_is_param_ref = ((Rc::new({
-            let mut __result = Vec::new();
+        } > 0);
+        let body_is_param_ref = ({
+            let mut __result = 0i64;
             for n in value_param_names.iter().cloned() {
                 if (n.clone() == body.name.clone()) {
-                    __result.push(n);
+                    let _ = n;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64)
-            > 0);
+        } > 0);
         let self_derived_clone_param_names = v1_fn_body_derived_clone_param_names(
             params.clone(),
             inferred.clone(),
@@ -25263,56 +25316,57 @@ pub fn v1_call_site_forwarded_static_fn_param_names(
                         .iter()
                         .cloned()
                     {
-                        __result.extend(
-                            (*{
-                                let cp_name =
-                                    crate::v1_std_core::param_node_name_at(cp.clone(), si.clone());
-                                if {
-                                    let mut __found = false;
-                                    for n in callee_static.iter().cloned() {
-                                        if (n.clone() == cp_name.clone()) {
-                                            __found = true;
-                                            break;
-                                        }
+                        for __item in (*{
+                            let cp_name =
+                                crate::v1_std_core::param_node_name_at(cp.clone(), si.clone());
+                            if {
+                                let mut __found = false;
+                                for n in callee_static.iter().cloned() {
+                                    if (n.clone() == cp_name.clone()) {
+                                        __found = true;
+                                        break;
                                     }
-                                    __found
-                                } {
-                                    match v1_rt::map_get(&arg_by_name, cp_name.clone()) {
-                                        Some(arg) => match (*arg.expr_data.clone()).clone() {
-                                            crate::v1_std_core::ExprData::ExprVar {
-                                                binding_kind: _,
-                                                ..
-                                            } => {
-                                                let arg_name = crate::v1_std_core::expr_var_name_at(
-                                                    arg.clone(),
-                                                    si.clone(),
-                                                );
-                                                if {
-                                                    let mut __found = false;
-                                                    for c in candidates.iter().cloned() {
-                                                        if (c.clone() == arg_name.clone()) {
-                                                            __found = true;
-                                                            break;
-                                                        }
-                                                    }
-                                                    __found
-                                                } {
-                                                    Rc::new(vec![arg_name.clone()])
-                                                } else {
-                                                    Rc::new(vec![])
-                                                }
-                                            }
-                                            _ => Rc::new(vec![]),
-                                        },
-                                        std::option::Option::None => Rc::new(vec![]),
-                                    }
-                                } else {
-                                    Rc::new(vec![])
                                 }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                                __found
+                            } {
+                                match v1_rt::map_get(&arg_by_name, cp_name.clone()) {
+                                    Some(arg) => match (*arg.expr_data.clone()).clone() {
+                                        crate::v1_std_core::ExprData::ExprVar {
+                                            binding_kind: _,
+                                            ..
+                                        } => {
+                                            let arg_name = crate::v1_std_core::expr_var_name_at(
+                                                arg.clone(),
+                                                si.clone(),
+                                            );
+                                            if {
+                                                let mut __found = false;
+                                                for c in candidates.iter().cloned() {
+                                                    if (c.clone() == arg_name.clone()) {
+                                                        __found = true;
+                                                        break;
+                                                    }
+                                                }
+                                                __found
+                                            } {
+                                                Rc::new(vec![arg_name.clone()])
+                                            } else {
+                                                Rc::new(vec![])
+                                            }
+                                        }
+                                        _ => Rc::new(vec![]),
+                                    },
+                                    std::option::Option::None => Rc::new(vec![]),
+                                }
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 })
@@ -25628,49 +25682,48 @@ pub fn collect_field_binding_string_guards(
         let parts = Rc::new({
             let mut __result = Vec::new();
             for fb in field_bindings.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let fb_name = crate::v1_std_core::field_binding_name_at(
-                            fb.clone(),
-                            source_indices.clone(),
-                        );
-                        let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
-                        if is_string_lit_pattern(fb_pat.clone()) {
+                for __item in (*{
+                    let fb_name = crate::v1_std_core::field_binding_name_at(
+                        fb.clone(),
+                        source_indices.clone(),
+                    );
+                    let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
+                    if is_string_lit_pattern(fb_pat.clone()) {
+                        {
+                            let field_path = if (fb_name.clone() == "0".to_string()) {
+                                v1_rt::rc_list_push(path_prefix.clone(), "0".to_string())
+                            } else {
+                                v1_rt::rc_list_push(path_prefix.clone(), fb_name.clone())
+                            };
+                            let bind_name = pattern_string_binding_name(field_path.clone());
+                            match positional_payload_string_guard(fb_pat.clone(), bind_name.clone())
                             {
-                                let field_path = if (fb_name.clone() == "0".to_string()) {
-                                    v1_rt::rc_list_push(path_prefix.clone(), "0".to_string())
-                                } else {
-                                    v1_rt::rc_list_push(path_prefix.clone(), fb_name.clone())
-                                };
-                                let bind_name = pattern_string_binding_name(field_path.clone());
-                                match positional_payload_string_guard(
-                                    fb_pat.clone(),
-                                    bind_name.clone(),
-                                ) {
-                                    ref __s if __s == "" => Rc::new(vec![]),
-                                    guard => Rc::new(vec![guard.clone()]),
-                                }
-                            }
-                        } else {
-                            {
-                                let nested_path =
-                                    v1_rt::rc_list_push(path_prefix.clone(), fb_name.clone());
-                                let nested = collect_pattern_string_guards(
-                                    fb_pat.clone(),
-                                    nested_path.clone(),
-                                    source_indices.clone(),
-                                );
-                                if (nested.clone() == "".to_string()) {
-                                    Rc::new(vec![])
-                                } else {
-                                    Rc::new(vec![nested.clone()])
-                                }
+                                ref __s if __s == "" => Rc::new(vec![]),
+                                guard => Rc::new(vec![guard.clone()]),
                             }
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    } else {
+                        {
+                            let nested_path =
+                                v1_rt::rc_list_push(path_prefix.clone(), fb_name.clone());
+                            let nested = collect_pattern_string_guards(
+                                fb_pat.clone(),
+                                nested_path.clone(),
+                                source_indices.clone(),
+                            );
+                            if (nested.clone() == "".to_string()) {
+                                Rc::new(vec![])
+                            } else {
+                                Rc::new(vec![nested.clone()])
+                            }
+                        }
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -26926,41 +26979,42 @@ pub fn analyze_rc_pattern(
                         let ref_bound_fields = Rc::new({
                             let mut __result = Vec::new();
                             for fb in fbs.iter().cloned() {
-                                __result.extend(
-                                    (*{
-                                        let fb_name = crate::v1_std_core::field_binding_name_at(
+                                for __item in (*{
+                                    let fb_name = crate::v1_std_core::field_binding_name_at(
+                                        fb.clone(),
+                                        source_indices.clone(),
+                                    );
+                                    let inner_scrut = if (fb_name.clone() == "0".to_string()) {
+                                        positional_payload_scrut_type(
+                                            resolved_parent.clone(),
+                                            bare_n.clone(),
                                             fb.clone(),
-                                            source_indices.clone(),
-                                        );
-                                        let inner_scrut = if (fb_name.clone() == "0".to_string()) {
-                                            positional_payload_scrut_type(
-                                                resolved_parent.clone(),
-                                                bare_n.clone(),
-                                                fb.clone(),
-                                                emit_info.clone(),
-                                                source_indices.clone(),
-                                            )
-                                        } else {
-                                            "".to_string()
-                                        };
-                                        if analyze_rc_pattern(
-                                            crate::v1_std_core::field_binding_pattern(fb.clone()),
-                                            inner_scrut.clone(),
-                                            shared_types.clone(),
                                             emit_info.clone(),
                                             source_indices.clone(),
                                         )
-                                        .matches_rc_variant
-                                        .clone()
-                                        {
-                                            Rc::new(vec![fb_name.clone()])
-                                        } else {
-                                            Rc::new(vec![])
-                                        }
-                                    })
-                                    .iter()
-                                    .cloned(),
-                                );
+                                    } else {
+                                        "".to_string()
+                                    };
+                                    if analyze_rc_pattern(
+                                        crate::v1_std_core::field_binding_pattern(fb.clone()),
+                                        inner_scrut.clone(),
+                                        shared_types.clone(),
+                                        emit_info.clone(),
+                                        source_indices.clone(),
+                                    )
+                                    .matches_rc_variant
+                                    .clone()
+                                    {
+                                        Rc::new(vec![fb_name.clone()])
+                                    } else {
+                                        Rc::new(vec![])
+                                    }
+                                })
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push(__item);
+                                }
                             }
                             __result
                         });
@@ -26999,39 +27053,38 @@ pub fn box_bound_fields_for_pattern(
                 Rc::new({
                     let mut __result = Vec::new();
                     for fb in fbs.iter().cloned() {
-                        __result.extend(
-                            (*{
-                                let fb_name = crate::v1_std_core::field_binding_name_at(
-                                    fb.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                );
-                                let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
-                                if (fb_name.clone() == "0".to_string()) {
-                                    Rc::new(vec![])
-                                } else {
-                                    match (*fb_pat.clone()).clone() {
-                                        crate::v1_std_core::MatchPattern::Wildcard => {
+                        for __item in (*{
+                            let fb_name = crate::v1_std_core::field_binding_name_at(
+                                fb.clone(),
+                                scope.type_env.source_indices.clone(),
+                            );
+                            let fb_pat = crate::v1_std_core::field_binding_pattern(fb.clone());
+                            if (fb_name.clone() == "0".to_string()) {
+                                Rc::new(vec![])
+                            } else {
+                                match (*fb_pat.clone()).clone() {
+                                    crate::v1_std_core::MatchPattern::Wildcard => Rc::new(vec![]),
+                                    _ => {
+                                        if rust_record_field_needs_box(
+                                            scope.clone(),
+                                            emit_info.clone(),
+                                            shared_types.clone(),
+                                            bare_n.clone(),
+                                            fb_name.clone(),
+                                        ) {
+                                            Rc::new(vec![fb_name.clone()])
+                                        } else {
                                             Rc::new(vec![])
-                                        }
-                                        _ => {
-                                            if rust_record_field_needs_box(
-                                                scope.clone(),
-                                                emit_info.clone(),
-                                                shared_types.clone(),
-                                                bare_n.clone(),
-                                                fb_name.clone(),
-                                            ) {
-                                                Rc::new(vec![fb_name.clone()])
-                                            } else {
-                                                Rc::new(vec![])
-                                            }
                                         }
                                     }
                                 }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 })
@@ -27694,7 +27747,7 @@ pub fn collect_pattern_rc_variant_guards(
                         let parts = Rc::new({
                             let mut __result = Vec::new();
                             for fb in fbs.iter().cloned() {
-                                __result.extend((*{
+                                for __item in (*{
                         let fb_name = crate::v1_std_core::field_binding_name_at(fb.clone(), source_indices.clone());
 if (fb_name.clone() == "0".to_string()) {
                             {
@@ -27725,7 +27778,7 @@ if crate::v1_std_core::match_pattern_is_irrefutable(fb_pat.clone()) {
                                 Rc::new(vec![])
                             }
                         }
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
                             }
                             __result
                         });
@@ -28013,93 +28066,88 @@ pub fn rc_pattern_preludes(
                         let preludes = Rc::new({
                             let mut __result = Vec::new();
                             for fb in fbs.iter().cloned() {
-                                __result.extend(
-                                    (*{
-                                        let fb_name = crate::v1_std_core::field_binding_name_at(
-                                            fb.clone(),
-                                            source_indices.clone(),
-                                        );
-                                        if (fb_name.clone() == "0".to_string()) {
-                                            {
-                                                let payload_scrut = positional_payload_scrut_type(
-                                                    resolved_parent.clone(),
-                                                    bare_n.clone(),
+                                for __item in (*{
+                                    let fb_name = crate::v1_std_core::field_binding_name_at(
+                                        fb.clone(),
+                                        source_indices.clone(),
+                                    );
+                                    if (fb_name.clone() == "0".to_string()) {
+                                        {
+                                            let payload_scrut = positional_payload_scrut_type(
+                                                resolved_parent.clone(),
+                                                bare_n.clone(),
+                                                fb.clone(),
+                                                emit_info.clone(),
+                                                source_indices.clone(),
+                                            );
+                                            let inner_analysis = analyze_rc_pattern(
+                                                crate::v1_std_core::field_binding_pattern(
                                                     fb.clone(),
-                                                    emit_info.clone(),
-                                                    source_indices.clone(),
-                                                );
-                                                let inner_analysis = analyze_rc_pattern(
+                                                ),
+                                                payload_scrut.clone(),
+                                                shared_types.clone(),
+                                                emit_info.clone(),
+                                                source_indices.clone(),
+                                            );
+                                            let inner_preludes = rc_pattern_preludes(
+                                                crate::v1_std_core::field_binding_pattern(
+                                                    fb.clone(),
+                                                ),
+                                                inner_analysis.clone(),
+                                                shared_types.clone(),
+                                                source_indices.clone(),
+                                                emit_info.clone(),
+                                            );
+                                            if (inner_preludes.clone() == "".to_string()) {
+                                                Rc::new(vec![])
+                                            } else {
+                                                Rc::new(vec![inner_preludes.clone()])
+                                            }
+                                        }
+                                    } else {
+                                        if field_needs_rc_ref(fb_name.clone(), rc_analysis.clone())
+                                        {
+                                            {
+                                                let fb_pat_here =
                                                     crate::v1_std_core::field_binding_pattern(
                                                         fb.clone(),
-                                                    ),
-                                                    payload_scrut.clone(),
+                                                    );
+                                                let inner_analysis = analyze_rc_pattern(
+                                                    fb_pat_here.clone(),
+                                                    "".to_string(),
                                                     shared_types.clone(),
                                                     emit_info.clone(),
                                                     source_indices.clone(),
                                                 );
-                                                let inner_preludes = rc_pattern_preludes(
-                                                    crate::v1_std_core::field_binding_pattern(
-                                                        fb.clone(),
-                                                    ),
+                                                let bound_str = rc_field_pattern_str(
+                                                    fb_name.clone(),
+                                                    fb_pat_here.clone(),
+                                                    bare_n.clone(),
                                                     inner_analysis.clone(),
                                                     shared_types.clone(),
                                                     source_indices.clone(),
                                                     emit_info.clone(),
                                                 );
-                                                if (inner_preludes.clone() == "".to_string()) {
-                                                    Rc::new(vec![])
+                                                let tail = if rust_as_ref_let_is_irrefutable(
+                                                    fb_pat_here.clone(),
+                                                    emit_info.clone(),
+                                                ) {
+                                                    ";".to_string()
                                                 } else {
-                                                    Rc::new(vec![inner_preludes.clone()])
-                                                }
-                                            }
-                                        } else {
-                                            if field_needs_rc_ref(
-                                                fb_name.clone(),
-                                                rc_analysis.clone(),
-                                            ) {
-                                                {
-                                                    let fb_pat_here =
-                                                        crate::v1_std_core::field_binding_pattern(
-                                                            fb.clone(),
-                                                        );
-                                                    let inner_analysis = analyze_rc_pattern(
-                                                        fb_pat_here.clone(),
-                                                        "".to_string(),
-                                                        shared_types.clone(),
-                                                        emit_info.clone(),
-                                                        source_indices.clone(),
-                                                    );
-                                                    let bound_str = rc_field_pattern_str(
-                                                        fb_name.clone(),
-                                                        fb_pat_here.clone(),
-                                                        bare_n.clone(),
-                                                        inner_analysis.clone(),
-                                                        shared_types.clone(),
-                                                        source_indices.clone(),
-                                                        emit_info.clone(),
-                                                    );
-                                                    let tail = if rust_as_ref_let_is_irrefutable(
-                                                        fb_pat_here.clone(),
-                                                        emit_info.clone(),
-                                                    ) {
-                                                        ";".to_string()
-                                                    } else {
-                                                        " else { unreachable!() };".to_string()
-                                                    };
-                                                    let head = [
-                                                        "let ",
-                                                        (bound_str).as_str(),
-                                                        " = ",
-                                                        (rc_field_binder_name(fb_name.clone()))
-                                                            .as_str(),
-                                                        ".as_ref()",
-                                                        (tail).as_str(),
-                                                    ]
-                                                    .concat();
-                                                    let inner_preludes = if inner_analysis
-                                                        .needs_rc_pattern
-                                                        .clone()
-                                                    {
+                                                    " else { unreachable!() };".to_string()
+                                                };
+                                                let head = [
+                                                    "let ",
+                                                    (bound_str).as_str(),
+                                                    " = ",
+                                                    (rc_field_binder_name(fb_name.clone()))
+                                                        .as_str(),
+                                                    ".as_ref()",
+                                                    (tail).as_str(),
+                                                ]
+                                                .concat();
+                                                let inner_preludes =
+                                                    if inner_analysis.needs_rc_pattern.clone() {
                                                         rc_pattern_preludes(
                                                             fb_pat_here.clone(),
                                                             inner_analysis.clone(),
@@ -28110,25 +28158,27 @@ pub fn rc_pattern_preludes(
                                                     } else {
                                                         "".to_string()
                                                     };
-                                                    if (inner_preludes.clone() == "".to_string()) {
-                                                        Rc::new(vec![head.clone()])
-                                                    } else {
-                                                        Rc::new(vec![[
-                                                            (head).as_str(),
-                                                            " ",
-                                                            (inner_preludes).as_str(),
-                                                        ]
-                                                        .concat()])
-                                                    }
+                                                if (inner_preludes.clone() == "".to_string()) {
+                                                    Rc::new(vec![head.clone()])
+                                                } else {
+                                                    Rc::new(vec![[
+                                                        (head).as_str(),
+                                                        " ",
+                                                        (inner_preludes).as_str(),
+                                                    ]
+                                                    .concat()])
                                                 }
-                                            } else {
-                                                Rc::new(vec![])
                                             }
+                                        } else {
+                                            Rc::new(vec![])
                                         }
-                                    })
-                                    .iter()
-                                    .cloned(),
-                                );
+                                    }
+                                })
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push(__item);
+                                }
                             }
                             __result
                         });
@@ -29089,19 +29139,20 @@ pub fn member_type_nodes(is_product: bool, children: Rc<Vec<Rc<Node>>>) -> Rc<Ve
         Rc::new({
             let mut __result = Vec::new();
             for variant in children.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for field in variant.children.clone().iter().cloned() {
-                            __result.push(crate::v1_compiler_infer_types::child_type_node(
-                                field.clone(),
-                            ));
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for field in variant.children.clone().iter().cloned() {
+                        __result.push(crate::v1_compiler_infer_types::child_type_node(
+                            field.clone(),
+                        ));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -29301,17 +29352,13 @@ pub fn emit_typed_field_access_as(
                     {
                         let matches = Rc::new({
                             let mut __result = Vec::new();
-                            for pair in Rc::new(
-                                bt.children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for pair in bt
+                                .children
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 if (crate::v1_std_core::authored_name_at(
                                     scope.type_env.source_indices.clone(),
@@ -31684,18 +31731,13 @@ pub fn rust_call_arg_function_value_adapt(
                         {
                             let closure_params = Rc::new({
                                 let mut __result = Vec::new();
-                                for pair in Rc::new(
-                                    crate::v1_std_core::param_node_type_expr(param.clone())
-                                        .params
-                                        .clone()
-                                        .iter()
-                                        .cloned()
-                                        .enumerate()
-                                        .map(|(i, v)| (i as i64, v))
-                                        .collect::<Vec<_>>(),
-                                )
-                                .iter()
-                                .cloned()
+                                for pair in crate::v1_std_core::param_node_type_expr(param.clone())
+                                    .params
+                                    .clone()
+                                    .iter()
+                                    .cloned()
+                                    .enumerate()
+                                    .map(|(i, v)| (i as i64, v))
                                 {
                                     __result.push(
                                         [
@@ -31904,29 +31946,20 @@ pub fn rust_emit_length_on_host_string(
 }
 
 pub fn declared_param_position(params: Rc<Vec<Rc<Node>>>, name: String) -> i64 {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for pair in Rc::new(
-            params
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+    match {
+        let mut __result = std::option::Option::None;
+        for pair in params
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
             if (pair.1.clone().name.clone() == name.clone()) {
-                __result.push(pair);
+                __result = __result.or(std::option::Option::Some(pair));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(pair) => pair.0.clone(),
         std::option::Option::None => v1_rt::int_sub(0, 1),
     }
@@ -32045,22 +32078,19 @@ pub fn declared_literal_match_result(
                         }
                         __all
                     }) {
-                        match Rc::new({
-                            let mut __result = Vec::new();
+                        match {
+                            let mut __result = std::option::Option::None;
                             for arm in arms.iter().cloned() {
                                 if arm_names_constructor(
                                     arm.clone(),
                                     parent.clone(),
                                     constructor.clone(),
                                 ) {
-                                    __result.push(arm);
+                                    __result = __result.or(std::option::Option::Some(arm));
                                 }
                             }
                             __result
-                        })
-                        .first()
-                        .cloned()
-                        {
+                        } {
                             Some(arm) => literal_text_of(crate::v1_std_core::arm_body(arm.clone())),
                             std::option::Option::None => std::option::Option::None,
                         }
@@ -32726,17 +32756,11 @@ pub fn emit_typed_call(
         }
         let arg_strs = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                filled_args
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in filled_args
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push({
                     let idx = pair.0.clone();
@@ -33109,33 +33133,34 @@ pub fn fill_op_default_args(
         let named_ordered = Rc::new({
             let mut __result = Vec::new();
             for p in op_params.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let pname = crate::v1_std_core::param_node_name_at(p.clone(), si.clone());
-                        match v1_rt::map_get(&arg_map, pname.clone()) {
-                            Some(arg) => Rc::new(vec![arg.clone()]),
-                            std::option::Option::None => {
-                                if (crate::v1_std_core::param_node_default_value(p.clone())
-                                    != std::option::Option::None)
-                                {
-                                    Rc::new(vec![crate::v1_std_core::make_arg_node(
-                                        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                                        Some(pname.clone()),
-                                        crate::v1_std_core::param_node_default_value(p.clone())
-                                            .clone()
-                                            .unwrap(),
-                                        p.span.clone(),
-                                        p.span.clone(),
-                                    )])
-                                } else {
-                                    Rc::new(vec![])
-                                }
+                for __item in (*{
+                    let pname = crate::v1_std_core::param_node_name_at(p.clone(), si.clone());
+                    match v1_rt::map_get(&arg_map, pname.clone()) {
+                        Some(arg) => Rc::new(vec![arg.clone()]),
+                        std::option::Option::None => {
+                            if (crate::v1_std_core::param_node_default_value(p.clone())
+                                != std::option::Option::None)
+                            {
+                                Rc::new(vec![crate::v1_std_core::make_arg_node(
+                                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                    Some(pname.clone()),
+                                    crate::v1_std_core::param_node_default_value(p.clone())
+                                        .clone()
+                                        .unwrap(),
+                                    p.span.clone(),
+                                    p.span.clone(),
+                                )])
+                            } else {
+                                Rc::new(vec![])
                             }
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -33194,41 +33219,35 @@ pub fn rust_text_segments(run: Rc<RustTextAssembly>) -> Rc<Vec<Rc<RustTextSegmen
 
 pub fn rust_text_assembly(operands: Rc<Vec<Rc<Node>>>) -> Rc<Vec<Rc<RustTextSegment>>> {
     {
-        let run = Rc::new(
-            operands
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            Rc::new(RustTextAssembly {
-                segments: Rc::new(vec![]),
-                literals: Rc::new(vec![]),
-            }),
-            |acc: Rc<RustTextAssembly>, pair: (i64, Rc<Node>)| {
-                match crate::v1_std_core::expr_literal_string_optional(pair.1.clone()) {
-                    Some(text) => Rc::new(RustTextAssembly {
-                        segments: acc.segments.clone(),
-                        literals: v1_rt::rc_list_push(acc.literals.clone(), text.clone()),
-                    }),
-                    std::option::Option::None => Rc::new(RustTextAssembly {
-                        segments: v1_rt::rc_list_push(
-                            rust_text_segments(acc.clone()),
-                            Rc::new(RustTextSegment::RustTextExpression {
-                                position: pair.0.clone(),
-                                expr: pair.1.clone(),
-                            }),
-                        ),
-                        literals: Rc::new(vec![]),
-                    }),
-                }
-            },
-        );
+        let run = operands
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                Rc::new(RustTextAssembly {
+                    segments: Rc::new(vec![]),
+                    literals: Rc::new(vec![]),
+                }),
+                |acc: Rc<RustTextAssembly>, pair: (i64, Rc<Node>)| {
+                    match crate::v1_std_core::expr_literal_string_optional(pair.1.clone()) {
+                        Some(text) => Rc::new(RustTextAssembly {
+                            segments: acc.segments.clone(),
+                            literals: v1_rt::rc_list_push(acc.literals.clone(), text.clone()),
+                        }),
+                        std::option::Option::None => Rc::new(RustTextAssembly {
+                            segments: v1_rt::rc_list_push(
+                                rust_text_segments(acc.clone()),
+                                Rc::new(RustTextSegment::RustTextExpression {
+                                    position: pair.0.clone(),
+                                    expr: pair.1.clone(),
+                                }),
+                            ),
+                            literals: Rc::new(vec![]),
+                        }),
+                    }
+                },
+            );
         rust_text_segments(run)
     }
 }
@@ -33471,6 +33490,38 @@ pub fn rust_algebra_method_name(
     }
 }
 
+pub fn rust_list_producer(receiver: Rc<Node>, scope: Rc<InferScope>) -> Option<String> {
+    {
+        let si = scope.type_env.source_indices.clone();
+        match rust_algebra_method_name(receiver.clone(), si.clone()) {
+            Some(name) => {
+                let input = crate::v1_std_core::method_receiver(receiver.clone());
+                if ((((is_list_typed_expr(receiver.clone(), si.clone())
+                    && (crate::v1_compiler_infer_types::resolved_type(receiver.clone())
+                        .return_cardinality
+                        .clone()
+                        != crate::v1_std_core::Cardinality::CardOptional))
+                    && is_list_typed_expr(input.clone(), si.clone()))
+                    && (crate::v1_compiler_infer_types::resolved_type(input.clone())
+                        .return_cardinality
+                        .clone()
+                        != crate::v1_std_core::Cardinality::CardOptional))
+                    && !rust_receiver_has_callable_method_field(
+                        input.clone(),
+                        name.clone(),
+                        scope.clone(),
+                    ))
+                {
+                    Some(name.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+            std::option::Option::None => std::option::Option::None,
+        }
+    }
+}
+
 pub fn emit_rust_iteration(
     borrow: bool,
     receiver: Rc<Node>,
@@ -33481,84 +33532,56 @@ pub fn emit_rust_iteration(
     shared_types: Rc<SharedTypes>,
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
-    {
-        let si = scope.type_env.source_indices.clone();
-        if (!borrow.clone() && is_list_typed_expr(receiver.clone(), si.clone())) {
-            match rust_algebra_method_name(receiver.clone(), si.clone()) {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if !borrow.clone() {
+            match rust_list_producer(receiver.clone(), scope.clone()) {
                 Some(name) => {
                     let input = crate::v1_std_core::method_receiver(receiver.clone());
                     let args = crate::v1_std_core::method_arg_nodes(receiver.clone());
-                    let ordinary_list = (is_list_typed_expr(input.clone(), si.clone())
-                        && (crate::v1_compiler_infer_types::resolved_type(input.clone())
-                            .return_cardinality
-                            .clone()
-                            != crate::v1_std_core::Cardinality::CardOptional));
-                    if (ordinary_list.clone()
-                        && !rust_receiver_has_callable_method_field(
-                            input.clone(),
-                            name.clone(),
-                            scope.clone(),
-                        ))
-                    {
+                    if (name.clone() == "enumerate".to_string()) {
                         {
-                            if (name.clone() == "map".to_string()) {
-                                {
-                                    let buffer = emit_rust_map_method_call(
-                                        RustSequenceUse::RustImmediateTraversal,
-                                        input.clone(),
-                                        args.clone(),
-                                        registry.clone(),
-                                        scope.clone(),
-                                        depth.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                    );
-                                    return [(buffer).as_str(), ".into_iter()"].concat();
-                                }
-                            }
-                            match Rc::new({
-                                let mut __result = Vec::new();
-                                for spec in
-                                    crate::extdeps_languages_rust_emit::rust_higher_order_methods()
-                                        .iter()
-                                        .cloned()
-                                {
-                                    if ((spec.method_name.clone() == name.clone())
-                                        && spec.wraps_in_sharing.clone())
-                                    {
-                                        __result.push(spec);
-                                    }
-                                }
-                                __result
-                            })
-                            .first()
-                            .cloned()
-                            {
-                                Some(spec) => {
-                                    let buffer = emit_rust_higher_order_method(
-                                        RustSequenceUse::RustImmediateTraversal,
-                                        spec.clone(),
-                                        input.clone(),
-                                        args.clone(),
-                                        registry.clone(),
-                                        scope.clone(),
-                                        depth.clone(),
-                                        shared_types.clone(),
-                                        emit_info.clone(),
-                                    );
-                                    return [(buffer).as_str(), ".into_iter()"].concat();
-                                }
-                                std::option::Option::None => {}
-                            }
+                            let iter = emit_rust_iteration(
+                                false,
+                                input.clone(),
+                                downstream.clone(),
+                                registry.clone(),
+                                scope.clone(),
+                                depth.clone(),
+                                shared_types.clone(),
+                                emit_info.clone(),
+                            );
+                            return crate::extdeps_languages_rust_emit::rust_indexed_iteration(
+                                iter,
+                            );
                         }
                     }
+                    match crate::extdeps_languages_rust_emit::rust_sequence_transform(
+                        name.clone(),
+                        RustSequenceRetention::RustKeepSequence,
+                    ) {
+                        Some(spec) => {
+                            let buffer = emit_rust_higher_order_method(
+                                RustSequenceUse::RustImmediateTraversal,
+                                spec.clone(),
+                                input.clone(),
+                                args,
+                                registry.clone(),
+                                scope.clone(),
+                                depth.clone(),
+                                shared_types.clone(),
+                                emit_info.clone(),
+                            );
+                            return [(buffer).as_str(), ".into_iter()"].concat();
+                        }
+                        std::option::Option::None => {}
+                    }
                 }
-                _ => {}
+                std::option::Option::None => {}
             }
         }
         let value = emit_typed_iter_owned_receiver(
             receiver.clone(),
-            downstream,
+            downstream.clone(),
             registry.clone(),
             scope.clone(),
             depth.clone(),
@@ -33578,7 +33601,7 @@ pub fn emit_rust_iteration(
             sharing.iter_owned.clone()
         };
         crate::v1_compiler_emit_core_support::apply_type_template1(template, value)
-    }
+    })
 }
 
 pub fn emit_typed_for_each(
@@ -33849,37 +33872,31 @@ pub fn lambda_scope_from_children(
     params: Rc<Vec<String>>,
     param_nodes: Rc<Vec<Rc<Node>>>,
 ) -> Rc<InferScope> {
-    Rc::new(
-        params
-            .clone()
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, v)| (i as i64, v))
-            .collect::<Vec<_>>(),
-    )
-    .iter()
-    .cloned()
-    .fold(scope.clone(), |acc: Rc<InferScope>, pair: (i64, String)| {
-        let idx = pair.0.clone();
-        let param_name = pair.1.clone();
-        let param_type = match param_nodes.clone().get((idx.clone()) as usize).cloned() {
-            Some(pn) => match pn.inferred.clone().as_deref().cloned() {
-                Some(crate::v1_std_core::InferredNode::Resolved {
-                    node: resolved_type,
-                    ..
-                }) => resolved_type.clone(),
-                _ => type_variable_node("lambda_param".to_string()),
-            },
-            std::option::Option::None => type_variable_node("lambda_param".to_string()),
-        };
-        crate::v1_compiler_infer_queries::extend_scope(
-            acc,
-            param_name.clone(),
-            param_type.clone(),
-            Rc::new(SubValueRelation::SubValueUnknown),
-        )
-    })
+    params
+        .iter()
+        .cloned()
+        .enumerate()
+        .map(|(i, v)| (i as i64, v))
+        .fold(scope.clone(), |acc: Rc<InferScope>, pair: (i64, String)| {
+            let idx = pair.0.clone();
+            let param_name = pair.1.clone();
+            let param_type = match param_nodes.clone().get((idx.clone()) as usize).cloned() {
+                Some(pn) => match pn.inferred.clone().as_deref().cloned() {
+                    Some(crate::v1_std_core::InferredNode::Resolved {
+                        node: resolved_type,
+                        ..
+                    }) => resolved_type.clone(),
+                    _ => type_variable_node("lambda_param".to_string()),
+                },
+                std::option::Option::None => type_variable_node("lambda_param".to_string()),
+            };
+            crate::v1_compiler_infer_queries::extend_scope(
+                acc,
+                param_name.clone(),
+                param_type.clone(),
+                Rc::new(SubValueRelation::SubValueUnknown),
+            )
+        })
 }
 
 pub fn lambda_param_type_strs(
@@ -33894,17 +33911,11 @@ pub fn lambda_param_type_strs(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new(
-            params
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+        for pair in params
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
             __result.push({
                 let idx = pair.0.clone();
@@ -34081,17 +34092,7 @@ pub fn emit_typed_fold_lambda(
             let safe_acc_type = rust_fold_safe_acc_type(acc_type_str);
             let fallback_types = Rc::new({
                 let mut __result = Vec::new();
-                for pair in Rc::new(
-                    ps.clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
+                for pair in ps.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                     __result.push(if (pair.0.clone() == 0) {
                         safe_acc_type.clone()
                     } else {
@@ -34113,17 +34114,11 @@ pub fn emit_typed_fold_lambda(
             let param_strs = if elem_borrowed.clone() {
                 Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        param_strs_raw
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in param_strs_raw
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push(if (pair.0.clone() == 1) {
                             "_".to_string()
@@ -34814,8 +34809,7 @@ pub fn emit_rust_sort_by_method_call(
     }
 }
 
-pub fn emit_rust_map_method_call(
-    demand: RustSequenceUse,
+pub fn emit_rust_optional_map(
     receiver: Rc<Node>,
     args: Rc<Vec<Rc<Node>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -34825,7 +34819,6 @@ pub fn emit_rust_map_method_call(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
-        let buffer = crate::extdeps_languages_rust_emit::rust_sequence_buffer(demand.clone());
         let first_arg_str = emit_typed_first_arg(
             args.clone(),
             registry.clone(),
@@ -34834,184 +34827,69 @@ pub fn emit_rust_map_method_call(
             shared_types.clone(),
             emit_info.clone(),
         );
-        let recv_is_optional = match receiver.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
-                (rt.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
-            }
-            _ => false,
-        };
-        if recv_is_optional.clone() {
-            {
-                let recv_str = emit_typed_expr(
-                    receiver.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                    depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                    1024,
-                );
-                match args.clone().first().cloned() {
-                    Some(a) => match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone())
-                        .clone()
-                    {
-                        crate::v1_std_core::ExprData::ExprLambda => {
-                            let bd = match crate::v1_std_core::arg_value(a.clone())
-                                .children
-                                .clone()
-                                .first()
-                                .cloned()
-                            {
-                                Some(v) => v.clone(),
-                                std::option::Option::None => {
-                                    crate::v1_std_core::arg_value(a.clone())
-                                }
-                            };
-                            let ps = crate::v1_std_core::lambda_param_names_at(
-                                crate::v1_std_core::arg_value(a.clone()),
-                                scope.type_env.source_indices.clone(),
-                            );
-                            let dag_name = match ps.clone().first().cloned() {
-                                Some(n) => n.clone(),
-                                std::option::Option::None => "__x".to_string(),
-                            };
-                            let p = crate::v1_compiler_emit::emit_ident(
-                                dag_name.clone(),
-                                RenderTarget::Rust,
-                            );
-                            let lambda_scope = lambda_scope_from_children(
-                                scope.clone(),
-                                ps.clone(),
-                                Rc::new(v1_rt::list_skip(
-                                    &crate::v1_std_core::arg_value(a.clone()).children.clone(),
-                                    1,
-                                )),
-                            );
-                            let body_str = emit_typed_expr(
-                                bd.clone(),
-                                registry.clone(),
-                                lambda_scope.clone(),
-                                depth.clone(),
-                                shared_types.clone(),
-                                emit_info.clone(),
-                                1024,
-                            );
-                            [
-                                (recv_str).as_str(),
-                                ".map(|",
-                                (p).as_str(),
-                                "| ",
-                                (body_str).as_str(),
-                                ")",
-                            ]
-                            .concat()
-                        }
-                        _ => [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat(),
-                    },
-                    std::option::Option::None => {
-                        [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat()
-                    }
-                }
-            }
-        } else {
-            {
-                let iter_str = emit_rust_iteration(
-                    false,
-                    receiver.clone(),
-                    args.clone(),
-                    registry.clone(),
-                    scope.clone(),
-                    depth.clone(),
-                    shared_types.clone(),
-                    emit_info.clone(),
-                );
-                match args.clone().first().cloned() {
-                    Some(a) => match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone())
-                        .clone()
-                    {
-                        crate::v1_std_core::ExprData::ExprLambda => {
-                            let bd = match crate::v1_std_core::arg_value(a.clone())
-                                .children
-                                .clone()
-                                .first()
-                                .cloned()
-                            {
-                                Some(v) => v.clone(),
-                                std::option::Option::None => {
-                                    crate::v1_std_core::arg_value(a.clone())
-                                }
-                            };
-                            let ps = crate::v1_std_core::lambda_param_names_at(
-                                crate::v1_std_core::arg_value(a.clone()),
-                                scope.type_env.source_indices.clone(),
-                            );
-                            let dag_name = match ps.clone().first().cloned() {
-                                Some(n) => n.clone(),
-                                std::option::Option::None => "__x".to_string(),
-                            };
-                            let p = crate::v1_compiler_emit::emit_ident(
-                                dag_name.clone(),
-                                RenderTarget::Rust,
-                            );
-                            let lambda_scope = lambda_scope_from_children(
-                                scope.clone(),
-                                ps.clone(),
-                                Rc::new(v1_rt::list_skip(
-                                    &crate::v1_std_core::arg_value(a.clone()).children.clone(),
-                                    1,
-                                )),
-                            );
-                            let body_str = emit_typed_expr(
-                                bd.clone(),
-                                registry.clone(),
-                                lambda_scope.clone(),
-                                depth.clone(),
-                                shared_types.clone(),
-                                emit_info.clone(),
-                                1024,
-                            );
-                            rust_sequence_result(
-                                demand.clone(),
-                                [
-                                    "{ let mut __result = ",
-                                    (buffer).as_str(),
-                                    "::new(); for ",
-                                    (p).as_str(),
-                                    " in ",
-                                    (iter_str).as_str(),
-                                    " { __result.push(",
-                                    (body_str).as_str(),
-                                    "); } __result }",
-                                ]
-                                .concat(),
-                            )
-                        }
-                        _ => rust_sequence_result(
-                            demand.clone(),
-                            [
-                                (iter_str).as_str(),
-                                ".map(",
-                                (first_arg_str).as_str(),
-                                ").collect::<",
-                                (buffer).as_str(),
-                                "<_>>()",
-                            ]
-                            .concat(),
-                        ),
-                    },
-                    std::option::Option::None => rust_sequence_result(
-                        demand.clone(),
+        let recv_str = emit_typed_expr(
+            receiver,
+            registry.clone(),
+            scope.clone(),
+            depth.clone(),
+            shared_types.clone(),
+            emit_info.clone(),
+            1024,
+        );
+        match args.clone().first().cloned() {
+            Some(a) => {
+                match (*crate::v1_std_core::arg_value(a.clone()).expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprLambda => {
+                        let bd = match crate::v1_std_core::arg_value(a.clone())
+                            .children
+                            .clone()
+                            .first()
+                            .cloned()
+                        {
+                            Some(v) => v.clone(),
+                            std::option::Option::None => crate::v1_std_core::arg_value(a.clone()),
+                        };
+                        let ps = crate::v1_std_core::lambda_param_names_at(
+                            crate::v1_std_core::arg_value(a.clone()),
+                            scope.type_env.source_indices.clone(),
+                        );
+                        let dag_name = match ps.clone().first().cloned() {
+                            Some(n) => n.clone(),
+                            std::option::Option::None => "__x".to_string(),
+                        };
+                        let p = crate::v1_compiler_emit::emit_ident(dag_name, RenderTarget::Rust);
+                        let lambda_scope = lambda_scope_from_children(
+                            scope.clone(),
+                            ps.clone(),
+                            Rc::new(v1_rt::list_skip(
+                                &crate::v1_std_core::arg_value(a.clone()).children.clone(),
+                                1,
+                            )),
+                        );
+                        let body_str = emit_typed_expr(
+                            bd,
+                            registry.clone(),
+                            lambda_scope,
+                            depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            1024,
+                        );
                         [
-                            (iter_str).as_str(),
-                            ".map(",
-                            (first_arg_str).as_str(),
-                            ").collect::<",
-                            (buffer).as_str(),
-                            "<_>>()",
+                            (recv_str).as_str(),
+                            ".map(|",
+                            (p).as_str(),
+                            "| ",
+                            (body_str).as_str(),
+                            ")",
                         ]
-                        .concat(),
-                    ),
+                        .concat()
+                    }
+                    _ => [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat(),
                 }
+            }
+            std::option::Option::None => {
+                [(recv_str).as_str(), ".map(", (first_arg_str).as_str(), ")"].concat()
             }
         }
     }
@@ -35779,17 +35657,54 @@ pub fn emit_typed_method_call(
                     shared_types.clone(),
                     emit_info.clone(),
                 );
-                if (algebra_field_call.clone() != std::option::Option::None) {
-                    match algebra_field_call.clone() {
-                        Some(field_call) => field_call.clone(),
-                        std::option::Option::None => "".to_string(),
-                    }
+                match algebra_field_call.clone() {
+                    Some(field_call) => return field_call.clone(),
+                    std::option::Option::None => {}
+                }
+                match crate::extdeps_languages_rust_emit::rust_scalar_retention(method_name.clone())
+                {
+                    Some(retention) => match rust_list_producer(receiver.clone(), scope.clone()) {
+                        Some(producer) => {
+                            match crate::extdeps_languages_rust_emit::rust_sequence_transform(
+                                producer.clone(),
+                                retention.clone(),
+                            ) {
+                                Some(spec) => {
+                                    return emit_rust_higher_order_method(
+                                        RustSequenceUse::RustImmediateTraversal,
+                                        spec.clone(),
+                                        crate::v1_std_core::method_receiver(receiver.clone()),
+                                        crate::v1_std_core::method_arg_nodes(receiver.clone()),
+                                        registry.clone(),
+                                        scope.clone(),
+                                        depth.clone(),
+                                        shared_types.clone(),
+                                        emit_info.clone(),
+                                    )
+                                }
+                                std::option::Option::None => {}
+                            }
+                        }
+                        std::option::Option::None => {}
+                    },
+                    std::option::Option::None => {}
+                }
+                if (method_name.clone() == "fold".to_string()) {
+                    emit_rust_fold_method_call(
+                        method_call_node,
+                        fold_accumulator_type.clone(),
+                        result_type.clone(),
+                        receiver.clone(),
+                        args.clone(),
+                        registry.clone(),
+                        scope.clone(),
+                        depth.clone(),
+                        shared_types.clone(),
+                        emit_info.clone(),
+                    )
                 } else {
-                    if (method_name.clone() == "fold".to_string()) {
-                        emit_rust_fold_method_call(
-                            method_call_node,
-                            fold_accumulator_type.clone(),
-                            result_type.clone(),
+                    if (method_name.clone() == "sort_by".to_string()) {
+                        emit_rust_sort_by_method_call(
                             receiver.clone(),
                             args.clone(),
                             registry.clone(),
@@ -35799,8 +35714,13 @@ pub fn emit_typed_method_call(
                             emit_info.clone(),
                         )
                     } else {
-                        if (method_name.clone() == "sort_by".to_string()) {
-                            emit_rust_sort_by_method_call(
+                        if ((method_name.clone() == "map".to_string())
+                            && (crate::v1_compiler_infer_types::resolved_type(receiver.clone())
+                                .return_cardinality
+                                .clone()
+                                == crate::v1_std_core::Cardinality::CardOptional))
+                        {
+                            emit_rust_optional_map(
                                 receiver.clone(),
                                 args.clone(),
                                 registry.clone(),
@@ -35810,9 +35730,12 @@ pub fn emit_typed_method_call(
                                 emit_info.clone(),
                             )
                         } else {
-                            if (method_name.clone() == "map".to_string()) {
-                                emit_rust_map_method_call(
+                            match crate::extdeps_languages_rust_emit::rust_higher_order_method(
+                                method_name.clone(),
+                            ) {
+                                Some(ho_spec) => emit_rust_higher_order_method(
                                     RustSequenceUse::RustSequenceValue,
+                                    ho_spec.clone(),
                                     receiver.clone(),
                                     args.clone(),
                                     registry.clone(),
@@ -35820,60 +35743,143 @@ pub fn emit_typed_method_call(
                                     depth.clone(),
                                     shared_types.clone(),
                                     emit_info.clone(),
-                                )
-                            } else {
-                                match Rc::new({ let mut __result = Vec::new(); for s in crate::extdeps_languages_rust_emit::rust_higher_order_methods().iter().cloned() { if (s.method_name.clone() == method_name.clone()) { __result.push(s); } } __result }).first().cloned() {
-    Some(ho_spec) => emit_rust_higher_order_method(RustSequenceUse::RustSequenceValue, ho_spec.clone(), receiver.clone(), args.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone()),
-    std::option::Option::None => if (method_name.clone() == "get".to_string()) {
-                                emit_rust_get_method_call(receiver.clone(), args.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone())
-                            } else {
-                                if (method_name.clone() == "with".to_string()) {
-                                    emit_rust_with_method_call(receiver.clone(), args.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone())
-                                } else {
-                                    if (method_name.clone() == "string_contains".to_string()) {
-                                        emit_rust_generic_method_call("string_contains".to_string(), receiver.clone(), args.clone(), result_type.clone(), true, registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone())
+                                ),
+                                std::option::Option::None => {
+                                    if (method_name.clone() == "get".to_string()) {
+                                        emit_rust_get_method_call(
+                                            receiver.clone(),
+                                            args.clone(),
+                                            registry.clone(),
+                                            scope.clone(),
+                                            depth.clone(),
+                                            shared_types.clone(),
+                                            emit_info.clone(),
+                                        )
                                     } else {
-                                        if (method_name.clone() == "concat".to_string()) {
-                                            {
-                                                let operands = v1_rt::concat(Rc::new(vec![receiver.clone()]), Rc::new({ let mut __result = Vec::new(); for a in args.iter().cloned() { __result.push(crate::v1_std_core::arg_value(a.clone())); } __result }));
-emit_rust_concat(operands, scope.type_env.source_indices.clone(), |idx, expr, borrow| if borrow.clone() {
-                                                    emit_typed_expr_base(expr.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone())
-                                                } else {
-                                                    emit_typed_expr(expr.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), 1024)
-                                                })
-}
+                                        if (method_name.clone() == "with".to_string()) {
+                                            emit_rust_with_method_call(
+                                                receiver.clone(),
+                                                args.clone(),
+                                                registry.clone(),
+                                                scope.clone(),
+                                                depth.clone(),
+                                                shared_types.clone(),
+                                                emit_info.clone(),
+                                            )
                                         } else {
-                                            if (method_name.clone() == "first".to_string()) {
-                                                emit_rust_first_method_call(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone())
+                                            if (method_name.clone()
+                                                == "string_contains".to_string())
+                                            {
+                                                emit_rust_generic_method_call(
+                                                    "string_contains".to_string(),
+                                                    receiver.clone(),
+                                                    args.clone(),
+                                                    result_type.clone(),
+                                                    true,
+                                                    registry.clone(),
+                                                    scope.clone(),
+                                                    depth.clone(),
+                                                    shared_types.clone(),
+                                                    emit_info.clone(),
+                                                )
                                             } else {
-                                                {
-                                                    let recv_str_raw = emit_typed_expr(receiver.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), 1024);
-let recv_is_optional = (crate::v1_compiler_infer_types::resolved_type(receiver.clone()).return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
-let recv_str = if recv_is_optional.clone() {
-                                                        [(recv_str_raw).as_str(), ([".expect(\"fail-closed: Optional receiver for method ", ([(method_name).as_str(), " (empty Optional at runtime)\")"].concat()).as_str()].concat()).as_str()].concat()
+                                                if (method_name.clone() == "concat".to_string()) {
+                                                    {
+                                                        let operands = v1_rt::concat(
+                                                            Rc::new(vec![receiver.clone()]),
+                                                            Rc::new({
+                                                                let mut __result = Vec::new();
+                                                                for a in args.iter().cloned() {
+                                                                    __result.push(crate::v1_std_core::arg_value(a.clone()));
+                                                                }
+                                                                __result
+                                                            }),
+                                                        );
+                                                        emit_rust_concat(
+                                                            operands,
+                                                            scope.type_env.source_indices.clone(),
+                                                            |idx, expr, borrow| {
+                                                                if borrow.clone() {
+                                                                    emit_typed_expr_base(
+                                                                        expr.clone(),
+                                                                        registry.clone(),
+                                                                        scope.clone(),
+                                                                        depth.clone(),
+                                                                        shared_types.clone(),
+                                                                        emit_info.clone(),
+                                                                    )
+                                                                } else {
+                                                                    emit_typed_expr(
+                                                                        expr.clone(),
+                                                                        registry.clone(),
+                                                                        scope.clone(),
+                                                                        depth.clone(),
+                                                                        shared_types.clone(),
+                                                                        emit_info.clone(),
+                                                                        1024,
+                                                                    )
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                                } else {
+                                                    if (method_name.clone() == "first".to_string())
+                                                    {
+                                                        emit_rust_first_method_call(
+                                                            receiver.clone(),
+                                                            registry.clone(),
+                                                            scope.clone(),
+                                                            depth.clone(),
+                                                            shared_types.clone(),
+                                                            emit_info.clone(),
+                                                        )
                                                     } else {
-                                                        recv_str_raw.clone()
-                                                    };
-let first_arg_str = emit_typed_first_arg(args.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone());
-match crate::extdeps_languages_rust_emit::rust_simple_method_spec(method_name.clone()) {
+                                                        {
+                                                            let recv_str_raw = emit_typed_expr(
+                                                                receiver.clone(),
+                                                                registry.clone(),
+                                                                scope.clone(),
+                                                                depth.clone(),
+                                                                shared_types.clone(),
+                                                                emit_info.clone(),
+                                                                1024,
+                                                            );
+                                                            let recv_is_optional = (crate::v1_compiler_infer_types::resolved_type(receiver.clone()).return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
+                                                            let recv_str = if recv_is_optional
+                                                                .clone()
+                                                            {
+                                                                [(recv_str_raw).as_str(), ([".expect(\"fail-closed: Optional receiver for method ", ([(method_name).as_str(), " (empty Optional at runtime)\")"].concat()).as_str()].concat()).as_str()].concat()
+                                                            } else {
+                                                                recv_str_raw.clone()
+                                                            };
+                                                            let first_arg_str =
+                                                                emit_typed_first_arg(
+                                                                    args.clone(),
+                                                                    registry.clone(),
+                                                                    scope.clone(),
+                                                                    depth.clone(),
+                                                                    shared_types.clone(),
+                                                                    emit_info.clone(),
+                                                                );
+                                                            match crate::extdeps_languages_rust_emit::rust_simple_method_spec(method_name.clone()) {
     Some(spec) => {
-                                                        let bindings = v1_rt::rc_map_insert(crate::v1_compiler_emit::seed_bindings("recv".to_string(), recv_str.clone()), "arg".to_string(), first_arg_str.clone());
+                                                    let bindings = v1_rt::rc_map_insert(crate::v1_compiler_emit::seed_bindings("recv".to_string(), recv_str.clone()), "arg".to_string(), first_arg_str.clone());
 let raw = crate::v1_compiler_emit_core_support::apply_named_template(spec.template.clone(), bindings.clone());
 if spec.wraps_result.clone() {
-                                                            rust_shared_wrap_ctor(raw.clone())
-                                                        } else {
-                                                            raw.clone()
-                                                        }
+                                                        rust_shared_wrap_ctor(raw.clone())
+                                                    } else {
+                                                        raw.clone()
+                                                    }
 },
     std::option::Option::None => emit_rust_generic_method_call(method_name.clone(), receiver.clone(), args.clone(), result_type.clone(), rust_runtime_primitive_has_bridge(method_name.clone()), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone()),
 }
-}
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            },
-}
                             }
                         }
                     }
@@ -36012,8 +36018,8 @@ pub fn emit_typed_first_arg(
 }
 
 pub fn freemonoid_match_arm_for(arms: Rc<Vec<Rc<Node>>>, variant: String) -> Option<Rc<Node>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for arm in arms.iter().cloned() {
             if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
                 crate::v1_std_core::MatchPattern::VariantPattern { name: n, .. } => {
@@ -36021,13 +36027,11 @@ pub fn freemonoid_match_arm_for(arms: Rc<Vec<Rc<Node>>>, variant: String) -> Opt
                 }
                 _ => false,
             } {
-                __result.push(arm);
+                __result = __result.or(std::option::Option::Some(arm));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn arm_resolved_parent_enum(
@@ -36060,21 +36064,19 @@ pub fn parent_enum_is_freemonoid(p: Option<String>) -> bool {
 }
 
 pub fn freemonoid_catchall_arm(arms: Rc<Vec<Rc<Node>>>) -> Option<Rc<Node>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for arm in arms.iter().cloned() {
             if match (*crate::v1_std_core::arm_pattern(arm.clone())).clone() {
                 crate::v1_std_core::MatchPattern::Wildcard => true,
                 crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
                 _ => false,
             } {
-                __result.push(arm);
+                __result = __result.or(std::option::Option::Some(arm));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn arms_are_freemonoid_coproduct(
@@ -36191,19 +36193,16 @@ pub fn fm_field_sub_pattern(
     field: String,
     si: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<MatchPattern> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for fb in fbs.iter().cloned() {
             if (crate::v1_std_core::field_binding_name_at(fb.clone(), si.clone()) == field.clone())
             {
-                __result.push(fb);
+                __result = __result.or(std::option::Option::Some(fb));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(fb) => crate::v1_std_core::field_binding_pattern(fb.clone()),
         std::option::Option::None => Rc::new(MatchPattern::Wildcard),
     }
@@ -36413,8 +36412,8 @@ pub fn fm_first_uncovered_len(
 }
 
 pub fn fm_plans_refusal(plans: Rc<Vec<Rc<FmArmPlan>>>) -> Option<Rc<FmArmPlan>> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for p in plans.iter().cloned() {
             if match (*p.analysis.clone()).clone() {
                 crate::v1_compiler_emit_rust::FmArmAnalysis::FmUnsupportedArm {
@@ -36422,14 +36421,11 @@ pub fn fm_plans_refusal(plans: Rc<Vec<Rc<FmArmPlan>>>) -> Option<Rc<FmArmPlan>> 
                 } => true,
                 crate::v1_compiler_emit_rust::FmArmAnalysis::FmSpine { .. } => false,
             } {
-                __result.push(p);
+                __result = __result.or(std::option::Option::Some(p));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(bad) => Some(bad.clone()),
         std::option::Option::None => match fm_min_open_len(plans.clone()) {
             std::option::Option::None => match plans.clone().first().cloned() {
@@ -36806,29 +36802,30 @@ pub fn rc_arm_plain_bindings(
         } => Rc::new({
             let mut __result = Vec::new();
             for fb in fbs.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let fb_name = crate::v1_std_core::field_binding_name_at(
-                            fb.clone(),
-                            source_indices.clone(),
-                        );
-                        if (fb_name.clone() == ref_field.clone()) {
-                            Rc::new(vec![])
-                        } else {
-                            match (*crate::v1_std_core::field_binding_pattern(fb.clone())).clone() {
-                                crate::v1_std_core::MatchPattern::Bind {
-                                    declaration: d, ..
-                                } => Rc::new(vec![Rc::new(RcPlainFieldBinding {
+                for __item in (*{
+                    let fb_name = crate::v1_std_core::field_binding_name_at(
+                        fb.clone(),
+                        source_indices.clone(),
+                    );
+                    if (fb_name.clone() == ref_field.clone()) {
+                        Rc::new(vec![])
+                    } else {
+                        match (*crate::v1_std_core::field_binding_pattern(fb.clone())).clone() {
+                            crate::v1_std_core::MatchPattern::Bind { declaration: d, .. } => {
+                                Rc::new(vec![Rc::new(RcPlainFieldBinding {
                                     field: fb_name.clone(),
                                     ident: d.name.clone(),
-                                })]),
-                                _ => Rc::new(vec![]),
+                                })])
                             }
+                            _ => Rc::new(vec![]),
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }),
@@ -36911,17 +36908,11 @@ pub fn rc_group_representative(
                         let member_count = (members.clone().len() as i64);
                         let all_groupable = {
                             let mut __all = true;
-                            for pair in Rc::new(
-                                members
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for pair in members
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 if !(pair.1.clone().plan.groupable.clone()
                                     && ((pair.1.clone().plan.ref_field.clone()
@@ -36940,8 +36931,8 @@ pub fn rc_group_representative(
                         if !all_groupable.clone() {
                             std::option::Option::None
                         } else {
-                            match Rc::new({
-                                let mut __result = Vec::new();
+                            match {
+                                let mut __result = std::option::Option::None;
                                 for cand in discriminating.iter().cloned() {
                                     if {
                                         let mut __all = true;
@@ -36956,14 +36947,11 @@ pub fn rc_group_representative(
                                         }
                                         __all
                                     } {
-                                        __result.push(cand);
+                                        __result = __result.or(std::option::Option::Some(cand));
                                     }
                                 }
                                 __result
-                            })
-                            .first()
-                            .cloned()
-                            {
+                            } {
                                 Some(rep) => Some(rep.plan.clone()),
                                 std::option::Option::None => std::option::Option::None,
                             }
@@ -36986,19 +36974,17 @@ pub fn variant_pattern_field_binding_named(
         crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: fbs,
             ..
-        } => Rc::new({
-            let mut __result = Vec::new();
+        } => {
+            let mut __result = std::option::Option::None;
             for fb in fbs.iter().cloned() {
                 if (crate::v1_std_core::field_binding_name_at(fb.clone(), source_indices.clone())
                     == field_name.clone())
                 {
-                    __result.push(fb);
+                    __result = __result.or(std::option::Option::Some(fb));
                 }
             }
             __result
-        })
-        .first()
-        .cloned(),
+        }
         _ => std::option::Option::None,
     }
 }
@@ -37304,17 +37290,11 @@ pub fn emit_rc_deeper_inner_arm_strs(
         } {
             Rc::new({
                 let mut __result = Vec::new();
-                for pair in Rc::new(
-                    posed
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
+                for pair in posed
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
                 {
                     __result.push(emit_typed_match_arm(
                         pair.1.clone(),
@@ -37405,17 +37385,7 @@ pub fn emit_typed_match_arm_strs(
                     );
                 Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        arms.clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
+                    for pair in arms.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                         __result.push(emit_typed_match_arm(
                             pair.1.clone(),
                             registry.clone(),
@@ -37506,65 +37476,66 @@ pub fn rc_grouped_match_arm_strs(
             }
             __result
         });
-        let folded = Rc::new(
-            entries
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        .fold(
-            Rc::new(RcGroupedArmAcc {
-                seen: Rc::new(vec![]),
-                out: Rc::new(vec![]),
-            }),
-            |acc: Rc<RcGroupedArmAcc>, pair: (i64, Rc<RcGroupedArmEntry>)| {
-                let e = pair.1.clone();
-                let representative = if e.plan.groupable.clone() {
-                    rc_group_representative(entries.clone(), e.plan.variant.clone())
-                } else {
-                    std::option::Option::None
-                };
-                match representative.clone() {
-                    Some(rep) => {
-                        if {
-                            let mut __found = false;
-                            for s in acc.seen.clone().iter().cloned() {
-                                if (s.clone() == e.plan.variant.clone()) {
-                                    __found = true;
-                                    break;
+        let folded = entries
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+            .fold(
+                Rc::new(RcGroupedArmAcc {
+                    seen: Rc::new(vec![]),
+                    out: Rc::new(vec![]),
+                }),
+                |acc: Rc<RcGroupedArmAcc>, pair: (i64, Rc<RcGroupedArmEntry>)| {
+                    let e = pair.1.clone();
+                    let representative = if e.plan.groupable.clone() {
+                        rc_group_representative(entries.clone(), e.plan.variant.clone())
+                    } else {
+                        std::option::Option::None
+                    };
+                    match representative.clone() {
+                        Some(rep) => {
+                            if {
+                                let mut __found = false;
+                                for s in acc.seen.clone().iter().cloned() {
+                                    if (s.clone() == e.plan.variant.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
                                 }
-                            }
-                            __found
-                        } {
-                            acc.clone()
-                        } else {
-                            Rc::new(RcGroupedArmAcc {
-                                seen: v1_rt::rc_list_push(acc.seen.clone(), e.plan.variant.clone()),
-                                out: v1_rt::rc_list_push(
-                                    acc.out.clone(),
-                                    emit_group(
-                                        rc_group_members(entries.clone(), e.plan.variant.clone()),
-                                        rep.clone(),
+                                __found
+                            } {
+                                acc.clone()
+                            } else {
+                                Rc::new(RcGroupedArmAcc {
+                                    seen: v1_rt::rc_list_push(
+                                        acc.seen.clone(),
+                                        e.plan.variant.clone(),
                                     ),
-                                ),
-                            })
+                                    out: v1_rt::rc_list_push(
+                                        acc.out.clone(),
+                                        emit_group(
+                                            rc_group_members(
+                                                entries.clone(),
+                                                e.plan.variant.clone(),
+                                            ),
+                                            rep.clone(),
+                                        ),
+                                    ),
+                                })
+                            }
                         }
+                        std::option::Option::None => Rc::new(RcGroupedArmAcc {
+                            seen: acc.seen.clone(),
+                            out: v1_rt::rc_list_push(
+                                acc.out.clone(),
+                                emit_single(pair.0.clone(), e.arm.clone()),
+                            ),
+                        }),
                     }
-                    std::option::Option::None => Rc::new(RcGroupedArmAcc {
-                        seen: acc.seen.clone(),
-                        out: v1_rt::rc_list_push(
-                            acc.out.clone(),
-                            emit_single(pair.0.clone(), e.arm.clone()),
-                        ),
-                    }),
-                }
-            },
-        );
+                },
+            );
         folded.out.clone()
     }
 }
@@ -37708,16 +37679,8 @@ pub fn emit_typed_match(
                                 let sf_absent_arm_index = crate::v1_compiler_infer_queries::match_unguarded_absent_arm_index(arms.clone());
                                 let sf_arm_strs = Rc::new({
                                     let mut __result = Vec::new();
-                                    for pair in Rc::new(
-                                        arms.clone()
-                                            .iter()
-                                            .cloned()
-                                            .enumerate()
-                                            .map(|(i, v)| (i as i64, v))
-                                            .collect::<Vec<_>>(),
-                                    )
-                                    .iter()
-                                    .cloned()
+                                    for pair in
+                                        arms.iter().cloned().enumerate().map(|(i, v)| (i as i64, v))
                                     {
                                         __result.push(emit_typed_match_arm(pair.1.clone(), registry.clone(), scope.clone(), depth.clone(), shared_types.clone(), emit_info.clone(), scrut_type.clone(), match_result_type.clone(), true, crate::v1_compiler_infer_queries::optional_match_arm_sees_present_value(crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()), crate::v1_std_core::arm_pattern(pair.1.clone()), pair.0.clone(), sf_absent_arm_index.clone()), false));
                                     }
@@ -38248,11 +38211,12 @@ pub fn expr_var_occurrence_names(
         let child_names = Rc::new({
             let mut __result = Vec::new();
             for c in n.children.clone().iter().cloned() {
-                __result.extend(
-                    (*expr_var_occurrence_names(c.clone(), source_indices.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*expr_var_occurrence_names(c.clone(), source_indices.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -39096,64 +39060,60 @@ pub fn effectful_self_recursion_diagnostics(
         Rc::new({
             let mut __result = Vec::new();
             for item in tm.items.clone().iter().cloned() {
-                __result.extend(
-                    (*match item.body.clone() {
-                        Some(body) => {
-                            let name =
-                                crate::v1_std_core::authored_name_at(si.clone(), item.clone());
-                            let effectful = match crate::v1_compiler_emit::lookup_item_by_identity(
-                                registry.clone(),
+                for __item in (*match item.body.clone() {
+                    Some(body) => {
+                        let name = crate::v1_std_core::authored_name_at(si.clone(), item.clone());
+                        let effectful = match crate::v1_compiler_emit::lookup_item_by_identity(
+                            registry.clone(),
+                            Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                                owner_module_path: module_name.clone(),
+                                decl_name: name.clone(),
+                            }),
+                        ) {
+                            Some(info) => crate::v1_compiler_infer_items::item_is_effectful_callee(
+                                info.clone(),
+                            ),
+                            std::option::Option::None => ((item.uses.clone().len() as i64) > 0),
+                        };
+                        if effectful.clone() {
+                            if (!crate::v1_compiler_emit::is_tco_eligible(
                                 Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                                     owner_module_path: module_name.clone(),
                                     decl_name: name.clone(),
                                 }),
-                            ) {
-                                Some(info) => {
-                                    crate::v1_compiler_infer_items::item_is_effectful_callee(
-                                        info.clone(),
-                                    )
-                                }
-                                std::option::Option::None => ((item.uses.clone().len() as i64) > 0),
-                            };
-                            if effectful.clone() {
-                                if (!crate::v1_compiler_emit::is_tco_eligible(
-                                    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
-                                        owner_module_path: module_name.clone(),
-                                        decl_name: name.clone(),
+                                body.clone(),
+                                registry.clone(),
+                                si.clone(),
+                            ) && crate::v1_compiler_emit::is_self_recursive(
+                                Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+                                    owner_module_path: module_name.clone(),
+                                    decl_name: name.clone(),
+                                }),
+                                body.clone(),
+                                registry.clone(),
+                                si.clone(),
+                            )) {
+                                Rc::new(vec![crate::v1_std_core::make_error_node(
+                                    Rc::new(CompilerDiagnostic::EffectfulSelfRecursionUnrealized {
+                                        name: name.clone(),
+                                        span: item.span.clone(),
                                     }),
-                                    body.clone(),
-                                    registry.clone(),
-                                    si.clone(),
-                                ) && crate::v1_compiler_emit::is_self_recursive(
-                                    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
-                                        owner_module_path: module_name.clone(),
-                                        decl_name: name.clone(),
-                                    }),
-                                    body.clone(),
-                                    registry.clone(),
-                                    si.clone(),
-                                )) {
-                                    Rc::new(vec![crate::v1_std_core::make_error_node(
-                                        Rc::new(
-                                            CompilerDiagnostic::EffectfulSelfRecursionUnrealized {
-                                                name: name.clone(),
-                                                span: item.span.clone(),
-                                            },
-                                        ),
-                                        module_name.clone(),
-                                    )])
-                                } else {
-                                    Rc::new(vec![])
-                                }
+                                    module_name.clone(),
+                                )])
                             } else {
                                 Rc::new(vec![])
                             }
+                        } else {
+                            Rc::new(vec![])
                         }
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -39503,22 +39463,24 @@ pub fn anonymous_record_literal_sites(
             Rc::new({
                 let mut __result = Vec::new();
                 for c in n.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*anonymous_record_literal_sites(c.clone(), scope.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*anonymous_record_literal_sites(c.clone(), scope.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
             Rc::new({
                 let mut __result = Vec::new();
                 for c in n.params.clone().iter().cloned() {
-                    __result.extend(
-                        (*anonymous_record_literal_sites(c.clone(), scope.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*anonymous_record_literal_sites(c.clone(), scope.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -39527,22 +39489,24 @@ pub fn anonymous_record_literal_sites(
             Rc::new({
                 let mut __result = Vec::new();
                 for c in n.uses.clone().iter().cloned() {
-                    __result.extend(
-                        (*anonymous_record_literal_sites(c.clone(), scope.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*anonymous_record_literal_sites(c.clone(), scope.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
             Rc::new({
                 let mut __result = Vec::new();
                 for c in n.properties.clone().iter().cloned() {
-                    __result.extend(
-                        (*anonymous_record_literal_sites(c.clone(), scope.clone()))
-                            .iter()
-                            .cloned(),
-                    );
+                    for __item in (*anonymous_record_literal_sites(c.clone(), scope.clone()))
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -39654,45 +39618,45 @@ pub fn anonymous_record_literal_census(
         Rc::new({
             let mut __result = Vec::new();
             for tm in typed.modules.clone().iter().cloned() {
-                __result.extend(
-                    (*{
-                        let module_name = crate::v1_std_core::authored_name_at(
-                            tm.type_env.source_indices.clone(),
-                            tm.module.clone(),
-                        );
-                        let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
-                        Rc::new({
-                            let mut __result = Vec::new();
-                            for site in {
-                                let mut __result = std::vec::Vec::new();
-                                for item in tm.items.clone().iter().cloned() {
-                                    __result.extend(
-                                        (*anonymous_record_literal_sites(
-                                            item.clone(),
-                                            scope.clone(),
-                                        ))
+                for __item in (*{
+                    let module_name = crate::v1_std_core::authored_name_at(
+                        tm.type_env.source_indices.clone(),
+                        tm.module.clone(),
+                    );
+                    let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for site in {
+                            let mut __result = std::vec::Vec::new();
+                            for item in tm.items.clone().iter().cloned() {
+                                for __item in
+                                    (*anonymous_record_literal_sites(item.clone(), scope.clone()))
                                         .iter()
-                                        .cloned(),
-                                    );
+                                        .cloned()
+                                {
+                                    __result.push(__item);
                                 }
-                                __result
-                            }
-                            .into_iter()
-                            {
-                                __result.push(anonymous_record_literal_census_row(
-                                    site.clone(),
-                                    tm.clone(),
-                                    module_name.clone(),
-                                    shared_types.clone(),
-                                    emit_info.clone(),
-                                ));
                             }
                             __result
-                        })
+                        }
+                        .into_iter()
+                        {
+                            __result.push(anonymous_record_literal_census_row(
+                                site.clone(),
+                                tm.clone(),
+                                module_name.clone(),
+                                shared_types.clone(),
+                                emit_info.clone(),
+                            ));
+                        }
+                        __result
                     })
-                    .iter()
-                    .cloned(),
-                );
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -39784,7 +39748,9 @@ pub fn anonymous_record_literal_census_merge(
         let stepped = {
             let mut __result = std::vec::Vec::new();
             for rows in per_entry.iter().cloned() {
-                __result.extend((*rows.clone()).iter().cloned());
+                for __item in (*rows.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         }
@@ -39937,44 +39903,45 @@ pub fn anonymous_record_literal_census_report(
         let cells = Rc::new({
             let mut __result = Vec::new();
             for e in expectations.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for a in arms.iter().cloned() {
-                            __result.push({
-                                let k = (Rc::new({
-                                    let mut __result = Vec::new();
-                                    for r in rows.iter().cloned() {
-                                        if ((anonymous_record_literal_expectation_word(
-                                            r.expectation.clone(),
-                                        ) == e.clone())
-                                            && (anonymous_record_literal_arm_word(
-                                                r.realization.clone(),
-                                            ) == a.clone()))
-                                        {
-                                            __result.push(r);
-                                        }
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for a in arms.iter().cloned() {
+                        __result.push({
+                            let k = {
+                                let mut __result = 0i64;
+                                for r in rows.iter().cloned() {
+                                    if ((anonymous_record_literal_expectation_word(
+                                        r.expectation.clone(),
+                                    ) == e.clone())
+                                        && (anonymous_record_literal_arm_word(
+                                            r.realization.clone(),
+                                        ) == a.clone()))
+                                    {
+                                        let _ = r;
+                                        __result += 1;
                                     }
-                                    __result
-                                })
-                                .len() as i64);
-                                [
-                                    "cell\texpect=",
-                                    (e).as_str(),
-                                    "\tarm=",
-                                    (a).as_str(),
-                                    "\t",
-                                    (crate::v1_compiler_emit_core_support::to_string(k.clone()))
-                                        .as_str(),
-                                ]
-                                .concat()
-                            });
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                                }
+                                __result
+                            };
+                            [
+                                "cell\texpect=",
+                                (e).as_str(),
+                                "\tarm=",
+                                (a).as_str(),
+                                "\t",
+                                (crate::v1_compiler_emit_core_support::to_string(k.clone()))
+                                    .as_str(),
+                            ]
+                            .concat()
+                        });
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -40003,11 +39970,13 @@ pub fn anonymous_record_literal_census_report(
                 Rc::new({
                     let mut __result = Vec::new();
                     for d in merge.disagreements.clone().iter().cloned() {
-                        __result.extend(
+                        for __item in
                             (*anonymous_record_literal_census_disagreement_lines(d.clone()))
                                 .iter()
-                                .cloned(),
-                        );
+                                .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -40544,7 +40513,7 @@ pub fn emit_typed_record_lit(
                                                 Rc::new({
                                                     let mut __result = Vec::new();
                                                     for fname in missing.iter().cloned() {
-                                                        __result.extend((*if is_optional_struct_field(emit_info.clone(), variant_summary_name.clone(), fname.clone()) {
+                                                        for __item in (*if is_optional_struct_field(emit_info.clone(), variant_summary_name.clone(), fname.clone()) {
                                             {
                                                 let wrapped_none = wrap_rust_record_field_value("None".to_string(), std::option::Option::None, scope.clone(), emit_info.clone(), shared_types.clone(), ctor_name.clone(), fname.clone());
 Rc::new(vec![["    ", (crate::v1_compiler_emit::emit_ident(fname.clone(), RenderTarget::Rust)).as_str(), ": ", (wrapped_none).as_str(), ","].concat()])
@@ -40557,7 +40526,7 @@ Rc::new(vec![["    ", (crate::v1_compiler_emit::emit_ident(fname.clone(), Render
 },
     std::option::Option::None => Rc::new(vec![]),
 }
-                                        }).iter().cloned());
+                                        }).iter().cloned() { __result.push(__item); }
                                                     }
                                                     __result
                                                 })
@@ -40906,17 +40875,11 @@ pub fn dying_inner_literal(
     {
         let rendered = Rc::new({
             let mut __result = Vec::new();
-            for np in Rc::new(
-                inits
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for np in inits
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 __result.push(
                     [
@@ -40959,34 +40922,26 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
         let temp_lets = Rc::new({
             let mut __result = Vec::new();
             for pair in indexed.iter().cloned() {
-                __result.extend(
-                    (*match (*pair.1.clone().shape.clone()).clone() {
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingPlain {
-                            stored: stored,
-                            ..
-                        } => Rc::new(vec![[
-                            "let ",
-                            (dying_rb_temp(pair.0.clone(), 0)).as_str(),
-                            " = ",
-                            (stored).as_str(),
-                            ";",
-                        ]
-                        .concat()]),
-                        crate::v1_compiler_emit_rust::DyingLitShape::DyingNested {
-                            inits, ..
-                        } => Rc::new({
+                for __item in (*match (*pair.1.clone().shape.clone()).clone() {
+                    crate::v1_compiler_emit_rust::DyingLitShape::DyingPlain {
+                        stored: stored,
+                        ..
+                    } => Rc::new(vec![[
+                        "let ",
+                        (dying_rb_temp(pair.0.clone(), 0)).as_str(),
+                        " = ",
+                        (stored).as_str(),
+                        ";",
+                    ]
+                    .concat()]),
+                    crate::v1_compiler_emit_rust::DyingLitShape::DyingNested { inits, .. } => {
+                        Rc::new({
                             let mut __result = Vec::new();
-                            for ip in Rc::new(
-                                inits
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for ip in inits
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 __result.push(
                                     [
@@ -41000,11 +40955,14 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                                 );
                             }
                             __result
-                        }),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                        })
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -41073,17 +41031,11 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                         } => {
                             let inner_assign = Rc::new({
                                 let mut __result = Vec::new();
-                                for np in Rc::new(
-                                    inits
-                                        .clone()
-                                        .iter()
-                                        .cloned()
-                                        .enumerate()
-                                        .map(|(i, v)| (i as i64, v))
-                                        .collect::<Vec<_>>(),
-                                )
-                                .iter()
-                                .cloned()
+                                for np in inits
+                                    .iter()
+                                    .cloned()
+                                    .enumerate()
+                                    .map(|(i, v)| (i as i64, v))
                                 {
                                     __result.push(
                                         [
@@ -41740,7 +41692,7 @@ pub fn expr_realizes_as_refusing_int(e: Rc<Node>, env: Rc<TypeEnv>) -> bool {
     Some(cp) => (cp.target_type.clone() == crate::extdeps_languages_rust_emit::rust_refusing_int_target_type()),
     std::option::Option::None => match normed.declaration.clone() {
     Some(d) => match (*crate::std_literal_elaboration::kernel_grounding_for(crate::gunbc_structural_realization_bindings::kernel_grounding_rows(), LiteralSourceKind::KernelIntLiteral, d.clone())).clone() {
-    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match Rc::new({ let mut __result = Vec::new(); for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result.push(cp); } } __result }).first().cloned() {
+    crate::std_literal_elaboration::KernelGroundingLookup::KernelGroundingFound { row: _, .. } => match { let mut __result = std::option::Option::None; for cp in crate::v1_compiler_coercion::target_checkpoints(RenderTarget::Rust).iter().cloned() { if (cp.dag_name.clone() == "Int".to_string()) { __result = __result.or(std::option::Option::Some(cp)); } } __result } {
     Some(cp) => (cp.grounding_type.clone() == crate::extdeps_languages_rust_emit::rust_refusing_int_target_type()),
     std::option::Option::None => false,
 },
@@ -42779,17 +42731,7 @@ pub fn trmc_tail_ok(
                     let ss_count = (ss.clone().len() as i64);
                     let inits_ok = {
                         let mut __all = true;
-                        for pair in Rc::new(
-                            ss.clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                                .collect::<Vec<_>>(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
+                        for pair in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                             if !((pair.0.clone() == v1_rt::int_sub(ss_count.clone(), 1))
                                 || trmc_no_self_call(pair.1.clone(), fn_name.clone(), si.clone()))
                             {
@@ -43039,14 +42981,15 @@ pub fn pattern_binder_names(
             } => Rc::new({
                 let mut __result = Vec::new();
                 for fb in fbs.iter().cloned() {
-                    __result.extend(
-                        (*pattern_binder_names(
-                            crate::v1_std_core::field_binding_pattern(fb.clone()),
-                            si.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*pattern_binder_names(
+                        crate::v1_std_core::field_binding_pattern(fb.clone()),
+                        si.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),
@@ -43358,17 +43301,7 @@ pub fn cursor_walk(
                     let ss_count = (ss.clone().len() as i64);
                     let init_mentions = {
                         let mut __found = false;
-                        for pair in Rc::new(
-                            ss.clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                                .collect::<Vec<_>>(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
+                        for pair in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                             if ((pair.0.clone() < v1_rt::int_sub(ss_count.clone(), 1))
                                 && !cursor_escapes_only(
                                     pair.1.clone(),
@@ -43429,17 +43362,11 @@ pub fn cursor_walk(
                                 {
                                     let ok = {
                                         let mut __all = true;
-                                        for pair in Rc::new(
-                                            param_names
-                                                .clone()
-                                                .iter()
-                                                .cloned()
-                                                .enumerate()
-                                                .map(|(i, v)| (i as i64, v))
-                                                .collect::<Vec<_>>(),
-                                        )
-                                        .iter()
-                                        .cloned()
+                                        for pair in param_names
+                                            .iter()
+                                            .cloned()
+                                            .enumerate()
+                                            .map(|(i, v)| (i as i64, v))
                                         {
                                             if !(match arg_values
                                                 .clone()
@@ -43845,17 +43772,11 @@ pub fn emit_rust_tco_match(
                     let arm_strs = if has_irrefutable.clone() {
                         Rc::new({
                             let mut __result = Vec::new();
-                            for pair in Rc::new(
-                                arm_list
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for pair in arm_list
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 __result.push(emit_typed_tco_match_arm(pair.1.clone(), fn_name.clone(), params.clone(), registry.clone(), frame.scope.clone(), frame.depth.clone(), shared_types.clone(), emit_info.clone(), tco_scrut_type.clone(), crate::v1_compiler_infer_queries::optional_match_arm_sees_present_value(crate::v1_compiler_infer_types::resolved_type(s.clone()), crate::v1_std_core::arm_pattern(pair.1.clone()), pair.0.clone(), absent_arm_index.clone()), rc_match.needs_deref.clone()));
                             }
@@ -44560,100 +44481,96 @@ pub fn emit_typed_tco_reassign(
         let entries = Rc::new({
             let mut __result = Vec::new();
             for pair in pairs.iter().cloned() {
-                __result.extend(
-                    (*{
-                        let assigned_name =
-                            crate::v1_std_core::param_node_name_at(pair.1.clone(), si.clone());
-                        let slot = crate::v1_compiler_emit::emit_ident(
-                            crate::v1_compiler_emit::tco_loop_slot_name(assigned_name.clone()),
-                            RenderTarget::Rust,
-                        );
-                        let arg_str =
-                            match ordered_args.clone().get((pair.0.clone()) as usize).cloned() {
-                                Some(given_str) => given_str.clone(),
-                                std::option::Option::None => "".to_string(),
-                            };
-                        if cursor_name_in(cursor_params.clone(), assigned_name.clone()) {
-                            {
-                                let assigned_av = match arg_values
-                                    .clone()
-                                    .get((pair.0.clone()) as usize)
-                                    .cloned()
-                                {
+                for __item in (*{
+                    let assigned_name =
+                        crate::v1_std_core::param_node_name_at(pair.1.clone(), si.clone());
+                    let slot = crate::v1_compiler_emit::emit_ident(
+                        crate::v1_compiler_emit::tco_loop_slot_name(assigned_name.clone()),
+                        RenderTarget::Rust,
+                    );
+                    let arg_str = match ordered_args.clone().get((pair.0.clone()) as usize).cloned()
+                    {
+                        Some(given_str) => given_str.clone(),
+                        std::option::Option::None => "".to_string(),
+                    };
+                    if cursor_name_in(cursor_params.clone(), assigned_name.clone()) {
+                        {
+                            let assigned_av =
+                                match arg_values.clone().get((pair.0.clone()) as usize).cloned() {
                                     Some(given_av) => given_av.clone(),
                                     std::option::Option::None => pair.1.clone(),
                                 };
-                                let passed_itself = match (*assigned_av.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
-                                    } => {
-                                        (crate::v1_std_core::expr_var_name_at(
+                            let passed_itself = match (*assigned_av.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprVar {
+                                    binding_kind: _, ..
+                                } => {
+                                    (crate::v1_std_core::expr_var_name_at(
+                                        assigned_av.clone(),
+                                        si.clone(),
+                                    ) == assigned_name.clone())
+                                }
+                                _ => false,
+                            };
+                            let advance = match (*assigned_av.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprVar {
+                                    binding_kind: _, ..
+                                } => v1_rt::map_get(
+                                    &emit_info.tco_cursor_tails.clone(),
+                                    cursor_tail_key(
+                                        assigned_name.clone(),
+                                        crate::v1_std_core::expr_var_name_at(
                                             assigned_av.clone(),
                                             si.clone(),
-                                        ) == assigned_name.clone())
-                                    }
-                                    _ => false,
-                                };
-                                let advance = match (*assigned_av.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
-                                    } => v1_rt::map_get(
-                                        &emit_info.tco_cursor_tails.clone(),
-                                        cursor_tail_key(
-                                            assigned_name.clone(),
-                                            crate::v1_std_core::expr_var_name_at(
-                                                assigned_av.clone(),
-                                                si.clone(),
-                                            ),
                                         ),
                                     ),
-                                    _ => std::option::Option::None,
-                                };
-                                if passed_itself.clone() {
-                                    Rc::new(vec![])
-                                } else {
-                                    match advance.clone() {
-                                        Some(depth_of_tail) => Rc::new(vec![Rc::new(TcoAssign {
+                                ),
+                                _ => std::option::Option::None,
+                            };
+                            if passed_itself.clone() {
+                                Rc::new(vec![])
+                            } else {
+                                match advance.clone() {
+                                    Some(depth_of_tail) => Rc::new(vec![Rc::new(TcoAssign {
+                                        target: tco_cursor_name(assigned_name.clone()),
+                                        value: [
+                                            (tco_cursor_name(assigned_name.clone())).as_str(),
+                                            " + ",
+                                            (crate::v1_compiler_emit_core_support::to_string(
+                                                depth_of_tail.clone(),
+                                            ))
+                                            .as_str(),
+                                        ]
+                                        .concat(),
+                                        rebases: false,
+                                    })]),
+                                    std::option::Option::None => Rc::new(vec![
+                                        Rc::new(TcoAssign {
+                                            target: slot.clone(),
+                                            value: arg_str.clone(),
+                                            rebases: true,
+                                        }),
+                                        Rc::new(TcoAssign {
                                             target: tco_cursor_name(assigned_name.clone()),
-                                            value: [
-                                                (tco_cursor_name(assigned_name.clone())).as_str(),
-                                                " + ",
-                                                (crate::v1_compiler_emit_core_support::to_string(
-                                                    depth_of_tail.clone(),
-                                                ))
-                                                .as_str(),
-                                            ]
-                                            .concat(),
-                                            rebases: false,
-                                        })]),
-                                        std::option::Option::None => Rc::new(vec![
-                                            Rc::new(TcoAssign {
-                                                target: slot.clone(),
-                                                value: arg_str.clone(),
-                                                rebases: true,
-                                            }),
-                                            Rc::new(TcoAssign {
-                                                target: tco_cursor_name(assigned_name.clone()),
-                                                value: "0".to_string(),
-                                                rebases: true,
-                                            }),
-                                        ]),
-                                    }
+                                            value: "0".to_string(),
+                                            rebases: true,
+                                        }),
+                                    ]),
                                 }
                             }
-                        } else {
-                            Rc::new(vec![Rc::new(TcoAssign {
-                                target: slot.clone(),
-                                value: arg_str.clone(),
-                                rebases: false,
-                            })])
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    } else {
+                        Rc::new(vec![Rc::new(TcoAssign {
+                            target: slot.clone(),
+                            value: arg_str.clone(),
+                            rebases: false,
+                        })])
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -44791,15 +44708,16 @@ pub fn service_imported_data_values(
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*service_import_brought_data_values(
-                        imp.clone(),
-                        module_index.clone(),
-                        source_indices.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*service_import_brought_data_values(
+                    imp.clone(),
+                    module_index.clone(),
+                    source_indices.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         }),
@@ -46030,36 +45948,35 @@ pub fn emit_rest_url_line(
                 let args = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        __result.extend(
-                            (*match (*p.clone()).clone() {
-                                crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                    Rc::new(vec![])
+                        for __item in (*match (*p.clone()).clone() {
+                            crate::v1_std_core::StringPart::Text { value: _, .. } => {
+                                Rc::new(vec![])
+                            }
+                            crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                                let var_name = crate::v1_compiler_emit::emit_ident(
+                                    crate::v1_std_core::expr_var_name_at(
+                                        e.clone(),
+                                        source_indices.clone(),
+                                    ),
+                                    RenderTarget::Rust,
+                                );
+                                let is_opt = is_optional_typed_expr(e.clone());
+                                if is_opt.clone() {
+                                    Rc::new(vec![[
+                                        (var_name).as_str(),
+                                        ".as_deref().unwrap_or(\"\")",
+                                    ]
+                                    .concat()])
+                                } else {
+                                    Rc::new(vec![var_name.clone()])
                                 }
-                                crate::v1_std_core::StringPart::Interpolation {
-                                    expr: e, ..
-                                } => {
-                                    let var_name = crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::expr_var_name_at(
-                                            e.clone(),
-                                            source_indices.clone(),
-                                        ),
-                                        RenderTarget::Rust,
-                                    );
-                                    let is_opt = is_optional_typed_expr(e.clone());
-                                    if is_opt.clone() {
-                                        Rc::new(vec![[
-                                            (var_name).as_str(),
-                                            ".as_deref().unwrap_or(\"\")",
-                                        ]
-                                        .concat()])
-                                    } else {
-                                        Rc::new(vec![var_name.clone()])
-                                    }
-                                }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -46314,20 +46231,20 @@ pub fn has_from_key_fields(
     {
         let rt = crate::v1_compiler_infer_types::resolved_type(op_node);
         let is_conj = (rt.connective.clone() == Connective::Conj);
-        let from_key_count = (Rc::new({
-            let mut __result = Vec::new();
+        let from_key_count = {
+            let mut __result = 0i64;
             for ch in rt.children.clone().iter().cloned() {
                 if match crate::v1_compiler_emit::child_from_key(ch.clone(), source_indices.clone())
                 {
                     Some(_) => true,
                     std::option::Option::None => false,
                 } {
-                    __result.push(ch);
+                    let _ = ch;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64);
+        };
         (is_conj.clone() && (from_key_count.clone() > 0))
     }
 }
@@ -46445,8 +46362,8 @@ pub fn wire_child_for_segment(
 ) -> Option<Rc<Node>> {
     {
         let normed = crate::v1_compiler_infer_types::normalize_access_type_node(wire_node);
-        match Rc::new({
-            let mut __result = Vec::new();
+        match {
+            let mut __result = std::option::Option::None;
             for ch in normed.children.clone().iter().cloned() {
                 if {
                     let authored =
@@ -46460,14 +46377,11 @@ pub fn wire_child_for_segment(
                     };
                     (wire_key.clone() == seg.clone())
                 } {
-                    __result.push(ch);
+                    __result = __result.or(std::option::Option::Some(ch));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(ch) => Some(ch.clone()),
             std::option::Option::None => std::option::Option::None,
         }
@@ -47837,57 +47751,54 @@ pub fn emit_shell_argv_element(
             let args = Rc::new({
                 let mut __result = Vec::new();
                 for p in parts.iter().cloned() {
-                    __result.extend(
-                        (*match (*p.clone()).clone() {
-                            crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                Rc::new(vec![])
+                    for __item in (*match (*p.clone()).clone() {
+                        crate::v1_std_core::StringPart::Text { value: _, .. } => Rc::new(vec![]),
+                        crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                            let name = match (*e.expr_data.clone()).clone() {
+                                crate::v1_std_core::ExprData::ExprVar {
+                                    binding_kind: _, ..
+                                } => crate::v1_std_core::expr_var_name_at(
+                                    e.clone(),
+                                    source_indices.clone(),
+                                ),
+                                _ => "".to_string(),
+                            };
+                            let value_expr = match v1_rt::map_get(&optional_params, name.clone()) {
+                                Some(_) => crate::v1_compiler_emit::emit_ident(
+                                    name.clone(),
+                                    RenderTarget::Rust,
+                                ),
+                                std::option::Option::None => emit_typed_expr(
+                                    e.clone(),
+                                    registry.clone(),
+                                    scope.clone(),
+                                    depth.clone(),
+                                    shared_types.clone(),
+                                    emit_info.clone(),
+                                    1024,
+                                ),
+                            };
+                            let is_opt = (is_optional_typed_expr(e.clone())
+                                || match v1_rt::map_get(&optional_params, name.clone()) {
+                                    Some(optional) => optional.clone(),
+                                    std::option::Option::None => false,
+                                });
+                            if is_opt.clone() {
+                                Rc::new(vec![[
+                                    (value_expr).as_str(),
+                                    ".as_deref().unwrap_or(\"\")",
+                                ]
+                                .concat()])
+                            } else {
+                                Rc::new(vec![value_expr.clone()])
                             }
-                            crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
-                                let name = match (*e.expr_data.clone()).clone() {
-                                    crate::v1_std_core::ExprData::ExprVar {
-                                        binding_kind: _,
-                                        ..
-                                    } => crate::v1_std_core::expr_var_name_at(
-                                        e.clone(),
-                                        source_indices.clone(),
-                                    ),
-                                    _ => "".to_string(),
-                                };
-                                let value_expr =
-                                    match v1_rt::map_get(&optional_params, name.clone()) {
-                                        Some(_) => crate::v1_compiler_emit::emit_ident(
-                                            name.clone(),
-                                            RenderTarget::Rust,
-                                        ),
-                                        std::option::Option::None => emit_typed_expr(
-                                            e.clone(),
-                                            registry.clone(),
-                                            scope.clone(),
-                                            depth.clone(),
-                                            shared_types.clone(),
-                                            emit_info.clone(),
-                                            1024,
-                                        ),
-                                    };
-                                let is_opt = (is_optional_typed_expr(e.clone())
-                                    || match v1_rt::map_get(&optional_params, name.clone()) {
-                                        Some(optional) => optional.clone(),
-                                        std::option::Option::None => false,
-                                    });
-                                if is_opt.clone() {
-                                    Rc::new(vec![[
-                                        (value_expr).as_str(),
-                                        ".as_deref().unwrap_or(\"\")",
-                                    ]
-                                    .concat()])
-                                } else {
-                                    Rc::new(vec![value_expr.clone()])
-                                }
-                            }
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                        }
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -48315,35 +48226,34 @@ pub fn emit_file_path_line(
                 let args = Rc::new({
                     let mut __result = Vec::new();
                     for p in parts.iter().cloned() {
-                        __result.extend(
-                            (*match (*p.clone()).clone() {
-                                crate::v1_std_core::StringPart::Text { value: _, .. } => {
-                                    Rc::new(vec![])
+                        for __item in (*match (*p.clone()).clone() {
+                            crate::v1_std_core::StringPart::Text { value: _, .. } => {
+                                Rc::new(vec![])
+                            }
+                            crate::v1_std_core::StringPart::Interpolation { expr: e, .. } => {
+                                let var_name = crate::v1_compiler_emit::emit_ident(
+                                    crate::v1_std_core::expr_var_name_at(
+                                        e.clone(),
+                                        source_indices.clone(),
+                                    ),
+                                    RenderTarget::Rust,
+                                );
+                                if is_optional_typed_expr(e.clone()) {
+                                    Rc::new(vec![[
+                                        (var_name).as_str(),
+                                        ".as_deref().unwrap_or(\"\")",
+                                    ]
+                                    .concat()])
+                                } else {
+                                    Rc::new(vec![var_name.clone()])
                                 }
-                                crate::v1_std_core::StringPart::Interpolation {
-                                    expr: e, ..
-                                } => {
-                                    let var_name = crate::v1_compiler_emit::emit_ident(
-                                        crate::v1_std_core::expr_var_name_at(
-                                            e.clone(),
-                                            source_indices.clone(),
-                                        ),
-                                        RenderTarget::Rust,
-                                    );
-                                    if is_optional_typed_expr(e.clone()) {
-                                        Rc::new(vec![[
-                                            (var_name).as_str(),
-                                            ".as_deref().unwrap_or(\"\")",
-                                        ]
-                                        .concat()])
-                                    } else {
-                                        Rc::new(vec![var_name.clone()])
-                                    }
-                                }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -49755,8 +49665,8 @@ pub fn emit_cargo_features_section(features: Rc<Vec<Rc<CargoFeature>>>) -> Strin
 }
 
 pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> String {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for o in crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_operands(
             sub.clone(),
         )
@@ -49764,14 +49674,11 @@ pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> Stri
         .cloned()
         {
             if (o.field.clone() == field.clone()) {
-                __result.push(o);
+                __result = __result.or(std::option::Option::Some(o));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(operand) => match operand.arity.clone() {
             crate::gunbc_cli_dispatch_surface::CliOperandArity::CliExactlyOneOperand => {
                 "String".to_string()
@@ -49780,8 +49687,8 @@ pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> Stri
                 "Vec<String>".to_string()
             }
         },
-        std::option::Option::None => match Rc::new({
-            let mut __result = Vec::new();
+        std::option::Option::None => match {
+            let mut __result = std::option::Option::None;
             for o in crate::gunbc_cli_dispatch_surface::cli_subcommand_generated_dispatch_options(
                 sub.clone(),
             )
@@ -49789,14 +49696,11 @@ pub fn cli_dispatch_field_type(sub: Rc<CliSubcommandRow>, field: String) -> Stri
             .cloned()
             {
                 if (o.field.clone() == field.clone()) {
-                    __result.push(o);
+                    __result = __result.or(std::option::Option::Some(o));
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        } {
             Some(opt) => cli_option_rust_type(opt.clone()),
             std::option::Option::None => {
                 "compile_error!(\"REFUSED: generated CLI dispatch field has no modeled type\")"
@@ -50109,21 +50013,20 @@ pub fn run_verb_host_body_slot_argument(sub: Rc<CliSubcommandRow>, slot: String)
     } else {
         {
             let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
-            let bound = ((Rc::new({
-                let mut __result = Vec::new();
+            let bound = ({
+                let mut __result = 0i64;
                 for name in
                     crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone())
                         .iter()
                         .cloned()
                 {
                     if (name.clone() == slot.clone()) {
-                        __result.push(name);
+                        let _ = name;
+                        __result += 1;
                     }
                 }
                 __result
-            })
-            .len() as i64)
-                > 0);
+            } > 0);
             if bound.clone() {
                 host_body_argument_text(
                     ty.clone(),
@@ -50256,21 +50159,20 @@ pub fn identity_verb_host_body_slot_argument(
 ) -> String {
     {
         let ty = cli_dispatch_field_type(sub.clone(), slot.clone());
-        let bound = ((Rc::new({
-            let mut __result = Vec::new();
+        let bound = ({
+            let mut __result = 0i64;
             for name in
                 crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone())
                     .iter()
                     .cloned()
             {
                 if (name.clone() == slot.clone()) {
-                    __result.push(name);
+                    let _ = name;
+                    __result += 1;
                 }
             }
             __result
-        })
-        .len() as i64)
-            > 0);
+        } > 0);
         if !bound.clone() {
             ["        compile_error!(\"REFUSED: identity verb host body slot names a field the row does not bind: ", ([(slot).as_str(), "\"),\n"].concat()).as_str()].concat()
         } else {
@@ -50411,20 +50313,19 @@ pub fn test_producer_kernel_option_text(sub: Rc<CliSubcommandRow>, slot: String)
         "            dry_run: cli_host.dry_run,\n".to_string()
     } else {
         {
-            let bound = ((Rc::new({
-                let mut __result = Vec::new();
+            let bound = ({
+                let mut __result = 0i64;
                 for name in crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub)
                     .iter()
                     .cloned()
                 {
                     if (name.clone() == slot.clone()) {
-                        __result.push(name);
+                        let _ = name;
+                        __result += 1;
                     }
                 }
                 __result
-            })
-            .len() as i64)
-                > 0);
+            } > 0);
             if bound.clone() {
                 ["            ", ([(slot).as_str(), ",\n"].concat()).as_str()].concat()
             } else {
@@ -50526,21 +50427,22 @@ pub fn emit_gunbc_cli_dispatch_host_boundary_methods() -> String {
             .iter()
             .cloned()
         {
-            __result.extend(
-                (*match cli_dispatch_host_method_name(sub.clone()) {
-                    Some(method) => match cli_dispatch_host_boundary_template(method.clone()) {
-                        Some(template) => Rc::new(vec![emit_host_boundary_function(
-                            sub.clone(),
-                            method.clone(),
-                            template.clone(),
-                        )]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    },
+            for __item in (*match cli_dispatch_host_method_name(sub.clone()) {
+                Some(method) => match cli_dispatch_host_boundary_template(method.clone()) {
+                    Some(template) => Rc::new(vec![emit_host_boundary_function(
+                        sub.clone(),
+                        method.clone(),
+                        template.clone(),
+                    )]),
                     std::option::Option::None => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+                },
+                std::option::Option::None => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -50578,17 +50480,18 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
                 .iter()
                 .cloned()
             {
-                __result.extend(
-                    (*match cli_dispatch_host_method_name(sub.clone()) {
-                        Some(method) => Rc::new(vec![emit_candidate_cli_host_method(
-                            sub.clone(),
-                            method.clone(),
-                        )]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match cli_dispatch_host_method_name(sub.clone()) {
+                    Some(method) => Rc::new(vec![emit_candidate_cli_host_method(
+                        sub.clone(),
+                        method.clone(),
+                    )]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -50694,17 +50597,18 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
         let host_methods = Rc::new({
             let mut __result = Vec::new();
             for sub in rows.iter().cloned() {
-                __result.extend(
-                    (*match cli_dispatch_host_method_name(sub.clone()) {
-                        Some(method) => Rc::new(vec![emit_cli_dispatch_host_method(
-                            sub.clone(),
-                            method.clone(),
-                        )]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match cli_dispatch_host_method_name(sub.clone()) {
+                    Some(method) => Rc::new(vec![emit_cli_dispatch_host_method(
+                        sub.clone(),
+                        method.clone(),
+                    )]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -50731,7 +50635,9 @@ pub fn emit_gunbc_cli_dispatch_generated_with_executor_name(
         let crate_targets = crate::v1_compiler_emit_core_support::unique_strings(Rc::new({
             let mut __result = Vec::new();
             for a in arm_facts.iter().cloned() {
-                __result.extend((*a.crate_targets.clone()).iter().cloned());
+                for __item in (*a.crate_targets.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         }));
@@ -50853,39 +50759,38 @@ pub fn module_compiler_pipeline_entry_decls(
             }
             .into_iter()
             {
-                __result.extend(
-                    (*{
-                        let type_name = match item.type_annotation.clone() {
-                            Some(ta) => {
-                                crate::v1_std_core::authored_name_at(si.clone(), ta.clone())
-                            }
-                            std::option::Option::None => "".to_string(),
-                        };
-                        if (crate::v1_std_core::qualified_last_segment(type_name.clone())
-                            != compiler_entry_driver_type_name())
+                for __item in (*{
+                    let type_name = match item.type_annotation.clone() {
+                        Some(ta) => crate::v1_std_core::authored_name_at(si.clone(), ta.clone()),
+                        std::option::Option::None => "".to_string(),
+                    };
+                    if (crate::v1_std_core::qualified_last_segment(type_name.clone())
+                        != compiler_entry_driver_type_name())
+                    {
+                        Rc::new(vec![])
+                    } else {
                         {
-                            Rc::new(vec![])
-                        } else {
-                            {
-                                let driver = match item.body.clone() {
-                                    Some(b) => crate::v1_std_core::qualified_last_segment(
-                                        crate::v1_std_core::authored_name_at(si.clone(), b.clone()),
-                                    ),
-                                    std::option::Option::None => "".to_string(),
-                                };
-                                Rc::new(vec![Rc::new(CompilerPipelineEntryDecl {
-                                    module_name: module_name.clone(),
-                                    driver: driver.clone(),
-                                    body: item.body.clone(),
-                                    source_indices: si.clone(),
-                                    span: item.span.clone(),
-                                })])
-                            }
+                            let driver = match item.body.clone() {
+                                Some(b) => crate::v1_std_core::qualified_last_segment(
+                                    crate::v1_std_core::authored_name_at(si.clone(), b.clone()),
+                                ),
+                                std::option::Option::None => "".to_string(),
+                            };
+                            Rc::new(vec![Rc::new(CompilerPipelineEntryDecl {
+                                module_name: module_name.clone(),
+                                driver: driver.clone(),
+                                body: item.body.clone(),
+                                source_indices: si.clone(),
+                                span: item.span.clone(),
+                            })])
                         }
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -50898,11 +50803,12 @@ pub fn compiler_pipeline_entry_decls(
     Rc::new({
         let mut __result = Vec::new();
         for tm in modules.iter().cloned() {
-            __result.extend(
-                (*module_compiler_pipeline_entry_decls(tm.clone()))
-                    .iter()
-                    .cloned(),
-            );
+            for __item in (*module_compiler_pipeline_entry_decls(tm.clone()))
+                .iter()
+                .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -51377,34 +51283,35 @@ pub fn native_ingress_site(
         let named = Rc::new({
             let mut __result = Vec::new();
             for tm in owners.iter().cloned() {
-                __result.extend(
-                    (*Rc::new({
-                        let mut __result = Vec::new();
-                        for item in {
-                            let mut __result = std::vec::Vec::new();
-                            for item in tm.items.clone().iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(
-                                    tm.type_env.source_indices.clone(),
-                                    item.clone(),
-                                ) == r.decl_name.clone())
-                                {
-                                    __result.push(item);
-                                }
+                for __item in (*Rc::new({
+                    let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
+                        for item in tm.items.clone().iter().cloned() {
+                            if (crate::v1_std_core::authored_name_at(
+                                tm.type_env.source_indices.clone(),
+                                item.clone(),
+                            ) == r.decl_name.clone())
+                            {
+                                __result.push(item);
                             }
-                            __result
-                        }
-                        .into_iter()
-                        {
-                            __result.push(Rc::new(NativeIngressSite {
-                                tm: tm.clone(),
-                                item: item.clone(),
-                            }));
                         }
                         __result
-                    }))
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                    .into_iter()
+                    {
+                        __result.push(Rc::new(NativeIngressSite {
+                            tm: tm.clone(),
+                            item: item.clone(),
+                        }));
+                    }
+                    __result
+                }))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -51794,10 +51701,10 @@ pub fn native_ingress_request_parameters(
             .iter()
             .cloned()
         {
-            __result.extend((*match (*native_ingress_request_parameter(p.clone(), handler.tm.type_env.clone())).clone() {
+            for __item in (*match (*native_ingress_request_parameter(p.clone(), handler.tm.type_env.clone())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: q, .. } => Rc::new(vec![q.clone()]),
     crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -51857,10 +51764,10 @@ pub fn native_ingress_handler_refusals(
                 .iter()
                 .cloned()
             {
-                __result.extend((*match (*native_ingress_request_parameter(p.clone(), env.clone())).clone() {
+                for __item in (*match (*native_ingress_request_parameter(p.clone(), env.clone())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRefused { reason: why, .. } => Rc::new(vec![why.clone()]),
     crate::v1_compiler_emit_rust::NativeIngressRequestParameterReading::NativeIngressRequestParameterRead { parameter: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         });
@@ -51961,10 +51868,10 @@ pub fn native_ingress_binding_refusals(
         let params = Rc::new({
             let mut __result = Vec::new();
             for p in binding.item.params.clone().iter().cloned() {
-                __result.extend((*match (*native_ingress_binding_parameter(p.clone(), env.clone())).clone() {
+                for __item in (*match (*native_ingress_binding_parameter(p.clone(), env.clone())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRefused { reason: why, .. } => Rc::new(vec![why.clone()]),
     crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRead { parameter: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         });
@@ -52000,10 +51907,10 @@ pub fn native_ingress_binding_parameters(
     Rc::new({
         let mut __result = Vec::new();
         for p in binding.item.params.clone().iter().cloned() {
-            __result.extend((*match (*native_ingress_binding_parameter(p.clone(), binding.tm.type_env.clone())).clone() {
+            for __item in (*match (*native_ingress_binding_parameter(p.clone(), binding.tm.type_env.clone())).clone() {
     crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRead { parameter: q, .. } => Rc::new(vec![q.clone()]),
     crate::v1_compiler_emit_rust::NativeIngressParameterReading::NativeIngressParameterRefused { reason: _, .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -52362,8 +52269,8 @@ pub fn native_ingress_entry_program(
             } else {
                 {
                     let si = d.source_indices.clone();
-                    let entry_env = Rc::new({
-                        let mut __result = Vec::new();
+                    let entry_env = {
+                        let mut __result = std::option::Option::None;
                         for tm in {
                             let mut __result = std::vec::Vec::new();
                             for tm in modules.iter().cloned() {
@@ -52379,12 +52286,10 @@ pub fn native_ingress_entry_program(
                         }
                         .into_iter()
                         {
-                            __result.push(tm.type_env.clone());
+                            __result = __result.or(std::option::Option::Some(tm.type_env.clone()));
                         }
                         __result
-                    })
-                    .first()
-                    .cloned();
+                    };
                     let program_ref = match entry_env.clone() {
                         std::option::Option::None => {
                             Rc::new(NativeIngressRefReading::NativeIngressRefUnread {
@@ -52616,40 +52521,39 @@ pub fn native_effect_decl_sites(
     Rc::new({
         let mut __result = Vec::new();
         for tm in modules.iter().cloned() {
-            __result.extend(
-                (*{
-                    let si = tm.type_env.source_indices.clone();
-                    let module_name =
-                        crate::v1_std_core::authored_name_at(si.clone(), tm.module.clone());
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for item in {
-                            let mut __result = std::vec::Vec::new();
-                            for item in tm.items.clone().iter().cloned() {
-                                if ((item.module_item_kind.clone() == kind.clone())
-                                    && (crate::v1_std_core::authored_name_at(
-                                        si.clone(),
-                                        item.clone(),
-                                    ) == name.clone()))
-                                {
-                                    __result.push(item);
-                                }
+            for __item in (*{
+                let si = tm.type_env.source_indices.clone();
+                let module_name =
+                    crate::v1_std_core::authored_name_at(si.clone(), tm.module.clone());
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
+                        for item in tm.items.clone().iter().cloned() {
+                            if ((item.module_item_kind.clone() == kind.clone())
+                                && (crate::v1_std_core::authored_name_at(si.clone(), item.clone())
+                                    == name.clone()))
+                            {
+                                __result.push(item);
                             }
-                            __result
-                        }
-                        .into_iter()
-                        {
-                            __result.push(Rc::new(crate::v1_compiler_emit::NativeEffectDeclSite {
-                                item: item.clone(),
-                                module_name: module_name.clone(),
-                            }));
                         }
                         __result
-                    })
+                    }
+                    .into_iter()
+                    {
+                        __result.push(Rc::new(crate::v1_compiler_emit::NativeEffectDeclSite {
+                            item: item.clone(),
+                            module_name: module_name.clone(),
+                        }));
+                    }
+                    __result
                 })
-                .iter()
-                .cloned(),
-            );
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -52675,8 +52579,8 @@ pub fn native_callable_admissions(
     denominator: Rc<NativeEffectDenominator>,
 ) -> Rc<Vec<Rc<crate::v1_compiler_emit::NativeEffectRealizationAdmission>>> {
     {
-        let owner_si = Rc::new({
-            let mut __result = Vec::new();
+        let owner_si = {
+            let mut __result = std::option::Option::None;
             for tm in {
                 let mut __result = std::vec::Vec::new();
                 for tm in modules.iter().cloned() {
@@ -52692,12 +52596,12 @@ pub fn native_callable_admissions(
             }
             .into_iter()
             {
-                __result.push(tm.type_env.source_indices.clone());
+                __result = __result.or(std::option::Option::Some(
+                    tm.type_env.source_indices.clone(),
+                ));
             }
             __result
-        })
-        .first()
-        .cloned();
+        };
         let si = match owner_si.clone() {
             Some(x) => x.clone(),
             std::option::Option::None => {
@@ -52819,15 +52723,17 @@ pub fn native_entry_effect_diagnostics(
                     .iter()
                     .cloned()
                 {
-                    __result.extend(
+                    for __item in
                         (*match crate::v1_compiler_emit::native_effect_admission_refusal(a.clone())
                         {
                             Some(r) => Rc::new(vec![r.clone()]),
                             std::option::Option::None => Rc::new(vec![]),
                         })
                         .iter()
-                        .cloned(),
-                    );
+                        .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -52835,8 +52741,8 @@ pub fn native_entry_effect_diagnostics(
                 Rc::new(vec![])
             } else {
                 {
-                    let span = Rc::new({
-                        let mut __result = Vec::new();
+                    let span = {
+                        let mut __result = std::option::Option::None;
                         for tm in {
                             let mut __result = std::vec::Vec::new();
                             for tm in modules.iter().cloned() {
@@ -52852,12 +52758,11 @@ pub fn native_entry_effect_diagnostics(
                         }
                         .into_iter()
                         {
-                            __result.push(tm.module.span.clone());
+                            __result =
+                                __result.or(std::option::Option::Some(tm.module.span.clone()));
                         }
                         __result
-                    })
-                    .first()
-                    .cloned();
+                    };
                     match span.clone() {
                         Some(sp) => Rc::new(vec![crate::v1_std_core::make_error_node(
                             Rc::new(CompilerDiagnostic::NativeEffectRealizationRefused {
@@ -52986,14 +52891,15 @@ pub fn native_effect_binding_texts(
     Rc::new({
         let mut __result = Vec::new();
         for a in admissions.iter().cloned() {
-            __result.extend(
-                (*match native_effect_binding_text(a.clone(), crate_name.clone()) {
-                    Some(t) => Rc::new(vec![t.clone()]),
-                    std::option::Option::None => Rc::new(vec![]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match native_effect_binding_text(a.clone(), crate_name.clone()) {
+                Some(t) => Rc::new(vec![t.clone()]),
+                std::option::Option::None => Rc::new(vec![]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -53045,18 +52951,15 @@ pub fn native_effect_call_arguments(
             .cloned()
         {
             __result.push(
-                match Rc::new({
-                    let mut __result = Vec::new();
+                match {
+                    let mut __result = std::option::Option::None;
                     for b in bound.iter().cloned() {
                         if (b.type_path.clone() == t.type_path.clone()) {
-                            __result.push(b);
+                            __result = __result.or(std::option::Option::Some(b));
                         }
                     }
                     __result
-                })
-                .first()
-                .cloned()
-                {
+                } {
                     Some(b) => [", ", (b.argument.clone()).as_str()].concat(),
                     std::option::Option::None => [", ", (t.argument.clone()).as_str()].concat(),
                 },
