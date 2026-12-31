@@ -286,41 +286,38 @@ impl RecordedFixtureStore {
 }
 
 pub fn service_inputs_fixture_json(
-    op_node: &Rc<Node>,
+    op_node: &Node,
     param_env: &crate::v1_interpreter::Env,
     ctx: &InterpContext,
-) -> Result<serde_json::Value, FixtureError> {
-    let si = ctx.source_indices();
-    let mut rows = Vec::new();
-    for param in op_node.params.iter() {
-        let name = param_node_name_at(param.clone(), si.clone());
-        let key = ctx.sym(&name);
-        let value = match param_env.lookup(key) {
-            Some(val) => value_to_fixture_json(val, ctx)?,
-            None => serde_json::Value::Null,
-        };
-        rows.push(json!({ "name": name, "value": value }));
-    }
-    Ok(serde_json::Value::Array(rows))
+) -> Result<(String, serde_json::Value), FixtureError> {
+    let mut rows = Vec::with_capacity(op_node.params.len());
+    let digest = content_hash_service_inputs(op_node, param_env, ctx, Some(&mut rows))?;
+    Ok((digest, serde_json::Value::Array(rows)))
 }
 
-pub fn content_hash_service_inputs(
-    op_node: &Rc<Node>,
+// Bind digest limbs and optional fixture rows to the same declared parameter,
+// including slots with no value. REST request identity needs only the digest.
+pub(crate) fn content_hash_service_inputs(
+    op_node: &Node,
     param_env: &crate::v1_interpreter::Env,
     ctx: &InterpContext,
-) -> String {
+    mut rows: Option<&mut Vec<serde_json::Value>>,
+) -> Result<String, FixtureError> {
     let si = ctx.source_indices();
     let mut digest = "0000000000000000".to_string();
     for param in op_node.params.iter() {
         let name = param_node_name_at(param.clone(), si.clone());
-        let key = ctx.sym(&name);
-        let limb = match param_env.lookup(key) {
-            Some(val) => format!("{:016x}", crate::v1_interpreter::value_hash_public(val)),
-            None => "0000000000000000".to_string(),
-        };
-        digest = v1_rt::hash_combine(digest, limb);
+        let bound = param_env.lookup(ctx.sym(&name));
+        let limb = bound
+            .map(crate::v1_interpreter::value_hash_public)
+            .unwrap_or(0);
+        digest = v1_rt::hash_combine(digest, format!("{limb:016x}"));
+        if let Some(out) = &mut rows {
+            let value = bound.map(|v| value_to_fixture_json(v, ctx)).transpose()?;
+            out.push(json!({ "name": name, "value": value }));
+        }
     }
-    digest
+    Ok(digest)
 }
 
 fn expect_hash_digest(digest: &str) -> Result<(), FixtureError> {
@@ -343,69 +340,6 @@ fn require_object(
     json.as_object()
         .ok_or_else(|| FixtureError::DeserializationMismatch {
             reason: "expected tagged object".to_string(),
-        })
-}
-
-fn require_tag(obj: &serde_json::Map<String, serde_json::Value>) -> Result<&str, FixtureError> {
-    obj.get("__tag")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: "missing __tag".to_string(),
-        })
-}
-
-fn require_bool(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Result<bool, FixtureError> {
-    obj.get(key)
-        .and_then(|v| v.as_bool())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: format!("missing or ill-typed bool field {key}"),
-        })
-}
-
-fn require_i64(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Result<i64, FixtureError> {
-    obj.get(key)
-        .and_then(|v| v.as_i64())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: format!("missing or ill-typed int field {key}"),
-        })
-}
-
-fn require_f64(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Result<f64, FixtureError> {
-    obj.get(key)
-        .and_then(|v| v.as_f64())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: format!("missing or ill-typed float field {key}"),
-        })
-}
-
-fn require_str(
-    obj: &serde_json::Map<String, serde_json::Value>,
-    key: &str,
-) -> Result<String, FixtureError> {
-    obj.get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: format!("missing or ill-typed string field {key}"),
-        })
-}
-
-fn require_fields_obj(
-    obj: &serde_json::Map<String, serde_json::Value>,
-) -> Result<&serde_json::Map<String, serde_json::Value>, FixtureError> {
-    obj.get("fields")
-        .and_then(|v| v.as_object())
-        .ok_or_else(|| FixtureError::DeserializationMismatch {
-            reason: "missing or ill-typed fields object".to_string(),
         })
 }
 
@@ -453,24 +387,9 @@ fn value_to_fixture_json_shape(
                 .collect();
             Ok(json!({ "__tag": "List", "items": arr? }))
         }
-        Value::Record { type_name, fields } => {
-            let _fields = fixture_nesting(1, "")?;
-            let mut obj = serde_json::Map::new();
-            for (k, v) in fields.iter() {
-                let name = ctx.resolve(*k);
-                let _at = fixture_nesting(0, &format!(".{name}"))?;
-                obj.insert(name, value_to_fixture_json(v, ctx)?);
-            }
-            Ok(json!({
-                "__tag": "Record",
-                "__type": ctx.resolve(*type_name),
-                "fields": obj,
-            }))
-        }
-        Value::Variant {
-            type_name,
-            variant_name,
-            fields,
+        Value::Record { type_name, fields }
+        | Value::Variant {
+            type_name, fields, ..
         } => {
             let _fields = fixture_nesting(1, "")?;
             let mut obj = serde_json::Map::new();
@@ -479,12 +398,12 @@ fn value_to_fixture_json_shape(
                 let _at = fixture_nesting(0, &format!(".{name}"))?;
                 obj.insert(name, value_to_fixture_json(v, ctx)?);
             }
-            Ok(json!({
-                "__tag": "Variant",
-                "__type": ctx.resolve(*type_name),
-                "__variant": ctx.resolve(*variant_name),
-                "fields": obj,
-            }))
+            let ty = ctx.resolve(*type_name);
+            Ok(if let Value::Variant { variant_name, .. } = val {
+                json!({ "__tag": "Variant", "__type": ty, "__variant": ctx.resolve(*variant_name), "fields": obj })
+            } else {
+                json!({ "__tag": "Record", "__type": ty, "fields": obj })
+            })
         }
         Value::Map(entries) => {
             let _entries = fixture_nesting(1, "")?;
@@ -541,120 +460,108 @@ pub fn value_from_fixture_json(
             return Ok(Value::Null);
         }
 
-        let obj = require_object(json)?;
-        let tag = require_tag(obj)?;
+        require_object(json)?;
+        let mismatch = |reason: &str| FixtureError::DeserializationMismatch {
+            reason: reason.to_owned(),
+        };
+        let tag = json["__tag"]
+            .as_str()
+            .ok_or_else(|| mismatch("missing __tag"))?;
+        let text = |key: &str| {
+            json[key]
+                .as_str()
+                .ok_or_else(|| mismatch(&format!("missing or ill-typed string field {key}")))
+        };
+        let items = |key: &str| {
+            json[key]
+                .as_array()
+                .ok_or_else(|| mismatch(&format!("{tag} missing {key} array")))
+        };
+        let scalar = &json["value"];
         match tag {
             "Unit" => Ok(Value::Unit),
-            "Bool" => Ok(Value::Bool(require_bool(obj, "value")?)),
-            "Int" => Ok(Value::Int(require_i64(obj, "value")?)),
-            "Float" => Ok(Value::Float(require_f64(obj, "value")?)),
-            "Str" => Ok(str_value(require_str(obj, "value")?)),
+            "Bool" => scalar
+                .as_bool()
+                .map(Value::Bool)
+                .ok_or_else(|| mismatch("missing or ill-typed bool field value")),
+            "Int" => scalar
+                .as_i64()
+                .map(Value::Int)
+                .ok_or_else(|| mismatch("missing or ill-typed int field value")),
+            "Float" => scalar
+                .as_f64()
+                .map(Value::Float)
+                .ok_or_else(|| mismatch("missing or ill-typed float field value")),
+            "Str" => Ok(str_value(text("value")?)),
             "List" => {
-                let items = obj.get("items").and_then(|v| v.as_array()).ok_or_else(|| {
-                    FixtureError::DeserializationMismatch {
-                        reason: "List missing items array".to_string(),
-                    }
-                })?;
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    out.push(value_from_fixture_json(item, ctx)?);
-                }
-                Ok(list_value(out))
+                let values = items("items")?
+                    .iter()
+                    .map(|item| value_from_fixture_json(item, ctx))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(list_value(values))
             }
-            "Record" => {
-                let type_name = ctx.sym(&require_str(obj, "__type")?);
-                let fields_obj = require_fields_obj(obj)?;
-                let mut fields = Vec::with_capacity(fields_obj.len());
-                for (k, v) in fields_obj {
+            "Record" | "Variant" => {
+                let type_name = ctx.sym(text("__type")?);
+                let variant = if tag == "Variant" {
+                    Some(ctx.sym(text("__variant")?))
+                } else {
+                    None
+                };
+                let members = json["fields"]
+                    .as_object()
+                    .ok_or_else(|| mismatch("missing or ill-typed fields object"))?;
+                let mut fields = Vec::with_capacity(members.len());
+                for (k, v) in members {
                     fields.push((ctx.sym(k), value_from_fixture_json(v, ctx)?));
                 }
-                Ok(Value::Record {
-                    type_name,
-                    fields: Rc::new(sorted_fields(fields)),
-                })
-            }
-            "Variant" => {
-                let type_name = ctx.sym(&require_str(obj, "__type")?);
-                let variant_name = ctx.sym(&require_str(obj, "__variant")?);
-                let fields_obj = require_fields_obj(obj)?;
-                let mut fields = Vec::with_capacity(fields_obj.len());
-                for (k, v) in fields_obj {
-                    fields.push((ctx.sym(k), value_from_fixture_json(v, ctx)?));
-                }
-                Ok(Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields: Rc::new(sorted_fields(fields)),
+                let fields = Rc::new(sorted_fields(fields));
+                Ok(match variant {
+                    Some(variant_name) => Value::Variant {
+                        type_name,
+                        variant_name,
+                        fields,
+                    },
+                    None => Value::Record { type_name, fields },
                 })
             }
             "Map" => {
-                let entries = obj
-                    .get("entries")
-                    .and_then(|v| v.as_array())
-                    .ok_or_else(|| FixtureError::DeserializationMismatch {
-                        reason: "Map missing entries array".to_string(),
-                    })?;
+                let entries = items("entries")?;
                 let mut out = im::HashMap::new();
                 for entry in entries {
                     let pair = require_object(entry)?;
-                    let key_json =
-                        pair.get("key")
-                            .ok_or_else(|| FixtureError::DeserializationMismatch {
-                                reason: "Map entry missing key".to_string(),
-                            })?;
-                    let value_json =
-                        pair.get("value")
-                            .ok_or_else(|| FixtureError::DeserializationMismatch {
-                                reason: "Map entry missing value".to_string(),
-                            })?;
+                    let key_json = pair
+                        .get("key")
+                        .ok_or_else(|| mismatch("Map entry missing key"))?;
+                    let value_json = pair
+                        .get("value")
+                        .ok_or_else(|| mismatch("Map entry missing value"))?;
                     let key = value_from_fixture_json(key_json, ctx)?;
-                    let ck = crate::v1_interpreter::CanonKey::new(key).ok_or_else(|| {
-                        FixtureError::DeserializationMismatch {
-                            reason: "Map key has no decidable identity".to_string(),
-                        }
-                    })?;
+                    let ck = crate::v1_interpreter::CanonKey::new(key)
+                        .ok_or_else(|| mismatch("Map key has no decidable identity"))?;
                     if out.contains_key(&ck) {
-                        return Err(FixtureError::DeserializationMismatch {
-                            reason: "duplicate Map key".to_string(),
-                        });
+                        return Err(mismatch("duplicate Map key"));
                     }
-                    out = out.update(ck, value_from_fixture_json(value_json, ctx)?);
+                    out.insert(ck, value_from_fixture_json(value_json, ctx)?);
                 }
                 Ok(crate::v1_interpreter::map_value(out))
             }
             "Set" => {
-                let members = obj
-                    .get("members")
-                    .and_then(|v| v.as_array())
-                    .ok_or_else(|| FixtureError::DeserializationMismatch {
-                        reason: "Set missing members array".to_string(),
-                    })?;
+                let members = items("members")?;
                 let mut out = im::OrdSet::new();
                 for member in members {
                     let value = value_from_fixture_json(member, ctx)?;
-                    let text = match value {
-                        Value::Str(ref s) => s.to_string(),
-                        other => {
-                            return Err(FixtureError::DeserializationMismatch {
-                                reason: format!(
-                                    "Set member must be Str, got {}",
-                                    other.type_label_public()
-                                ),
-                            })
-                        }
+                    let Value::Str(s) = &value else {
+                        return Err(mismatch(&format!(
+                            "Set member must be Str, got {}",
+                            value.type_label_public()
+                        )));
                     };
-                    if out.contains(&text) {
-                        return Err(FixtureError::DeserializationMismatch {
-                            reason: "duplicate Set member".to_string(),
-                        });
+                    if out.insert(s.to_string()).is_some() {
+                        return Err(mismatch("duplicate Set member"));
                     }
-                    out.insert(text);
                 }
                 Ok(Value::Set(Rc::new(out)))
             }
-            "Opaque" => Err(FixtureError::UnknownTag {
-                tag: "Opaque".to_string(),
-            }),
             other => Err(FixtureError::UnknownTag {
                 tag: other.to_string(),
             }),
@@ -665,23 +572,12 @@ pub fn value_from_fixture_json(
 #[cfg(test)]
 mod map_set_fixture_encoding_tests {
     use super::*;
-    use crate::v1_compiler_infer_items::ResolvedGraph;
-    use crate::v1_interpreter::{map_value, CanonKey, Env, ExecutionMode, Value};
+    use crate::v1_interpreter::{fresh_ctx, map_value, CanonKey, Env, Value};
     use crate::v1_std_core::{make_expr_node, ExprData, SourceSpan};
     use im::vector as im_vec;
     use im::HashMap as HamtMap;
     use im::OrdSet;
     use std::rc::Rc;
-
-    fn fresh_ctx() -> InterpContext {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HamtMap::new()),
-            item_leaf_owner_modules: Rc::new(HamtMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        InterpContext::new(&graph, Rc::new(HamtMap::new()), ExecutionMode::Hermetic)
-    }
 
     fn str_map(pairs: &[(&str, &str)]) -> Value {
         let mut entries = HamtMap::new();
@@ -704,6 +600,30 @@ mod map_set_fixture_encoding_tests {
                 end: 0,
             }),
         )
+    }
+
+    #[test]
+    fn nested_fixture_preserves_type_arm_and_field_types() {
+        let ctx = fresh_ctx();
+        let mut wire = json!({
+            "__tag":"Variant", "__type":"Result", "__variant":"Ok",
+            "fields":{"value":{
+                "__tag":"Record", "__type":"Row", "fields":{
+                    "name":{"__tag":"Str","value":"é"},
+                    "ready":{"__tag":"Bool","value":false},
+                    "count":{"__tag":"Int","value":2},
+                    "ratio":{"__tag":"Float","value":1.5}
+                }
+            }}
+        });
+        let value = value_from_fixture_json(&wire, &ctx).unwrap();
+        assert_eq!(value_to_fixture_json(&value, &ctx).unwrap(), wire);
+        wire["fields"]["value"]["fields"]["count"]["value"] = json!(1.5);
+        assert!(matches!(value_from_fixture_json(&wire, &ctx),
+            Err(FixtureError::DeserializationMismatch { reason }) if reason == "missing or ill-typed int field value"));
+        wire.as_object_mut().unwrap().remove("__variant");
+        assert!(matches!(value_from_fixture_json(&wire, &ctx),
+            Err(FixtureError::DeserializationMismatch { reason }) if reason == "missing or ill-typed string field __variant"));
     }
 
     #[test]

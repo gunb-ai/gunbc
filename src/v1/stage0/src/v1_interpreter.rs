@@ -10821,7 +10821,7 @@ fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Symbol {
 }
 
 #[cfg(test)]
-fn fresh_ctx() -> InterpContext {
+pub(crate) fn fresh_ctx() -> InterpContext {
     let graph = ResolvedGraph {
         modules: Rc::new(im::vector![]),
         item_registry: Rc::new(im::HashMap::new()),
@@ -15499,71 +15499,40 @@ fn eval_algebra_method_inner(
     v1_algebra_method_arms!(v1_algebra_dispatch, method, receiver, args, env, ctx)
 }
 
-pub fn fixture_now_secs(ctx: &InterpContext) -> Result<u64, crate::recorded_fixture::FixtureError> {
-    if ctx.indexes.service_ops.contains_key("Clock.UnixSecs") {
-        let val = wet_service_call(ctx, "Clock", "UnixSecs", &[], &Env::empty())
-            .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)?;
-        unix_secs_from_clock_value(&val, ctx)
-    } else {
-        realize_clock_unix_secs_transport()
-    }
-}
-
-fn wet_service_call(
-    ctx: &InterpContext,
-    service_name: &str,
-    op_name: &str,
-    args: &[(Option<String>, Value)],
-    env: &Rc<Env>,
-) -> InterpResult<Value> {
-    let key = format!("{}.{}", service_name, op_name);
-    let (service_node, op_node) =
-        ctx.indexes
-            .service_ops
-            .get(&key)
-            .ok_or_else(|| InterpError::Unimplemented {
-                what: format!("unknown service operation: {}", key),
-            })?;
-    let transport = op_node
+fn fixture_now_secs(ctx: &InterpContext) -> Result<u64, crate::recorded_fixture::FixtureError> {
+    use crate::recorded_fixture::FixtureError::ClockUnavailable;
+    let key = "Clock.UnixSecs";
+    let Some((service, op)) = ctx.indexes.service_ops.get(key) else {
+        return realize_clock_unix_secs_transport();
+    };
+    // Bypass recording for the clock that dates each record.
+    let transport = op
         .transport
         .as_ref()
-        .or(service_node.transport.as_ref())
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("no transport for service {}", key),
-        })?;
-    let param_env = build_service_param_env(op_node, args, env, ctx)?;
-    // No call node here: this is the interpreter's own internal seam (Clock.UnixSecs
-    // and friends), not a .dag call site, so it declares the default explicitly
-    // rather than inheriting one.
-    dispatch_service_wet(
-        service_node,
-        op_node,
+        .or(service.transport.as_ref())
+        .ok_or(ClockUnavailable)?;
+    let params =
+        build_service_param_env(op, &[], &Env::empty(), ctx).map_err(|_| ClockUnavailable)?;
+    let value = dispatch_service_wet(
+        service,
+        op,
         transport,
-        &param_env,
+        &params,
         ctx,
-        &key,
+        key,
         ExpectedOutcome::ExpectSuccess,
     )
-}
-
-fn unix_secs_from_clock_value(
-    val: &Value,
-    ctx: &InterpContext,
-) -> Result<u64, crate::recorded_fixture::FixtureError> {
-    match val {
-        Value::Record { fields, .. } => {
-            let raw = ctx
-                .field(fields, "unix_secs")
-                .map(|v| format!("{v}"))
-                .ok_or(crate::recorded_fixture::FixtureError::ClockUnavailable)?;
-            raw.parse::<u64>()
-                .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable)
-        }
-        Value::Str(s) => s
-            .parse::<u64>()
-            .map_err(|_| crate::recorded_fixture::FixtureError::ClockUnavailable),
-        Value::Int(n) if *n >= 0 => Ok(*n as u64),
-        _ => Err(crate::recorded_fixture::FixtureError::ClockUnavailable),
+    .map_err(|_| ClockUnavailable)?;
+    match &value {
+        Value::Record { fields, .. } => ctx
+            .field(fields, "unix_secs")
+            .ok_or(ClockUnavailable)?
+            .to_string()
+            .parse()
+            .map_err(|_| ClockUnavailable),
+        Value::Str(s) => s.parse().map_err(|_| ClockUnavailable),
+        Value::Int(n) => u64::try_from(*n).map_err(|_| ClockUnavailable),
+        _ => Err(ClockUnavailable),
     }
 }
 
@@ -15809,11 +15778,20 @@ fn eval_service_call(
     {
         return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
     }
-    let inputs_hash =
-        crate::recorded_fixture::content_hash_service_inputs(op_node, &param_env, ctx);
-    let inputs_json =
+    let (inputs_hash, inputs_json) =
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
+    let dispatch = || {
+        dispatch_service_wet(
+            service_node,
+            op_node,
+            transport,
+            &param_env,
+            ctx,
+            &key,
+            expected,
+        )
+    };
 
     if execution_mode_is_hermetic(ctx.execution_mode) {
         // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
@@ -15841,15 +15819,7 @@ fn eval_service_call(
                 .map(|requested| hermetic_checkout_input_disposition(&requested).is_ok())
                 .unwrap_or(false);
             if confirmed_checkout_input {
-                return dispatch_service_wet(
-                    service_node,
-                    op_node,
-                    transport,
-                    &param_env,
-                    ctx,
-                    &key,
-                    expected,
-                );
+                return dispatch();
             }
         }
         let published = ctx.published_mock_keys()?;
@@ -15924,15 +15894,7 @@ fn eval_service_call(
                     ),
                 });
             }
-            return dispatch_service_wet(
-                service_node,
-                op_node,
-                transport,
-                &param_env,
-                ctx,
-                &key,
-                expected,
-            );
+            return dispatch();
         }
 
         trace_emit(
@@ -15949,15 +15911,7 @@ fn eval_service_call(
         });
     }
 
-    let result = dispatch_service_wet(
-        service_node,
-        op_node,
-        transport,
-        &param_env,
-        ctx,
-        &key,
-        expected,
-    )?;
+    let result = dispatch()?;
 
     if execution_mode_is_record(ctx.execution_mode) {
         let store = ctx
@@ -20371,7 +20325,8 @@ fn rest_bound_invocation_value(
     let operation = authored_name_at(ctx.si(), op_node.clone());
     let at = operation_ref_value(&op_node.span.file, &service, &operation, ctx);
     let input_digest =
-        crate::recorded_fixture::content_hash_service_inputs(op_node, param_env, ctx);
+        crate::recorded_fixture::content_hash_service_inputs(op_node, param_env, ctx, None)
+            .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
     Ok(Value::Record {
         type_name: ctx.sym("RestBoundOperationInvocation"),
         fields: Rc::new(sorted_fields(vec![
