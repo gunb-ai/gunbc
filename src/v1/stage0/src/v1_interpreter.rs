@@ -25196,6 +25196,53 @@ mod map_shell_outputs_optional_stream_tests {
 }
 
 #[cfg(test)]
+fn wet_ctx() -> InterpContext {
+    InterpContext::over_scope_indexes(empty_scope_indexes(), ExecutionMode::Wet, None)
+}
+
+// Keep the intended descriptor open beyond the leg's process group. A shell normally
+// connects a background job's stdin to /dev/null, so save it before starting the job.
+// Each test owns its holder's PID file even when multiple test binaries overlap.
+#[cfg(test)]
+fn with_escaped_stream_holder<T>(redirect: &str, run: impl FnOnce(&str) -> T) -> T {
+    let dir = crate::cli_run::test_directory();
+    let file = dir.join("holder.pid");
+    let path = file.to_str().expect("PID path").replace('\'', r"'\''");
+    let script = format!(
+        "exec 3<&0; setsid sh -c 'echo $$ > \"$1\"; exec sleep 120' sh '{path}' {redirect} 3<&- & sleep 120"
+    );
+    let result = run(&script);
+    let pid = std::fs::read_to_string(file).expect("the escaped holder started");
+    kill_shell_process_group(pid.trim().parse().expect("holder PID")).expect("signalable holder");
+    result
+}
+
+#[cfg(test)]
+fn wait_with_escaped_stderr(
+    ctx: &InterpContext,
+    leg_deadline: Option<std::time::Duration>,
+) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
+    use std::process::{Command, Stdio};
+
+    with_escaped_stream_holder(">&2", |script| {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_wall_kill(&mut cmd, ctx, leg_deadline);
+        wait_child_honoring_wall_deadline(
+            cmd.spawn().expect("spawn sh"),
+            ctx,
+            "sh",
+            bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            leg_deadline,
+        )
+    })
+}
+
+#[cfg(test)]
 mod wall_deadline_kill_tests {
     use std::process::{Command, Stdio};
     use std::rc::Rc;
@@ -25206,13 +25253,8 @@ mod wall_deadline_kill_tests {
     use super::{
         configure_shell_process_group_for_wall_kill, declared_shell_leg_ceiling,
         kill_shell_process_group, map_budget_error_to_witness_refusal, variant_value,
-        wait_child_honoring_wall_deadline, Env, EvaluationClock, ExecutionMode, InterpContext,
-        InterpError, Value,
+        wait_child_honoring_wall_deadline, wet_ctx, Env, EvaluationClock, InterpError, Value,
     };
-
-    fn wet_ctx() -> InterpContext {
-        InterpContext::over_scope_indexes(super::empty_scope_indexes(), ExecutionMode::Wet, None)
-    }
 
     #[test]
     fn nested_budget_scope_can_only_tighten() {
@@ -25630,44 +25672,17 @@ mod wall_deadline_kill_tests {
         );
     }
 
-    /// Review 96717: when the drain worker does not return within 5s after the group kill,
-    /// the function must still return Ok((None, true)) — an overrun is a VALUE, not an error.
-    /// This test forces the scenario by spawning a process whose stdout goes to a pipe that a
-    /// backgrounded grandchild inherits; after the group kill the grandchild is reaped, so the
-    /// drain normally returns (Some). The key assertion is the API contract: the function NEVER
-    /// returns Err for a per-leg overrun, regardless of whether the drain completes.
+    /// The escaped grandchild holds stderr open after the group kill. A stalled
+    /// drain must still give the caller a bounded, successful overrun result.
     #[test]
     fn drain_stall_on_overrun_never_returns_error() {
         let ctx = wet_ctx();
-        // A setsid grandchild escapes the process group, so the group-kill cannot reach it.
-        // It inherits stderr, blocking the drain. Under the old code the unbounded worker.join()
-        // after recv_timeout hung here. The fix drops the JoinHandle on timeout.
-        // Discriminates: red against unbounded join (hangs past 10s), green against drop.
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c")
-            .arg("setsid sleep 600 >&2 & sleep 600")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &ctx,
-            Some(std::time::Duration::from_secs(2)),
-        );
-        let child = cmd.spawn().expect("spawn sh");
         let started = Instant::now();
-        let result = wait_child_honoring_wall_deadline(
-            child,
-            &ctx,
-            "sh",
-            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
-            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-            Some(std::time::Duration::from_secs(2)),
-        );
+        let result = super::wait_with_escaped_stderr(&ctx, Some(std::time::Duration::from_secs(2)));
         let elapsed = started.elapsed();
         // Must be Ok — an overrun is never an InterpError.
         let (output_opt, overran) = result.expect("per-leg overrun must return Ok, never Err");
-        assert!(overran, "2s deadline on a 600s sleep must overrun");
+        assert!(overran, "2s deadline on a 120s sleep must overrun");
         assert!(
             elapsed < std::time::Duration::from_secs(10),
             "deadline+grace must bound the wait even with an escaped grandchild: {elapsed:?}"
@@ -25942,14 +25957,9 @@ mod argv_arg_limit_test {
     use crate::v1_std_core::{make_text_part_node, no_span, shell_transport_node, Node};
 
     use super::{
-        argv_arg_limit_refusal, configure_shell_process_group_for_wall_kill, dispatch_shell,
-        variant_value, wait_child_honoring_wall_deadline, Env, ExecutionMode, ExpectedOutcome,
+        argv_arg_limit_refusal, dispatch_shell, variant_value, wet_ctx, Env, ExpectedOutcome,
         InterpContext, InterpError, Value, HOST_ARG_MAX_STRLEN_BYTES,
     };
-
-    fn argv_limit_test_context() -> InterpContext {
-        InterpContext::over_scope_indexes(super::empty_scope_indexes(), ExecutionMode::Wet, None)
-    }
 
     /// `shell.Exec.Check`-shaped argv: `sh -c "<command>"` as three literal tokens.
     fn shell_check_style_transport(command: &str) -> Rc<Node> {
@@ -26046,7 +26056,7 @@ mod argv_arg_limit_test {
     // predicate-only tests do not exercise this path).
     #[test]
     fn dispatch_shell_wiring_refuses_oversized_argv() {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let transport = shell_check_style_transport(&"x".repeat(HOST_ARG_MAX_STRLEN_BYTES + 1));
         let env = Env::empty();
         match dispatch_shell(
@@ -26076,7 +26086,7 @@ mod argv_arg_limit_test {
     // (dispatch proceeds to spawn — wet, but the discriminating RED is pre-spawn).
     #[test]
     fn dispatch_shell_wiring_admits_small_argv() {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let transport = shell_check_style_transport("true");
         let env = Env::empty();
         if let Err(InterpError::ArgvExceedsHostArgMax { .. }) = dispatch_shell(
@@ -26116,7 +26126,7 @@ mod argv_arg_limit_test {
     // what this test fails on if the spawn sites regress to it.
     #[test]
     fn dispatch_shell_missing_binary_is_typed_spawn_refusal() {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let program = "gunbc-shell-spawn-probe-absent-binary";
         match dispatch_shell(
             &single_program_transport(program),
@@ -26138,7 +26148,7 @@ mod argv_arg_limit_test {
     // is caused by the absent binary and not by the transport shape.
     #[test]
     fn dispatch_shell_present_binary_yields_exit_status() {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         match dispatch_shell(
             &single_program_transport("true"),
             &Env::empty(),
@@ -26161,25 +26171,6 @@ mod argv_arg_limit_test {
     // the wait had already reported. These controls therefore drive the WHOLE stdin-bearing
     // dispatch, not the wait helper with Stdio::null(): a null stdin cannot exhibit the mechanism.
     // The bound assertions are what make them red on an unbounded settle rather than merely slow.
-
-    // These tests may overlap in the same process. Each stream holder records
-    // its own session leader in a private directory for cleanup.
-    fn escaped_stream_holder_script(stream_redirect: &str) -> (String, impl FnOnce()) {
-        let dir = crate::cli_run::test_directory();
-        let file = dir.join("holder.pid");
-        let path = file.to_str().expect("PID path").replace('\'', r"'\''");
-        let script = format!(
-            "setsid sh -c 'echo $$ > \"$1\"; exec sleep 120' sh '{path}' {stream_redirect} & sleep 120"
-        );
-        let cleanup = move || {
-            if let Ok(text) = std::fs::read_to_string(file) {
-                let pid = text.trim().parse().expect("holder PID");
-                super::kill_shell_process_group(pid).expect("holder PID is signalable");
-            }
-            drop(dir);
-        };
-        (script, cleanup)
-    }
 
     fn synthetic_occ() -> Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity> {
         Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic)
@@ -26237,7 +26228,7 @@ mod argv_arg_limit_test {
         secs: i64,
         intent: &str,
     ) -> (super::InterpResult<super::ShellResult>, std::time::Duration) {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let (ceiling, env) = bound_leg_ceiling(&ctx, secs);
         let transport = shell_transport_node(
             synthetic_occ(),
@@ -26265,7 +26256,7 @@ mod argv_arg_limit_test {
 
     #[test]
     fn dispatch_shell_file_stdin_distinguishes_open_errors_child_exits_and_deadlines() {
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let run = |path: &str, script: &str| {
             let (ceiling, env) = bound_leg_ceiling(&ctx, 1);
             let property = crate::v1_std_core::make_field_init_node(
@@ -26313,9 +26304,10 @@ mod argv_arg_limit_test {
 
     #[test]
     fn dispatch_shell_stdin_leg_with_escaped_pipe_holder_still_returns_the_typed_overrun() {
-        let (script, cleanup) = escaped_stream_holder_script("");
-        let (outcome, elapsed) = run_stdin_leg(&script, 1 << 18, 2, "test stdin leg overrun");
-        cleanup();
+        let (outcome, elapsed) =
+            super::with_escaped_stream_holder("<&3 >/dev/null 2>&1", |script| {
+                run_stdin_leg(script, 1 << 18, 2, "test stdin leg overrun")
+            });
         let result = match outcome {
             Ok(result) => result,
             Err(err) => panic!("the stdin-bearing dispatch must return a value, got {err}"),
@@ -26361,40 +26353,11 @@ mod argv_arg_limit_test {
 
     #[test]
     fn outer_budget_refusal_with_an_escaped_stderr_holder_returns_within_bound() {
-        use std::process::Command as OsCommand;
-        use std::process::Stdio;
-        // The outer whole-receipt bound used to join its drain worker after its own 2s grace, so an
-        // escaped holder of the stderr WRITE end delayed the refusal indefinitely. The refusal is
-        // the same value either way: what this control fixes is that it ARRIVES.
-        let ctx = argv_limit_test_context();
+        let ctx = wet_ctx();
         let _scope = ctx.enter_evaluation_budget("outer", None, Some(2000));
-        let (script, cleanup) = escaped_stream_holder_script(">&2");
-        let mut cmd = OsCommand::new("/bin/sh");
-        cmd.arg("-c")
-            .arg(script)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // The same group configuration the dispatch itself installs, so the control exercises the
-        // group-kill shape the seed actually uses.
-        configure_shell_process_group_for_wall_kill(
-            &mut cmd,
-            &ctx,
-            Some(std::time::Duration::from_secs(2)),
-        );
-        let child = cmd.spawn().expect("sh starts");
         let start = std::time::Instant::now();
-        let outcome = wait_child_honoring_wall_deadline(
-            child,
-            &ctx,
-            "sh",
-            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
-            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
-            None,
-        );
+        let refused = super::wait_with_escaped_stderr(&ctx, None).is_err();
         let elapsed = start.elapsed();
-        cleanup();
-        let refused = outcome.is_err();
         assert!(
             refused,
             "an outer-budget trip is a refusal, never a completion"
