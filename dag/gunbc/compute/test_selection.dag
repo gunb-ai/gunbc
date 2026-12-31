@@ -179,12 +179,15 @@ fn test_declaration_names(content: String) -> std.types.List<String> {
   }).names
 }
 
-data every_mark: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'", "`", "#", "@", "$", "^", "~"]
+data blank_marks: std.types.List<String> = ["\t", "\r", "\n", "/"]
+
+data separating_marks: std.types.List<String> = ["\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "%", "'", "`", "#", "@", "$", "^", "~"]
 
 type MarkedFile { path: String, names: std.types.List<String> }
 
 fn names_in_text(content: String) -> std.types.List<String> {
-  marked_names(words: code_words(code: content, marks: every_mark))
+  let spaced = fold(separating_marks, init: content, f: (acc, mark) => join(acc.split(sep: mark), join([" ", mark, " "], "")))
+  marked_names(words: code_words(code: spaced, marks: blank_marks))
 }
 
 fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
