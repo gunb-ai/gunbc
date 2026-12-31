@@ -411,7 +411,7 @@ fn site_router_plan(goal: SiteRouterIntent, deviations: std.types.List<SiteRoute
   })
   match folded {
     SiteRouterPlanBlocked { deviation: u } => gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_plan_blocked_text(deviation: gunbc.fleet.site_router.site_router_deviation_name(d: u) as String) }
-    SiteRouterPlanSoFar { changes: all_changes } => {
+    gunbc.fleet.site_router.SiteRouterPlanSoFar { changes: all_changes } => {
       let cs = gunbc.fleet.site_router.site_router_pass(changes: all_changes)
       if std.algebra.length(xs: cs) == 0 { gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_awaiting_text(names: map(deviations, d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String)) } }
       else { gunbc.ensure.EnsurePlanAvailable { plan: cs } }
