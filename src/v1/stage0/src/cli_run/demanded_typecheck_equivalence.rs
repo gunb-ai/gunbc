@@ -974,33 +974,8 @@ fn serve_entry_realizes_the_host_declared_key_row() {
     });
 }
 
-/// THE OTHER HALF OF THAT CLASS, measured on srv1 with the binary built from 819918c4 and re-measured
-/// on this seed: the ingress host also consults the served HANDLER by name (`qualified_function_exists`,
-/// src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in), and the handler a deployment starts with
-/// arrives on the command line (`gunbc run --arg handler=...`, rendered from the
-/// gunbc.live_deploy.served_ingress dashboard_serve_ingress row). No declaration names it, so the demanded run does not realize
-/// it and the unit refuses at startup -- `REFUSED: ingress binding: runtime-keyed reads not realized by
-/// this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle`, which stopped the
-/// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
-/// each serve entry declares the handlers it serves as a data row beside its binding, and the registry
-/// (runtime_key_readers, the `loaded_index_runtime_named_handler_*` instances) seeds the row and every
-/// key it lists. Seeding is not loading: each key is the handler's full path, so the file's reference
-/// reading (entry_resolve `declared_key_row_chains`) carries the key as a dependency edge and the
-/// loader acquires the handler module even when no expression in the entry names it -- the state
-/// #18431 left the fabric storage and approval broker entries in, which refused the fabric storage
-/// unit at startup.
-///
-/// THE SETS ARE READ FROM SOURCE, NEVER TRANSCRIBED (review 93610): the rows are found by scanning the
-/// corpus for `*_served_handlers` data rows, their keys are read from the declaring file, the registry
-/// instances from src/v1/04_infer.dag, and the handlers the roadmap deployment launches from the
-/// instance roster that renders them. An entry that gains a row without a registry instance, or a row
-/// whose keys the demanded run does not realize, turns this RED; so does a roster instance whose
-/// serve_function the serve entry cannot serve -- which is the gap that took production down.
-/// The repository root, found by walking up from the test process's directory: these controls read
-/// corpus and seed SOURCE files -- the same files a run resolves -- so they must not depend on which
-/// directory cargo started the test binary in. A root that holds no corpus panics: a scan that found
-/// nothing because it looked in the wrong place is a green that measures nothing
-/// (gunbc.design_argument::fail_closed).
+/// Locate the checked-out sources even when Cargo runs a test from a subdirectory.
+/// A missing corpus must fail the control, since an empty scan could pass vacuously.
 pub(super) fn corpus_root() -> std::path::PathBuf {
     let mut dir = std::env::current_dir().expect("a test process has a working directory");
     loop {
@@ -1265,11 +1240,11 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                 keys.len()
             );
             assert!(
-                    missing.is_empty(),
-                    "a demanded run of {module} must realize its served-handler row {row} and every \
+                missing.is_empty(),
+                "a demanded run of {module} must realize its served-handler row {row} and every \
                      handler it lists, or the ingress host refuses the unit at startup \
-                     (qualified_function_exists, http_ingress_host.rs realize_in): missing {missing:?}"
-                );
+                     (http_ingress_host::realize, qualified_function_exists): missing {missing:?}"
+            );
         }
 
         // THE DEPLOYMENT SIDE: every handler the roadmap instance roster serves must be realizable
@@ -1467,15 +1442,8 @@ fn the_host_by_name_call_sites_equal_the_declared_key_row() {
     );
 }
 
-/// STRUCTURAL PIN for the startup fail-fast ordering (reviews 93623, 93635): the key-set sweep
-/// must run BEFORE any fallible consult -- including the `http_ingress_handler_identity` consult
-/// whose absence is the srv1 crash-loop it was written for -- or the loud refusal is unreachable
-/// for its own case. This arm is a SOURCE-ORDER scan over code tokens (not a comment banner), so
-/// legitimate renames of the pinned shape turn it RED on purpose; it is NOT a live startup run --
-/// nothing here executes `realize_in` -- and the live coverage of the fail-fast path is the srv1
-/// serve-unit deployment that only happens AFTER this PR lands (manager rule: the serve unit is
-/// not deployed from main before then). It pins what the fix promised, at the rung a text scan
-/// can establish, and says so.
+/// Check source order only. The sweep must precede the first fallible
+/// handler lookup so startup names all missing keys (#93623, #93635).
 #[test]
 fn the_startup_key_set_check_precedes_the_first_fallible_consult() {
     let host = std::fs::read_to_string(

@@ -99,21 +99,8 @@ fn sha256_hex(path: &Path) -> Result<String, AssemblyError> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-/// Recover the emitted population from the emitter's own declaration of it.
-///
-/// THIS REPLACES A RUST TEXT-PARSE, AND THAT IS THE POINT RATHER THAN A REFACTOR. Assembly used
-/// to scrape `pub mod <name>;` lines out of the emitted `lib.rs` — a hand-rolled reader of Rust
-/// syntax standing in for a fact the emitter already writes down. `v1.compiler.emit_rust`
-/// `emit_emitted_population_manifest` renders one line per produced path into
-/// `src/emitted_population.rs` in the same `out_dir`, under one authority
-/// (`gunbc.stage0.stage0_emitted_population_manifest`): `line_prefix ++ path`, joined by the separator.
-/// The split and the strip are not written here: the fold is
-/// `gunbc.stage0.stage0_emitted_population_manifest` `emitted_population_paths_from_manifest`, the
-/// same emitted reader `required_regen_host::generated_basenames_from_emit` calls, so the grammar of
-/// the artifact has ONE reader in the seed and a change to it moves the writer and every reader
-/// together or none of them (gunbc.design_argument::closed_grounded_substrate).
-///
-/// A line without the prefix is DROPPED by that fold, not guessed at.
+/// Use the same emitted manifest reader as stage0 regeneration.
+/// Lines without the declared prefix contribute no path.
 fn declared_emitted_paths(manifest: &Path) -> Result<Vec<String>, AssemblyError> {
     let content = fs::read_to_string(manifest)?;
     Ok(emitted_population_paths_from_manifest(content)

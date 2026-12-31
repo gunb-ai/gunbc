@@ -7183,26 +7183,17 @@ mod admission_differential {
     //! gunbc.test_admission for every flag combination, including refusal payloads.
 
     use super::*;
-    use crate::v1_interpreter::{self, ExecutionMode, Symbol, Value};
+    use crate::v1_interpreter::{self, ExecutionMode, Value};
     use std::rc::Rc;
 
-    fn repo_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("the repo root sits three levels above src/v1/stage0")
-            .to_path_buf()
-    }
-
-    /// The .dag judgment, executed by the seed interpreter over the real resolved graph -- the
-    /// same interpreter `gunbc test` evaluates claims with. One resolve for the whole run.
+    /// Resolve the real module once and run its two judgments hermetically.
     struct DagJudge {
         ctx: v1_interpreter::InterpContext,
     }
 
     impl DagJudge {
         fn open() -> Self {
-            let root = repo_root();
+            let root = cli_run::process_workspace_root();
             let source_roots = vec![
                 root.join("dag").to_string_lossy().to_string(),
                 root.join("src/v2").to_string_lossy().to_string(),
@@ -7228,39 +7219,37 @@ mod admission_differential {
 
         fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmission {
             let ctx = &self.ctx;
-            let bool_value = |b: bool| Value::Bool(b);
-            let flags = Value::Record {
-                type_name: ctx.sym("TestModeFlags"),
-                fields: Rc::new(vec![
-                    (ctx.sym("hermetic"), bool_value(bits.hermetic)),
-                    (ctx.sym("wet"), bool_value(bits.wet)),
-                    (ctx.sym("record"), bool_value(bits.record)),
-                    (ctx.sym("dry_run"), bool_value(bits.dry_run)),
+            let flags = record_value(
+                ctx,
+                "TestModeFlags",
+                vec![
+                    ("hermetic", Value::Bool(bits.hermetic)),
+                    ("wet", Value::Bool(bits.wet)),
+                    ("record", Value::Bool(bits.record)),
+                    ("dry_run", Value::Bool(bits.dry_run)),
+                    ("eval_step_standing", Value::Bool(bits.eval_step_standing)),
+                    ("store_spelled", Value::Bool(bits.store_spelled)),
+                    ("store_nonblank", Value::Bool(bits.store_nonblank)),
                     (
-                        ctx.sym("eval_step_standing"),
-                        bool_value(bits.eval_step_standing),
-                    ),
-                    (ctx.sym("store_spelled"), bool_value(bits.store_spelled)),
-                    (ctx.sym("store_nonblank"), bool_value(bits.store_nonblank)),
-                    (
-                        ctx.sym("source_roots_nonempty"),
-                        bool_value(bits.source_roots_nonempty),
+                        "source_roots_nonempty",
+                        Value::Bool(bits.source_roots_nonempty),
                     ),
                     (
-                        ctx.sym("fixture_store"),
-                        Value::Str(if bits.store_nonblank { "store" } else { "" }.into()),
+                        "fixture_store",
+                        str_value(if bits.store_nonblank { "store" } else { "" }),
                     ),
-                ]),
-            };
-            let batch = Value::Variant {
-                type_name: ctx.sym("TestBatchRoute"),
-                variant_name: ctx.sym(if is_claim {
+                ],
+            );
+            let batch = variant_value(
+                ctx,
+                "TestBatchRoute",
+                if is_claim {
                     "ClaimBatch"
                 } else {
                     "NativeBatch"
-                }),
-                fields: Rc::new(vec![]),
-            };
+                },
+                vec![],
+            );
             let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.test_admission.admit_test_execution_mode",
@@ -7270,17 +7259,11 @@ mod admission_differential {
                 ],
             )
             .expect("the admission judgment executes on total inputs");
-            self.decode(&out)
+            self.decode(&out, "TestExecutionModeAdmission")
         }
 
-        /// THE ROUTE AUTHORITY, executed: `gunbc.test_admission.test_selection_batch_route`
-        /// (dag/gunbc/test_admission.dag) on a `TestOperandsSelected` carrying the three counts.
-        /// `exact`, `native` and `claim` are lists of distinct placeholder values of those lengths;
-        /// `seen` is the fold's text-dedup set, so it carries one distinct string per selected
-        /// operand -- the route reads only the three lengths, and the fold's own invariant is that
-        /// `seen` is exactly that set. The answer is decoded INTO the host enum by variant name,
-        /// through `sym_eq` -- a variant the host mirror cannot name is a panic, the same
-        /// refusal-by-divergence discipline as `decode`.
+        /// The route reads three list lengths. Supply distinct placeholders
+        /// and one entry in the fold's deduplication set for each operand.
         fn batch_route(
             &self,
             native: usize,
@@ -7288,204 +7271,75 @@ mod admission_differential {
             exact: usize,
         ) -> admission::TestBatchRoute {
             let ctx = &self.ctx;
-            let labels = |n: usize| {
-                Value::List(Rc::new(
+            let operands = |ty: &str, prefix: &str, n: usize| {
+                list_value(
                     (0..n)
-                        .map(|i| Value::Record {
-                            type_name: ctx.sym("Label"),
-                            fields: Rc::new(vec![(
-                                ctx.sym("text"),
-                                Value::Str(format!("l{i}").into()),
-                            )]),
+                        .map(|i| {
+                            record_value(ctx, ty, vec![("text", str_value(format!("{prefix}{i}")))])
                         })
-                        .collect::<Vec<Value>>()
-                        .into(),
-                ))
+                        .collect::<Vec<_>>(),
+                )
             };
-            let patterns = |n: usize| {
-                Value::List(Rc::new(
-                    (0..n)
-                        .map(|i| Value::Record {
-                            type_name: ctx.sym("TargetPattern"),
-                            fields: Rc::new(vec![(
-                                ctx.sym("text"),
-                                Value::Str(format!("p{i}").into()),
-                            )]),
-                        })
-                        .collect::<Vec<Value>>()
-                        .into(),
-                ))
-            };
-            let selection = Value::Variant {
-                type_name: ctx.sym("TestOperandSelection"),
-                variant_name: ctx.sym("TestOperandsSelected"),
-                fields: Rc::new(vec![
-                    (ctx.sym("exact"), labels(exact)),
-                    (ctx.sym("native"), patterns(native)),
-                    (ctx.sym("claim"), patterns(claim)),
+            let selection = variant_value(
+                ctx,
+                "TestOperandSelection",
+                "TestOperandsSelected",
+                vec![
+                    ("exact", operands("Label", "l", exact)),
+                    ("native", operands("TargetPattern", "n", native)),
+                    ("claim", operands("TargetPattern", "c", claim)),
                     (
-                        ctx.sym("seen"),
-                        Value::List(Rc::new(
+                        "seen",
+                        list_value(
                             (0..native + claim + exact)
-                                .map(|i| Value::Str(format!("o{i}").into()))
-                                .collect::<Vec<Value>>()
-                                .into(),
-                        )),
+                                .map(|i| str_value(format!("o{i}")))
+                                .collect::<Vec<_>>(),
+                        ),
                     ),
-                ]),
-            };
+                ],
+            );
             let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.test_admission.test_selection_batch_route",
                 &[(Some("selection".to_string()), selection)],
             )
             .expect("the route executes on total inputs");
-            let (variant_name, fields) = match &out {
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
-                } => {
-                    assert!(
-                        symbol_text(type_name) == "TestBatchRoute",
-                        "the .dag answered the wrong type"
-                    );
-                    (variant_name, fields)
-                }
-                other => panic!("the .dag answered a non-variant route: {other:?}"),
-            };
-            let count = |name: &str| -> i64 {
-                fields
-                    .iter()
-                    .find(|(field, _)| symbol_text(field) == name)
-                    .map(|(_, value)| match value {
-                        Value::Int(i) => *i,
-                        other => panic!("{name} answered {other:?}"),
-                    })
-                    .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
-            };
-            if symbol_text(variant_name) == "NoOperandsSelected" {
-                admission::TestBatchRoute::NoOperandsSelected
-            } else if symbol_text(variant_name) == "ClaimBatch" {
-                admission::TestBatchRoute::ClaimBatch
-            } else if symbol_text(variant_name) == "NativeBatch" {
-                admission::TestBatchRoute::NativeBatch
-            } else if symbol_text(variant_name) == "InstrumentRegistryBatch" {
-                admission::TestBatchRoute::InstrumentRegistryBatch {
-                    exact: count("exact"),
-                }
-            } else if symbol_text(variant_name) == "MixedBatch" {
-                admission::TestBatchRoute::MixedBatch {
-                    native: count("native"),
-                    claim: count("claim"),
-                    exact: count("exact"),
-                }
-            } else {
-                panic!(
-                    "the .dag answered a route variant the host mirror cannot name: {:?}",
-                    variant_name
-                );
-            }
+            self.decode(&out, "TestBatchRoute")
         }
 
-        /// Decode the .dag's answer INTO the host's typed enum, comparing variant names through the
-        /// interpreter's own Symbol equality (`sym_eq`, never an ad-hoc string compare on symbols).
-        /// A variant name the host mirror does not have is refusal-by-panic: that is exactly the
-        /// divergence this witness exists to catch.
-        fn decode(&self, v: &Value) -> TestExecutionModeAdmission {
-            let ctx = &self.ctx;
-            let (variant_name, fields) = match v {
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
-                } => {
-                    assert!(
-                        symbol_text(type_name) == "TestExecutionModeAdmission",
-                        "the .dag answered the wrong type"
-                    );
-                    (variant_name, fields)
-                }
-                other => panic!("the .dag answered a non-variant admission: {other:?}"),
+        /// The wire format preserves the variant and its fields. Check the
+        /// erased type names first and reject unexpected fields on round trip.
+        fn decode<T: serde::de::DeserializeOwned + serde::Serialize>(
+            &self,
+            value: &Value,
+            expected: &str,
+        ) -> T {
+            let Value::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } = value
+            else {
+                panic!("expected {expected}, got {value:?}");
             };
-            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<Value> {
-                let key = ctx.sym(name);
-                fields
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| v.clone())
+            assert_eq!(symbol_text(type_name), expected);
+            let nested = match symbol_text(variant_name) {
+                "TestExecutionModeGranted" => Some(("mode", "ExecutionMode")),
+                "TestExecutionModeDenied" => Some(("cause", "TestExecutionModeRefusal")),
+                _ => None,
             };
-            let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
-                let value = field_in(fields, name);
-                match value {
-                    Some(Value::Str(ref s)) => s.to_string(),
-                    Some(other) => panic!("field {name} is not a Str: {other:?}"),
-                    None => panic!("field {name} absent"),
-                }
-            };
-            if symbol_text(variant_name) == "TestExecutionModeGranted" {
-                let mode = match field_in(fields, "mode").as_ref() {
-                    Some(Value::Variant {
-                        type_name,
-                        variant_name,
-                        ..
-                    }) if symbol_text(type_name) == "ExecutionMode" => {
-                        if symbol_text(variant_name) == "Wet" {
-                            ExecutionMode::Wet
-                        } else if symbol_text(variant_name) == "Record" {
-                            ExecutionMode::Record
-                        } else if symbol_text(variant_name) == "Hermetic" {
-                            ExecutionMode::Hermetic
-                        } else {
-                            panic!("an ExecutionMode variant the host mirror cannot name")
-                        }
-                    }
-                    other => panic!("granted without an ExecutionMode mode: {other:?}"),
-                };
-                return TestExecutionModeAdmission::TestExecutionModeGranted { mode };
+            if let Some((field, ty)) = nested {
+                assert!(
+                    matches!(fields_get(fields, field), Some(Value::Variant { type_name, .. }) if symbol_text(type_name) == ty),
+                    "expected a {ty} in {field} of {value:?}"
+                );
             }
-            if symbol_text(variant_name) == "TestExecutionModeGrantedUnspelled" {
-                return TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled;
-            }
-            if symbol_text(variant_name) == "TestExecutionModeDenied" {
-                let cause_value = field_in(fields, "cause");
-                let (cause_sym, cause_fields) = match cause_value.as_ref() {
-                    Some(Value::Variant {
-                        variant_name,
-                        fields,
-                        ..
-                    }) => (*variant_name, fields),
-                    other => panic!("denied without a cause variant: {other:?}"),
-                };
-                let cause = match symbol_text(&cause_sym) {
-                    "OptionOnOtherRoute" => {
-                        let option = str_in(cause_fields, "option");
-                        TestExecutionModeRefusal::OptionOnOtherRoute { option }
-                    }
-                    "TwoModeFlags" => TestExecutionModeRefusal::TwoModeFlags {
-                        first: str_in(cause_fields, "first"),
-                        second: str_in(cause_fields, "second"),
-                    },
-                    "DryRunRequestsWetEffects" => {
-                        TestExecutionModeRefusal::DryRunRequestsWetEffects
-                    }
-                    "DryRunRequestsRecordedEffects" => {
-                        TestExecutionModeRefusal::DryRunRequestsRecordedEffects
-                    }
-                    "RecordWithoutFixtureStore" => {
-                        TestExecutionModeRefusal::RecordWithoutFixtureStore
-                    }
-                    "FixtureStoreWithoutMode" => TestExecutionModeRefusal::FixtureStoreWithoutMode,
-                    other => panic!("a refusal cause the host mirror cannot name: {other}"),
-                };
-                return TestExecutionModeAdmission::TestExecutionModeDenied {
-                    cause: Rc::new(cause),
-                };
-            }
-            panic!(
-                "the .dag answered an admission variant the host mirror cannot name: {:?}",
-                variant_name
-            );
+            let wire = cli_run::value_to_wire_json(value, &self.ctx)
+                .expect("serializable admission answer");
+            let answer =
+                T::deserialize(&wire).unwrap_or_else(|e| panic!("invalid {expected} {wire}: {e}"));
+            assert_eq!(serde_json::to_value(&answer).unwrap(), wire);
+            answer
         }
     }
 
