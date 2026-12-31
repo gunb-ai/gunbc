@@ -62,7 +62,7 @@ test fn a_held_collector_is_the_recorded_live_process() -> Bool {
   (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "stdbuf\x00-oL\x00ipmitool\x00-H")) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false })
     && (match observe(pid_file: read_ok(content: recorded), stat: read_ok(content: stat_line(state: "S", start_time: "283885975")), cmdline: read_ok(content: "bash")) { gunbc.machine_intake.sol_capture.SolCollectorHeld => false  _ => true })
     && (match gunbc.machine_intake.sol_capture.sol_collector_observation_of(pid_path_set: false, pid_file: read_ok(content: recorded), stat: read_ok(content: ""), cmdline: read_ok(content: "")) { gunbc.machine_intake.sol_capture.SolCollectorPathUnset => true  _ => false })
-    && !gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_sol_is_held(pid_path: "")
+    && !gunbc.machine_intake.sol_capture.sol_is_held(pid_path: "")
 }
 
 test fn an_exit_is_established_only_by_evidence_that_the_process_ended() -> Bool {
@@ -430,7 +430,9 @@ data supplied_boot_marker: String = "SUPPLIED-BOOT-STEP"
 
 data synthetic_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCaptureSubject = gunbc.machine_intake.sol_capture.SolCaptureSubject {
   label: "synthetic probe",
-  endpoint: "synthetic-endpoint-row",
+  host: "host-synthetic" as product.host_identity.HostIdentity,
+  controller: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "synthetic-controller-row" as std.types.NonEmptyStr },
+  cipher_suite: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value.ipmi_cipher_suite,
 }
 
 fn supplied_boot_steps() -> std.types.List<extdeps.github.actions.Step> {
@@ -1130,26 +1132,26 @@ test fn the_two_activation_record_arms_say_their_own_sentences() -> Bool {
 }
 
 test fn a_retire_failure_names_only_the_record_that_failed() -> Bool {
-  gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseRetireFailed { pid_failed: true, receipt_failed: false })
+  gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseRetireFailed { pid_failed: true, receipt_failed: false })
     == "SOL collector observed gone but its record could not be retired (pid file)"
-    && gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseRetireFailed { pid_failed: false, receipt_failed: true })
+    && gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseRetireFailed { pid_failed: false, receipt_failed: true })
     == "SOL collector observed gone but its record could not be retired (activation receipt)"
-    && gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseRetireFailed { pid_failed: true, receipt_failed: true })
+    && gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseRetireFailed { pid_failed: true, receipt_failed: true })
     == "SOL collector observed gone but its record could not be retired (pid file, activation receipt)"
 }
 
 test fn the_foreign_sol_release_record_says_only_that_it_is_not_ours() -> Bool {
-  gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord)
+  gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseForeignRecord)
     == "SOL pid record is not confirmed as this attempt's collector; nothing signalled or retired"
 }
 
 test fn the_held_sol_release_names_the_allowance_and_the_attempted_stop() -> Bool {
-  gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseStillHeld)
+  gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseStillHeld)
     == "SOL collector still held after its stop was attempted and up to 5 s of waiting"
 }
 
 test fn the_unobservable_sol_release_opens_with_the_state_it_could_not_observe() -> Bool {
-  gunbc.machine_intake.mtcollins1_boot_run.sol_release_outcome_text(outcome: gunbc.machine_intake.mtcollins1_boot_run.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" })
+  gunbc.machine_intake.sol_capture.sol_release_outcome_text(outcome: gunbc.machine_intake.sol_capture.SolReleaseUnobservable { cause: "the BMC is not BmcSecured, so no deactivate was issued" })
     == "SOL collector state could not be observed: the BMC is not BmcSecured, so no deactivate was issued"
 }
 

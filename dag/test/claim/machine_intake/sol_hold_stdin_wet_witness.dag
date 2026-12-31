@@ -217,10 +217,10 @@ test fn our_own_deactivate_is_recorded_before_it_is_issued_and_the_evidence_is_k
   let seeded = extdeps.filesystem.filesystem_io.Filesystem.Write(path: capture_path, content: concat(begin_line, "\nhost line\n")).success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: client_path, content: "").success
     && extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path), content: "").success
-  let recorded = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_teardown_record(capture_path: capture_path, act: "SOL deactivate issued by this run's teardown")
+  let recorded = gunbc.machine_intake.sol_capture.sol_teardown_record(capture_path: capture_path, act: "SOL deactivate issued by this run's teardown")
   let after = extdeps.filesystem.filesystem_io.Filesystem.Write(path: client_path, content: "SOL session closed by BMC\n").success
-  let snapshot = read_or_empty(path: concat(capture_path, gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_pre_teardown_suffix))
-  let client_snapshot = read_or_empty(path: concat(client_path, gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_pre_teardown_suffix))
+  let snapshot = read_or_empty(path: concat(capture_path, gunbc.machine_intake.sol_capture.sol_pre_teardown_suffix))
+  let client_snapshot = read_or_empty(path: concat(client_path, gunbc.machine_intake.sol_capture.sol_pre_teardown_suffix))
   let events = read_or_empty(path: gunbc.machine_intake.sol_capture.sol_workflow_events_path(capture_path: capture_path))
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   seeded && recorded && after
@@ -493,14 +493,14 @@ fn owned_release(script: String, receipt_of_own: Bool) -> Bool {
   let identity = std.algebra.trim(s: read_or_empty(path: pid_path))
   let receipt = concat(pid_path, ".activated")
   let _r = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: if receipt_of_own { concat(identity, " at=2026-09-28T00:00:00Z\n") } else { "1 1 at=2026-09-28T00:00:00Z\n" }).success
-  let outcome = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_owned(pid_path: pid_path)
+  let outcome = gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: pid_path)
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let receipt_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
-  let alive_after = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
+  let alive_after = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let ok = if receipt_of_own {
-    (match outcome { gunbc.machine_intake.mtcollins1_boot_run.SolReleased { evidence: _ } => true  _ => false }) && !pid_left && !receipt_left
+    (match outcome { gunbc.machine_intake.sol_capture.SolReleased { evidence: _ } => true  _ => false }) && !pid_left && !receipt_left
   } else {
-    (match outcome { gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord => true  _ => false }) && pid_left && alive_after
+    (match outcome { gunbc.machine_intake.sol_capture.SolReleaseForeignRecord => true  _ => false }) && pid_left && alive_after
   }
   let _stop = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
@@ -514,7 +514,7 @@ test fn our_collector_is_released_observed_gone_and_its_record_retired() -> Bool
 
 test fn a_record_this_attempt_did_not_establish_is_not_released() -> Bool {
   let dir = scratch_dir()
-  let none_ok = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_owned(pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.mtcollins1_boot_run.SolReleaseNoRecord => true  _ => false }
+  let none_ok = match gunbc.machine_intake.sol_capture.sol_release_owned(pid_path: concat(dir, "/absent.pid")) { gunbc.machine_intake.sol_capture.SolReleaseNoRecord => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   none_ok && owned_release(script: silent_probe(), receipt_of_own: false)
 }
@@ -561,10 +561,10 @@ test fn the_release_signals_only_the_recorded_instance() -> Bool {
   let _f = extdeps.filesystem.filesystem_io.Filesystem.Write(path: forged, content: concat(pid, " 1\n")).success
   let forged_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", forged]).exit_code == 0
   let forged_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", forged]).exit_code
-  let alive_after_forged = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
+  let alive_after_forged = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let own_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", pid_path]).exit_code == 0
   let own_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", pid_path]).exit_code
-  let gone_after_own = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: _ } => true  _ => false }
+  let gone_after_own = match gunbc.machine_intake.sol_capture.sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: _ } => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && pid != ""
     && !forged_owned && forged_release == 0 && alive_after_forged
