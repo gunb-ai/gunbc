@@ -50,32 +50,58 @@ fn next_bundle_version(current: gunbc.compute.restricted_compile_units.Restricte
   }
 }
 
+type LockDigests { lockfile: std.content_hash.Sha256Digest, external_packages: std.content_hash.Sha256Digest }
+
+fn lock_digests(lock_text: String) -> LockDigests? {
+  match extdeps.rust.cargo_lock.cargo_lock_read(text: lock_text) {
+    extdeps.rust.cargo_lock.CargoLockUnreadable { reason: _ } => none
+    extdeps.rust.cargo_lock.CargoLockPackages { packages } =>
+      match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: lock_text)) {
+        std.optional.Absent => none
+        std.optional.Present { value: lock } =>
+          match std.content_hash.sha256_hex_digest(hex: gunbc.compute.restricted_compile_units.restricted_compile_external_packages_hex(packages: packages)) {
+            std.optional.Absent => none
+            std.optional.Present { value: external } => std.optional.Present { value: LockDigests { lockfile: lock, external_packages: external } }
+          }
+      }
+  }
+}
+
 fn proposed_bundles(approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles?, lock_text: String, revision: String) -> ProposedBundles {
   match approved {
     std.optional.Absent => ProposedBundlesRefused { reason: "no bundle is approved, so there is no entry to replace" }
     std.optional.Present { value: set } =>
       if !std.types.commit_sha_text_holds(head: revision) { ProposedBundlesRefused { reason: concat("the revision must be a full commit id: ", revision) } }
       else {
-        match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: lock_text)) {
-          std.optional.Absent => ProposedBundlesRefused { reason: "Cargo.lock could not be hashed" }
-          std.optional.Present { value: lock } =>
-            if lock == set.lockfile_sha256 { ProposedBundlesRefused { reason: "the approved bundles already match this Cargo.lock" } }
-            else {
-              let builds = fold(set.builds, init: [], f: (acc, b) =>
-                match next_bundle_version(current: b, revision: revision) {
-                  std.optional.Absent => acc
-                  std.optional.Present { value: version } => acc.concat([gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild { triple: b.triple, version: version as std.types.NonEmptyStr, digests: b.digests }])
-                })
-              if count(builds) != count(set.builds) { ProposedBundlesRefused { reason: "an approved version is not named v<number>-<revision>-<target>, so the next one cannot be named" } }
-              else { ProposedBundlesReady { approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: lock, builds: builds } } }
+        match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: set.external_packages_sha256, lock_text: lock_text) {
+          std.optional.Absent => ProposedBundlesRefused { reason: "the approved bundles already serve this Cargo.lock" }
+          std.optional.Present { value: _ } =>
+            match lock_digests(lock_text: lock_text) {
+              std.optional.Absent => ProposedBundlesRefused { reason: "Cargo.lock could not be read" }
+              std.optional.Present { value: digests } => {
+                let builds = fold(set.builds, init: [], f: (acc, b) =>
+                  match next_bundle_version(current: b, revision: revision) {
+                    std.optional.Absent => acc
+                    std.optional.Present { value: version } => acc.concat([gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild { triple: b.triple, version: version as std.types.NonEmptyStr, digests: b.digests }])
+                  })
+                if count(builds) != count(set.builds) { ProposedBundlesRefused { reason: "an approved version is not named v<number>-<revision>-<target>, so the next one cannot be named" } }
+                else { ProposedBundlesReady { approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: digests.lockfile, external_packages_sha256: digests.external_packages, builds: builds } } }
+              }
             }
         }
       }
   }
 }
 
-fn bundle_replacements(old_lock: String, new_lock: String, bundles: std.types.List<MeasuredBundle>) -> std.types.List<BundleRowReplacement> {
-  fold(bundles, init: [BundleRowReplacement { old: old_lock, new: new_lock }], f: (acc, m) => acc.concat(match m.current.digests {
+fn lock_replacements(current: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles, proposed: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles) -> std.types.List<BundleRowReplacement> {
+  [
+    BundleRowReplacement { old: current.lockfile_sha256.hex as String, new: proposed.lockfile_sha256.hex as String },
+    BundleRowReplacement { old: current.external_packages_sha256.hex as String, new: proposed.external_packages_sha256.hex as String },
+  ]
+}
+
+fn bundle_replacements(lock: std.types.List<BundleRowReplacement>, bundles: std.types.List<MeasuredBundle>) -> std.types.List<BundleRowReplacement> {
+  fold(bundles, init: lock, f: (acc, m) => acc.concat(match m.current.digests {
     gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256, archive_sha256 } => [
       BundleRowReplacement { old: m.current.version as String, new: m.version },
       BundleRowReplacement { old: manifest_sha256.hex as String, new: m.manifest_hex },
@@ -158,7 +184,7 @@ fn restricted_compile_bundles_propose_wet(root: String, repository: String, revi
         ProposedBundlesReady { approved: proposed } =>
           match measure_bundles(root: root, repository: repository, revision: revision, current: current, proposed: proposed) {
             BundlesNotMeasured { reason } => approval_refused(reason: reason)
-            BundlesMeasured { bundles } => write_approved_row(repository: repository, replacements: bundle_replacements(old_lock: current.lockfile_sha256.hex as String, new_lock: proposed.lockfile_sha256.hex as String, bundles: bundles), bundles: bundles)
+            BundlesMeasured { bundles } => write_approved_row(repository: repository, replacements: bundle_replacements(lock: lock_replacements(current: current, proposed: proposed), bundles: bundles), bundles: bundles)
           }
       }
   }

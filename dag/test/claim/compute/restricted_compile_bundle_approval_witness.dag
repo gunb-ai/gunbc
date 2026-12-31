@@ -8,6 +8,9 @@ data w_a: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 data w_b: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 data w_c: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 data w_d: String = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+fn w_lock(external: String) -> String { join(["version = 4\n\n[[package]]\nname = \"", external, "\"\nversion = \"1.0.0\"\nsource = \"registry\"\nchecksum = \"aa\"\n"], "") }
+fn w_packages(external: String) -> String { std.content_hash.sha256_hex_of_text(text: join([external, "1.0.0", "registry", "aa"], "\t")) }
+
 data w_triple: extdeps.toolchain.types.TargetTriple = extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: std.optional.Present { value: extdeps.toolchain.types.Gnu } }
 
 fn w_build(version: String) -> gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild {
@@ -15,8 +18,8 @@ fn w_build(version: String) -> gunbc.compute.restricted_compile_units.Restricted
 }
 
 fn w_proposed(version: String, lock: String, revision: String) -> gunbc.compute.restricted_compile_bundle_approval.ProposedBundles {
-  match std.content_hash.sha256_hex_digest(hex: std.content_hash.sha256_hex_of_text(text: "old lock")) {
-    std.optional.Present { value: d } => gunbc.compute.restricted_compile_bundle_approval.proposed_bundles(approved: std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [w_build(version: version)] } }, lock_text: lock, revision: revision)
+  match std.content_hash.sha256_hex_digest(hex: w_packages(external: "old")) {
+    std.optional.Present { value: d } => gunbc.compute.restricted_compile_bundle_approval.proposed_bundles(approved: std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, external_packages_sha256: d, builds: [w_build(version: version)] } }, lock_text: lock, revision: revision)
     std.optional.Absent => gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesRefused { reason: "fixture" }
   }
 }
@@ -29,22 +32,23 @@ fn w_refuses(p: gunbc.compute.restricted_compile_bundle_approval.ProposedBundles
 }
 
 test fn a_new_lock_names_the_next_bundle() -> Bool {
-  match w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "new lock", revision: w_revision) {
+  match w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: w_lock(external: "new"), revision: w_revision) {
     gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesReady { approved } =>
       map(approved.builds, b => b.version as String) == ["v10-0123456789ab-x86_64-unknown-linux-gnu"]
-        && (approved.lockfile_sha256.hex as String) == std.content_hash.sha256_hex_of_text(text: "new lock")
+        && (approved.lockfile_sha256.hex as String) == std.content_hash.sha256_hex_of_text(text: w_lock(external: "new"))
+        && (approved.external_packages_sha256.hex as String) == w_packages(external: "new")
     gunbc.compute.restricted_compile_bundle_approval.ProposedBundlesRefused { reason: _ } => false
   }
 }
 
-test fn an_unchanged_lock_a_short_revision_and_an_unnumbered_version_refuse() -> Bool {
-  w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "old lock", revision: w_revision), saying: "already match")
-    && w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: "new lock", revision: "0123456789ab"), saying: "full commit id")
-    && w_refuses(p: w_proposed(version: "fixture", lock: "new lock", revision: w_revision), saying: "cannot be named")
+test fn a_change_to_our_own_packages_a_short_revision_and_an_unnumbered_version_refuse() -> Bool {
+  w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: concat(w_lock(external: "old"), "\n[[package]]\nname = \"ours\"\nversion = \"0.1.0\"\n"), revision: w_revision), saying: "already serve")
+    && w_refuses(p: w_proposed(version: "v9-old-x86_64-unknown-linux-gnu", lock: w_lock(external: "new"), revision: "0123456789ab"), saying: "full commit id")
+    && w_refuses(p: w_proposed(version: "fixture", lock: w_lock(external: "new"), revision: w_revision), saying: "cannot be named")
 }
 
 fn w_rewrite(text: String) -> gunbc.compute.restricted_compile_bundle_approval.BundleRowText {
-  gunbc.compute.restricted_compile_bundle_approval.rewrite_bundle_row(text: text, replacements: gunbc.compute.restricted_compile_bundle_approval.bundle_replacements(old_lock: "old-lock", new_lock: "new-lock", bundles: [
+  gunbc.compute.restricted_compile_bundle_approval.rewrite_bundle_row(text: text, replacements: gunbc.compute.restricted_compile_bundle_approval.bundle_replacements(lock: [gunbc.compute.restricted_compile_bundle_approval.BundleRowReplacement { old: "old-lock", new: "new-lock" }], bundles: [
     gunbc.compute.restricted_compile_bundle_approval.MeasuredBundle { current: w_build(version: "v9-old"), version: "v10-new", manifest_hex: w_c, archive_hex: w_d },
   ]))
 }

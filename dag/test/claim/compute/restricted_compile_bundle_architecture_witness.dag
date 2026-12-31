@@ -10,7 +10,7 @@ data w_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { h
 
 fn w_set(builds: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild>) -> gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles? {
   match std.content_hash.sha256_hex_digest(hex: w_lock_hex) {
-    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: builds } }
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, external_packages_sha256: d, builds: builds } }
     std.optional.Absent => none
   }
 }
@@ -85,7 +85,7 @@ fn w_host_stands_on(host: product.host_identity.HostIdentity, triple: extdeps.to
 
 fn w_bundle(triple: extdeps.toolchain.types.TargetTriple) -> gunbc.compute.restricted_compile_units.RestrictedCompileBundle? {
   match std.content_hash.sha256_hex_digest(hex: w_lock_hex) {
-    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, triple: triple } }
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, external_packages_sha256: d, triple: triple } }
     std.optional.Absent => none
   }
 }

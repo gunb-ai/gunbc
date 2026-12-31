@@ -19,15 +19,10 @@ fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedC
       match read {
         extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
         extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
-          let observed = std.content_hash.sha256_hex_of_text(text: content)
-          if observed == (bundle.lockfile_sha256.hex as String) {
-            std.process.ExitSuccess
-          } else {
-            std.process.exit_failure(reason: join([
-              "Cargo.lock has sha256 ", observed,
-              ", but the approved restricted-compile bundle was built from a Cargo.lock with sha256 ",
-              bundle.lockfile_sha256.hex as String, ". ",
-              lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(approved: bundle.external_packages_sha256, lock_text: content) {
+            std.optional.Absent => std.process.ExitSuccess
+            std.optional.Present { value: why } => std.process.exit_failure(reason: join([
+              why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
             ], ""))
           }
         }
