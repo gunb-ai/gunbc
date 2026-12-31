@@ -43,7 +43,15 @@ data pool_key: String = "/home/ubuntu/strata-pool/api_key"
 data john_pool_launch: String = "/home/ubuntu/strata-pool/cfg-john3.json"
 data router_host: String = "briansrls@srv1.tailecbe08.ts.net"
 
-fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, card: std.nat.Nat) -> Bench {
+type CardServer {
+  script: String
+  sha256: String
+  launch: String
+}
+
+data compact_server: CardServer = CardServer { script: "/home/ubuntu/qwen4/serve.sh", sha256: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152", launch: "/home/ubuntu/qwen4/cfg-g" }
+
+fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, card: std.nat.Nat, server: CardServer) -> Bench {
   let login = "ubuntu@john.tailecbe08.ts.net"
   Bench {
     setup: setup,
@@ -51,15 +59,35 @@ fn john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup,
     router: RouterRow { login: router_host, row: "john-0" },
     serving_unit: "john-strata.service",
     serving: plain(kind: gunbc.serving.benchmark_engine.StrataEngine, port: 18081, key_file: pool_key, launch: john_pool_launch),
-    checks: [Step { login: login, argv: ["sha256sum", "--check", "-"], payload: "52de5aafe9810ef7a7ca4f8e4e75d6fe492de3adac7e570e68bd22c413cda152  /home/ubuntu/qwen4/serve.sh\n" }],
-    start: [command(login: login, argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", "/home/ubuntu/qwen4/serve.sh", to_string(card), to_string(setup.configuration.seats), to_string(std.measure.token_count_value(t: setup.configuration.context))])],
+    checks: [Step { login: login, argv: ["sha256sum", "--check", "-"], payload: join([server.sha256, "  ", server.script, "\n"], "") }],
+    start: [command(login: login, argv: ["env", "STRATA_Q4_SOLO=0", "STRATA_PARALLEL_SOLO=0", "bash", server.script, to_string(card), to_string(setup.configuration.seats), to_string(std.measure.token_count_value(t: setup.configuration.context))])],
     bench_unit: concat("qwen4-g", to_string(card)),
-    measured: plain(kind: setup.engine, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join(["/home/ubuntu/qwen4/cfg-g", to_string(card), "-p", to_string(setup.configuration.seats), "-c", to_string(std.measure.token_count_value(t: setup.configuration.context)), ".json"], "")),
+    measured: plain(kind: setup.engine, port: 18090 + card, key_file: "/home/ubuntu/qwen4/api_key", launch: join([server.launch, to_string(card), "-p", to_string(setup.configuration.seats), "-c", to_string(std.measure.token_count_value(t: setup.configuration.context)), ".json"], "")),
     model: "qwen4-35b-a3b-compact",
     sampler: NvidiaSampler { cards: ["-i", to_string(card)] },
     as_owner: [],
   }
 }
+
+data trial_start: String = "import json,os,subprocess as p,sys\nsource,launch,unit,parallel=sys.argv[1:5]; changes=sys.argv[5:]\nc=json.load(open(source)); a=c['args']\nfor change in changes:\n flag,_,value=change.partition('=')\n if flag in a:\n  i=a.index(flag); a[i:i+(2 if value else 1)]=[]\n a+=[flag]+([value] if value else [])\nc['parallel']=int(parallel); c['log']=launch+'.log'\nwith os.fdopen(os.open(launch,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w') as f: f.write(json.dumps(c,indent=1))\nsudo=['sudo','-n']\np.run(sudo+['systemctl','stop',unit],stderr=p.DEVNULL); p.run(sudo+['systemctl','reset-failed',unit],stderr=p.DEVNULL)\np.run(sudo+['systemd-run','--unit',unit,'--uid=ubuntu','--gid=ubuntu','-p','MemoryMax=56G','-p','MemorySwapMax=2G','--working-directory='+c['cwd'],'-E','PYTHONUNBUFFERED=1','/home/ubuntu/strata-test/strata/.venv/bin/python','serve/server.py','--engine','strata','--config',launch,'--host','127.0.0.1','--port',str(c['port'])],check=True)\n"
+
+fn ken_trial_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, changes: std.types.List<String>) -> Bench {
+  let login = "ubuntu@ken.tailecbe08.ts.net"
+  let unit = "ken-trial.service"
+  let launch = "/home/ubuntu/strata-pool/cfg-ken-trial.json"
+  let trial = plain(kind: setup.engine, port: 18081, key_file: pool_key, launch: launch)
+  Bench {
+    setup: setup, login: login, router: RouterRow { login: router_host, row: "ken-0" }, serving_unit: "ken-strata.service", serving: plain(kind: setup.engine, port: 18081, key_file: pool_key, launch: ken_launch),
+    checks: [command(login: login, argv: ["systemctl", "is-active", "ken-strata.service"]), command(login: login, argv: ["sudo", "-n", "true"])],
+    start: [
+      Step { login: login, argv: concat(["python3", "-I", "-", ken_launch, launch, unit, to_string(setup.configuration.seats)], changes), payload: trial_start },
+      engine_step(login: login, as_owner: [], engine: trial, act: gunbc.serving.benchmark_engine.wait_ready),
+    ],
+    bench_unit: unit, measured: trial, model: "qwen3.8-flash-next-iq3_s", sampler: NvidiaSampler { cards: [] }, as_owner: [],
+  }
+}
+
+data ken_launch: String = "/home/ubuntu/strata-pool/cfg-ken.json"
 
 fn service_bench(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, login: String, row: String, unit: String, engine: gunbc.serving.benchmark_engine.EngineAccess, model: String, sampler: Sampler, as_owner: std.types.List<String>) -> Bench {
   let start = match gunbc.serving.benchmark_engine.empty_cache(kind: engine.kind) {
@@ -105,11 +133,13 @@ fn dan_r9700_bench(row: String, bus: String, port: std.nat.Nat) -> Bench {
 }
 
 data benches: std.types.List<Bench> = [
-  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0),
-  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_p100, card: 1),
-  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, card: 2),
+  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, card: 0, server: compact_server),
+  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_p100, card: 1, server: compact_server),
+  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32, card: 2, server: compact_server),
+  john_card_bench(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced, card: 2, server: CardServer { script: "/home/ubuntu/quant-20261231/serve-Balanced.sh", sha256: "2340fb64576c5f9467bf224006c35042d4a6ee2235733af765c9b255eea96130", launch: "/home/ubuntu/quant-20261231/cfg-Balanced-g" }),
   strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards, login: "ubuntu@john.tailecbe08.ts.net", row: "john-0", unit: "john-strata.service", launch: john_pool_launch),
-  strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, login: "ubuntu@ken.tailecbe08.ts.net", row: "ken-0", unit: "ken-strata.service", launch: "/home/ubuntu/strata-pool/cfg-ken.json"),
+  strata_service_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10, login: "ubuntu@ken.tailecbe08.ts.net", row: "ken-0", unit: "ken-strata.service", launch: ken_launch),
+  ken_trial_bench(setup: gunbc.serving.compute_benchmark_coverage.ken_batch_drafts, changes: ["--batch-groups=1", "--batch-mtp"]),
   dan_r9700_bench(row: "dan-0", bus: "83", port: 18082),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, host: "srv3", card: 0),
   ada_bench(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada, host: "srv4", card: 0),

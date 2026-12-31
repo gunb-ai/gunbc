@@ -13,7 +13,7 @@ type ModelPrecision {
   drafter: Precision
 }
 
-type DraftUse = DraftsOneRequestOnly | DraftUseUnread
+type DraftUse = DraftsOneRequestOnly | DraftsInBatches | DraftUseUnread
 
 type CardReadings {
   cold_watts: std.nat.Nat?
@@ -170,7 +170,15 @@ data john_v100_32: ServingSetup = qwen4_setup(name: "john V100 32 GB", memory: g
 data john_p100: ServingSetup = qwen4_setup(name: "john P100", memory: gunbc.serving.setup_memory.john_p100_memory, seats: 4, power_limit: 125, access: AccessGranted)
 data john_three_cards: ServingSetup = flash_next_iq3_s_setup(name: "john V100 16 GB + P100 + V100 32 GB", version: "0.1.49.1", seats: 4, power_limits: [150, 125, 100])
 
-data john_setups: std.types.List<ServingSetup> = [john_v100_16, john_v100_32, john_p100, john_three_cards]
+data john_v100_32_balanced: ServingSetup = ServingSetup {
+  name: "john V100 32 GB Balanced" as std.types.NonEmptyStr, model: "Qwen4-35B-A3B-Balanced" as std.types.NonEmptyStr,
+  precision: ModelPrecision { weights: named(name: "Balanced, 22.6 GB file"), kv_cache: named(name: "int8"), embeddings: named(name: "IQ4_NL, 4-bit"), drafter: named(name: "dense part fp32, experts unread") },
+  drafting: DraftsOneRequestOnly, engine: gunbc.serving.benchmark_engine.StrataQ4LiteEngine,
+  configuration: gunbc.serving.benchmark_engine.configured(model: "Qwen4-35B-A3B-Balanced.strata", version: "strata-q4-lite-serve-0", context: 229376, seats: 4, kv_cache: "int8"),
+  power_limits: [100], memory: memory_unread(name: "john V100 32 GB Balanced"), access: AccessGranted,
+}
+
+data john_setups: std.types.List<ServingSetup> = [john_v100_16, john_v100_32, john_v100_32_balanced, john_p100, john_three_cards]
 
 data flash_next_nvfp4_fp8: ModelPrecision = ModelPrecision { weights: named(name: "NVFP4, 4-bit"), kv_cache: named(name: "fp8"), embeddings: PrecisionUnconfirmed, drafter: PrecisionUnconfirmed }
 
@@ -182,6 +190,10 @@ data srv1_blackwell: ServingSetup = ServingSetup {
 }
 
 data ken_three_t10: ServingSetup = flash_next_iq3_s_setup(name: "ken 3x T10", version: "0.1.49.1", seats: 4, power_limits: [100, 100, 100])
+data ken_batch_drafts: ServingSetup = ServingSetup {
+  name: "ken 3x T10 drafting in batches" as std.types.NonEmptyStr, model: ken_three_t10.model, precision: ken_three_t10.precision, drafting: DraftsInBatches, engine: ken_three_t10.engine,
+  configuration: strata_configuration(version: "0.1.49.1", seats: 2), power_limits: ken_three_t10.power_limits, memory: memory_unread(name: "ken 3x T10 drafting in batches"), access: AccessGranted,
+}
 data dan_r9700: ServingSetup = flash_next_iq3_s_setup(name: "dan R9700", version: "0.1.38", seats: 1, power_limits: [210])
 data srv3_ada: ServingSetup = qwen4_setup(name: "srv3 RTX 2000 Ada", memory: memory_unread(name: "srv3 RTX 2000 Ada"), seats: 2, power_limit: 40, access: AccessGranted)
 data srv4_ada: ServingSetup = qwen4_setup(name: "srv4 RTX 2000 Ada", memory: memory_unread(name: "srv4 RTX 2000 Ada"), seats: 2, power_limit: 30, access: AccessGranted)
@@ -190,7 +202,7 @@ data dan_t10: ServingSetup = qwen4_setup(name: "dan T10", memory: memory_unread(
 data lionel_t10: ServingSetup = qwen4_setup(name: "lionel T10", memory: memory_unread(name: "lionel T10"), seats: 2, power_limit: 100, access: AccessGranted)
 
 data fleet_setups: std.types.List<ServingSetup> = concat(john_setups, [
-  srv1_blackwell, dan_r9700, ken_three_t10,
+  srv1_blackwell, dan_r9700, ken_three_t10, ken_batch_drafts,
   dan_t10,
   srv3_ada, srv4_ada,
   lionel_t10,
@@ -385,6 +397,7 @@ fn memory_columns(s: ServingSetup, held: std.measure.TokenCount, fit: gunbc.serv
 fn draft_text(d: DraftUse, width: std.nat.Nat) -> String {
   match d {
     DraftsOneRequestOnly => if width == 1 { "on" } else { "off" }
+    DraftsInBatches => "on"
     DraftUseUnread => "unknown"
   }
 }
