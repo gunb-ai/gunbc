@@ -47,7 +47,7 @@ fn witness_plans(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, readi
     host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: deploy),
     deploy: deploy,
     readiness: readiness,
-    standings: runner_unit_standings_unobserved_no_transaction,
+    standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   )
 }
 
@@ -85,7 +85,7 @@ fn witness_request(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, rea
     observed_slots: [],
     observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: deploy.host),
     observed_activation_readiness: readiness,
-    observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
+    observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
     observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: deploy.host as std.types.NonEmptyStr),
   }
@@ -385,7 +385,7 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     runner_user: "unadmitted",
     unit_user: "unadmitted",
     job_user: "unadmitted",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }
@@ -445,7 +445,7 @@ fn activation_line_count(content: String, line: String) -> Int {
 }
 
 fn activation_sudoers_text(host: product.host_identity.HostIdentity) -> String {
-  match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host }))) {
+  match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.runner_host_sudoers_artifact(host: host))) {
     gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: c } => c
     gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: _ } => ""
   }

@@ -319,7 +319,7 @@ data serving_host_memory_consumer_frontier: std.dissolution.DissolutionCondition
 )
 
 data serving_shared_host_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
-  description: "Delete this frontier when srv1_vllm_engine_memory and the per-card engines gunbc.serving.serving_layout derives for srv3_layout and srv4_layout are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as std.types.NonEmptyStr
+  description: "Delete this frontier when srv1_vllm_engine_memory and the per-card engines gunbc.serving.serving_layout derives in card_plans are charged as claims in gunbc.fleet.fleet_host_budget's per-host tree." as std.types.NonEmptyStr
 )
 
 data serving_cold_session_tier_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
@@ -372,7 +372,7 @@ data srv4_engine_l1_cap_drop_in_observation_2026_11_24: ServingHostConfigObserva
   what_it_holds: "MemoryHigh=96G and MemoryMax=112G on the daily engine's service -- srv3's numbers, up from the 56G/64G the 2026-11-09 repair left. The file's own comments date the raise and name the cause: the mmap-ed experts' page cache is charged to this cgroup, so at 64G the conversation cache had ~2-3 GB of room and refused to park every conversation, re-reading 75-95k-token prompts cold every turn; the slice above (gunbc-srv4-daily.slice) caps at 96G/120G." as std.types.NonEmptyStr,
   backup: "the 2026-11-09 drop-in it replaced is not listed as kept; the engine config beside it is, as engine.json.bak-20261109-pre-mmap (named in srv4_serving_engine_memory's provenance)" as std.types.NonEmptyStr,
   standing: FieldsAgreeWithTheModelRow {
-    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms). That row and the daily engine it described were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv4_layout); this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
+    model_row: "srv4_serving_engine_memory (memory_cap 96 GiB / memory_max 112 GiB -- the operator's 2026-11-24 raise, the figure this pass read on the host; the ceiling derived from its terms). That row and the daily engine it described were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout card_plans); this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
   },
 }
 
@@ -385,7 +385,7 @@ data srv3_engine_cfg_json_observation_2026_11_24: ServingHostConfigObservation =
   what_it_holds: "\"parallel\": 2, where this module's profile carries 8 -- strata_srv3_layer_split_profile.active_slots, THE ONE BATCH INPUT from which srv3's fixed RAM, its retention and its router admission all derive. It is also the file that carries --mmap-experts (added 2026-11-09, gunbc.design_ruling.srv3_experts_mmap_under_service_cap)." as std.types.NonEmptyStr,
   backup: "cfg.json.bak-before-parallel2-20261124T195635Z, kept beside the file on srv3" as std.types.NonEmptyStr,
   standing: BytesUnreadAgainstTheModelRow {
-    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08); that profile and strata-pool.service were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout srv3_layout), so this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
+    model_row: "strata_srv3_layer_split_profile.active_slots (8, read over ssh 2026-11-08); that profile and strata-pool.service were retired 2026-12-20 by the per-card replacement (gunbc.serving.serving_layout card_plans), so this observation is the 2026-11-24 record of the retired unit" as std.types.NonEmptyStr,
     diverging_fields: ["parallel" as std.types.NonEmptyStr],
     why: "The operator lowered the engine's parallelism from 8 to 2 on 2026-11-24. The measurement behind it: on these cards MoE concurrency buys little in aggregate -- srv3's own engine log put one turn at 100-125k at ~30 tok/s while windows with two groups in flight ran ~26 tok/s in aggregate (the medians behind srv3's anchor, 3,657 windows, 2026-11-08) -- so eight configured slots pay active-slot RAM for less work than fewer would. The model row still says 8, because active_slots is not a tuning knob here: it is the single input the anchor's grant, the retention rung and the router's cap are derived from, and setting it by hand in a file no row renders leaves those derivations describing a machine nobody runs. The relationship -- engine parallelism and the router's per-upstream cap are two numbers for one fact -- is the concurrency-authority class, whose PR is open (zesty-pike-406, gunbc#17060) with this recording as its named follow-up." as std.types.NonEmptyStr,
     owed_by: "the engine-concurrency class (B3), which must make active_slots derived rather than hand-typed, and whose follow-up needs the file's bytes to verify a render" as std.types.NonEmptyStr,
