@@ -1,111 +1,3 @@
-//! ONE per-module declaration index, built where each module is already parsed.
-//!
-//! WHY THIS EXISTS, and why one module rather than three checks. DESIGN carries two
-//! next-rung triggers naming the same construction. gunbc.design_argument::how_to_work, on the deleted inert-lens and
-//! construction-justification censuses: "an authorship fact belongs on the module's own
-//! declaration, checked at ingestion where the module is parsed anyway — one module's facts
-//! from one module's source — rather than reconstructed corpus-wide by a consumer that
-//! wanted something else." gunbc.design_argument::single_authority's cited-symbol rung-drop row, on the deleted
-//! `--required-cited-symbol` job: "this row retires when the citation wall is re-derived
-//! where the operator's own framing puts it — *you would just make them a normal compiler
-//! error* — checked at ingestion, on the module whose source carries the citation, from
-//! that module's own text, rather than reconstructed corpus-wide by a second job. That is
-//! the same next-rung trigger gunbc.design_argument::how_to_work already names for module authorship facts, and the two
-//! should land together rather than each rebuilding a corpus walk."
-//!
-//! THE COST SHAPE BOTH TRIGGERS COMPLAIN ABOUT. Every mechanism wanting a per-module fact
-//! acquired the whole corpus: `decl_facts(roots)` re-parses every `.dag` file into a FLAT
-//! `Vec<DeclFact>`, `module_declaration_facts(roots)` walks them again for a flat `Vec` of
-//! module rows, and the cited-symbol resolver answers each reference by a LINEAR SCAN over
-//! both. gunbc.design_argument::how_to_work's cost-shape defect exactly — unit of computation the world, unit of fact one
-//! module — and why the checks kept being authored as separate corpus-wide jobs.
-//!
-//! WHAT IS CONSTRUCTED HERE. `run_dag_parse_sweep` already parses every `.dag` file under
-//! `DAG_PARSE_SWEEP_ROOTS`, once, in parallel, on every required run — and threw the tree
-//! away. This module turns that parse into one `ModuleDeclarationRecord` per module: what it
-//! DECLARES, what it CLAIMS from other modules (import members), what it CITES
-//! (`DeclarationRef` literals in its own text), and its authorship fact. The integrity
-//! questions are answered from that single index by keyed lookup, not linear scan:
-//!
-//!   1. import-member claim integrity — `import m { X }` where `m` declares no `X`
-//!   2. the cited-symbol wall — an authored `DeclarationRef` naming a symbol that
-//!      does not resolve (gunbc.design_argument::single_authority: cite the symbol, not the position)
-//!   3. module authorship — a top-level lens with no `construction_justification`
-//!   4. cited-authority reachability — a non-fixture module cited as a fact's home by
-//!      another non-fixture module, while no authored import edge reaches that home
-//!
-//! WHAT THIS IS NOT. Not a widening of the required floor's source roots; the objection
-//! `gunbc.ci.ci_layer_roots` `v1_dead_witness_tree_triage_receipt_remainder` raises against that
-//! cannot reach it, as it cannot reach the parse sweep it rides on: NOTHING HERE RESOLVES
-//! ACROSS FILES IN THE COMPILER'S SENSE. Each record derives from one file's own tree; the
-//! index maps the module path a file DECLARES to that file's facts. Two roots colliding on a
-//! last segment re-bind nothing — no bare reference is resolved, only fully qualified module
-//! paths are looked up, and a module path is unique or a duplicate the index reports.
-//!
-//! WHY EVERY ROSTER ROW NAMES ITS CITING MODULE, AND NOT ONLY ITS TARGET. The three suppression
-//! rosters below used to be keyed `(module, decl, field)` — the TARGET — so one row exempted
-//! EVERY citation of that target, corpus-wide, while it stood: an open wall in a direction
-//! nothing could observe. A patch could author a BRAND NEW dangling `DeclarationRef` naming any
-//! enrolled target, from any module, and the wall would silently decline to judge it — decidable
-//! from the patch alone (new site, no row named it), so rot admitted by the mechanism built to
-//! refuse rot.
-//!
-//! IT WAS OCCUPIED, NOT MERELY REACHABLE, which settled the grain. Measured over the live corpus
-//! through `DAG_PARSE_SWEEP_ROOTS`, the 70 target-keyed rows covered 87 refusing sites, and seven
-//! targets were cited from more than one module: `gunbc.host.host_effect` `host_effect_apply` from
-//! three (`extdeps.github.actions_runner`, `gunbc.executor_privileged_operation`,
-//! `gunbc.runner.runner_slot_provision`), `std.bytes` `builtin_function_registry` from three,
-//! `extdeps.network.mac` `parse_mac_address` from two (`extdeps.dhcp.v4` and a witness), and
-//! four more from two apiece. (That measurement stands; the `parse_mac_address` example has since
-//! been DISCHARGED, not falsified — the module landed, the witness citations resolve and their
-//! rows are deleted, and `extdeps.dhcp.v4` stopped citing it when its frontier trigger was
-//! re-pointed off the artifact onto the capability. Noted so a reader does not grep for a
-//! two-site collision that is gone.) Every extra site was suppressed by a row authored about a
-//! different module.
-//!
-//! THE ROSTERS ARE RE-DERIVED FROM THAT MEASUREMENT, AND THE FIRST DERIVATION WAS TAKEN OVER THE
-//! WRONG DENOMINATOR — the same class this module keeps catching. The sweep's roots are
-//! `src/v1`, `dag` and `src/v2`; the first measurement used only the last two, so five sites in
-//! modules the narrow walk never read were absent from the rosters and the required run refused
-//! them. A roster derived from a subset of its subject is not smaller, it is wrong.
-//!
-//! So a row is `(citing_module, in_declaration, module, decl, field)` and exempts THE SITE THAT
-//! AUTHORED IT. Both inverse arms read that same identity: a suppression arm and a staleness
-//! arm keyed differently is the desynchronization `corpus_findings` carries a receipt for.
-//!
-//! THE DECLARATION IN THE ROW IS THE SECOND HALF OF THE SAME REPAIR, A DISCLOSED RESIDUE BEFORE
-//! A CLOSED ONE (review 56227). Keyed on the citing MODULE alone, a row still covered every
-//! citation of that target ANYWHERE IN THAT MODULE, so a new dangling citation BESIDE an
-//! enrolled one was suppressed — the same fail-open one level in. A residue with an available
-//! identity is not a residue: `record_from_module` already iterates top-level items, so the
-//! enclosing declaration's name costs one string at extraction. It is a NAME, reachable from the
-//! containment tree, not the positional citation gunbc.design_argument::single_authority forbids — an offset would be finer
-//! and would rot on any edit above the line.
-//!
-//! WHAT REMAINS (a closed residue is not a total one): two citations of ONE target inside ONE
-//! declaration still share a row. Only a position separates those, and a position is what this
-//! grain exists not to be, so this is a ceiling, not a stall — the next rung is a citation
-//! carrying an occurrence ordinal within its declaration, which the ingestion record could hold
-//! but no measured site needs today.
-//!
-//! It is also not the compiler's own name resolution. `v1.03_resolve` refuses `MissingExport`
-//! for an import member inside a COMPILE CLOSURE; this index answers the same question over the
-//! whole authored corpus — DESIGN's 2026-08-25 row records `gunbc.auth.credentials` standing on
-//! main with four hard errors because NO CLOSURE REACHES IT. An orphan module's import claims
-//! are checked here and nowhere else.
-
-// CLIPPY ROSTER -- 2 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::empty_line_after_doc_comments,  // 1
-    clippy::items_after_test_module,  // 1
-)]
-
 use crate::citation_site_roster_seed_projection_generated::{
     CitationSiteRow, FIXTURE_CARRIER_CITATION_EXEMPTIONS, NEXT_RUNG_TRIGGER_CITATIONS,
     PLANTED_CONTROL_CITATIONS, PRE_EXISTING_CITATION_DEBT,
@@ -320,27 +212,6 @@ pub struct DeclarationIntegrityFinding {
     pub message: String,
 }
 
-/// Whether a module is a WITNESS OR FIXTURE CARRIER, and therefore whether its authored
-/// `DeclarationRef`s are CLAIMS or FIXTURE DATA.
-///
-/// THE ONE DISTINCTION THE CITATION WALL CANNOT DO WITHOUT, found by measurement. Over the
-/// live corpus the wall refuses in two different populations: the rot gunbc.design_argument::single_authority's rule exists to
-/// catch (a citation naming a module the floor cut deleted), and DELIBERATELY FALSE TEXT — a
-/// witness proving the resolver refuses an absent module must AUTHOR one, so
-/// `test.claim.annotation_carrier` cites `extdeps.network.mac` `parse_mac_addres` on purpose,
-/// one letter short, and refusing it would refuse the evidence for the wall's own mechanism.
-/// Not a leniency carve-out: the difference between a claim and an input, decidable from the
-/// carrier's identity.
-///
-/// NOT AN AUTHORED EXEMPTION LIST — read off the module's own path: a `test` namespace segment
-/// (`test.fixture.decl_facts_reflection.specimens`) puts a module in the class, and no file-name
-/// spelling does. The population is COUNTED, not dropped: `citations_in_fixtures` is
-/// reported beside the enrolled count, so a green cannot read as covering what it excluded.
-///
-/// WHAT IT COSTS: a genuinely stale citation authored inside a witness module is not refused.
-/// Strictly better than what it replaces — `decl_facts` did not INDEX test modules at all, so
-/// citations INTO them refused spuriously and needed an authored outside-index disposition;
-/// here they resolve, and only citations FROM them are unenrolled.
 pub fn module_is_fixture_carrier(module_path: &str) -> bool {
     module_path.split('.').any(|segment| segment == "test")
 }
@@ -796,13 +667,9 @@ struct LexicalReads {
 }
 
 /// The same lexical environments protect short reads and newly introduced path heads.
-pub struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
+struct LexicalScopes<'a>(HashMap<&'a str, Vec<Vec<OccurrenceId>>>);
 
 impl<'a> LexicalScopes<'a> {
-    pub fn new(transport: &'a OccurrenceTransport) -> Self {
-        Self::from_occurrences(&module_occurrences(transport))
-    }
-
     fn from_occurrences(occurrences: &ModuleOccurrences<'a>) -> Self {
         let transport = occurrences.transport;
         // In Wrap { inner: u }, the parser stamps u under the field binding.
@@ -834,7 +701,7 @@ impl<'a> LexicalScopes<'a> {
         Self(scopes)
     }
 
-    pub fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
+    fn shadows(&self, spelling: &str, reference: &ReferenceOccurrence) -> bool {
         let path = &reference.containment.ancestors;
         self.0.get(spelling).is_some_and(|candidates| {
             candidates
@@ -918,8 +785,25 @@ pub fn record_from_module(
     let mut declared = BTreeSet::new();
     let mut variants = BTreeSet::new();
     let mut decl_fields = BTreeMap::new();
+    let mut cited = Vec::new();
+    let mut referenced = BTreeSet::new();
+    let mut called = BTreeSet::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
+        collect_reference_occurrences(item, source_indices, &name, false, &mut referenced);
+        for_each_node(item, &mut |node| {
+            if let Some(citation) = citation_from_record_literal(node, &name)
+                .or_else(|| citation_from_constructor_call(node, &name, source_indices))
+            {
+                cited.push(citation);
+            }
+            if is_call(node) && !node.name.is_empty() {
+                if let Some((_, tail)) = node.name.rsplit_once('.') {
+                    called.insert(tail.to_owned());
+                }
+                called.insert(node.name.clone());
+            }
+        });
         if name.is_empty() {
             continue;
         }
@@ -971,42 +855,6 @@ pub fn record_from_module(
         });
     }
 
-    let mut cited = Vec::new();
-    for item in module_items(module.clone()).iter() {
-        // The enclosing declaration is known HERE and nowhere deeper: carrying its name into
-        // the subtree walk costs one string and closes the "two citations in one module share
-        // one row" residue.
-        let in_declaration = authored_name_at(source_indices.clone(), item.clone());
-        for_each_node(item, &mut |node| {
-            if let Some(c) = citation_from_record_literal(node, &in_declaration)
-                .or_else(|| citation_from_constructor_call(node, &in_declaration, source_indices))
-            {
-                cited.push(c);
-            }
-        });
-    }
-
-    let mut referenced = BTreeSet::new();
-    let mut called = BTreeSet::new();
-    for item in module_items(module.clone()).iter() {
-        let in_declaration = authored_name_at(source_indices.clone(), item.clone());
-        collect_reference_occurrences(
-            item,
-            source_indices,
-            &in_declaration,
-            false,
-            &mut referenced,
-        );
-        for_each_node(item, &mut |node| {
-            if is_call(node) && !node.name.is_empty() {
-                called.insert(node.name.clone());
-                if let Some(tail) = node.name.rsplit('.').next() {
-                    called.insert(tail.to_string());
-                }
-            }
-        });
-    }
-
     let reads = lexical_reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
@@ -1039,27 +887,11 @@ pub struct DeclarationIndex {
     namespace_roots: BTreeSet<String>,
 }
 
-/// The denominators a green must name (gunbc.design_argument::fail_closed — a green that cannot say what it
-/// covered is an instrument failure wearing coverage's clothes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclarationIndexPopulation {
     pub modules: usize,
     pub declarations: usize,
-    pub import_members: usize,
     pub citations: usize,
-    /// Citations suppressed by an enumerated `PRE_EXISTING_CITATION_DEBT` row. Counted, so
-    /// a reader can watch the contract shrink rather than take the roster on trust.
-    ///
-    /// THE `!is_fixture_carrier` FILTER THAT USED TO GUARD THIS IS GONE, a property of the row
-    /// grain, not of today's roster contents. A row names its citing module, so enrolment is
-    /// answered by the row itself; a carrier-shaped pre-filter could only change the answer by
-    /// disagreeing with the rows — the paired-arm desynchronization this module carries a
-    /// receipt for. Were a fixture citer enrolled tomorrow, counting it is the CORRECT reading
-    /// of this field, whose subject is the roster and not the carrier.
-    pub citations_pre_existing_debt: usize,
-    /// Citations authored inside a witness or fixture carrier, where deliberately false
-    /// text is the evidence rather than a defect. Counted, never silently dropped.
-    pub citations_in_fixtures: usize,
     /// Citations naming a namespace no swept module declares — hand-Rust and other
     /// universes. Counted rather than dropped, so a green names what it did NOT cover.
     pub citations_outside_index: usize,
@@ -1075,12 +907,6 @@ pub struct DeclarationIndexPopulation {
     /// coverage; gunbc#9453 demonstrates the import-edge repair for one called specimen only.
     pub cited_and_called_without_import_edges: Vec<String>,
     pub cited_not_called_without_import_edges: Vec<String>,
-    /// Retained citees under `dag/`, the FIRST and therefore entry-producing root of the
-    /// existing `--source-root dag --source-root src/v2` corpus compile.
-    pub cited_authorities_under_primary_dag_entry_root: Vec<String>,
-    /// Retained citees under `src/v2/`, which that invocation indexes only as a dependency
-    /// pool. With no inbound import edge these identities are structurally unreachable there.
-    pub cited_authorities_in_src_v2_dependency_pool_only: Vec<String>,
     /// Import members admitted ONLY because they name a kernel type, over `std.types`, which
     /// declares no such name. Counted rather than skipped — see `import_member_findings`.
     pub import_members_kernel_named: usize,
@@ -1112,142 +938,54 @@ pub fn index_get<'a>(
     index.modules.get(module_path)
 }
 
-#[cfg(test)]
-fn module_identity_difference(
-    declared_module_identities: Vec<String>,
-    judged_module_identities: &[String],
-) -> Vec<String> {
-    let judged: BTreeSet<&str> = judged_module_identities
-        .iter()
-        .map(String::as_str)
-        .collect();
-    declared_module_identities
-        .into_iter()
-        .filter(|identity| !judged.contains(identity.as_str()))
-        .collect()
-}
-
-#[cfg(test)]
-mod lane_resolution_join_tests {
-    use super::module_identity_difference;
-
-    #[test]
-    fn identical_populations_have_empty_difference() {
-        let declared = vec!["probe.alpha".to_string(), "probe.beta".to_string()];
-        assert_eq!(
-            module_identity_difference(declared.clone(), &declared),
-            Vec::<String>::new()
-        );
-    }
-
-    #[test]
-    fn difference_enumerates_the_missing_identity() {
-        let declared = vec!["probe.alpha".to_string(), "probe.beta".to_string()];
-        assert_eq!(
-            module_identity_difference(declared, &["probe.alpha".to_string()]),
-            vec!["probe.beta".to_string()]
-        );
-    }
-}
-
 pub fn index_population(index: &DeclarationIndex) -> DeclarationIndexPopulation {
-    let imported_modules: BTreeSet<String> = index
+    let imported: BTreeSet<_> = index
         .modules
         .values()
         .filter(|record| !record.is_fixture_carrier)
-        .flat_map(|record| record.imports.iter())
-        .filter_map(|import| {
-            resolve_cited_module(index, &import.target).map(|target| target.module_path.clone())
-        })
+        .flat_map(|record| &record.imports)
+        .filter_map(|import| resolve_cited_module(index, &import.target))
+        .map(|target| &target.module_path)
         .collect();
-    let retained_citations: Vec<(&ModuleDeclarationRecord, &CitedSymbol, String)> = index
-        .modules
-        .values()
-        .filter(|record| !record.is_fixture_carrier)
-        .flat_map(|record| record.cited.iter().map(move |cited| (record, cited)))
-        .filter_map(|(record, cited)| {
-            resolve_cited_module(index, &cited.module_path)
-                .filter(|target| {
-                    !target.is_fixture_carrier
-                        && target.module_path != record.module_path
-                        && !imported_modules.contains(&target.module_path)
-                })
-                .map(|target| (record, cited, target.module_path.clone()))
-        })
-        .collect();
-    let cited_authorities_without_import_edges: Vec<String> = retained_citations
-        .iter()
-        .map(|(_, _, target)| target.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let cited_and_called_without_import_edges: Vec<String> = retained_citations
-        .iter()
-        .filter(|(record, cited, _)| record.called.contains(&cited.decl_name))
-        .map(|(_, _, target)| target.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let cited_not_called_without_import_edges: Vec<String> = cited_authorities_without_import_edges
-        .iter()
-        .filter(|target| !cited_and_called_without_import_edges.contains(target))
-        .cloned()
-        .collect();
-    let cited_authorities_under_primary_dag_entry_root: Vec<String> =
-        cited_authorities_without_import_edges
-            .iter()
-            .filter(|module_path| {
-                index
-                    .modules
-                    .get(*module_path)
-                    .is_some_and(|record| record.rel_path.starts_with("dag/"))
-            })
-            .cloned()
-            .collect();
-    let cited_authorities_in_src_v2_dependency_pool_only: Vec<String> =
-        cited_authorities_without_import_edges
-            .iter()
-            .filter(|module_path| {
-                index
-                    .modules
-                    .get(*module_path)
-                    .is_some_and(|record| record.rel_path.starts_with("src/v2/"))
-            })
-            .cloned()
-            .collect();
+    let mut unimported = BTreeMap::new();
+    for record in index.modules.values().filter(|r| !r.is_fixture_carrier) {
+        for cited in &record.cited {
+            let Some(target) = resolve_cited_module(index, &cited.module_path) else {
+                continue;
+            };
+            if !target.is_fixture_carrier
+                && target.module_path != record.module_path
+                && !imported.contains(&target.module_path)
+            {
+                *unimported.entry(&target.module_path).or_insert(false) |=
+                    record.called.contains(&cited.decl_name);
+            }
+        }
+    }
+    let mut called = Vec::new();
+    let mut not_called = Vec::new();
+    let mut all = Vec::with_capacity(unimported.len());
+    for (target, is_called) in unimported {
+        all.push(target.clone());
+        if is_called {
+            called.push(target.clone());
+        } else {
+            not_called.push(target.clone());
+        }
+    }
     DeclarationIndexPopulation {
         modules: index.modules.len(),
         declarations: index.modules.values().map(|r| r.declared.len()).sum(),
-        import_members: index
-            .modules
-            .values()
-            .flat_map(|r| r.imports.iter())
-            .map(|i| i.members.len())
-            .sum(),
         citations: index.modules.values().map(|r| r.cited.len()).sum(),
-        citations_pre_existing_debt: index
-            .modules
-            .values()
-            .flat_map(|r| r.cited.iter().map(move |c| (r, c)))
-            .filter(|(r, c)| citation_in_roster(&r.module_path, c, &PRE_EXISTING_CITATION_DEBT))
-            .count(),
-        citations_in_fixtures: index
-            .modules
-            .values()
-            .filter(|r| r.is_fixture_carrier)
-            .map(|r| r.cited.len())
-            .sum(),
         citations_outside_index: index
             .modules
             .values()
             .flat_map(|r| r.cited.iter())
             .filter(|c| citation_is_outside_index(index, &c.module_path))
             .count(),
-        cited_authorities_without_import_edges,
-        cited_and_called_without_import_edges,
-        cited_not_called_without_import_edges,
-        cited_authorities_under_primary_dag_entry_root,
-        cited_authorities_in_src_v2_dependency_pool_only,
+        cited_authorities_without_import_edges: all,
+        cited_and_called_without_import_edges: called,
+        cited_not_called_without_import_edges: not_called,
         import_members_kernel_named: import_member_kernel_named_count(index),
         lens_modules: index
             .modules
@@ -2038,15 +1776,6 @@ mod import_binding_authority_tests {
             CallTargetIdentity::CallableTargetUndetermined => ObservedTarget::TargetUndetermined,
         }
     }
-
-    /// The builtin-rival subjects. `string_length` is a real builtin, so a bare call to it can
-    /// reach `builtin_callable_candidates` -- which is what makes the third visibility state
-    /// observable at all.
-    const ENTRY_BUILTIN_NO_IMPORTS: &str =
-        "module cut.entry\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_UNLISTED: &str = "module cut.entry\n\nimport cut.c { cut_unrelated_marker }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_UNLISTED_WITH_RIVAL: &str = "module cut.entry\n\nimport cut.c { cut_unrelated_marker }\n\nfn string_length(cut_s: String) -> Int { 7 }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
-    const ENTRY_BUILTIN_RIVAL_NO_IMPORTS: &str = "module cut.entry\n\nfn string_length(cut_s: String) -> Int { 7 }\n\nfn cut_use() -> Int { string_length(cut_s: \"ab\") }\n";
 
     const ENTRY_IMPORTS_A: &str = "module cut.entry\n\nimport cut.a { cut_probe }\n\nfn cut_use() -> Int { cut_probe(cut_v: 1) }\n";
     const ENTRY_IMPORTS_B: &str = "module cut.entry\n\nimport cut.b { cut_probe }\n\nfn cut_use() -> Int { cut_probe(cut_v: 1) }\n";
