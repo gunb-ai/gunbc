@@ -145,6 +145,10 @@ fn rcb_digest_hex(path: String) -> String? {
 
 fn rcb_failed(reason: String) -> std.process.ProcessExit { std.process.exit_failure(reason: concat("RestrictedCompileBundleRecipeRefused: ", reason)) }
 
+type RestrictedCompileBundleMeasurement
+  = RestrictedCompileBundleMeasured { manifest_hex: String, archive_hex: String, archive: String }
+  | RestrictedCompileBundleUnmeasured { reason: String }
+
 fn restricted_compile_bundle_build_wet(root: String, repository: String, revision: String, triple: String) -> std.process.ProcessExit {
   match extdeps.rust.target_triple.parse_rust_target_triple(spelling: triple) {
     std.optional.Absent => rcb_failed(reason: concat("not a Rust target triple: ", triple))
@@ -152,54 +156,57 @@ fn restricted_compile_bundle_build_wet(root: String, repository: String, revisio
       match restricted_compile_bundle_recipe_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, triple: t) {
         RestrictedCompileBundleRecipeRefused { reason } => rcb_failed(reason: reason)
         RestrictedCompileBundleRecipeReady { bundle, build, rust_target, dist } =>
-          restricted_compile_bundle_build_run(root: root, repository: repository, revision: revision, bundle: bundle, build: build, parts: restricted_compile_bundle_recipe_parts(bundle: bundle, rust_target: rust_target, dist: dist), dist: dist)
+          match restricted_compile_bundle_build_run(root: root, repository: repository, revision: revision, bundle: bundle, parts: restricted_compile_bundle_recipe_parts(bundle: bundle, rust_target: rust_target, dist: dist), dist: dist) {
+            RestrictedCompileBundleUnmeasured { reason } => rcb_failed(reason: reason)
+            RestrictedCompileBundleMeasured { manifest_hex, archive_hex, archive } => restricted_compile_bundle_verdict(build: build, manifest_hex: manifest_hex, archive_hex: archive_hex, archive: archive)
+          }
       }
   }
 }
 
-fn restricted_compile_bundle_build_run(root: String, repository: String, revision: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, build: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, dist: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> std.process.ProcessExit {
+fn restricted_compile_bundle_build_run(root: String, repository: String, revision: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, parts: RestrictedCompileBundleRecipeReadyParts, dist: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> RestrictedCompileBundleMeasurement {
   match gunbc.command_runner.run_shell_commands(commands: restricted_compile_bundle_fetch_commands(root: root, repository: repository, revision: revision, dist: dist), transport: extdeps.exec.command.LocalExec) {
-    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: a fetch step failed: ", reason) }
+    std.process.ExitFailure { code: _, reason } => RestrictedCompileBundleUnmeasured { reason: concat("a fetch step failed: ", reason) }
     std.process.ExitSuccess =>
       match gunbc.compute.vm_guest_artifacts.guest_artifact_verdict(artifact: dist, observed: extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: join([rcb_dist_dir(root: root), "/", dist.filename as String], "") as std.types.NonEmptyStr)) {
         gunbc.compute.vm_guest_artifacts.ArtifactMatchesPin => {
           let lock = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(rcb_source_dir(root: root), "/Cargo.lock"))
-          if !lock.success { rcb_failed(reason: concat("the revision's Cargo.lock could not be read: ", lock.error)) }
+          if !lock.success { RestrictedCompileBundleUnmeasured { reason: concat("the revision's Cargo.lock could not be read: ", lock.error) } }
           else if std.content_hash.sha256_hex_of_text(text: lock.content) != (bundle.lockfile_sha256.hex as String) {
-            rcb_failed(reason: join(["the revision's Cargo.lock is ", std.content_hash.sha256_hex_of_text(text: lock.content), ", not the approved set's ", bundle.lockfile_sha256.hex as String], ""))
+            RestrictedCompileBundleUnmeasured { reason: join(["the revision's Cargo.lock is ", std.content_hash.sha256_hex_of_text(text: lock.content), ", not the approved set's ", bundle.lockfile_sha256.hex as String], "") }
           } else {
             match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
-              std.optional.Present { value: why } => rcb_failed(reason: why)
-              std.optional.Absent => restricted_compile_bundle_assemble_run(root: root, bundle: bundle, build: build, parts: parts, lock_text: lock.content)
+              std.optional.Present { value: why } => RestrictedCompileBundleUnmeasured { reason: why }
+              std.optional.Absent => restricted_compile_bundle_assemble_run(root: root, bundle: bundle, parts: parts, lock_text: lock.content)
             }
           }
         }
-        gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: _ } => rcb_failed(reason: "the Rust dist is unpinned")
-        gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: _ } => rcb_failed(reason: "the Rust dist is not a pinned input")
-        gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex, observed_hex } => rcb_failed(reason: join(["the Rust dist is ", observed_hex, ", its pin is ", expected_hex], ""))
-        gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason } => rcb_failed(reason: reason)
+        gunbc.compute.vm_guest_artifacts.ArtifactUnpinnedFirstContact { digest_hex: _ } => RestrictedCompileBundleUnmeasured { reason: "the Rust dist is unpinned" }
+        gunbc.compute.vm_guest_artifacts.ArtifactBuildReceipt { digest_hex: _ } => RestrictedCompileBundleUnmeasured { reason: "the Rust dist is not a pinned input" }
+        gunbc.compute.vm_guest_artifacts.ArtifactContradictsPin { expected_hex, observed_hex } => RestrictedCompileBundleUnmeasured { reason: join(["the Rust dist is ", observed_hex, ", its pin is ", expected_hex], "") }
+        gunbc.compute.vm_guest_artifacts.ArtifactNotMeasured { reason } => RestrictedCompileBundleUnmeasured { reason: reason }
       }
   }
 }
 
-fn restricted_compile_bundle_assemble_run(root: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, build: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, lock_text: String) -> std.process.ProcessExit {
+fn restricted_compile_bundle_assemble_run(root: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, parts: RestrictedCompileBundleRecipeReadyParts, lock_text: String) -> RestrictedCompileBundleMeasurement {
   let bd = rcb_bundle_dir(root: root, recipe: parts)
   match gunbc.command_runner.run_shell_commands(commands: restricted_compile_bundle_assemble_commands(root: root, parts: parts), transport: extdeps.exec.command.LocalExec) {
-    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: an assembly step failed: ", reason) }
+    std.process.ExitFailure { code: _, reason } => RestrictedCompileBundleUnmeasured { reason: concat("an assembly step failed: ", reason) }
     std.process.ExitSuccess => {
       let wrote_lock = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(bd, "/Cargo.lock"), content: lock_text)
       let wrote_config = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(bd, "/cargo-config.toml"), content: restricted_compile_bundle_cargo_config_text(parts: parts) as String)
-      if !wrote_lock.success || !wrote_config.success { rcb_failed(reason: concat("the bundle's Cargo.lock or cargo-config.toml could not be written: ", concat(wrote_lock.error, wrote_config.error))) }
+      if !wrote_lock.success || !wrote_config.success { RestrictedCompileBundleUnmeasured { reason: concat("the bundle's Cargo.lock or cargo-config.toml could not be written: ", concat(wrote_lock.error, wrote_config.error)) } }
       else {
         match gunbc.command_runner.run_shell_command_capture(command: extdeps.exec.command.env_prefixed_command_in(directory: bd, bindings: [], command: extdeps.tools.findutils.find_regular_files_sha256_command(root: ".")), transport: extdeps.exec.command.LocalExec) {
-          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => rcb_failed(reason: concat("the bundle's files could not be listed: ", stderr))
-          extdeps.shell.exec.ProcessOutputAbsent => rcb_failed(reason: "the bundle folder holds no files")
+          extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => RestrictedCompileBundleUnmeasured { reason: concat("the bundle's files could not be listed: ", stderr) }
+          extdeps.shell.exec.ProcessOutputAbsent => RestrictedCompileBundleUnmeasured { reason: "the bundle folder holds no files" }
           extdeps.shell.exec.ProcessOutputPresent { text } =>
             match restricted_compile_bundle_manifest_of(listing: text) {
-              RestrictedCompileBundleManifestRefused { reason } => rcb_failed(reason: reason)
+              RestrictedCompileBundleManifestRefused { reason } => RestrictedCompileBundleUnmeasured { reason: reason }
               RestrictedCompileBundleManifestText { text: manifest } =>
-                if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(bd, "/manifest.sha256"), content: manifest).success { rcb_failed(reason: "the manifest could not be written") }
-                else { restricted_compile_bundle_pack_run(root: root, build: build, parts: parts, manifest_hex: std.content_hash.sha256_hex_of_text(text: manifest)) }
+                if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(bd, "/manifest.sha256"), content: manifest).success { RestrictedCompileBundleUnmeasured { reason: "the manifest could not be written" } }
+                else { restricted_compile_bundle_pack_run(root: root, parts: parts, manifest_hex: std.content_hash.sha256_hex_of_text(text: manifest)) }
             }
         }
       }
@@ -233,14 +240,14 @@ fn restricted_compile_bundle_pack_commands(root: String, parts: RestrictedCompil
   )
 }
 
-fn restricted_compile_bundle_pack_run(root: String, build: gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, manifest_hex: String) -> std.process.ProcessExit {
+fn restricted_compile_bundle_pack_run(root: String, parts: RestrictedCompileBundleRecipeReadyParts, manifest_hex: String) -> RestrictedCompileBundleMeasurement {
   let archive = rcb_archive(root: root, recipe: parts)
   match gunbc.command_runner.run_shell_commands(commands: restricted_compile_bundle_pack_commands(root: root, parts: parts), transport: extdeps.exec.command.LocalExec) {
-    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: the archive could not be written: ", reason) }
+    std.process.ExitFailure { code: _, reason } => RestrictedCompileBundleUnmeasured { reason: concat("the archive could not be written: ", reason) }
     std.process.ExitSuccess =>
       match rcb_digest_hex(path: archive) {
-        std.optional.Absent => rcb_failed(reason: "the archive could not be measured")
-        std.optional.Present { value: archive_hex } => restricted_compile_bundle_verdict(build: build, manifest_hex: manifest_hex, archive_hex: archive_hex, archive: archive)
+        std.optional.Absent => RestrictedCompileBundleUnmeasured { reason: "the archive could not be measured" }
+        std.optional.Present { value: archive_hex } => RestrictedCompileBundleMeasured { manifest_hex: manifest_hex, archive_hex: archive_hex, archive: archive }
       }
   }
 }
