@@ -20,7 +20,7 @@ const SCHEMA: &[u8] = b"newline-index-shadow-v1";
 // `closure_identity`. The observer and the cache-key fixture both call those functions, so
 // the experiment's stored-record format cannot drift between them.
 use crate::closure_identity::{
-    shadow_compare_and_record, shadow_read_prior, shadow_record, ShadowFingerprint as Fingerprint,
+    shadow_compare_and_record, shadow_read_prior, ShadowFingerprint as Fingerprint,
     ShadowObservation as Observation, ShadowPrior as Prior,
 };
 
@@ -219,7 +219,7 @@ fn a_valid_prior_disagreement_and_an_integrity_failure_are_distinct() {
     let prior_index = crate::v1_std_core::build_newline_index("sample.dag".into(), "b\n".into());
     let (different, _) = answer(&prior_index);
     assert_ne!(fresh, different);
-    let before = shadow_record(SCHEMA, &key, &different);
+    let before = crate::closure_identity::shadow_record(SCHEMA, &key, &different);
     fs::write(&path, before).unwrap();
     assert!(matches!(
         shadow_compare_and_record(

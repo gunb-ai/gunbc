@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 /// each run in `timeout` and reported ANY nonzero exit as a failed verdict -- so a slow run and a
 /// false witness were the same observation. Two rows reported red and were green.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) enum CommandObservation {
     Completed {
         exit_code: i32,
@@ -95,6 +96,7 @@ pub(crate) enum CommandObservation {
 /// wrong drift population is a defect in the bridge, and a failed teardown is an instrument that
 /// must not report a verdict at all.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) enum EvaluationBudgetConsequenceRefusal {
     SourceCheckoutNotClean {
         status: String,
@@ -256,6 +258,7 @@ pub(crate) enum EvaluationBudgetConsequenceRefusal {
 
 /// The receipt a PASS carries. It names what was bound, so a green is auditable rather than a word.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) struct EvaluationBudgetConsequenceReceipt {
     pub(crate) subject_commit: String,
     pub(crate) subject_tree: String,
@@ -293,6 +296,7 @@ pub(crate) struct EvaluationBudgetConsequenceReceipt {
 /// because "the subject was wrong" and "the instrument left a mess" are separately actionable and
 /// the second must not be able to hide the first.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) enum EvaluationBudgetConsequenceFalsifierOutcome {
     Passed(EvaluationBudgetConsequenceReceipt),
     Refused(EvaluationBudgetConsequenceRefusal),
@@ -390,6 +394,7 @@ pub(crate) struct WorktreeClaim {
 /// reason to KEEP the tree and report it; none of them is a reason to remove it, because none of
 /// them says this run made what is standing there.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) enum WorktreeOwnership {
     /// The record is present under the claim root, carries this run's token, and the tree at the
     /// derived path still reports the identity sealed when this run created it.
@@ -958,6 +963,7 @@ impl PipeDrain {
 /// truncated read be judged as a complete one -- which is precisely what a single `Unfinished` arm,
 /// and before it a bare thread return, allowed.
 #[derive(Debug, Clone)]
+#[allow(dead_code)] // Diagnostic fields are read through Debug on failure.
 pub(crate) enum StreamOutcome {
     /// EOF was reached and the text is the child's COMPLETE output.
     Closed { text: String },

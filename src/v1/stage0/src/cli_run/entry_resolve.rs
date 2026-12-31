@@ -1,49 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 31 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 10
-    clippy::doc_lazy_continuation,  // 2
-    clippy::items_after_test_module,  // 1
-    clippy::redundant_closure,  // 1
-    clippy::type_complexity,  // 8
-    dead_code,  // 9
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::unnecessary_to_owned,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_parse;
@@ -686,6 +640,7 @@ pub fn import_closure_live_paths_with_facts(
     import_closure_from_adjacency(entry_path, &facts.adjacency, &mut HashSet::new())
 }
 
+#[cfg(test)]
 pub(crate) fn load_sources_for_entry_with_pool(
     index: &MultiEntryIndex,
     entry_path: &str,
@@ -699,6 +654,7 @@ pub(crate) fn load_sources_for_entry_with_pool(
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_graph(
     source_roots: &[String],
     entry_file: &str,
@@ -1031,6 +987,7 @@ pub(super) fn new_multi_entry_index_acquired(
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index(
     index: &MultiEntryIndex,
     entry_file: &str,
@@ -1107,6 +1064,7 @@ impl EntryResolveRefusal {
 /// asked for first (`entry_source_from_index_or_disk` fails only when the entry is absent or
 /// unreadable); after that the resolver's own `ResolveFailure` decides finding versus no observation.
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(super) fn resolve_entry_with_index_typed(
     index: &MultiEntryIndex,
     entry_file: &str,
@@ -1148,6 +1106,7 @@ impl From<ResolveFailure> for EntryResolveRefusal {
 }
 
 #[cfg(test)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn resolved_graph_from_sources(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
 ) -> Result<
@@ -1163,6 +1122,7 @@ pub(crate) fn resolved_graph_from_sources(
 }
 
 /// Apply the strict diagnostic gate.
+#[allow(clippy::type_complexity)]
 pub(super) fn strict_graph_from_resolved_sources(
     result: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> Result<
@@ -1357,8 +1317,8 @@ pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationF
 ///     here, it is what destroys the answer. Measured: at `false` an entry's median closure is
 ///     1136 of 2240 modules (homonyms fan every referrer across the pool); at `true` it is 96,
 ///     the same order as the import-only baseline's 54.
-/// Grouping these two under one tier is what made the 2026-07-14 selection repoint look
-/// impossible — see `build_module_graph_facts_live_uncached`.
+///     Grouping these two under one tier is what made the 2026-07-14 selection repoint look
+///     impossible — see `build_module_graph_facts_live_uncached`.
 pub fn reference_edges_as_import_facts(
     edges: &[ReferenceEdgeRaw],
     strict: bool,

@@ -641,6 +641,7 @@ impl BatchFrontend {
 /// result's diagnostics, so each surface reports it exactly as it reports any blocking diagnostic.
 /// A hermetic fixture's pool is empty (its manifest is its whole closure), so a demand outside the
 /// manifest refuses there rather than reaching into the tree.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point(
     sources: Vec<Rc<SourceFile>>,
     pool: &dyn Fn(&str) -> PoolAnswer,
@@ -656,6 +657,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     .map_err(ResolveFailure::into_message)
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn compile_in_closed_pool(
     sources: Vec<Rc<SourceFile>>,
     options: Rc<CompilePipelineOptions>,
@@ -690,6 +692,7 @@ pub(crate) type OutsideIndexRebuild<'a> =
 /// THE LOOP, WITH THE CALLER'S COMPILE OPTIONS AND ITS OWN ANSWER FOR A PROVIDER OUTSIDE ITS INDEX.
 /// Every iteration is a complete `.dag` compile over a closure that only grows; the result returned
 /// is the last iteration's, so the settled closure is resolved once and emission starts from it.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point_with(
     sources: Vec<Rc<SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
@@ -779,6 +782,7 @@ pub(crate) enum Extension {
 
 /// ONE ACQUISITION STEP FOR EVERY BUILDER: each acquired module's own closure joins the sources,
 /// deduplicated by path. An empty extension is refused through the model.
+#[allow(clippy::type_complexity)]
 pub(crate) fn extend_with_acquired(
     sources: Vec<Rc<SourceFile>>,
     modules: &[String],

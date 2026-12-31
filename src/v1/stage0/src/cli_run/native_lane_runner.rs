@@ -2782,7 +2782,7 @@ fn walk_native_acquisition_projection_controls(
     // The carrier may itself describe a refusal. Compare the status and full bytes.
     let carrier = |run: &CliDoorRun, cause: &str| {
         require_cli_result(
-            &run,
+            run,
             matches!(run.status, Some(0 | CLI_DOOR_REFUSAL_EXIT)),
             cause,
         )?;
@@ -3436,6 +3436,7 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
 /// ONE `emit --entry <module>` RUN OF THE NATIVE v2 CLI PER MODULE, over a CLI prepared once. The
 /// caller reads each module's own refusal out of the JSON; this carries status and both streams
 /// unjudged (`gunbc.cardinality_realization_seed_growth`).
+#[allow(clippy::type_complexity)]
 pub fn run_v2_native_cli_emit(
     source_roots: &[String],
     entries: &[String],

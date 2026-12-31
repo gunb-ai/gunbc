@@ -48,7 +48,6 @@ use crate::remote_client_admission_generated::{
 };
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub(crate) const SLOT_DIR_ENV: &str = "GUNBC_REMOTE_CLIENT_SLOT_DIR";

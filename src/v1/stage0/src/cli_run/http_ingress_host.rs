@@ -142,7 +142,11 @@ impl IngressConnection for std::os::unix::net::UnixStream {
 enum IngressListener {
     Tcp(std::net::TcpListener),
     /// The listener, its path, and the path's lock, held for the listener's lifetime.
-    Unix(std::os::unix::net::UnixListener, String, std::fs::File),
+    Unix {
+        listener: std::os::unix::net::UnixListener,
+        path: String,
+        _lock: std::fs::File,
+    },
 }
 
 /// Bind the binding's listener. A unix socket path that already exists is removed only when it IS
@@ -248,7 +252,11 @@ fn bind_unix(path: &str, mode: u32) -> Result<IngressListener, String> {
         .map_err(|e| format!("failed to bind unix socket {path}: {e}"))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
         .map_err(|e| format!("could not set the socket {path} to mode {mode:o}: {e}"))?;
-    Ok(IngressListener::Unix(listener, path.to_string(), lock))
+    Ok(IngressListener::Unix {
+        listener,
+        path: path.to_string(),
+        _lock: lock,
+    })
 }
 
 impl IngressListener {
@@ -257,7 +265,7 @@ impl IngressListener {
             IngressListener::Tcp(l) => l
                 .local_addr()
                 .map(|a| (a.ip().to_string(), i64::from(a.port()))),
-            IngressListener::Unix(_, path, _) => Ok((format!("unix:{path}"), 0)),
+            IngressListener::Unix { path, .. } => Ok((format!("unix:{path}"), 0)),
         }
     }
 
@@ -269,7 +277,7 @@ impl IngressListener {
             IngressListener::Tcp(l) => l
                 .accept()
                 .map(|(s, _)| (Box::new(s) as Box<dyn IngressConnection>, String::new())),
-            IngressListener::Unix(l, _, _) => {
+            IngressListener::Unix { listener: l, .. } => {
                 let (s, _) = l.accept()?;
                 let user = peer_user(&s)?;
                 Ok((Box::new(s) as Box<dyn IngressConnection>, user))
@@ -653,23 +661,23 @@ fn realize_in(ctx: &InterpContext, binding: Value) -> (i32, String) {
         // key -- never the single opaque loaded-index miss of the consult that happened to come
         // first (the ordering the source-order test
         // `the_startup_key_set_check_precedes_the_first_fallible_consult` pins).
-        let mut missing: Vec<String> =
-            match &fold(ctx, "http_ingress_host_read_folds_reader", vec![])? {
-                Value::List(items) => items
-                    .iter()
-                    .filter_map(|item| match item {
-                        Value::Str(s) => Some(s.as_ref().to_string()),
-                        _ => None,
-                    })
-                    .filter(|name| !v1_interpreter::function_exists(ctx, name))
-                    .collect(),
-                other => {
-                    return Err(format!(
-                        "http_ingress_host_read_folds_reader answered a non-list: {}",
-                        ctx.format_value(other)
-                    ))
-                }
-            };
+        let missing: Vec<String> = match &fold(ctx, "http_ingress_host_read_folds_reader", vec![])?
+        {
+            Value::List(items) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Str(s) => Some(s.as_ref().to_string()),
+                    _ => None,
+                })
+                .filter(|name| !v1_interpreter::function_exists(ctx, name))
+                .collect(),
+            other => {
+                return Err(format!(
+                    "http_ingress_host_read_folds_reader answered a non-list: {}",
+                    ctx.format_value(other)
+                ))
+            }
+        };
         if !missing.is_empty() {
             return Err(format!(
                 "runtime-keyed reads not realized by this execution's loaded index: {}",
@@ -1192,7 +1200,10 @@ mod tests {
             let results: Vec<_> = starts.into_iter().map(|s| s.join().unwrap()).collect();
             let bound: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
             assert!(bound.len() <= 1, "two starts both bound one path");
-            if let Some(IngressListener::Unix(winner, _, _)) = bound.first() {
+            if let Some(IngressListener::Unix {
+                listener: winner, ..
+            }) = bound.first()
+            {
                 let _client = std::os::unix::net::UnixStream::connect(&path)
                     .expect("the path names a listener");
                 assert!(winner.accept().is_ok(), "the path still reaches the winner");

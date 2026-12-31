@@ -259,8 +259,8 @@ impl PreparedEmission<'_> {
                 // the Rust emitter renders; non-Rust targets ignore it.
                 result: v1_compiler_compile::emit_resolved_for_target_in_output_form(
                     resolved.clone(),
-                    target.clone(),
-                    request.output_form.clone(),
+                    *target,
+                    request.output_form,
                 ),
             })
             .collect();

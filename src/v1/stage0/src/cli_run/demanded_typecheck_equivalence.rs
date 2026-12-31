@@ -173,6 +173,7 @@ fn body() {
 // reached must refuse exactly as the whole-closure typecheck refuses it, and a read that crosses
 // out of the realized set must refuse by name rather than answer 'no such declaration'.
 
+#[allow(clippy::type_complexity)]
 fn grain_fixture_graph() -> (
     Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
     Rc<crate::v1_std_core::InternTable>,
@@ -188,6 +189,7 @@ fn grain_fixture_graph() -> (
 // files, because a fixture can only show the shape a failure has, not that the failure is gone.
 // pub(super): the ONE parse/resolve pipeline for grain witnesses -- fleet_roster_entry_resolve_witness
 // reuses it rather than copying it (root_generalization: no second implementation of one rule).
+#[allow(clippy::type_complexity)]
 pub(super) fn graph_from(
     entry: &str,
 ) -> (
@@ -203,6 +205,7 @@ pub(super) fn graph_from(
 // graph_from over an EXPLICIT source-root set -- the one pipeline, scoped (root_generalization:
 // fleet_roster_entry_resolve_witness passes the production `gunbc run` argv roots through here
 // rather than rebuilding the pipeline).
+#[allow(clippy::type_complexity)]
 pub(super) fn graph_from_scoped(
     entry: &str,
     source_roots: &[String],
@@ -1646,7 +1649,7 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                     .expect("the declaring entry file must exist");
                 let entry_fns = defined_function_names(&text);
                 let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
-                let (sources, _intern, si, modules, _graph) = graph_from(&file);
+                let (sources, _intern, si, modules, _graph) = graph_from(file);
                 let _ = sources;
                 let demand = grain_demand(&modules, &seeds, &si);
                 let realization = match &*demand {

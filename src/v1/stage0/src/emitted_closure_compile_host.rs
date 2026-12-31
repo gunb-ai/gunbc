@@ -57,16 +57,7 @@
 //! receipt (`v2.workflow.v2_native_route` `NativeRouteEmittedBuild`) and admission compares
 //! the flags against that same row.
 
-// CLIPPY ROSTER -- 6 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 6
-)]
+#![allow(clippy::disallowed_macros)]
 
 use std::path::{Path, PathBuf};
 
@@ -376,7 +367,7 @@ pub fn cargo_verdict_stderr_tail(verdict: &CargoVerdict) -> &str {
 /// below and everything else is OUTSIDE it: `MutationSubject { rust_module: ... }` elsewhere in
 /// this file does not compile. Structurally impossible rather than review diligence, in one `mod`
 /// block.
-pub use entry_own_subject::{mutation_subject, subject_rust_module, MutationSubject};
+pub use entry_own_subject::{mutation_subject, MutationSubject};
 
 mod entry_own_subject {
     use super::MutationSubjectRefusal;
@@ -1666,7 +1657,7 @@ pub(crate) fn build_with_discriminating_red(
 }
 
 fn module_line_emit_filename(text: &str) -> Option<String> {
-    crate::cli_run::extract_module_path_public(text).map(|module| rust_module_emit_filename(module))
+    crate::cli_run::extract_module_path_public(text).map(rust_module_emit_filename)
 }
 
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
@@ -2793,24 +2784,24 @@ fn discovered_cargo_config_digest_at(
 ///   (`install.root`, src/cargo/ops/common_for_install_and_uninstall.rs L550-L558);
 /// - `path` and `patch`, `path-bases` (`patch.*.*.path`, `path-bases.*`;
 ///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
-/// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
-/// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
-/// (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
-/// every one of which separates digests for distinct homes - a cache MISS, never a collision,
-/// the safe direction; the collision side is MISSING a key cargo really resolves:
+///   This is ONE segment more than the conservative 26-count reading: `patch` is kept because
+///   `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
+///   (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
+///   every one of which separates digests for distinct homes - a cache MISS, never a collision,
+///   the safe direction; the collision side is MISSING a key cargo really resolves:
 /// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
 ///   does not resolve;
 /// - CASE-INSENSITIVE: the match lowercases, where cargo's table lookups are case-sensitive;
 /// - GENERIC NAMES: `target` fires on unrelated `[target.<triple>]` tables, and `index`,
 ///   `root`, `path`, `patch` are common words that fire where cargo reads no path at all.
-/// A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
-/// or a merged-`[env]` participation) contributes its definition root - the directory above
-/// the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
-/// configs whose relative values cargo resolves against different directories cannot share a
-/// key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
-/// identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
-/// (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
-/// cargo's relative-key set.
+///   A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
+///   or a merged-`[env]` participation) contributes its definition root - the directory above
+///   the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
+///   configs whose relative values cargo resolves against different directories cannot share a
+///   key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
+///   identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
+///   (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
+///   cargo's relative-key set.
 const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 27] = [
     "paths",
     "target-dir",

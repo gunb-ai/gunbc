@@ -248,10 +248,8 @@ fn cgroup_v2_rel_path(text: &str) -> Option<String> {
 }
 
 fn read_cgroup_memory_file(rel: &str, name: &str) -> Option<MemoryBound> {
-    match crate::memory_governor::cgroup_file_read(
-        &Path::new(&format!("/sys/fs/cgroup{rel}")),
-        name,
-    ) {
+    match crate::memory_governor::cgroup_file_read(Path::new(&format!("/sys/fs/cgroup{rel}")), name)
+    {
         CgroupFileRead::CgroupFileBody { body } => parse_memory_bound(&body),
         CgroupFileRead::CgroupFileAbsent => None,
         CgroupFileRead::CgroupFileIOFailed { kind: _, cause: _ } => None,
@@ -460,6 +458,7 @@ fn cgroup_text_is_root(text: &str) -> bool {
 
 // SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_standing`
 // SEED MIRROR of `gunbc.compute.unit_bounds user_work_scope_standing_with_root_memory`
+#[allow(clippy::too_many_arguments)]
 fn standing_from_supplied(
     github_actions: bool,
     cgroup: Option<&str>,
@@ -800,6 +799,7 @@ mod standing_fixture_tests {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn wire(
         github_actions: bool,
         cgroup: Option<&str>,

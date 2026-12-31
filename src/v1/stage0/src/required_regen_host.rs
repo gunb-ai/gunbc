@@ -1,26 +1,8 @@
 //! Host realization for `v2.workflow.required_regen` — committed seed vs fresh emit.
 
-// CLIPPY ROSTER -- 16 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 3
-    clippy::enum_variant_names,  // 1
-    clippy::only_used_in_recursion,  // 1
-    clippy::redundant_closure,  // 2
-    clippy::too_many_arguments,  // 3
-    clippy::type_complexity,  // 3
-)]
+#![allow(clippy::disallowed_macros)]
 
-use crate::v1_interpreter::bounded_shell_host_drain::{
-    default_shell_stderr_capture_policy, drain_stream, StreamCapturePolicy,
-};
-use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -28,7 +10,6 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 
 use crate::extdeps_linux_cgroup_v2_memory::cgroup_memory_diagnostic_render;
-use std::time::Instant;
 
 use super::workspace_root;
 use crate::gunbc_stage0_stage0_emitted_population_manifest::{
@@ -36,11 +17,8 @@ use crate::gunbc_stage0_stage0_emitted_population_manifest::{
 };
 use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
 use crate::v1_compiler_compile::{
-    compile_sources_selected, compile_to_resolved, emittable_graph,
-    stage0_self_compile_refusal_message, SourceFile,
+    compile_sources_selected, stage0_self_compile_refusal_message, SourceFile,
 };
-use crate::v1_compiler_emit_rust::rust_module_emit_path;
-use crate::v1_rt;
 
 /// What the emitter PRODUCED, before anything has been compared to it.
 ///
@@ -1039,6 +1017,7 @@ fn normalize_generated_source_attempt(
 /// `crate::cli_run::demanded_typecheck_equivalence` is the recorded equivalence: a demanded
 /// declaration gets the typed item and signature a full typecheck gives it, and nothing refuses that
 /// the full typecheck would not.
+#[allow(clippy::type_complexity)]
 fn resolve_orchestrator_model(
     source_roots: &[String],
     entry: &str,
@@ -1086,8 +1065,6 @@ fn resolve_orchestrator_model(
     }
     resolved
 }
-
-use crate::gunbc_stage0_stage0_partition_package_graph::stage0_next_pass_executable_bin_name;
 
 type ModelValue = crate::v1_interpreter::Value;
 

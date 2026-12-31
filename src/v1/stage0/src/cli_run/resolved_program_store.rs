@@ -76,13 +76,12 @@
 //! `test.claim.resolved_program_store_seed_copy_witness::the_seed_carries_the_modeled_entry_budget_verbatim`
 //! pins the copy to the row.
 
-use crate::shared_codec::{
-    self, decode_root, encode_root, DecodeError, Decoder, Encoder, SharedCodec,
-};
+use crate::shared_codec::{self, DecodeError, Decoder, Encoder, SharedCodec};
 use crate::v1_compiler_compile::ResolvedGraph;
 use crate::v1_std_core::NewlineIndex;
 use im::HashMap;
 use sha2::{Digest, Sha256};
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

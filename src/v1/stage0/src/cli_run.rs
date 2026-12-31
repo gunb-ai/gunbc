@@ -1,47 +1,8 @@
-// CLIPPY ROSTER -- 256 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::assertions_on_constants,  // 1
-    clippy::clone_on_copy,  // 1
-    clippy::cloned_ref_to_slice_refs,  // 2
-    clippy::collapsible_str_replace,  // 1
-    clippy::disallowed_macros,  // 94
-    clippy::doc_lazy_continuation,  // 2
-    clippy::empty_line_after_doc_comments,  // 4
-    clippy::enum_variant_names,  // 1
-    clippy::iter_kv_map,  // 1
-    clippy::manual_is_multiple_of,  // 1
-    clippy::manual_strip,  // 3
-    clippy::map_identity,  // 2
-    clippy::missing_const_for_thread_local,  // 2
-    clippy::needless_borrow,  // 2
-    clippy::needless_lifetimes,  // 1
-    clippy::only_used_in_recursion,  // 1
-    clippy::ptr_arg,  // 4
-    clippy::redundant_closure,  // 3
-    clippy::single_char_add_str,  // 2
-    clippy::too_many_arguments,  // 2
-    clippy::type_complexity,  // 7
-    clippy::unnecessary_to_owned,  // 12
-    clippy::unneeded_struct_pattern,  // 1
-    clippy::useless_vec,  // 1
-    dead_code,  // 88
-    unused_imports,  // 14
-    unused_mut,  // 3
-)]
-
 use im::HashMap;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 
 use crate::module_path_index::{
@@ -53,6 +14,7 @@ use crate::std_types::kernel_type_set;
 use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile;
 use crate::v1_compiler_infer;
+#[cfg(any(test, feature = "test_hooks"))]
 use crate::v1_compiler_infer_items::ResolvedGraph;
 use crate::v1_compiler_infer_types::node_declaration_identity;
 use crate::v1_interpreter;
@@ -70,15 +32,20 @@ use crate::v1_std_core::{
 mod census_heads;
 mod checker_dependency;
 pub use checker_dependency::write_checker_inputs_record;
+#[allow(clippy::disallowed_macros)]
 mod claim_execution;
 #[path = "declaration_index.rs"]
 pub mod declaration_index;
 pub mod derived_row_roster;
 mod emission;
+#[allow(clippy::disallowed_macros)]
 mod emitted_crate_workspace_host;
 mod materialization_shadow;
+#[allow(clippy::disallowed_macros)]
 mod native_lane_runner;
+#[allow(clippy::disallowed_macros)]
 mod native_product_cache;
+#[allow(clippy::disallowed_macros)]
 mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
@@ -88,9 +55,12 @@ pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
 mod claim_inputs;
+#[allow(clippy::disallowed_macros)]
 pub mod fixture_row_route;
+#[allow(clippy::disallowed_macros)]
 pub mod http_ingress_host;
 mod native_cache_namespace;
+#[allow(clippy::disallowed_macros)]
 pub(super) mod resolved_program_store;
 mod serve_budget_refusal;
 pub(crate) use claim_inputs::*;
@@ -104,7 +74,9 @@ pub use native_lane_runner::{
     NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
     PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
+#[allow(clippy::disallowed_macros)]
 mod entry_resolve;
+#[allow(clippy::disallowed_macros)]
 pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
 pub(crate) use entry_resolve::*;
@@ -113,6 +85,7 @@ pub use entry_resolve::{resolve_seeded_compile_closure, EntryResolveRefusal};
 mod p1_cohort;
 pub(crate) use census_heads::*;
 #[cfg(any(test, feature = "test_hooks"))]
+#[allow(clippy::disallowed_macros)]
 mod declared_refs;
 #[cfg(any(test, feature = "test_hooks"))]
 pub use declared_refs::declared_import_closure_binding_observation_from_resolved;
@@ -124,10 +97,12 @@ mod class_b_census;
 mod transport_word;
 #[cfg(any(test, feature = "test_hooks"))]
 pub(crate) use class_b_census::*;
+#[allow(clippy::disallowed_macros)]
 mod compile_clean;
 pub use compile_clean::compile_clean_diagnostic_is_hard;
 mod test_marker;
 
+#[allow(clippy::disallowed_macros)]
 mod demand_acquire;
 #[cfg(test)]
 mod load_route_tests;
@@ -144,6 +119,7 @@ mod required_regen_host;
 // The `gunbc test <label>` seam. Wired by `#[path] mod` rather than as a `pub mod` in lib.rs so
 // the emitted crate's exported surface is unchanged; the obligation is enrolled in
 // `gunbc.target_invocation_seed_growth`.
+#[allow(clippy::disallowed_macros)]
 pub mod user_work_scope;
 // The build slice the executable is compiled from and its identity, ONE spelling: build.rs includes
 // this same file to stamp the identity, and `gunbc test` re-derives it over its checkout. Enrolled in
@@ -151,6 +127,7 @@ pub mod user_work_scope;
 pub mod build_slice_identity;
 
 #[path = "target_invocation_host.rs"]
+#[allow(clippy::disallowed_macros)]
 pub mod target_invocation_host;
 
 #[path = "partition_crate_boundary_host.rs"]
@@ -324,8 +301,8 @@ pub(crate) fn collect_dag_files_result(
 pub(crate) fn extract_module_path(content: &str) -> Option<String> {
     for line in content.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("module ") {
-            return Some(trimmed["module ".len()..].trim().to_string());
+        if let Some(module) = trimmed.strip_prefix("module ") {
+            return Some(module.trim().to_string());
         }
         if !trimmed.is_empty() && !trimmed.starts_with("//") {
             break;
@@ -337,6 +314,7 @@ pub(crate) fn extract_module_path(content: &str) -> Option<String> {
 /// Module-less `.dag` fragments (parse fixtures) are excluded from the compile entry
 /// set. Fail-closed visibility: list every skipped path so a forgotten `module` decl
 /// in real source is surfaced, not silently dropped.
+#[allow(clippy::disallowed_macros)]
 pub fn report_moduleless_dag_entry_skips(skipped_paths: &[String]) {
     if skipped_paths.is_empty() {
         return;
@@ -449,8 +427,7 @@ pub(crate) fn extract_import_paths(content: &str) -> Vec<String> {
     let mut imports = Vec::new();
     for line in content.lines() {
         let trimmed = line.trim();
-        if trimmed.starts_with("import ") {
-            let rest = trimmed["import ".len()..].trim();
+        if let Some(rest) = trimmed.strip_prefix("import ") {
             let module_path = rest.split('{').next().unwrap_or(rest).trim();
             if !module_path.is_empty() {
                 imports.push(module_path.to_string());
@@ -552,6 +529,7 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_macros)]
 mod demanded_typecheck_equivalence;
 
 #[cfg(test)]
@@ -1112,7 +1090,7 @@ mod wire_body_encoding_tests {
                 (ctx.sym("strict"), v1_interpreter::Value::Bool(false)),
                 (
                     ctx.sym("grouping_strategy"),
-                    v1_interpreter::str_value("ALLGREEN".to_string()),
+                    v1_interpreter::str_value("ALLGREEN"),
                 ),
             ]),
         };
@@ -1136,7 +1114,7 @@ mod wire_body_encoding_tests {
     #[test]
     fn wire_body_encodes_optional_as_its_payload_or_omits_it() {
         let ctx = fixture_ctx();
-        let s = |t: &str| v1_interpreter::str_value(t.to_string());
+        let s = |t: &str| v1_interpreter::str_value(t);
         let variant = |v: &str, fields: Vec<(v1_interpreter::Symbol, v1_interpreter::Value)>| {
             v1_interpreter::Value::Variant {
                 type_name: ctx.sym("Optional"),
@@ -1255,28 +1233,9 @@ pub(crate) fn bind_checkout_root(root: PathBuf) {
     let _ = CHECKOUT_ROOT.set(root);
 }
 
-// SCAFFOLD (gunbc.design_argument::self_hosting HAND-RUST — `cli_run_runtime_workspace_root_plumbing`):
-// ROADMAP lane `5-dissolve-patches` (gunbc.roadmap.roadmap_authority / ROADMAP.md) — `cli_run.rs`
-// HAND_MAINTAINED drain (~12.1k LOC absorption point; #6046 hard-gates net-new seed logic).
-// Unblock: #6106 orchestration emission → agnostic registry dispatch realizes claim-bin
-// pool-root anchoring from `.dag` (the same exit the floor shell scaffolds take).
-// DELETE WHEN dissolved: `process_workspace_root`, `resolve_process_workspace_root`,
-// `anchor_source_root`, `repo_relative_path`, `repo_relative_path_normalized`, and call-site
-// migration in `build_module_*` / `pool_roots_*` / `workspace_relative_repo_path` (~130 LOC).
-// Receipt: `rg cli_run_runtime_workspace_root_plumbing src/v1/stage0/src/cli_run.rs` == 1 until
-// deletion; not a compiler_frontier `.dag` row (seed-Rust, counted here not in module census).
-pub(crate) const CLI_RUN_RUNTIME_WORKSPACE_ROOT_SCAFFOLD_MARKER: &str =
-    "cli_run_runtime_workspace_root_plumbing";
-
-/// Runtime workspace root for path normalization in the claim bins and module-graph pipeline.
-///
-/// INTERIM hand-Rust scaffold (`CLI_RUN_RUNTIME_WORKSPACE_ROOT_SCAFFOLD_MARKER` / gunbc.design_argument::self_hosting): dissolves
-/// under ROADMAP `5-dissolve-patches` when #6106 realizes claim-bin path resolution from `.dag`
-/// and this helper family deletes (~130 LOC). Unlike [`workspace_root`] (compile-time from
-/// `CARGO_MANIFEST_DIR`), this resolves against the process environment: sccache can ship a
-/// binary built on one runner checkout path to another, and anchoring reads to the compile-time
-/// root desyncs module-graph facts from module-content indices (gunbc.design_argument::fail_closed — wrong answers, zero
-/// diagnostic).
+/// A build cached from another checkout can carry its producer's `CARGO_MANIFEST_DIR`.
+/// Anchor module-graph facts and source indices to the same runtime workspace.
+/// The exit condition is `gunbc.cli_run_workspace_root_scaffold`.
 ///
 /// Resolution order: `git rev-parse --show-toplevel` when it names a Cargo.toml+dag/ tree, else
 /// walk up from cwd. Fail-closed panic when neither locates the workspace — no silent fallback
@@ -1869,22 +1828,6 @@ mod process_workspace_root_tests {
         assert_eq!(
             try_anchor_source_root("dag/declared-but-not-yet-implemented-root"),
             None
-        );
-    }
-
-    #[test]
-    fn runtime_workspace_root_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_RUNTIME_WORKSPACE_ROOT_SCAFFOLD_MARKER,
-            "cli_run_runtime_workspace_root_plumbing"
-        );
-    }
-
-    #[test]
-    fn compile_clean_unlisted_import_census_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER,
-            "cli_run_compile_clean_unlisted_import_census"
         );
     }
 
@@ -2564,6 +2507,7 @@ impl ModuleIndexRefusal {
 }
 
 /// Report the counted and located failures of a tree-wide index and exit with status 1.
+#[allow(clippy::disallowed_macros)]
 fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
     if refusals.is_empty() {
         return;
@@ -3332,17 +3276,6 @@ fn dag_module_index(
     }
     Ok(index)
 }
-
-// DELETE WHEN dissolved: UnlistedImportBindingSource and its classifier support binding observations.
-// Receipt: the marker const below is itself the receipt -- present until deletion, gone with the
-// scaffold (a count receipt over the marker STRING counts this comment and the marker test too,
-// so the count form can never read what it claims).
-// namespace-only lane (docs/plans/namespace-resolution-design.md).
-pub(crate) const CLI_RUN_COMPILE_CLEAN_UNLISTED_IMPORT_CENSUS_SCAFFOLD_MARKER: &str =
-    "cli_run_compile_clean_unlisted_import_census";
-
-// INTERIM hand-Rust scaffold (issue 11 / gunbc.design_argument::self_hosting): dispatch input for the namespace flip.
-// DISSOLVES WHEN import grammar deleted and binding-source modeled in substrate.
 
 #[cfg(any(test, feature = "test_hooks"))]
 /// Binding-source attribution for the UnlistedImportUse census (issue 11).
@@ -5569,6 +5502,7 @@ fn same_canonical_file(a: &str, b: &str) -> bool {
     }
 }
 
+#[cfg(any(test, feature = "test_hooks"))]
 fn entry_source_from_index_or_disk(
     index: &ModuleSourceIndex,
     entry_path: &str,
@@ -6186,7 +6120,7 @@ fn build_multi_entry_index_primary_precedence(source_roots: &[String]) -> MultiE
 #[cfg(test)]
 fn next_index_generation() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 fn seed_kernel_intern_names(table: Rc<InternTable>) -> Rc<InternTable> {
@@ -7074,10 +7008,7 @@ fn nonempty_str_predicates_from_decl(
         if !v1_compiler_infer::is_where_refinement_type(ty.clone()) {
             break;
         }
-        for pred in v1_compiler_infer::type_expr_where_refinement_predicates(ty.clone())
-            .iter()
-            .cloned()
-        {
+        for pred in v1_compiler_infer::type_expr_where_refinement_predicates(ty.clone()).iter() {
             let pname = v1_compiler_infer::where_predicate_name_at(
                 pred.clone(),
                 ctx.source_indices.clone(),
@@ -7259,6 +7190,7 @@ static SEED_BUILD_IDENTITY: std::sync::OnceLock<&'static str> = std::sync::OnceL
 
 /// Bind the running binary's build identity. A second bind with a different value refuses: one
 /// process has one seed.
+#[allow(clippy::disallowed_macros)]
 pub fn bind_seed_build_identity(identity: &'static str) {
     let bound = *SEED_BUILD_IDENTITY.get_or_init(|| identity);
     if bound != identity {
@@ -8001,6 +7933,7 @@ pub(crate) struct LoadedProgram {
 /// There is no fallback to the whole-tree `resolve_entry_graph`: a closure that does not settle
 /// refuses with the resolve's own located cause. The resolve already refuses every
 /// interpreter-blocking diagnostic in the settled graph, so no second gate follows it.
+#[allow(clippy::disallowed_macros)]
 pub(crate) fn load_program(
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
@@ -8153,6 +8086,7 @@ pub(crate) fn load_program(
 /// `[client-source]` line naming the revision and the trees, and says so when the binary was built
 /// beside uncommitted edits: those edits are not a revision, so they are not part of the slice, and
 /// the client runs from the commit they were made on.
+#[allow(clippy::disallowed_macros)]
 fn running_binary_source_slice(
     build_identity: &str,
     source_roots: &[String],
@@ -8195,6 +8129,7 @@ fn stored_entry_refusal(entry: &Path, cause: &str) -> LoadEntryRefusal {
 
 /// Print a miss path's commit. A commit that cannot complete is named and the run proceeds: the run
 /// resolved correctly. `origin` is appended to the committed line.
+#[allow(clippy::disallowed_macros)]
 fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, origin: &str) {
     match commit {
         resolved_program_store::Commit::Stored {
@@ -8234,6 +8169,7 @@ fn report_store_commit(root: &Path, commit: resolved_program_store::Commit, orig
 /// export, so a caller that admitted a stored load can charge the resolve it is about to pay at the
 /// point it becomes certain (an entry can be evicted between a caller's probe and this lookup). Its
 /// refusal stops the load before anything is exported or resolved.
+#[allow(clippy::disallowed_macros, clippy::too_many_arguments)]
 fn load_entry_from_binary_slice(
     repo: &Path,
     slice: &resolved_program_store::BinarySourceSlice,
@@ -8783,6 +8719,7 @@ impl RemoteVerb {
 /// (`gunbc.compute.remote_build_client` `remote_build_operator_cli_dispatch`). There is no local
 /// fallback (operator ruling 2026-12-20): when the remote client cannot be asked, the request
 /// refuses with status 2, a typed cause and its receipt, and nothing runs here.
+#[allow(clippy::disallowed_macros)]
 fn run_remotely(verb: RemoteVerb, operands: &[String], host: &str) -> RunVerdict {
     eprintln!(
         "gunbc {}: attempting remote execution by default; receipts in .gunbc-remote-receipts/. {}.",
@@ -8932,6 +8869,7 @@ mod test_route_tests {
     }
 }
 
+#[allow(clippy::disallowed_macros)]
 pub fn run_verb(
     source_roots: &[String],
     native: bool,
@@ -9181,6 +9119,7 @@ mod run_route_mode_tests {
     }
 }
 
+#[allow(clippy::disallowed_macros)]
 fn report_pre_entry_phases(
     resolve_inclusive: std::time::Duration,
     source_roots: &[String],
@@ -9207,6 +9146,7 @@ fn report_pre_entry_phases(
 /// load`: handing that graph to the evaluator. Nothing else is recorded, because nothing else
 /// happened: no closure stage ran and no typecheck computed. The names a restart must NOT carry
 /// (`resolve_entry_graph_inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
+#[allow(clippy::disallowed_macros)]
 fn report_reuse_pre_entry_phases(
     lookup_inclusive: std::time::Duration,
     load_inclusive: std::time::Duration,
@@ -9230,6 +9170,7 @@ fn report_reuse_pre_entry_phases(
 /// arms of one comparison differ only in the phases they record: the populations (the indexed pool,
 /// the demand-acquired set, the resolved graph's source-index size) and the process's own CPU and
 /// peak RSS at this sampling point (getrusage RUSAGE_SELF -- a peak, not a resting size).
+#[allow(clippy::disallowed_macros)]
 fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: Option<usize>) {
     // POPULATIONS beside the times: `pool_modules` is the whole-tree indexed pool
     // (or `refused` when that index was never built — demand-acquired `gunbc run`
@@ -9995,9 +9936,7 @@ pub(crate) fn collect_dag_files_tolerant(
 /// this typed boundary so the resolve sees one anchored spelling per entry —
 /// alternate spellings would resolve the same closure twice.
 ///
-/// Part of the `cli_run_runtime_workspace_root_plumbing` scaffold (see
-/// `CLI_RUN_RUNTIME_WORKSPACE_ROOT_SCAFFOLD_MARKER`): it dissolves with the rest of the
-/// anchoring plumbing when entry resolution stops reading cwd.
+/// Retire with the workspace-root plumbing when entry resolution stops reading cwd.
 #[derive(Clone, Copy)]
 struct WorkspaceRootRelativeEntry(&'static str);
 
@@ -11205,7 +11144,7 @@ fn binder_names_of(
     source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
     classify: &mut ExprVarClassification<'_>,
 ) -> Vec<(String, ExprVarClass)> {
-    use crate::v1_std_core::{ExprData, MatchPattern};
+    use crate::v1_std_core::ExprData;
     let mut out: Vec<(String, ExprVarClass)> = Vec::new();
     for p in node.params.iter() {
         if p.name.is_empty() {
@@ -12303,13 +12242,7 @@ fn extdeps_source_content_hash(content: &str) -> u64 {
     hasher.finish()
 }
 
-pub fn parse_extdeps_module_items(
-    path: &str,
-) -> (
-    Rc<crate::v1_std_core::Node>,
-    Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
-    Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-) {
+pub fn parse_extdeps_module_items(path: &str) -> ExtdepsParsedModule {
     use crate::v1_compiler_parse::parse;
     use crate::v1_compiler_tokenize::tokenize_module;
     use crate::v1_std_core::build_newline_index;
@@ -14135,6 +14068,7 @@ mod union_dedup_import_facts_law {
     }
 }
 
+#[allow(clippy::disallowed_macros)]
 pub fn release_process_caches_at_exit() {
     use std::mem::{forget, take};
     let whole = std::time::Instant::now();
@@ -14264,14 +14198,13 @@ pub use emitted_closure_compile_host::{
 pub(crate) use emitted_closure_compile_host::{
     fixture_argv_non_string_discrimination_passed, fixture_arm_diagnostic_lines,
     fixture_closure_attributed_diagnostic, fixture_closure_attributed_line,
-    fixture_closure_compiled, fixture_closure_reached_rustc, fixture_closure_rustc_verdict,
-    fixture_closure_summary, fixture_discrimination_passed, fixture_discrimination_report,
+    fixture_closure_compiled, fixture_closure_reached_rustc, fixture_closure_summary,
+    fixture_discrimination_passed, fixture_discrimination_report,
     run_append_concat_form_discrimination, run_argv_word_list_splice_discrimination,
     run_empty_map_turbofish_discrimination, run_fixture_closure_discrimination,
     run_function_value_adapter_discrimination, run_local_true_false_coproduct_discrimination,
     run_native_bool_variant_discrimination, run_nested_refinement_cast_discrimination,
     run_phantom_marker_identity_discrimination, run_shell_projection_arity_discrimination,
-    FixtureClosureOutcome,
 };
 
 /// The authority's own declared module path, for consumers outside this module.
@@ -14517,6 +14450,7 @@ mod peak_resident_inheritance_control_tests {
     const PARENT_BYTES: usize = 512 * 1024 * 1024;
 
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn peak_rss_vhwm_bytes_is_not_the_spawning_parents() {
         if std::env::var(CHILD).is_ok() {
             let mut ru: libc::rusage = unsafe { std::mem::zeroed() };

@@ -1565,13 +1565,13 @@ impl DemandAcquisition {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
-                    ..(&**options).clone()
+                    ..(**options).clone()
                 }),
                 Err(cause) => {
                     eprintln!("gunbc: running-program closure refused: {cause}");
                     Rc::new(CompilePipelineOptions {
                         program_source_closure: Rc::new(im::Vector::new()),
-                        ..(&**options).clone()
+                        ..(**options).clone()
                     })
                 }
             };
@@ -2695,7 +2695,7 @@ mod tests {
         );
     }
 
-    fn write_identity_fixture(dir: &PathBuf) -> (String, String) {
+    fn write_identity_fixture(dir: &Path) -> (String, String) {
         fs::write(
             dir.join("imported.dag"),
             "module test.scoped_identity.imported\n\nfn imported_claim() -> Bool { true }\n",
