@@ -2755,29 +2755,22 @@ pub(crate) enum ContentKind {
     Function,
 }
 
-pub(crate) enum ContentView<'a, T> {
+pub(crate) enum ContentView<'a, T, L> {
     Null,
     Unit,
     Bool(bool),
     Int(i64),
     Float(f64),
     Str(&'a str),
-    List(Vec<&'a T>),
+    List(L),
     Map(Vec<(&'a T, &'a T)>),
-    Set(Vec<&'a str>),
-    Record {
-        type_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
-    Variant {
-        type_name: &'static str,
-        variant_name: &'static str,
-        fields: Vec<(&'static str, &'a T)>,
-    },
+    Set(&'a OrdSet<String>),
+    Record(&'static str, &'a [(Symbol, T)]),
+    Variant(&'static str, &'static str, &'a [(Symbol, T)]),
     Function(&'a str),
 }
 
-impl<T> ContentView<'_, T> {
+impl<T, L> ContentView<'_, T, L> {
     fn kind(&self) -> ContentKind {
         match self {
             ContentView::Null => ContentKind::Null,
@@ -2789,8 +2782,8 @@ impl<T> ContentView<'_, T> {
             ContentView::List(_) => ContentKind::List,
             ContentView::Map(_) => ContentKind::Map,
             ContentView::Set(_) => ContentKind::Set,
-            ContentView::Record { .. } => ContentKind::Record,
-            ContentView::Variant { .. } => ContentKind::Variant,
+            ContentView::Record(..) => ContentKind::Record,
+            ContentView::Variant(..) => ContentKind::Variant,
             ContentView::Function(_) => ContentKind::Function,
         }
     }
@@ -2799,7 +2792,7 @@ impl<T> ContentView<'_, T> {
 /// A carrier whose content the canonical order reads. `None` = the value has no content
 /// order (a closure), which every caller REFUSES rather than placing.
 pub(crate) trait CanonicalContent: Sized {
-    fn content_view(&self) -> Option<ContentView<'_, Self>>;
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2808,39 +2801,40 @@ pub(crate) struct NoContentOrder {
 }
 
 fn seq_cmp<T>(
-    xs: &[T],
-    ys: &[T],
-    cmp: impl Fn(&T, &T) -> Result<std::cmp::Ordering, NoContentOrder>,
+    xs: impl ExactSizeIterator<Item = T>,
+    ys: impl ExactSizeIterator<Item = T>,
+    cmp: impl Fn(T, T) -> Result<std::cmp::Ordering, NoContentOrder>,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
-    for (x, y) in xs.iter().zip(ys) {
-        let o = cmp(x, y)?;
-        if o != std::cmp::Ordering::Equal {
-            return Ok(o);
+    let lengths = xs.len().cmp(&ys.len());
+    for (x, y) in xs.zip(ys) {
+        let order = cmp(x, y)?;
+        if !order.is_eq() {
+            return Ok(order);
         }
     }
-    Ok(xs.len().cmp(&ys.len()))
+    Ok(lengths)
 }
 
-/// Map entries in canonical key order (then value): the one entry order rendering and
-/// encoding both use.
+fn canonical_entry_cmp<T: CanonicalContent>(
+    (k, v): (&T, &T),
+    (l, w): (&T, &T),
+) -> Result<std::cmp::Ordering, NoContentOrder> {
+    match canonical_content_cmp(k, l)? {
+        std::cmp::Ordering::Equal => canonical_content_cmp(v, w),
+        order => Ok(order),
+    }
+}
+
+/// Both sorting and comparing maps use the key first, then the value.
 pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     mut entries: Vec<(&'a T, &'a T)>,
 ) -> Result<Vec<(&'a T, &'a T)>, NoContentOrder> {
     let mut err = None;
-    entries.sort_by(|(k, v), (l, w)| {
-        match canonical_content_cmp(*k, *l).and_then(|o| {
-            if o == std::cmp::Ordering::Equal {
-                canonical_content_cmp(*v, *w)
-            } else {
-                Ok(o)
-            }
-        }) {
-            Ok(o) => o,
-            Err(e) => {
-                err.get_or_insert(e);
-                std::cmp::Ordering::Equal
-            }
-        }
+    entries.sort_by(|a, b| {
+        canonical_entry_cmp(*a, *b).unwrap_or_else(|e| {
+            err.get_or_insert(e);
+            std::cmp::Ordering::Equal
+        })
     });
     match err {
         Some(e) => Err(e),
@@ -2848,11 +2842,10 @@ pub(crate) fn canonical_entries<'a, T: CanonicalContent>(
     }
 }
 
-fn canonical_field_order<'a, T>(
-    mut fields: Vec<(&'static str, &'a T)>,
-) -> Vec<(&'static str, &'a T)> {
-    fields.sort_by(|a, b| a.0.cmp(b.0));
-    fields
+fn canonical_field_order<T>(fields: &[(Symbol, T)]) -> impl ExactSizeIterator<Item = &(Symbol, T)> {
+    let mut fields: Vec<_> = fields.iter().collect();
+    fields.sort_by_key(|(name, _)| name.0);
+    fields.into_iter()
 }
 
 pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
@@ -2860,154 +2853,97 @@ pub(crate) fn canonical_content_cmp<T: CanonicalContent>(
     b: &T,
 ) -> Result<std::cmp::Ordering, NoContentOrder> {
     use std::cmp::Ordering;
+    use ContentView::*;
     value_depth_guarded(|| {
-        let (x, y) = match (a.content_view(), b.content_view()) {
-            (Some(x), Some(y)) => (x, y),
-            _ => {
-                return Err(NoContentOrder {
-                    kind_label: "closure",
-                })
-            }
+        let (Some(x), Some(y)) = (a.content_view(), b.content_view()) else {
+            return Err(NoContentOrder {
+                kind_label: "closure",
+            });
         };
-        let fields = |f: Vec<(&'static str, &T)>, g: Vec<(&'static str, &T)>| {
+        let kinds = x.kind().cmp(&y.kind());
+        if !kinds.is_eq() {
+            return Ok(kinds);
+        }
+        let fields = |f: &[(Symbol, T)], g: &[(Symbol, T)]| {
             seq_cmp(
-                &canonical_field_order(f),
-                &canonical_field_order(g),
-                |(n, v), (m, w)| {
-                    Ok(n.cmp(m)).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
+                canonical_field_order(f),
+                canonical_field_order(g),
+                |(n, v), (m, w)| match n.cmp(m) {
+                    Ordering::Equal => canonical_content_cmp(v, w),
+                    order => Ok(order),
                 },
             )
         };
-        let kx = x.kind();
-        let ky = y.kind();
-        if kx != ky {
-            return Ok(kx.cmp(&ky));
-        }
         match (x, y) {
-            (ContentView::Null, ContentView::Null) | (ContentView::Unit, ContentView::Unit) => {
-                Ok(Ordering::Equal)
-            }
-            (ContentView::Bool(p), ContentView::Bool(q)) => Ok(p.cmp(&q)),
-            (ContentView::Int(p), ContentView::Int(q)) => Ok(p.cmp(&q)),
-            (ContentView::Float(p), ContentView::Float(q)) => Ok(p.total_cmp(&q)),
-            (ContentView::Str(p), ContentView::Str(q)) => Ok(p.cmp(q)),
-            (ContentView::List(p), ContentView::List(q)) => {
-                seq_cmp(&p, &q, |v, w| canonical_content_cmp(*v, *w))
-            }
-            (ContentView::Map(p), ContentView::Map(q)) => {
-                let p = canonical_entries(p)?;
-                let q = canonical_entries(q)?;
-                seq_cmp(&p, &q, |(k, v), (l, w)| {
-                    canonical_content_cmp(*k, *l).and_then(|o| {
-                        if o == Ordering::Equal {
-                            canonical_content_cmp(*v, *w)
-                        } else {
-                            Ok(o)
-                        }
-                    })
-                })
-            }
-            (ContentView::Set(p), ContentView::Set(q)) => Ok(p.cmp(&q)),
-            (
-                ContentView::Record {
-                    type_name: t,
-                    fields: f,
-                },
-                ContentView::Record {
-                    type_name: u,
-                    fields: g,
-                },
-            ) => match t.cmp(u) {
+            (Null, Null) | (Unit, Unit) => Ok(Ordering::Equal),
+            (Bool(p), Bool(q)) => Ok(p.cmp(&q)),
+            (Int(p), Int(q)) => Ok(p.cmp(&q)),
+            (Float(p), Float(q)) => Ok(p.total_cmp(&q)),
+            (Str(p), Str(q)) | (Function(p), Function(q)) => Ok(p.cmp(q)),
+            (List(p), List(q)) => seq_cmp(p, q, canonical_content_cmp),
+            (Map(p), Map(q)) => seq_cmp(
+                canonical_entries(p)?.into_iter(),
+                canonical_entries(q)?.into_iter(),
+                canonical_entry_cmp,
+            ),
+            (Set(p), Set(q)) => Ok(p.cmp(q)),
+            (Record(t, f), Record(u, g)) => match t.cmp(u) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (
-                ContentView::Variant {
-                    type_name: t,
-                    variant_name: v,
-                    fields: f,
-                },
-                ContentView::Variant {
-                    type_name: u,
-                    variant_name: w,
-                    fields: g,
-                },
-            ) => match t.cmp(u).then_with(|| v.cmp(w)) {
+            (Variant(t, v, f), Variant(u, w, g)) => match (t, v).cmp(&(u, w)) {
                 Ordering::Equal => fields(f, g),
-                o => Ok(o),
+                order => Ok(order),
             },
-            (ContentView::Function(p), ContentView::Function(q)) => Ok(p.cmp(q)),
             _ => unreachable!("kinds were compared equal above"),
         }
     })
 }
 
 impl CanonicalContent for PortableValue {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            PortableValue::Null => ContentView::Null,
-            PortableValue::Unit => ContentView::Unit,
-            PortableValue::Bool(b) => ContentView::Bool(*b),
-            PortableValue::Int(n) => ContentView::Int(*n),
-            PortableValue::Float(f) => ContentView::Float(*f),
-            PortableValue::Str(s) => ContentView::Str(s),
-            PortableValue::List(items) => ContentView::List(items.iter().collect()),
-            PortableValue::Map(entries) => {
-                ContentView::Map(entries.iter().map(|(k, v)| (k, v)).collect())
-            }
-            PortableValue::Set(members) => {
-                ContentView::Set(members.iter().map(|m| m.as_str()).collect())
-            }
-            PortableValue::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            PortableValue::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (k, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
+            } => Variant(type_name.0, variant_name.0, fields),
         })
     }
 }
 
 impl CanonicalContent for Value {
-    fn content_view(&self) -> Option<ContentView<'_, Self>> {
+    fn content_view(&self) -> Option<ContentView<'_, Self, impl ExactSizeIterator<Item = &Self>>> {
+        use ContentView::*;
         Some(match self {
-            Value::Null => ContentView::Null,
-            Value::Unit => ContentView::Unit,
-            Value::Bool(b) => ContentView::Bool(*b),
-            Value::Int(n) => ContentView::Int(*n),
-            Value::Float(f) => ContentView::Float(*f),
-            Value::Str(s) => ContentView::Str(s.as_ref()),
-            Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
-            Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
-            Value::Record { type_name, fields } => ContentView::Record {
-                type_name: type_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Variant {
+            Self::Null => Null,
+            Self::Unit => Unit,
+            Self::Bool(b) => Bool(*b),
+            Self::Int(n) => Int(*n),
+            Self::Float(f) => Float(*f),
+            Self::Str(s) => Str(s.as_ref()),
+            Self::List(items) => List(items.iter()),
+            Self::Map(m) => Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
+            Self::Set(members) => Set(members),
+            Self::Record { type_name, fields } => Record(type_name.0, fields),
+            Self::Variant {
                 type_name,
                 variant_name,
                 fields,
-            } => ContentView::Variant {
-                type_name: type_name.0,
-                variant_name: variant_name.0,
-                fields: fields.iter().map(|(n, v)| (n.0, v)).collect(),
-            },
-            Value::Fn { node } => ContentView::Function(node.name.as_str()),
-            Value::Closure { .. } => return None,
+            } => Variant(type_name.0, variant_name.0, fields),
+            Self::Fn { node } => Function(node.name.as_str()),
+            Self::Closure { .. } => return None,
         })
     }
 }
@@ -3018,67 +2954,45 @@ fn portable_value_cmp(a: &PortableValue, b: &PortableValue) -> std::cmp::Orderin
     canonical_content_cmp(a, b).expect("PortableValue has no inhabitant without a content order")
 }
 
-/// Structural equality over portable values — the cross-claim tier's verification relation.
-/// `Fn` compares by shared-graph identity (the same relation the memo key uses); floats by
-/// bits, so a NaN-carrying argument row still verifies against itself.
-fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
-    value_depth_guarded(|| match (a, b) {
-        (PortableValue::Null, PortableValue::Null) | (PortableValue::Unit, PortableValue::Unit) => {
-            true
-        }
-        (PortableValue::Bool(x), PortableValue::Bool(y)) => x == y,
-        (PortableValue::Int(x), PortableValue::Int(y)) => x == y,
-        (PortableValue::Float(x), PortableValue::Float(y)) => x.to_bits() == y.to_bits(),
-        (PortableValue::Str(x), PortableValue::Str(y)) => x == y,
-        (PortableValue::List(xs), PortableValue::List(ys)) => {
-            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| portable_value_eq(x, y))
-        }
-        (PortableValue::Map(xs), PortableValue::Map(ys)) => {
-            xs.len() == ys.len()
-                && xs.iter().zip(ys).all(|((xk, xv), (yk, yv))| {
-                    portable_value_eq(xk, yk) && portable_value_eq(xv, yv)
-                })
-        }
-        (PortableValue::Set(x), PortableValue::Set(y)) => x == y,
-        (
-            PortableValue::Record {
-                type_name: tx,
-                fields: fx,
-            },
-            PortableValue::Record {
-                type_name: ty,
-                fields: fy,
-            },
-        ) => {
-            tx == ty
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vx), (ky, vy))| kx == ky && portable_value_eq(vx, vy))
-        }
-        (
-            PortableValue::Variant {
-                type_name: tx,
-                variant_name: vx,
-                fields: fx,
-            },
-            PortableValue::Variant {
-                type_name: ty,
-                variant_name: vy,
-                fields: fy,
-            },
-        ) => {
-            tx == ty
-                && vx == vy
-                && fx.len() == fy.len()
-                && fx
-                    .iter()
-                    .zip(fy)
-                    .all(|((kx, vxv), (ky, vyv))| kx == ky && portable_value_eq(vxv, vyv))
-        }
-        _ => false,
-    })
+/// A memo hit requires the original field sequence and float bits, including NaN
+/// payloads and signed zero. The canonical sort order can tie reordered fields.
+impl PartialEq for PortableValue {
+    fn eq(&self, other: &Self) -> bool {
+        use PortableValue::*;
+        value_depth_guarded(|| match (self, other) {
+            (Null, Null) | (Unit, Unit) => true,
+            (Bool(x), Bool(y)) => x == y,
+            (Int(x), Int(y)) => x == y,
+            (Float(x), Float(y)) => x.to_bits() == y.to_bits(),
+            (Str(x), Str(y)) => x == y,
+            (List(x), List(y)) => x == y,
+            (Map(x), Map(y)) => x == y,
+            (Set(x), Set(y)) => x == y,
+            (
+                Record {
+                    type_name: t,
+                    fields: x,
+                },
+                Record {
+                    type_name: u,
+                    fields: y,
+                },
+            ) => t == u && x == y,
+            (
+                Variant {
+                    type_name: t,
+                    variant_name: v,
+                    fields: x,
+                },
+                Variant {
+                    type_name: u,
+                    variant_name: w,
+                    fields: y,
+                },
+            ) => t == u && v == w && x == y,
+            _ => false,
+        })
+    }
 }
 
 /// The full argument row in portable form, or `None` when any argument is not portable —
@@ -3086,11 +3000,9 @@ fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
 fn portable_args_from_ctx(
     args: &[(Option<String>, Value)],
 ) -> Option<Vec<(Option<String>, PortableValue)>> {
-    let mut out = Vec::with_capacity(args.len());
-    for (name, value) in args {
-        out.push((name.clone(), portable_value_from_ctx(value)?));
-    }
-    Some(out)
+    args.iter()
+        .map(|(name, value)| Some((name.clone(), portable_value_from_ctx(value)?)))
+        .collect()
 }
 
 /// A typed reification refusal: the first non-portable child, named by its path into the
@@ -3303,14 +3215,12 @@ fn portable_value_size_bytes(v: &PortableValue) -> usize {
                 // Symbols point into the process-wide canonical table. Their pointer-sized slots
                 // are already included in the enum/Vec allocation; no spelling allocation is
                 // retained per portable entry.
-                PortableValue::Record { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
-                PortableValue::Variant { fields, .. } => fields
-                    .iter()
-                    .map(|(_, f)| portable_value_size_bytes(f))
-                    .sum::<usize>(),
+                PortableValue::Record { fields, .. } | PortableValue::Variant { fields, .. } => {
+                    fields
+                        .iter()
+                        .map(|(_, f)| portable_value_size_bytes(f))
+                        .sum::<usize>()
+                }
             }
     })
 }
@@ -3338,17 +3248,6 @@ pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
         let m = m.borrow();
         (m.map.len(), m.overflow)
     })
-}
-
-fn cross_claim_portable_args_match(
-    stored: &[(Option<String>, PortableValue)],
-    args: &[(Option<String>, PortableValue)],
-) -> bool {
-    stored.len() == args.len()
-        && stored
-            .iter()
-            .zip(args.iter())
-            .all(|((sn, sv), (an, av))| sn == an && portable_value_eq(sv, av))
 }
 
 const CROSS_CLAIM_PREPARED_GRAMMAR_MODULE: &str = "v2.compiler.parse";
@@ -3476,10 +3375,7 @@ fn try_cross_claim_pure_memo(
         let portable_args = portable_args_from_ctx(args)?;
         bucket
             .iter()
-            .find(|entry| {
-                Rc::ptr_eq(&entry.producer, fn_node)
-                    && cross_claim_portable_args_match(&entry.args, &portable_args)
-            })
+            .find(|entry| Rc::ptr_eq(&entry.producer, fn_node) && entry.args == portable_args)
             .map(|entry| entry.served.clone())
     });
     #[cfg(test)]
@@ -3533,10 +3429,7 @@ fn store_cross_claim_pure_memo(
     let outcome = CROSS_CLAIM_PURE_MEMO.with(|m| {
         let mut m = m.borrow_mut();
         if let Some(bucket) = m.map.get(&memo_key) {
-            if bucket
-                .iter()
-                .any(|entry| cross_claim_portable_args_match(&entry.args, &portable_args))
-            {
+            if bucket.iter().any(|entry| entry.args == portable_args) {
                 return CrossClaimStoreOutcome::AlreadyPresent;
             }
         }

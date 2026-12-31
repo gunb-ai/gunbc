@@ -26,9 +26,8 @@
 //! collection takes an id like an `Rc`; a later handle on the same root (`ptr_eq`) is a back-reference;
 //! and an `im::HashMap` version is written as a difference from an earlier version it shares nodes
 //! with -- the entries that are not the same stored entry, and the keys it dropped -- which the
-//! decoder applies to an O(1) clone of that version, so the decoded versions share nodes again. A
-//! version is found through the address of its first entry, which a version and its predecessor share
-//! when the update did not copy that node; an address match is never taken as sharing on its own.
+//! decoder applies to an O(1) clone of that version, so the decoded versions share nodes again. The
+//! encoder samples entry addresses to find an earlier version, then checks the actual difference.
 //!
 //! EVERY MALFORMED INPUT IS A TYPED REFUSAL, never a panic and never a plausible value: truncation,
 //! an unknown tag, a back-reference to an id not yet assigned, a back-reference into an allocation
@@ -292,6 +291,24 @@ impl Encoder {
         self.drain_when_full();
     }
 
+    fn sequence<'a, T: SharedCodec + 'a>(&mut self, items: impl ExactSizeIterator<Item = &'a T>) {
+        self.length(items.len());
+        for item in items {
+            item.encode(self);
+        }
+    }
+
+    fn pairs<'a, K: SharedCodec + 'a, V: SharedCodec + 'a>(
+        &mut self,
+        entries: impl ExactSizeIterator<Item = (&'a K, &'a V)>,
+    ) {
+        self.length(entries.len());
+        for (k, v) in entries {
+            k.encode(self);
+            v.encode(self);
+        }
+    }
+
     pub fn length(&mut self, n: usize) {
         self.varint(n as u64);
     }
@@ -443,6 +460,20 @@ impl<'a> Decoder<'a> {
         })
     }
 
+    // The tuple codec reads map keys before their values. Insert one entry at a time
+    // so an ordered collection keeps its first key when later keys compare equal.
+    fn collection<T: SharedCodec, C: Extend<T>>(
+        &mut self,
+        make: impl FnOnce(usize) -> C,
+    ) -> Result<C, DecodeError> {
+        let n = self.length()?;
+        let mut out = make(n);
+        for _ in 0..n {
+            out.extend(std::iter::once(T::decode(self)?));
+        }
+        Ok(out)
+    }
+
     pub fn tag(&mut self, limit: u8, decoding: &'static str) -> Result<u8, DecodeError> {
         let at = self.pos;
         let t = self.byte()?;
@@ -504,55 +535,37 @@ impl<T: SharedCodec + 'static> SharedCodec for Rc<T> {
     fn encode(&self, enc: &mut Encoder) {
         if Rc::strong_count(self) == 1 {
             enc.byte(RC_UNIQUE);
-            stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || (**self).encode(enc));
-            return;
+        } else {
+            let key = Rc::as_ptr(self) as usize;
+            if let Some(&id) = enc.seen.get(&key) {
+                enc.byte(RC_BACK);
+                enc.varint(id);
+                return;
+            }
+            enc.seen.insert(key, enc.next_id);
+            enc.next_id += 1;
+            enc.byte(RC_NEW);
         }
-        let key = Rc::as_ptr(self) as *const () as usize;
-        if let Some(id) = enc.seen.get(&key) {
-            let id = *id;
-            enc.byte(RC_BACK);
-            enc.varint(id);
-            return;
-        }
-        let id = enc.next_id;
-        enc.next_id += 1;
-        enc.seen.insert(key, id);
-        enc.byte(RC_NEW);
         stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || (**self).encode(enc));
     }
 
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let at = dec.pos;
-        match dec.tag(3, "Rc")? {
-            RC_UNIQUE => Ok(Rc::new(stacker::maybe_grow(
-                256 * 1024,
-                8 * 1024 * 1024,
-                || T::decode(dec),
-            )?)),
-            RC_NEW => {
-                let slot = dec.table.len();
-                dec.table.push(None);
-                let value = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || T::decode(dec))?;
-                let rc = Rc::new(value);
-                dec.table[slot] = Some(rc.clone() as Rc<dyn Any>);
-                Ok(rc)
-            }
-            _ => {
-                let id = dec.varint()?;
-                let assigned = dec.table.len();
-                match usize::try_from(id).ok().and_then(|i| dec.table.get(i)) {
-                    None => Err(DecodeError::BackReferenceUnassigned { at, id, assigned }),
-                    Some(None) => Err(DecodeError::BackReferenceCyclic { at, id }),
-                    Some(Some(any)) => any.clone().downcast::<T>().map_err(|_| {
-                        DecodeError::BackReferenceTypeMismatch {
-                            at,
-                            id,
-                            expected: std::any::type_name::<T>(),
-                        }
-                    }),
-                }
-            }
+        let tag = dec.tag(3, "Rc")?;
+        if tag == RC_BACK {
+            let id = dec.varint()?;
+            return referenced(dec, at, id);
         }
+        let slot = dec.table.len();
+        if tag == RC_NEW {
+            dec.table.push(None);
+        }
+        let value = stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || T::decode(dec))?;
+        let rc = Rc::new(value);
+        if tag == RC_NEW {
+            dec.table[slot] = Some(rc.clone());
+        }
+        Ok(rc)
     }
 }
 
@@ -703,16 +716,10 @@ impl<T: SharedCodec> SharedCodec for Option<T> {
 
 impl<T: SharedCodec> SharedCodec for Vec<T> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|v| v.encode(enc));
+        enc.sequence(self.iter());
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = Vec::with_capacity(n);
-        for _ in 0..n {
-            out.push(T::decode(dec)?);
-        }
-        Ok(out)
+        dec.collection::<T, Self>(Vec::with_capacity)
     }
 }
 
@@ -802,45 +809,45 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
 }
 
 /// The value a back-reference or a difference names: decoded, finished, and of this type.
-fn referenced<C: SharedRoot>(dec: &Decoder<'_>, at: usize, id: u64) -> Result<C, DecodeError> {
+fn referenced<T: 'static>(dec: &Decoder<'_>, at: usize, id: u64) -> Result<Rc<T>, DecodeError> {
     let assigned = dec.table.len();
     match usize::try_from(id).ok().and_then(|i| dec.table.get(i)) {
         None => Err(DecodeError::BackReferenceUnassigned { at, id, assigned }),
         Some(None) => Err(DecodeError::BackReferenceCyclic { at, id }),
-        Some(Some(any)) => any.downcast_ref::<C>().cloned().ok_or(
+        Some(Some(any)) => any.clone().downcast::<T>().map_err(|_| {
             DecodeError::BackReferenceTypeMismatch {
                 at,
                 id,
-                expected: std::any::type_name::<C>(),
-            },
-        ),
+                expected: std::any::type_name::<T>(),
+            }
+        }),
     }
 }
 
 /// Read a collection written by `encode_shared_root`. `apply` reads a difference and applies it to
 /// the named version's clone.
-fn decode_shared_root<C: SharedRoot>(
+fn decode_shared_root<T: SharedCodec, C: SharedRoot + Default + Extend<T>>(
     dec: &mut Decoder<'_>,
-    empty: impl FnOnce() -> C,
-    whole: impl FnOnce(&mut Decoder<'_>) -> Result<C, DecodeError>,
     apply: impl FnOnce(&mut Decoder<'_>, C, u64) -> Result<C, DecodeError>,
 ) -> Result<C, DecodeError> {
     let at = dec.pos;
     match dec.tag(5, std::any::type_name::<C>())? {
-        COLL_EMPTY => Ok(empty()),
-        COLL_FLAT => whole(dec),
+        COLL_EMPTY => Ok(C::default()),
+        COLL_FLAT => dec.collection::<T, C>(|_| C::default()),
         COLL_BACK => {
             let id = dec.varint()?;
-            referenced(dec, at, id)
+            Ok((*referenced::<C>(dec, at, id)?).clone())
         }
         tag => {
             let slot = dec.table.len();
             dec.table.push(None);
             let value = if tag == COLL_NEW {
-                stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || whole(dec))?
+                stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || {
+                    dec.collection::<T, C>(|_| C::default())
+                })?
             } else {
                 let id = dec.varint()?;
-                let base: C = referenced(dec, at, id)?;
+                let base = (*referenced::<C>(dec, at, id)?).clone();
                 let length = dec.length_unbounded()?;
                 let value =
                     stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || apply(dec, base, id))?;
@@ -884,25 +891,10 @@ impl<T: SharedCodec + Clone + 'static> SharedCodec for im::Vector<T> {
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|v| v.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| enc.sequence(self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::Vector::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::Vector::new();
-                for _ in 0..n {
-                    out.push_back(T::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<T, Self>(dec, no_difference)
     }
 }
 
@@ -923,25 +915,10 @@ impl<T: SharedCodec + Ord + Clone + 'static> SharedCodec for im::OrdSet<T> {
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|v| v.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| enc.sequence(self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::OrdSet::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::OrdSet::new();
-                for _ in 0..n {
-                    out.insert(T::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<T, Self>(dec, no_difference)
     }
 }
 
@@ -966,29 +943,10 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
-        })
+        encode_shared_root(self, enc, |enc| enc.pairs(self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            im::OrdMap::new,
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::OrdMap::new();
-                for _ in 0..n {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<(K, V), Self>(dec, no_difference)
     }
 }
 
@@ -1042,13 +1000,8 @@ where
             return None;
         }
         Some(Box::new(move |enc: &mut Encoder| {
-            enc.length(removed.len());
-            removed.iter().for_each(|k| k.encode(enc));
-            enc.length(changed.len());
-            changed.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
+            enc.sequence(removed.into_iter());
+            enc.pairs(changed.into_iter());
         }))
     }
 }
@@ -1063,44 +1016,25 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|(k, v)| {
-                k.encode(enc);
-                v.encode(enc);
-            });
-        })
+        encode_shared_root(self, enc, |enc| enc.pairs(self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            || im::HashMap::with_hasher(S::default()),
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::HashMap::with_hasher(S::default());
-                for _ in 0..n {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
+        decode_shared_root::<(K, V), Self>(dec, |dec, mut out, id| {
+            let at = dec.pos;
+            let removed = dec.length()?;
+            for _ in 0..removed {
+                let k = K::decode(dec)?;
+                if out.remove(&k).is_none() {
+                    return Err(DecodeError::DifferenceInconsistent { at, id });
                 }
-                Ok(out)
-            },
-            |dec, mut out, id| {
-                let at = dec.pos;
-                let removed = dec.length()?;
-                for _ in 0..removed {
-                    let k = K::decode(dec)?;
-                    if out.remove(&k).is_none() {
-                        return Err(DecodeError::DifferenceInconsistent { at, id });
-                    }
-                }
-                let changed = dec.length()?;
-                for _ in 0..changed {
-                    let k = K::decode(dec)?;
-                    out.insert(k, V::decode(dec)?);
-                }
-                Ok(out)
-            },
-        )
+            }
+            let changed = dec.length()?;
+            for _ in 0..changed {
+                let k = K::decode(dec)?;
+                out.insert(k, V::decode(dec)?);
+            }
+            Ok(out)
+        })
     }
 }
 
@@ -1129,25 +1063,10 @@ where
         self.same_root(other)
     }
     fn encode(&self, enc: &mut Encoder) {
-        encode_shared_root(self, enc, |enc| {
-            enc.length(self.len());
-            self.iter().for_each(|k| k.encode(enc));
-        })
+        encode_shared_root(self, enc, |enc| enc.sequence(self.iter()))
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decode_shared_root(
-            dec,
-            || im::HashSet::with_hasher(S::default()),
-            |dec| {
-                let n = dec.length()?;
-                let mut out = im::HashSet::with_hasher(S::default());
-                for _ in 0..n {
-                    out.insert(K::decode(dec)?);
-                }
-                Ok(out)
-            },
-            no_difference,
-        )
+        decode_shared_root::<K, Self>(dec, no_difference)
     }
 }
 
@@ -1158,54 +1077,28 @@ where
     S: BuildHasher + Default,
 {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|(k, v)| {
-            k.encode(enc);
-            v.encode(enc);
-        });
+        enc.pairs(self.iter());
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = HashMap::with_capacity_and_hasher(n, S::default());
-        for _ in 0..n {
-            let k = K::decode(dec)?;
-            out.insert(k, V::decode(dec)?);
-        }
-        Ok(out)
+        dec.collection::<(K, V), Self>(|n| Self::with_capacity_and_hasher(n, S::default()))
     }
 }
 
 impl<K: SharedCodec + Ord, V: SharedCodec> SharedCodec for BTreeMap<K, V> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|(k, v)| {
-            k.encode(enc);
-            v.encode(enc);
-        });
+        enc.pairs(self.iter())
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = BTreeMap::new();
-        for _ in 0..n {
-            let k = K::decode(dec)?;
-            out.insert(k, V::decode(dec)?);
-        }
-        Ok(out)
+        dec.collection::<(K, V), Self>(|_| Self::new())
     }
 }
 
 impl<T: SharedCodec + Ord> SharedCodec for BTreeSet<T> {
     fn encode(&self, enc: &mut Encoder) {
-        enc.length(self.len());
-        self.iter().for_each(|v| v.encode(enc));
+        enc.sequence(self.iter())
     }
     fn decode(dec: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let n = dec.length()?;
-        let mut out = BTreeSet::new();
-        for _ in 0..n {
-            out.insert(T::decode(dec)?);
-        }
-        Ok(out)
+        dec.collection::<T, Self>(|_| Self::new())
     }
 }
 
