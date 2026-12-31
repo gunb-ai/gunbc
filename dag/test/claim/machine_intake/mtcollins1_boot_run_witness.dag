@@ -428,6 +428,11 @@ fn supplied_step(marker: String) -> extdeps.github.actions.Step {
 data supplied_fleet_key_marker: String = "SUPPLIED-FLEET-KEY-STEP"
 data supplied_boot_marker: String = "SUPPLIED-BOOT-STEP"
 
+data synthetic_sol_capture_subject: gunbc.machine_intake.sol_capture.SolCaptureSubject = gunbc.machine_intake.sol_capture.SolCaptureSubject {
+  label: "synthetic probe",
+  endpoint: "synthetic-endpoint-row",
+}
+
 fn supplied_boot_steps() -> std.types.List<extdeps.github.actions.Step> {
   map(
     gunbc.fleet.fleet_converge_workflow.fleet_converge_mtcollins1_boot_steps_around(
@@ -728,6 +733,11 @@ test fn a_failed_establishment_names_its_cause() -> Bool {
       gunbc.machine_intake.sol_capture.SolSessionRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: _, at: _, step: _ } } => true
       _ => false
     })
+    && (match gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: synthetic_sol_capture_subject, collector: gunbc.machine_intake.sol_capture.SolCollectorUnrecorded, client_diagnostics: "Error in open session response message : insufficient resources for session\nError: Unable to establish IPMI v2 / RMCP+ session\n", client_read: true, at: at) {
+      gunbc.machine_intake.sol_capture.SolSessionRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: e, at: _, step: _ } } => (e as String) == "synthetic-endpoint-row"
+      _ => false
+    })
+    && string_contains(s: gunbc.machine_intake.sol_capture.sol_establishment_failure_text(subject: synthetic_sol_capture_subject, failure: gunbc.machine_intake.sol_capture.SolSessionRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: "synthetic-endpoint-row" as std.types.NonEmptyStr, at: "2026-12-31T11:51:38Z" as std.types.NonEmptyStr, step: "the SOL session" } }), pattern: "synthetic probe")
     && (match gunbc.machine_intake.sol_capture.sol_establishment_failure(subject: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_capture_subject, collector: gunbc.machine_intake.sol_capture.SolCollectorUnrecorded, client_diagnostics: "RAKP 2 HMAC is invalid\nError: Unable to establish IPMI v2 / RMCP+ session\n", client_read: true, at: at) {
       gunbc.machine_intake.sol_capture.SolSessionRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: _, at: _, step: _, status: _ } } => true
       _ => false
