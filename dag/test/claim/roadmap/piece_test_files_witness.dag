@@ -17,7 +17,7 @@ fn all_files() -> std.types.List<gunbc.roadmap.piece_test_files.TestFile> {
 fn gathered(before: gunbc.roadmap.piece_test_files.FileText, after: gunbc.roadmap.piece_test_files.FileText) -> std.types.List<String> {
   match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { tree(helper: before, file: file) }, after: fn(file) { tree(helper: after, file: file) }, all_files: all_files(), entries: ["dag/test/claim/a_witness.dag"]) {
     gunbc.roadmap.piece_test_files.FilesRead { files } => files
-    gunbc.roadmap.piece_test_files.NotComparable => ["too many"]
+    gunbc.roadmap.piece_test_files.NotComparable { why } => [why]
     gunbc.roadmap.piece_test_files.FileUnread { why } => [why]
   }
 }
@@ -63,7 +63,8 @@ fn data_tree(file: String) -> gunbc.roadmap.piece_test_files.FileText {
   if file == "dag/test/claim/a_witness.dag" { holds(text: "read(\"dag/test/fixture/manifest.json\")") }
   else if file == "dag/test/fixture/manifest.json" { holds(text: "[\"dag/test/fixture/limits.txt\"]") }
   else if file == "dag/test/fixture/limits.txt" { holds(text: "see picture.png") }
-  else { gunbc.roadmap.piece_test_files.FileUnreadable { why: "not text" } }
+  else if file == "dag/test/picture.png" { gunbc.roadmap.piece_test_files.unread(error: "stream did not contain valid UTF-8") }
+  else { gunbc.roadmap.piece_test_files.unread(error: "Permission denied (os error 13)") }
 }
 
 fn data_files(names: std.types.List<String>) -> gunbc.roadmap.piece_test_files.Files {
@@ -72,7 +73,12 @@ fn data_files(names: std.types.List<String>) -> gunbc.roadmap.piece_test_files.F
 
 test fn a_data_file_named_by_a_data_file_is_compared_and_one_that_is_no_text_is_not() -> Bool {
   data_files(names: ["fixture/manifest.json", "fixture/limits.txt"]) == (gunbc.roadmap.piece_test_files.FilesRead { files: ["dag/test/claim/a_witness.dag", "dag/test/fixture/manifest.json", "dag/test/fixture/limits.txt"] })
-    && !compared(read: data_files(names: ["fixture/manifest.json", "fixture/limits.txt", "picture.png"]))
+    && data_files(names: ["fixture/manifest.json", "fixture/limits.txt", "picture.png"]) == (gunbc.roadmap.piece_test_files.NotComparable { why: "it uses a file that is no text: dag/test/picture.png" })
+}
+
+test fn a_data_file_that_cannot_be_read_is_asked_about_again() -> Bool {
+  gunbc.roadmap.piece_test_files.used_from(read: fn(file) { if file == "dag/test/fixture/manifest.json" { data_tree(file: "locked") } else { data_tree(file: file) } }, all_files: gunbc.roadmap.piece_test_files.test_files(paths: ["dag/test/fixture/manifest.json"]), entries: ["dag/test/claim/a_witness.dag"])
+    == (gunbc.roadmap.piece_test_files.FileUnread { why: "dag/test/fixture/manifest.json: Permission denied (os error 13)" })
 }
 
 test fn a_difference_git_does_not_show_is_no_comparison() -> Bool {

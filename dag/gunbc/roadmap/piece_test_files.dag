@@ -1,9 +1,9 @@
 module gunbc.roadmap.piece_test_files
 
 
-type Files = FilesRead { files: std.types.List<String> } | NotComparable | FileUnread { why: String }
+type Files = FilesRead { files: std.types.List<String> } | NotComparable { why: String } | FileUnread { why: String }
 
-type FileText = FileHolds { text: String } | NoSuchFile | FileUnreadable { why: String }
+type FileText = FileHolds { text: String } | NoSuchFile | FileNoText | FileUnreadable { why: String }
 
 data most_files: Int = 200
 
@@ -44,8 +44,14 @@ fn test_files_named(text: String, all_files: std.types.List<TestFile>) -> std.ty
   map(filter(all_files, f => all(f.words, w => std.algebra.map_contains_key(m: written, key: w))), f => f.file)
 }
 
+fn too_many() -> Files { gunbc.roadmap.piece_test_files.NotComparable { why: join(["it leans on more than ", to_string(value: gunbc.roadmap.piece_test_files.most_files), " test files"], "") } }
+
 fn within_limit(files: std.types.List<String>) -> Files {
-  if count(files) > gunbc.roadmap.piece_test_files.most_files { gunbc.roadmap.piece_test_files.NotComparable } else { gunbc.roadmap.piece_test_files.FilesRead { files: files } }
+  if count(files) > gunbc.roadmap.piece_test_files.most_files { gunbc.roadmap.piece_test_files.too_many() } else { gunbc.roadmap.piece_test_files.FilesRead { files: files } }
+}
+
+fn unread(error: String) -> FileText {
+  if contains(error, "did not contain valid UTF-8") { gunbc.roadmap.piece_test_files.FileNoText } else { gunbc.roadmap.piece_test_files.FileUnreadable { why: error } }
 }
 
 fn shows_every_line(diff: String) -> Bool { !any(split(s: diff, delimiter: "\n"), l => starts_with(s: l, prefix: "Binary files ")) }
@@ -54,10 +60,11 @@ fn gather(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, wai
   match waiting.first() {
     Absent => gunbc.roadmap.piece_test_files.within_limit(files: files)
     Present { value: file } =>
-      if budget <= 0 || count(files) > gunbc.roadmap.piece_test_files.most_files { gunbc.roadmap.piece_test_files.NotComparable }
+      if budget <= 0 || count(files) > gunbc.roadmap.piece_test_files.most_files { gunbc.roadmap.piece_test_files.too_many() }
       else if any(seen, s => s == file) { gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: waiting.skip(n: 1), seen: seen, files: files, budget: budget - 1) }
       else { match read(file) {
-        gunbc.roadmap.piece_test_files.FileUnreadable { why } => if gunbc.roadmap.piece_test_files.is_program(file: file) { gunbc.roadmap.piece_test_files.FileUnread { why: join([file, ": ", why], "") } } else { gunbc.roadmap.piece_test_files.NotComparable }
+        gunbc.roadmap.piece_test_files.FileUnreadable { why } => gunbc.roadmap.piece_test_files.FileUnread { why: join([file, ": ", why], "") }
+        gunbc.roadmap.piece_test_files.FileNoText => gunbc.roadmap.piece_test_files.NotComparable { why: concat("it uses a file that is no text: ", file) }
         gunbc.roadmap.piece_test_files.NoSuchFile => gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: waiting.skip(n: 1), seen: concat(seen, [file]), files: files, budget: budget - 1)
         gunbc.roadmap.piece_test_files.FileHolds { text } =>
           gunbc.roadmap.piece_test_files.gather(read: read, all_files: all_files, waiting: concat(waiting.skip(n: 1), filter(gunbc.roadmap.piece_test_files.test_files_named(text: text, all_files: all_files), n => !any(seen, s => s == n) && !any(waiting, w => w == n))), seen: concat(seen, [file]), files: concat(files, [file]), budget: budget - 1)
@@ -72,10 +79,10 @@ fn used_from(read: fn(String) -> FileText, all_files: std.types.List<TestFile>, 
 
 fn used_on_either_side(before: fn(String) -> FileText, after: fn(String) -> FileText, all_files: std.types.List<TestFile>, entries: std.types.List<String>) -> Files {
   match gunbc.roadmap.piece_test_files.used_from(read: before, all_files: all_files, entries: entries) {
-    gunbc.roadmap.piece_test_files.NotComparable => gunbc.roadmap.piece_test_files.NotComparable
+    gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_test_files.NotComparable { why: why }
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
     gunbc.roadmap.piece_test_files.FilesRead { files: earlier } => match gunbc.roadmap.piece_test_files.used_from(read: after, all_files: all_files, entries: entries) {
-      gunbc.roadmap.piece_test_files.NotComparable => gunbc.roadmap.piece_test_files.NotComparable
+      gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_test_files.NotComparable { why: why }
       gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_test_files.FileUnread { why: why }
       gunbc.roadmap.piece_test_files.FilesRead { files: later } => gunbc.roadmap.piece_test_files.within_limit(files: gunbc.roadmap.piece_test_files.distinct(names: concat(earlier, later)))
     }

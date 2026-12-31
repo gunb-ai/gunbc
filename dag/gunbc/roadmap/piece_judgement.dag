@@ -71,7 +71,7 @@ fn proof(checks: std.types.List<String>, main: String) -> std.types.List<gunbc.r
   })
 }
 
-type TestEdits = EditsRead { edits: std.types.List<gunbc.roadmap.piece_reading.ProofFile> } | EditsUnread { why: String }
+type TestEdits = EditsRead { edits: std.types.List<gunbc.roadmap.piece_reading.ProofFile> } | EditsNotShown { why: String } | EditsUnread { why: String }
 
 fn file_text(dir: String, file: String) -> gunbc.roadmap.piece_test_files.FileText {
   let path = join([dir, "/", file], "")
@@ -79,7 +79,7 @@ fn file_text(dir: String, file: String) -> gunbc.roadmap.piece_test_files.FileTe
   match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
     extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => gunbc.roadmap.piece_test_files.FileHolds { text: content }
     extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => gunbc.roadmap.piece_test_files.NoSuchFile
-    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => gunbc.roadmap.piece_test_files.FileUnreadable { why: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => gunbc.roadmap.piece_test_files.unread(error: error)
     extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => gunbc.roadmap.piece_test_files.FileUnreadable { why: error }
   }
 }
@@ -103,20 +103,25 @@ fn test_tree(dir: String, commit: String) -> gunbc.roadmap.piece_control.Ran {
 
 fn edits_of(entries: std.types.List<String>, all_files: std.types.List<gunbc.roadmap.piece_test_files.TestFile>, current: String, kept: String, base: String, main: String) -> TestEdits {
   match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: kept, file: file) }, after: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: current, file: file) }, all_files: all_files, entries: entries) {
-    gunbc.roadmap.piece_test_files.NotComparable => gunbc.roadmap.piece_judgement.EditsRead { edits: [] }
+    gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_judgement.EditsNotShown { why: why }
     gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("a test file could not be read: ", why) }
     gunbc.roadmap.piece_test_files.FilesRead { files } =>
       match gunbc.roadmap.piece_control.git(dir: current, args: concat(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=100000", base, main, "--"], files)) {
         gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the changes to a test could not be read: ", reason) }
-        gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.EditsRead { edits: if gunbc.roadmap.piece_test_files.shows_every_line(diff: text) { [gunbc.roadmap.piece_reading.ProofFile { file: join(entries, ", "), text: text }] } else { [] } }
+        gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.edits_shown(entries: entries, text: text)
       }
   }
+}
+
+fn edits_shown(entries: std.types.List<String>, text: String) -> TestEdits {
+  if gunbc.roadmap.piece_test_files.shows_every_line(diff: text) { gunbc.roadmap.piece_judgement.EditsRead { edits: [gunbc.roadmap.piece_reading.ProofFile { file: join(entries, ", "), text: text }] } } else { gunbc.roadmap.piece_judgement.EditsNotShown { why: "git shows a changed file only as a binary difference" } }
 }
 
 fn tests_still_ask(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, edits: TestEdits, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> gunbc.roadmap.piece_reading.Reading {
   if count(moved) == 0 { gunbc.roadmap.piece_reading.Accepts }
   else { match edits {
     gunbc.roadmap.piece_judgement.EditsUnread { why } => gunbc.roadmap.piece_reading.NoReading { why: why }
+    gunbc.roadmap.piece_judgement.EditsNotShown { why } => gunbc.roadmap.piece_reading.CannotTell { missing: map(flat_map(moved, m => m.tests), t => join(["Its original test no longer passes, and its changes cannot be compared (", why, "): ", t], "")) }
     gunbc.roadmap.piece_judgement.EditsRead { edits: read } => gunbc.roadmap.piece_reading.compare_tests(tests: flat_map(moved, m => m.tests), edits: read, ask: ask, model: model)
   } }
 }

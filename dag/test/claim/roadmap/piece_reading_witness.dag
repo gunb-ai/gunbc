@@ -79,3 +79,9 @@ test fn the_question_about_edits_carries_the_tests_and_the_diff() -> Bool {
   let sent = gunbc.roadmap.piece_reading.sent(model: "m", instruction: gunbc.roadmap.piece_reading.test_edits_instruction, question: asked)
   all(["seed test.claim.a::b", "the diff", "still asks at least"], t => std.algebra.string_contains(s: sent, pattern: t))
 }
+
+test fn changes_that_cannot_be_compared_are_reported_with_their_own_reason() -> Bool {
+  let edits = gunbc.roadmap.piece_judgement.edits_shown(entries: ["f"], text: "diff --git a/f b/f\nBinary files a/f and b/f differ")
+  gunbc.roadmap.piece_judgement.tests_still_ask(moved: [gunbc.roadmap.piece_judge.Moved { check: "a whole file", tests: ["t"] }], edits: edits, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "not asked" } }, model: "m")
+    == (gunbc.roadmap.piece_reading.CannotTell { missing: ["Its original test no longer passes, and its changes cannot be compared (git shows a changed file only as a binary difference): t"] })
+}
