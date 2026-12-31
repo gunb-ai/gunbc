@@ -139,7 +139,7 @@ test fn engine_slots_and_shape_turns_are_one_number() -> Bool {
 }
 
 test fn unread_parameters_refuse_the_launch_rather_than_inventing_argv() -> Bool {
-  match gunbc.serving.serving_replica_profile.replica_engine_launch(p: test.claim.serving.card_fixtures.profile(p: test.claim.serving.card_fixtures.srv4, card: 0), layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
+  match gunbc.serving.serving_replica_profile.replica_engine_launch(p: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv4, card: 0), layout: srv3_layout_granting(2), group: srv3_fixture_group()) {
     gunbc.serving.serving_replica_profile.EngineLaunchRefused { deployment: d, reason: gunbc.serving.serving_replica_profile.LaunchParametersUnread { obligation: o } } =>
       d == "srv4-strata-0" && (o as String) != ""
     gunbc.serving.serving_replica_profile.EngineLaunchRefused { deployment: _, reason: _ } => false
@@ -244,7 +244,7 @@ test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
 test fn the_controls_join_on_the_group_the_router_row_names() -> Bool {
   match first(gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3)) {
     std.optional.Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
-      && match n.anchor { gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => (p.id as String) == (test.claim.serving.card_fixtures.profile(p: test.claim.serving.card_fixtures.srv3, card: 0).id as String) }
+      && match n.anchor { gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => (p.id as String) == (test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv3, card: 0).id as String) }
     std.optional.Absent => false
   }
 }
