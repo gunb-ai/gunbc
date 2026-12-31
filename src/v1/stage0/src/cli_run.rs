@@ -10013,7 +10013,7 @@ mod module_graph_read_refusal_tests {
         // The importer walk reports the unreadable file and the good edge
         // together. Neither a silent skip nor an early stop can satisfy both.
         assert_eq!(observation.read_refusals.len(), 1);
-        let (path, cause) = &observation.read_refusals[0];
+        let super::ReferenceAccountingRefusal { path, cause } = &observation.read_refusals[0];
         assert!(path.ends_with("lens/bad_lens.dag"), "{path}");
         assert!(!cause.is_empty());
         assert_eq!(observation.facts.len(), 1);
@@ -10176,13 +10176,17 @@ fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
 
-/// Keep read failures beside the facts so dependency acquisition can refuse a
-/// partial answer.
-pub(crate) struct ImportResolutionObservation {
-    pub(crate) facts: Vec<ImportResolutionFactRaw>,
-    /// (path, error) for every observed file whose content read refused — sorted by
-    /// walk order (deterministic: the walk sorts per root).
-    pub(crate) read_refusals: Vec<(String, String)>,
+/// Keep the located causes with the facts. A file with no outgoing edges and
+/// one we could not read must stay distinguishable, including on a cache hit.
+#[derive(Default)]
+struct ImportResolutionObservation {
+    facts: Vec<ImportResolutionFactRaw>,
+    read_refusals: Vec<ReferenceAccountingRefusal>,
+}
+
+struct ReferenceAccountingRefusal {
+    path: String,
+    cause: String,
 }
 
 #[cfg(test)]
@@ -10213,16 +10217,9 @@ pub fn dependency_resolution_facts_accounted(
         location,
         cause,
     };
-    // v2.lens.module_graph's reference-derived dependencies ride the SAME acquisition, and the
-    // reference half is observed FIRST: it is total (it never exits), so a file whose edges it
-    // cannot account for is reported at its OWN stage even when the module index would refuse
-    // the same file moments later. A reference-accounting refusal is carried, never parked
-    // beside the facts.
-    let reference_edges =
-        reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    if let Some(r) =
-        reference_accounting_refusals(pool_roots, importer_roots, exclude_substrings).first()
-    {
+    // Reference accounting has precedence even if indexing would refuse the same file.
+    let reference = reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
+    if let Some(r) = reference.read_refusals.first() {
         return refused("reference_accounting", r.path.clone(), r.cause.clone());
     }
     // The module index, asked the non-fatal way: a refusal is a located outcome, never a process
@@ -10251,12 +10248,12 @@ pub fn dependency_resolution_facts_accounted(
     let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
     let imports =
         entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
-    if let Some((path, cause)) = imports.read_refusals.first() {
-        return refused("import_walk", path.clone(), cause.clone());
+    if let Some(r) = imports.read_refusals.into_iter().next() {
+        return refused("import_walk", r.path, r.cause);
     }
     DependencyAcquisition::Complete(union_dedup_import_facts_reference_first(
-        reference_edges_as_import_facts(&reference_edges, /* strict */ true),
-        imports.facts,
+        &reference.facts,
+        &imports.facts,
     ))
 }
 
@@ -10324,73 +10321,19 @@ mod dependency_acquisition_tests {
 /// EXACTNESS IS THE CONTRACT, not a nicety: the partition-closure census judges unresolved targets,
 /// so `target_declared: false` rows must survive, and equality is the same three-field identity the
 /// `.dag` `import_resolution_fact_eq` decides. Nothing here may collapse to a coarser adjacency.
-pub(crate) fn union_dedup_import_facts_reference_first(
-    reference_edges: Vec<ImportResolutionFactRaw>,
-    import_edges: Vec<ImportResolutionFactRaw>,
+fn union_dedup_import_facts_reference_first(
+    reference_edges: &[ImportResolutionFactRaw],
+    import_edges: &[ImportResolutionFactRaw],
 ) -> Vec<ImportResolutionFactRaw> {
-    let mut seen: HashSet<(String, String, bool)> =
-        HashSet::with_capacity(reference_edges.len() + import_edges.len());
-    let mut out: Vec<ImportResolutionFactRaw> =
-        Vec::with_capacity(reference_edges.len() + import_edges.len());
-    for fact in reference_edges.into_iter().chain(import_edges.into_iter()) {
-        let key = (
-            fact.path.clone(),
-            fact.import_module.clone(),
-            fact.target_declared,
-        );
-        if seen.insert(key) {
-            out.push(fact);
+    let capacity = reference_edges.len() + import_edges.len();
+    let mut seen = HashSet::with_capacity(capacity);
+    let mut out = Vec::with_capacity(capacity);
+    for fact in reference_edges.iter().chain(import_edges) {
+        if seen.insert((&fact.path, &fact.import_module, fact.target_declared)) {
+            out.push(fact.clone());
         }
     }
     out
-}
-
-// ── Reference-derived module edges (namespace terminal step, DESIGN "deps via container.member") ──
-//
-// SCAFFOLD (gunbc.design_argument::self_hosting). Replaces the import-parse module graph (`extract_import_paths` /
-// `import_resolution_facts`) with edges derived from where a module's body/type REFERENCES resolve,
-// so the module graph survives corpus-wide `import` deletion (namespace-only resolution, operator-
-// signed 2026-07-06; the reference is the sole representation of usage, Rule 1). One O(corpus) parse
-// pass over the pool (reusing the real front-end `tokenize` + `parse` — no substring scan), cached.
-// Consumers (`build_module_graph_facts_live`, affected-set selection) union these edges onto the import
-// edges during the transition; when the import grammar is deleted (parent's terminal step) the import
-// term is empty and the module graph is reference-only, the `src/v2/lens/module_graph.dag`
-// single-swap-point end state. Every closure/loader/lens consumer is edge-source-agnostic (reads edge
-// rows as data, never import syntax).
-//
-// Confidence tag (parent ruling, 2026-07-14; gunbc.design_argument::fail_closed): the LOADER closure and affected-set read
-// ALL edges (over-load is safe — a superset only compiles extra modules). SELECTION reads
-// Qualified + UniqueBare only (dropping AmbiguousBare), so an over-connected graph cannot silently
-// widen the selection tier. (The inert-lens reach was the other reader of that tier until gunbc#8141
-// deleted it.) AmbiguousBare is a bare identifier declared in >1
-// module; under namespace-only that is a Rule-2 ambiguity the source should qualify.
-//
-// Dissolve-on: `symbol_index_fill` (SymbolIndex lane) projects exact, scope-aware reference edges from
-// the filled containment tree; when that lands, this parse-and-index approximation (which is liberal
-// on bare-name reference collection — a local binder that shadows a globally-unique declared name
-// yields a spurious UniqueBare edge, safe for the loader, tolerated at the selection grain) deletes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RefEdgeResolution {
-    Qualified,
-    UniqueBare,
-    AmbiguousBare,
-}
-
-impl RefEdgeResolution {
-    fn rank(self) -> u8 {
-        match self {
-            RefEdgeResolution::Qualified => 2,
-            RefEdgeResolution::UniqueBare => 1,
-            RefEdgeResolution::AmbiguousBare => 0,
-        }
-    }
-}
-
-#[derive(Clone)]
-pub struct ReferenceEdgeRaw {
-    pub path: String,
-    pub target_module: String,
-    pub resolution: RefEdgeResolution,
 }
 
 /// The names a module EXPORTS (what an `import M { X }` could once have listed): every top-level
@@ -11055,49 +10998,8 @@ fn longest_declared_module_prefix(
 }
 
 thread_local! {
-    static REFERENCE_EDGE_CACHE: RefCell<HashMap<String, Vec<ReferenceEdgeRaw>>> =
+    static REFERENCE_EDGE_CACHE: RefCell<HashMap<String, Rc<ImportResolutionObservation>>> =
         RefCell::new(HashMap::new());
-    /// Import-less files the reference producer could NOT account for. Keyed identically to
-    /// `REFERENCE_EDGE_CACHE` and populated in the same pass.
-    ///
-    /// This set is what separates the two states an empty adjacency used to conflate
-    /// (gunbc.design_argument::fail_closed, ⊤-as-answer vs ⊤-as-ignorance). An import-less file the producer PARSED and
-    /// found no outgoing references in genuinely has no dependencies — its closure is `{self}`
-    /// and "affected iff my own file is touched" is a precise answer, not a gap. An import-less
-    /// file that failed to read/parse is a gap: the producer never got to ask. Only the second
-    /// may refuse, and because it is a list rather than a boolean it is typed, located, and
-    /// countable.
-    static REFERENCE_UNACCOUNTED_CACHE: RefCell<HashMap<String, Vec<ReferenceAccountingRefusal>>> =
-        RefCell::new(HashMap::new());
-}
-
-/// An import-less file the reference-edge producer could not answer for, with the located cause.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReferenceAccountingRefusal {
-    pub path: String,
-    pub cause: String,
-}
-
-/// Import-less files `reference_resolution_facts` could not account for, with located causes.
-/// Shares the producer's cache key, so calling this after the producer is free.
-pub fn reference_accounting_refusals(
-    pool_roots: &[String],
-    importer_roots: &[String],
-    exclude_substrings: &[String],
-) -> Vec<ReferenceAccountingRefusal> {
-    let cache_key = format!(
-        "{}\u{1f}{}\u{1f}{}",
-        pool_roots_abs(pool_roots).join("\u{1e}"),
-        pool_roots_abs(importer_roots).join("\u{1e}"),
-        exclude_substrings.join("\u{1e}")
-    );
-    if let Some(cached) = REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned())
-    {
-        return cached;
-    }
-    // Cold: run the producer, which populates both caches in one pass.
-    let _ = reference_resolution_facts(pool_roots, importer_roots, exclude_substrings);
-    REFERENCE_UNACCOUNTED_CACHE.with(|c| c.borrow().get(&cache_key).cloned().unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -11126,17 +11028,19 @@ mod reference_edge_producer_tests {
             ("imported.dag", "module test.imported\n\nimport test.decl { shared_fn }\n\nfn use_it() -> Bool {\n  shared_fn()\n}\n"),
         ]);
         let roots = vec![root.to_string_lossy().into_owned()];
-        let edges = reference_resolution_facts(&roots, &roots, &[]);
+        let observation = reference_resolution_facts(&roots, &roots, &[]);
+        assert!(observation.read_refusals.is_empty());
+        let edges = &observation.facts;
         let has_edge = |from_sub: &str, to_mod: &str| {
             edges
                 .iter()
-                .any(|e| e.path.contains(from_sub) && e.target_module == to_mod)
+                .any(|e| e.path.contains(from_sub) && e.import_module == to_mod)
         };
         let emits_any = |from_sub: &str| edges.iter().any(|e| e.path.contains(from_sub));
 
         assert!(
             !has_edge("refless.dag", "test.decl"),
-            "test.decl and test.reflocal both declare shared_fn; neither is on test.refless's chain, so UniqueBare/AmbiguousBare must not pick a neighbor"
+            "test.decl and test.reflocal both declare shared_fn; neither is on test.refless's chain, so neither can supply the name"
         );
         assert!(
             !emits_any("reflocal.dag"),
@@ -12444,12 +12348,11 @@ mod annotation_erased_scan_projection {
                 .collect(),
         };
         let src = "module m\nfn g() -> Int { std.decl_ref.child.k }\n";
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
-            entry_resolve::reference_edges_for_file("fixture/m.dag", Some(src), &names)
+        let Ok(edges) = entry_resolve::reference_edges_for_file("fixture/m.dag", Some(src), &names)
         else {
             panic!("an import-less parsed file has edges");
         };
-        let targets: Vec<&str> = edges.iter().map(|e| e.target_module.as_str()).collect();
+        let targets: Vec<&str> = edges.iter().map(|e| e.import_module.as_str()).collect();
         assert_eq!(targets, vec!["std.decl_ref.child"]);
     }
 
@@ -12665,7 +12568,7 @@ mod import_bearing_reference_edges {
             return Vec::new();
         }
         let n = names();
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
+        let Ok(edges) =
             entry_resolve::reference_edges_for_file("v2/std/artifact.dag", Some(src), &n)
         else {
             panic!("a parsed file has edges");
@@ -12673,13 +12576,10 @@ mod import_bearing_reference_edges {
         let import_edges = entry_resolve::import_facts_for_file("v2/std/artifact.dag", src, |m| {
             n.module_names.contains(m)
         });
-        union_dedup_import_facts_reference_first(
-            entry_resolve::reference_edges_as_import_facts(&edges, true),
-            import_edges,
-        )
-        .into_iter()
-        .map(|f| f.import_module)
-        .collect()
+        union_dedup_import_facts_reference_first(&edges, &import_edges)
+            .into_iter()
+            .map(|f| f.import_module)
+            .collect()
     }
 
     /// RED: the qualified reference to a module the file does not import is an edge.
@@ -12729,16 +12629,14 @@ mod import_bearing_reference_edges {
     }
 
     fn homonym_edges(src: &str) -> Vec<String> {
-        let entry_resolve::FileReferenceEdges::Edges(edges) =
-            entry_resolve::reference_edges_for_file(
-                "test/claim/a.dag",
-                Some(src),
-                &homonym_names(),
-            )
-        else {
+        let Ok(edges) = entry_resolve::reference_edges_for_file(
+            "test/claim/a.dag",
+            Some(src),
+            &homonym_names(),
+        ) else {
             panic!("a parsed file has edges");
         };
-        edges.into_iter().map(|e| e.target_module).collect()
+        edges.into_iter().map(|e| e.import_module).collect()
     }
 
     /// RED (reader defect): `Present` is bound by the file's own `import std.optional { Present }`.
@@ -12787,8 +12685,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn reference_copy_survives_when_both_sides_carry_the_same_fact() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("a.dag", "m.one", true)],
-            vec![fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", true)],
         );
         assert_eq!(out.len(), 1, "the duplicate must collapse: {out:?}");
         assert_eq!(out[0].path, "a.dag");
@@ -12799,8 +12697,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn order_is_reference_rows_then_import_rows_each_in_input_order() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("r1.dag", "m.r1", true), fact("r2.dag", "m.r2", true)],
-            vec![fact("i1.dag", "m.i1", true), fact("i2.dag", "m.i2", true)],
+            &[fact("r1.dag", "m.r1", true), fact("r2.dag", "m.r2", true)],
+            &[fact("i1.dag", "m.i1", true), fact("i2.dag", "m.i2", true)],
         );
         let seen: Vec<&str> = out.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(seen, vec!["r1.dag", "r2.dag", "i1.dag", "i2.dag"]);
@@ -12813,8 +12711,8 @@ mod union_dedup_import_facts_law {
     #[test]
     fn declaredness_variants_of_one_pair_are_distinct_facts() {
         let out = union_dedup_import_facts_reference_first(
-            vec![fact("a.dag", "m.one", true)],
-            vec![fact("a.dag", "m.one", false)],
+            &[fact("a.dag", "m.one", true)],
+            &[fact("a.dag", "m.one", false)],
         );
         assert_eq!(out.len(), 2, "declaredness is part of identity: {out:?}");
         assert!(out[0].target_declared, "reference copy first");
@@ -12825,12 +12723,12 @@ mod union_dedup_import_facts_law {
     #[test]
     fn first_occurrence_is_kept_and_later_duplicates_do_not_reorder() {
         let out = union_dedup_import_facts_reference_first(
-            vec![
+            &[
                 fact("a.dag", "m.one", true),
                 fact("b.dag", "m.two", true),
                 fact("a.dag", "m.one", true),
             ],
-            vec![fact("b.dag", "m.two", true), fact("c.dag", "m.three", true)],
+            &[fact("b.dag", "m.two", true), fact("c.dag", "m.three", true)],
         );
         let seen: Vec<&str> = out.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(seen, vec!["a.dag", "b.dag", "c.dag"]);
@@ -12838,7 +12736,7 @@ mod union_dedup_import_facts_law {
 
     #[test]
     fn empty_inputs_produce_an_empty_population() {
-        assert!(union_dedup_import_facts_reference_first(vec![], vec![]).is_empty());
+        assert!(union_dedup_import_facts_reference_first(&[], &[]).is_empty());
     }
 }
 
