@@ -57,7 +57,7 @@ type WorkerRunEvidence
 
 data worker_run_unread_activity: String = "which run wrote this can't be read"
 
-data worker_run_unread_process_reason: String = "the worker slot list cannot be read, so no process is read as belonging to any run of this attempt"
+data worker_run_unread_detail: String = "the newest boundary line names no run, so its conclusion cannot be attributed"
 
 data worker_run_stale_process_reason: String = "the provider log names a later run than the worker slot list, so no older run's process judges it"
 
@@ -143,8 +143,6 @@ fn admission_receipt_refusal(receipt: String) -> gunbc.roadmap.roadmap_provider_
 }
 
 data provider_starting_activity_nothing_written: String = "started, nothing written yet"
-
-data provider_starting_activity_run_unread: String = "which run wrote this can't be read"
 
 data provider_starting_activity_waiting_first_event: String = "waiting for first provider event"
 
@@ -306,7 +304,7 @@ fn workflow_start_record_verdict(
       gunbc.roadmap.roadmap_workflow_progress.RunUnread { detail: _ } =>
         std.optional.Present { value: WorkflowRunJudgement {
           provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "dispatch start record unreadable", detail: "the start record names a slot and the slot set cannot be read beside it" },
-          process: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_process_reason as std.types.NonEmptyStr },
+          process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
         } }
       gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } =>
         std.optional.Present { value: WorkflowRunJudgement {
@@ -314,20 +312,11 @@ fn workflow_start_record_verdict(
           process: p,
         } }
       gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: s, process: p } =>
-        if n > s {
+        if n > s || (n == s && !gunbc.roadmap.roadmap_workflow_progress.worker_process_did_start(process: p)) {
           std.optional.Present { value: WorkflowRunJudgement {
             provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
             process: p,
           } }
-        } else if n == s {
-          if gunbc.roadmap.roadmap_workflow_progress.worker_process_did_start(process: p) {
-            std.optional.Absent
-          } else {
-            std.optional.Present { value: WorkflowRunJudgement {
-              provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail: evidence },
-              process: p,
-            } }
-          }
         } else {
           std.optional.Absent
         }
@@ -344,6 +333,12 @@ fn workflow_worker_run_judgement(
   recovery: gunbc.harness.harness_session_recovery.SessionRecovery,
   start_record: std.optional.Optional<gunbc.roadmap.roadmap_workflow_progress.SpawnFailureRecord>,
 ) -> WorkflowRunJudgement {
+  let standing = fn(parsed, process) {
+    WorkflowRunJudgement {
+      provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: parsed, recovery: recovery, process: process),
+      process: process,
+    }
+  }
   let record_verdict = match start_record {
     std.optional.Present { value: r } => gunbc.roadmap.roadmap_workflow_progress.workflow_start_record_verdict(run: run, record: r)
     std.optional.Absent => std.optional.Absent
@@ -366,44 +361,27 @@ fn workflow_worker_run_judgement(
               activity: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_activity,
               detail: detail,
             },
-            process: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_process_reason as std.types.NonEmptyStr },
+            process: gunbc.roadmap.roadmap_workflow_progress.worker_run_process(run: run),
           }
-          gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } => WorkflowRunJudgement {
-            provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: p),
-            process: p,
-          }
+          gunbc.roadmap.roadmap_workflow_progress.RunUnnumbered { process: p } => standing(folded, p)
           gunbc.roadmap.roadmap_workflow_progress.RunNumbered { slot: s, process: p } => match gunbc.roadmap.roadmap_workflow_progress.workflow_log_newest_run(facts: facts) {
             std.optional.Present { value: l } =>
               if l < s {
-                WorkflowRunJudgement {
-                  provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(
-                    parsed: gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: gunbc.roadmap.roadmap_workflow_progress.provider_starting_activity_nothing_written },
-                    recovery: recovery,
-                    process: p,
-                  ),
-                  process: p,
-                }
+                standing(gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: gunbc.roadmap.roadmap_workflow_progress.provider_starting_activity_nothing_written }, p)
               } else if l == s {
-                WorkflowRunJudgement {
-                  provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: p),
-                  process: p,
-                }
+                standing(folded, p)
               } else {
-                let stale = gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason as std.types.NonEmptyStr }
-                WorkflowRunJudgement {
-                  provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: stale),
-                  process: stale,
-                }
+                standing(folded, gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: gunbc.roadmap.roadmap_workflow_progress.worker_run_stale_process_reason as std.types.NonEmptyStr })
               }
             std.optional.Absent =>
-              if s == 0 && !(facts.stream_refused && facts.boundary_lines > 0) {
-                WorkflowRunJudgement {
-                  provider: gunbc.roadmap.roadmap_workflow_progress.provider_execution_with_session_standing(parsed: folded, recovery: recovery, process: p),
-                  process: p,
-                }
+              if s == 0 || facts.stream_refused {
+                standing(folded, p)
               } else {
                 WorkflowRunJudgement {
-                  provider: gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: gunbc.roadmap.roadmap_workflow_progress.provider_starting_activity_run_unread },
+                  provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
+                    activity: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_activity,
+                    detail: gunbc.roadmap.roadmap_workflow_progress.worker_run_unread_detail,
+                  },
                   process: p,
                 }
               }
