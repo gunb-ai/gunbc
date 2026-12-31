@@ -129,6 +129,14 @@ fn one_generation_goal() -> gunbc.machine_intake.bmc_secure.BmcSecureGoal {
   }
 }
 
+fn two_generation_goal() -> gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+  gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+    managed: root_ref(),
+    published_break_glass: other_generation_ref(),
+    policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.TestRisk),
+  }
+}
+
 test fn one_accepted_login_serves_the_managed_and_break_glass_generation_alike() -> Bool {
   match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
     captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
@@ -171,7 +179,7 @@ test fn another_break_glass_generation_leaves_it_unestablished_with_its_own_unkn
       match obs.break_glass_probe {
         gunbc.machine_intake.bmc_secure.ObservedCredentialUnestablished { detail: detail } =>
           std.algebra.string_contains(s: detail as String, pattern: "breakglass")
-            && match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: one_generation_goal(), observed: obs) {
+            && match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: two_generation_goal(), observed: obs) {
               std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: u } =>
                 match u.head {
                   gunbc.machine_intake.bmc_secure.BreakGlassGenerationUnestablished { detail: _ } => true
