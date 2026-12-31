@@ -601,7 +601,8 @@ data tn_declared_caret_pipe_body: String = "fn dag_token_caret(x: Int) -> Int {\
 
 test fn tn_a_declared_caret_name_pipe_head_still_lowers() -> Bool {
   match v2.test.claim.compiler.unary_prefix_negation_witness.un_assemble(body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_declared_caret_pipe_body) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_head_binds_path(tree: tree, name: ^dag_token_caret, path: [^p, ^dag_token_caret])
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -900,5 +901,200 @@ test fn tn_resolve_written_bang_pipe_head_binds_the_peer_module_name() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       v2.test.claim.compiler.unary_prefix_negation_witness.tn_records_bind_peer_not_own(records: v2.test.claim.compiler.unary_prefix_negation_witness.tn_name_records(tree: tree, name: ^dag_token_bang))
+  }
+}
+fn tn_zero_atom() -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(
+    lexeme: "0",
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 715 } }
+  ) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_int_literal)
+  }
+}
+
+fn tn_empty_string_atom() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_string_literal_node(
+    value: "",
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 716 } }
+  )
+}
+
+test fn tn_zero_body_under_a_name_of_the_number_token_is_the_number() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_int_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_zero_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_empty_string_body_under_a_name_of_the_string_token_is_not_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_string_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_empty_string_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      !v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_string_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+}
+
+fn tn_arrow_one_param(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: [v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [v2.test.claim.compiler.unary_prefix_negation_witness.tn_param_edge(name: name)]
+    ))]
+  )
+}
+
+fn tn_number_atom() -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(
+    lexeme: "71",
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 710 } }
+  ) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_int_literal)
+  }
+}
+
+fn tn_string_atom() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_string_literal_node(
+    value: "a",
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 712 } }
+  )
+}
+
+fn tn_body_answer(
+  param: v2.std.node.Symbol,
+  body: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+    arrow: v2.test.claim.compiler.unary_prefix_negation_witness.tn_arrow_one_param(name: param),
+    node: body,
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_rust_target_model(),
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(n, other, t) {
+      v2.std.compilers.target_model.target_value_expr_transform_shape_invalid(node: n)
+    }
+  )
+}
+
+fn tn_atom_identity_is(node: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  match node.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: got } } => got == id
+    _ => false
+  }
+}
+
+fn tn_edge_is_binding_field(edge: v2.std.node.Edge) -> Bool {
+  match edge.label {
+    v2.std.node.Authored { name: name } => name == ^target_value_expr_field_binding
+    _ => false
+  }
+}
+
+fn tn_binding_field_names(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(xs: node.children, predicate: fn(edge) { v2.test.claim.compiler.unary_prefix_negation_witness.tn_edge_is_binding_field(edge: edge) }) {
+    std.optional.Present { value: edge } => v2.test.claim.compiler.unary_prefix_negation_witness.tn_atom_identity_is(node: edge.target, id: name)
+    std.optional.Absent => false
+  }
+}
+
+fn tn_edges_have_binding_to(edges: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> Bool {
+  match edges {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: e, tail: t } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: e.target, name: name)
+        || v2.test.claim.compiler.unary_prefix_negation_witness.tn_edges_have_binding_to(edges: t, name: name)
+  }
+}
+
+fn tn_wire_has_binding_to(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  (v2.test.claim.compiler.unary_prefix_negation_witness.tn_atom_identity_is(node: node, id: ^target_value_expression_binding_ref_atom)
+    && v2.test.claim.compiler.unary_prefix_negation_witness.tn_binding_field_names(node: node, name: name))
+    || v2.test.claim.compiler.unary_prefix_negation_witness.tn_edges_have_binding_to(edges: node.children, name: name)
+}
+
+test fn tn_number_body_under_a_name_of_the_number_token_is_the_number() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_int_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_number_body_twin_a_written_name_is_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_int_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^dag_token_int_literal, n: 711)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_int_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_string_body_under_a_name_of_the_string_token_is_not_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_string_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_string_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      !v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_string_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+}
+
+test fn tn_string_body_twin_a_written_name_is_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_body_answer(
+    param: ^dag_token_string_literal,
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^dag_token_string_literal, n: 713)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_string_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn tn_operand_answer(
+  operand: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(
+    arrow: v2.test.claim.compiler.unary_prefix_negation_witness.tn_arrow_with_params(x: ^dag_token_int_literal, y: ^un_operand_y),
+    body: v2.test.claim.compiler.unary_prefix_negation_witness.un_transform(children: [
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_plus)),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: operand),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^un_operand_y))
+    ]),
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_rust_target_model(),
+    resolved_declarations: std.optional.optional_absent()
+  )
+}
+
+test fn tn_number_operand_under_a_name_of_the_number_token_is_not_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_operand_answer(
+    operand: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      !v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_int_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+}
+
+test fn tn_name_operand_twin_a_written_name_is_the_parameter() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_operand_answer(
+    operand: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^dag_token_int_literal, n: 714)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_int_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

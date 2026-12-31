@@ -15015,7 +15015,13 @@ fn target_arrow_scope_operand_binding(
       v2.std.diagnostic.bind_outcome(
         o: target_transform_positional_operand_binding_atom(child: operand),
         f: fn(binding) {
-          target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
+          v2.std.compilers.target_model.target_arrow_scope_atom_binding(
+            arrow: arrow,
+            body: body,
+            atom: operand,
+            binding: binding,
+            target: target
+          )
         }
       )
   }
@@ -15288,6 +15294,52 @@ fn target_value_expr_int_literal_child_magnitude_is_there(node: v2.std.node.Node
   }
 }
 
+fn target_value_expr_literal_child_field_is_there(node: v2.std.node.Node, field: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_find_first(xs: node.children, predicate: fn(edge) {
+    match edge.label {
+      v2.std.node.Authored { name: name } => name == field
+      _ => false
+    }
+  }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn target_value_expr_float_literal_child_lexeme_is_there(node: v2.std.node.Node) -> Bool {
+  v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^float_literal_lexeme_field)
+}
+
+fn target_value_expr_string_literal_child_payload_is_there(node: v2.std.node.Node) -> Bool {
+  v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^string_literal_value_field)
+}
+
+fn target_value_expr_atom_carries_its_own_value(node: v2.std.node.Node) -> Bool {
+  match v2.std.type_binder.type_binder_atom_identity_optional(n: node) {
+    std.optional.Present { value: id } =>
+      (id == ^dag_token_int_literal && v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_is_there(node: node))
+        || (id == ^dag_token_float_literal && v2.std.compilers.target_model.target_value_expr_float_literal_child_lexeme_is_there(node: node))
+        || (id == ^dag_token_string_literal && v2.std.compilers.target_model.target_value_expr_string_literal_child_payload_is_there(node: node))
+    std.optional.Absent => false
+  }
+}
+
+fn target_arrow_scope_atom_binding(
+  arrow: v2.std.node.Node,
+  body: v2.std.node.Node,
+  atom: v2.std.node.Node,
+  binding: v2.std.node.Symbol,
+  target: TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: atom) {
+    v2.std.diagnostic.outcome_rejected(
+      target_value_expr_diagnostic(reason: ^target_value_expr_reason_body_scope_binding_invalid, node: body)
+    )
+  } else {
+    target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
+  }
+}
+
 fn target_value_expr_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
   match node.kind {
     v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
@@ -15377,9 +15429,10 @@ fn target_value_expr_project_atom_reference_or_literal_in_arrow_scope(
   target: TargetModel,
   source_bool_form: TargetBoolLiteralShape
 ) -> v2.std.diagnostic.Outcome<TargetValueExpression> {
-  match target_value_expr_arrow_body_scope_binding(
+  match v2.std.compilers.target_model.target_arrow_scope_atom_binding(
     arrow: arrow,
     body: body,
+    atom: atom,
     binding: id,
     target: target
   ) {
