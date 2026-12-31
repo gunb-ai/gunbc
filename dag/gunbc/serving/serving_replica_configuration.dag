@@ -150,7 +150,7 @@ fn per_card_configuration(host: product.host_identity.HostIdentity, id: String, 
     host: host,
     id: id as std.types.NonEmptyStr,
     label: "one Qwen4-35B-A3B Compact replica per RTX 2000 Ada card, weights and KV on the card" as std.types.NonEmptyStr,
-    description: "Independent strata-q4-lite replicas, one per card and one slot each, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as std.types.NonEmptyStr,
+    description: "Independent strata-q4-lite replicas, one per card, with no host conversation cache and no expert tier in host RAM (STRATA_Q4_NO_PACK=1 keeps the KV on the card at the fleet context)" as std.types.NonEmptyStr,
     replicas: gunbc.serving.serving_replica_profile.replicas_on_host(host: host),
     replica_count: gunbc.serving.serving_replica_profile.replicas_on_host(host: host).length(),
     warm_ladder: [] as std.types.List<gunbc.serving.serving_capacity_anchor.ServingWarmSwap>,
@@ -163,9 +163,9 @@ fn per_card_configuration(host: product.host_identity.HostIdentity, id: String, 
   }
 }
 
-data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv3_qwen4_card_figures)
+data srv3_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, id: "srv3-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada))
 
-data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.srv4_qwen4_card_figures)
+data srv4_per_card_configuration: ReplicaConfiguration = per_card_configuration(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, id: "srv4-qwen4-per-card", figures: gunbc.serving.serving_replica_profile.benchmarked_figures(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada))
 
 data h11_four_engines_configuration: ReplicaConfiguration = ReplicaConfiguration {
   host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
