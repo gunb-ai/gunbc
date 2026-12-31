@@ -73,18 +73,23 @@ fn proof(checks: std.types.List<String>, main: String) -> std.types.List<gunbc.r
 
 type TestEdits = EditsRead { edits: std.types.List<gunbc.roadmap.piece_reading.ProofFile> } | EditsUnread { why: String }
 
-fn file_in(dir: String) -> fn(String) -> String? {
-  fn(file) {
-    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([dir, "/", file], ""))
-    if read.success { Present { value: read.content } } else { none }
+fn file_text(dir: String, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  let path = join([dir, "/", file], "")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => gunbc.roadmap.piece_test_files.FileHolds { text: content }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => gunbc.roadmap.piece_test_files.NoSuchFile
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => gunbc.roadmap.piece_test_files.FileUnreadable { why: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => gunbc.roadmap.piece_test_files.FileUnreadable { why: error }
   }
 }
 
 fn test_edits(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, current: String, kept: String, base: String, main: String) -> TestEdits {
   let entries = gunbc.roadmap.piece_test_files.distinct(names: map(gunbc.roadmap.piece_judgement.known(checks: map(moved, m => m.check)), t => t.entry))
   if count(entries) == 0 { gunbc.roadmap.piece_judgement.EditsRead { edits: [] } }
-  else { match gunbc.roadmap.piece_test_files.used_on_either_side(before: gunbc.roadmap.piece_judgement.file_in(dir: kept), after: gunbc.roadmap.piece_judgement.file_in(dir: current), entries: entries) {
+  else { match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: kept, file: file) }, after: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: current, file: file) }, entries: entries) {
     gunbc.roadmap.piece_test_files.FilesTooMany => gunbc.roadmap.piece_judgement.EditsRead { edits: [] }
+    gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("a test file could not be read: ", why) }
     gunbc.roadmap.piece_test_files.FilesRead { files } =>
       match gunbc.roadmap.piece_control.git(dir: current, args: concat(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=100000", base, main, "--"], files)) {
         gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the changes to a test could not be read: ", reason) }

@@ -1,30 +1,40 @@
 module test.claim.roadmap.piece_test_files_witness
 
 
-fn tree(helper: String) -> fn(String) -> String? {
-  fn(file) {
-    if file == "dag/test/claim/a_witness.dag" { Present { value: "module test.claim.a_witness\ntest fn one() -> Bool \{ test.claim.b_helper.holds(x: 1) \}\n" } }
-    else if file == "dag/test/claim/b_helper.dag" { Present { value: helper } }
-    else if file == "dag/test/claim/c_helper.dag" || file == "dag/test/claim/d_helper.dag" { Present { value: "module test.claim.x\n" } }
-    else { none }
-  }
+fn holds(text: String) -> gunbc.roadmap.piece_test_files.FileText { gunbc.roadmap.piece_test_files.FileHolds { text: text } }
+
+fn tree(helper: gunbc.roadmap.piece_test_files.FileText, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  if file == "dag/test/claim/a_witness.dag" { holds(text: "module test.claim.a_witness\ntest fn one() -> Bool \{ test.claim.b_helper.row.inner.expected == 1 \}\n") }
+  else if file == "dag/test/claim/b_helper.dag" { helper }
+  else if file == "dag/test/claim/c_helper.dag" || file == "dag/test/claim/d_helper.dag" { holds(text: "module test.claim.x\n") }
+  else { gunbc.roadmap.piece_test_files.NoSuchFile }
 }
 
-fn gathered(before: String, after: String) -> std.types.List<String> {
-  match gunbc.roadmap.piece_test_files.used_on_either_side(before: tree(helper: before), after: tree(helper: after), entries: ["dag/test/claim/a_witness.dag"]) {
+fn gathered(before: gunbc.roadmap.piece_test_files.FileText, after: gunbc.roadmap.piece_test_files.FileText) -> std.types.List<String> {
+  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { tree(helper: before, file: file) }, after: fn(file) { tree(helper: after, file: file) }, entries: ["dag/test/claim/a_witness.dag"]) {
     gunbc.roadmap.piece_test_files.FilesRead { files } => files
     gunbc.roadmap.piece_test_files.FilesTooMany => ["too many"]
+    gunbc.roadmap.piece_test_files.FileUnread { why } => [why]
   }
 }
 
 test fn a_helper_of_a_helper_is_read_with_the_test_on_both_sides() -> Bool {
-  gathered(before: "fn holds(x: Int) -> Bool \{ test.claim.c_helper.Shape \{ side: x \}.side == test.claim.b_helper.own \}", after: "fn holds(x: Int) -> Bool \{ test.claim.d_helper.row.side == x \}")
-    == ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/c_helper.dag", "dag/test/claim/d_helper.dag"]
+  let before = holds(text: "data row: Row = test.claim.c_helper.Shape \{ side: test.claim.b_helper.own \}")
+  let after = holds(text: "data row: Row = test.claim.d_helper.rows.first.shape.side")
+  gathered(before: before, after: after) == ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag", "dag/test/claim/c_helper.dag", "dag/test/claim/d_helper.dag"]
 }
 
+test fn a_helper_that_cannot_be_read_is_no_missing_helper() -> Bool {
+  let denied = gunbc.roadmap.piece_test_files.FileUnreadable { why: "denied" }
+  [gathered(before: holds(text: ""), after: denied), gathered(before: denied, after: holds(text: "")), gathered(before: gunbc.roadmap.piece_test_files.NoSuchFile, after: holds(text: ""))]
+    == [["dag/test/claim/b_helper.dag: denied"], ["dag/test/claim/b_helper.dag: denied"], ["dag/test/claim/a_witness.dag", "dag/test/claim/b_helper.dag"]]
+}
+
+fn any_file(file: String) -> gunbc.roadmap.piece_test_files.FileText { holds(text: concat("a file named ", file)) }
+
 test fn a_test_that_leans_on_too_many_files_is_not_compared() -> Bool {
-  match gunbc.roadmap.piece_test_files.gather(read: fn(_) { Present { value: "" } }, waiting: map(std.nat.nat_range_inclusive(lo: 1, hi: 70), n => to_string(value: n)), seen: [], files: [], budget: 100) {
+  match gunbc.roadmap.piece_test_files.gather(read: any_file, waiting: map(std.nat.nat_range_inclusive(lo: 1, hi: 70), n => to_string(value: n)), seen: [], files: [], budget: 100) {
     gunbc.roadmap.piece_test_files.FilesTooMany => true
-    gunbc.roadmap.piece_test_files.FilesRead { files: _ } => false
+    _ => false
   }
 }
