@@ -215,7 +215,7 @@ test fn a_published_cell_is_written_with_every_figure() -> Bool {
   let runs = saved_run(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, limit: 512, requests: rows(prompt: 6300, cold: 1, active: 1, limit: 512))
   let c = gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, prompt: std.measure.token_count(count: 6300), width: 1, memory: gunbc.serving.setup_memory.FitUnknown { missing: [] }, standing: standing(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, runs: runs, prompt: 6300, width: 1), source: gunbc.serving.compute_benchmark_coverage.NoFigure }
   let text = join(gunbc.serving.compute_benchmark_results.cell_source(c: c, added: "a.tgz"), "")
-  all(["prompt: 6300, width: 1, reply_limit: 512", "cold(requests: 1, prompt: 6300, rate: 630000, first_token: 10000000, slowest: 10000000)", "decode(generated: 1024, each: 63875, together: 63875, every_round: 63875, overlap: 100, counted: 2, rounds: 2)", "returned: std.optional.Absent"], w => string_contains(s: text, pattern: w))
+  all(["prompt: 6300, width: 1, reply_limit: 512", "cold(requests: 1, prompt: 6300, rate: 630000, first_token: 10000000, slowest: 10000000)", "decode(drafts: gunbc.serving.compute_benchmark_results.uncounted, generated: 1024, each: 63875, together: 63875, every_round: 63875, overlap: 100, counted: 2, rounds: 2)", "returned: std.optional.Absent"], w => string_contains(s: text, pattern: w))
 }
 
 test fn replies_that_took_turns_are_not_a_shared_decode_speed() -> Bool {
