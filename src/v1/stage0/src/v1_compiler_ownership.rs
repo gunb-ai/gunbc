@@ -42,36 +42,36 @@ pub struct BindingUsage {
 }
 
 pub fn semantic_consumer_count(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = 0i64;
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
                 crate::v1_compiler_ownership::EdgeKind::Consumed => true,
                 _ => false,
             } {
-                __result.push(c);
+                let _ = c;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
+    }
 }
 
 pub fn binding_fan_out(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = 0i64;
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
                 crate::v1_compiler_ownership::EdgeKind::Threaded => false,
                 crate::v1_compiler_ownership::EdgeKind::Invoked => false,
                 _ => true,
             } {
-                __result.push(c);
+                let _ = c;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -389,14 +389,15 @@ pub fn merge_branch_usages(
         let branch_fold_nodes = Rc::new({
             let mut __result = Vec::new();
             for b in branches.iter().cloned() {
-                __result.extend(
-                    (*Rc::new(v1_rt::list_skip(
-                        &b.fold_call_nodes.clone(),
-                        base_fold_count.clone(),
-                    )))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*Rc::new(v1_rt::list_skip(
+                    &b.fold_call_nodes.clone(),
+                    base_fold_count.clone(),
+                )))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -572,19 +573,17 @@ pub fn walk_expr(
                 if (mname.clone() == "fold".to_string()) {
                     {
                         let recv_accum = walk_expr(accum.clone(), recv.clone(), false, si.clone());
-                        let init_arg = Rc::new({
-                            let mut __result = Vec::new();
+                        let init_arg = {
+                            let mut __result = std::option::Option::None;
                             for a in mc_args.iter().cloned() {
                                 if (crate::v1_std_core::authored_name_at(si.clone(), a.clone())
                                     == "init".to_string())
                                 {
-                                    __result.push(a);
+                                    __result = __result.or(std::option::Option::Some(a));
                                 }
                             }
                             __result
-                        })
-                        .first()
-                        .cloned();
+                        };
                         let threaded_accum = match init_arg.clone() {
                             Some(ia) => {
                                 let ia_val = crate::v1_std_core::arg_value(ia.clone());
@@ -716,17 +715,7 @@ pub fn walk_expr(
                     {
                         let init_accum = {
                             let mut __result = std::vec::Vec::new();
-                            for p in Rc::new(
-                                ss.clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
-                            {
+                            for p in ss.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                                 if (p.0.clone() < v1_rt::int_sub(ss_count.clone(), 1)) {
                                     __result.push(p);
                                 }
@@ -899,8 +888,8 @@ pub fn is_owned_local(kind: Option<Rc<VarBindingKind>>) -> bool {
 }
 
 pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
-    (Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = 0i64;
         for c in usage.consumers.clone().iter().cloned() {
             if match c.kind.clone() {
                 crate::v1_compiler_ownership::EdgeKind::Read => true,
@@ -909,12 +898,12 @@ pub fn whole_value_borrow_count(usage: Rc<BindingUsage>) -> i64 {
                 crate::v1_compiler_ownership::EdgeKind::Invoked => true,
                 _ => false,
             } {
-                __result.push(c);
+                let _ = c;
+                __result += 1;
             }
         }
         __result
-    })
-    .len() as i64)
+    }
 }
 
 pub fn moved_at_its_only_argument(usage: Rc<BindingUsage>) -> bool {
@@ -1648,11 +1637,13 @@ pub fn terminal_record_literals(body: Rc<Node>) -> Rc<Vec<Rc<Node>>> {
                     .iter()
                     .cloned()
                 {
-                    __result.extend(
+                    for __item in
                         (*terminal_record_literals(crate::v1_std_core::arm_body(arm.clone())))
                             .iter()
-                            .cloned(),
-                    );
+                            .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),

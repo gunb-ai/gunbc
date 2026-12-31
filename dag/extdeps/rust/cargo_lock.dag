@@ -1,0 +1,154 @@
+module extdeps.rust.cargo_lock
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html"
+  }
+}
+
+type CargoLockPackageOrigin
+  = CargoLockLocalPackage
+  | CargoLockExternalPackage { source: String, checksum: String }
+
+type CargoLockPackage {
+  name: String
+  version: String
+  origin: CargoLockPackageOrigin
+}
+
+type CargoLockRead
+  = CargoLockPackages { packages: std.types.List<CargoLockPackage> }
+  | CargoLockUnreadable { reason: String }
+
+type CargoLockScan
+  = CargoLockScanning {
+      format_seen: Bool
+      in_package: Bool
+      in_dependencies: Bool
+      fields: Map<String, String>
+      packages: std.types.List<CargoLockPackage>
+    }
+  | CargoLockScanRefused { reason: String }
+
+data cargo_lock_format_line: String = "version = 4"
+data cargo_lock_package_line: String = "[[package]]"
+data cargo_lock_dependencies_line: String = "dependencies = ["
+data cargo_lock_text_fields: std.types.List<String> = ["name", "version", "source", "checksum"]
+
+fn cargo_lock_quoted(line: String, before: String, after: String) -> String? {
+  let parts = split(s: line, delimiter: "\"")
+  if count(parts) == 3 && starts_with(s: line, prefix: concat(before, "\"")) && ends_with(s: line, suffix: concat("\"", after)) && !std.algebra.string_contains(s: line, pattern: "\\") {
+    parts |> skip(1) |> first
+  } else { none }
+}
+
+fn cargo_lock_field_of(line: String) -> std.types.List<std.types.List<String>> {
+  cargo_lock_text_fields |> flat_map(field => match cargo_lock_quoted(line: line, before: concat(field, " = "), after: "") {
+    std.optional.Present { value: text } => [[field, text]]
+    std.optional.Absent => []
+  })
+}
+
+fn cargo_lock_package_of(fields: Map<String, String>) -> CargoLockPackage? {
+  match map_get(fields, "name") {
+    std.optional.Absent => none
+    std.optional.Present { value: name } => match map_get(fields, "version") {
+      std.optional.Absent => none
+      std.optional.Present { value: version } => match map_get(fields, "source") {
+        std.optional.Present { value: source } => match map_get(fields, "checksum") {
+          std.optional.Present { value: checksum } => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockExternalPackage { source: source, checksum: checksum } } }
+          std.optional.Absent => none
+        }
+        std.optional.Absent => match map_get(fields, "checksum") {
+          std.optional.Present { value: _ } => none
+          std.optional.Absent => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockLocalPackage } }
+        }
+      }
+    }
+  }
+}
+
+fn cargo_lock_closed(scan: CargoLockScan) -> CargoLockScan {
+  match scan {
+    CargoLockScanRefused { reason } => CargoLockScanRefused { reason: reason }
+    CargoLockScanning { format_seen, in_package, in_dependencies, fields, packages } =>
+      if in_dependencies { CargoLockScanRefused { reason: "a dependency list is not closed" } }
+      else if !format_seen { CargoLockScanRefused { reason: concat("the file does not state ", cargo_lock_format_line) } }
+      else if !in_package { scan }
+      else {
+        match cargo_lock_package_of(fields: fields) {
+          std.optional.Absent => CargoLockScanRefused { reason: "a package has no name or no version, or only one of source and checksum" }
+          std.optional.Present { value: package } =>
+            CargoLockScanning { format_seen: true, in_package: false, in_dependencies: false, fields: empty_map(), packages: concat(packages, [package]) }
+        }
+      }
+  }
+}
+
+fn cargo_lock_opened(scan: CargoLockScan) -> CargoLockScan {
+  match cargo_lock_closed(scan: scan) {
+    CargoLockScanRefused { reason } => CargoLockScanRefused { reason: reason }
+    CargoLockScanning { format_seen, in_package: _, in_dependencies: _, fields: _, packages } =>
+      CargoLockScanning { format_seen: format_seen, in_package: true, in_dependencies: false, fields: empty_map(), packages: packages }
+  }
+}
+
+fn cargo_lock_unknown(line: String) -> CargoLockScan {
+  CargoLockScanRefused { reason: concat("unrecognized or repeated line: ", line) }
+}
+
+fn cargo_lock_with_field(scan: CargoLockScan, line: String) -> CargoLockScan {
+  match scan {
+    CargoLockScanRefused { reason } => CargoLockScanRefused { reason: reason }
+    CargoLockScanning { format_seen, in_package, in_dependencies: _, fields, packages } => {
+      let found = if line == cargo_lock_dependencies_line { [["dependencies", ""]] } else { cargo_lock_field_of(line: line) }
+      match found |> first {
+        std.optional.Absent => cargo_lock_unknown(line: line)
+        std.optional.Present { value: pair } => {
+          let key = join(pair |> take(1), "")
+          match map_get(fields, key) {
+            std.optional.Present { value: _ } => cargo_lock_unknown(line: line)
+            std.optional.Absent => CargoLockScanning {
+              format_seen: format_seen, in_package: in_package, in_dependencies: key == "dependencies",
+              fields: map_insert(fields, key, join(pair |> skip(1), "")), packages: packages,
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn cargo_lock_step(scan: CargoLockScan, line: String) -> CargoLockScan {
+  match scan {
+    CargoLockScanRefused { reason } => CargoLockScanRefused { reason: reason }
+    CargoLockScanning { format_seen, in_package, in_dependencies, fields, packages } =>
+      if in_dependencies {
+        if line == "]" { CargoLockScanning { format_seen: format_seen, in_package: in_package, in_dependencies: false, fields: fields, packages: packages } }
+        else { match cargo_lock_quoted(line: line, before: " ", after: ",") { std.optional.Present { value: _ } => scan  std.optional.Absent => cargo_lock_unknown(line: line) } }
+      }
+      else if line == "" || starts_with(s: line, prefix: "#") { scan }
+      else if line == cargo_lock_package_line { cargo_lock_opened(scan: scan) }
+      else if in_package { cargo_lock_with_field(scan: scan, line: line) }
+      else if line == cargo_lock_format_line && !format_seen { CargoLockScanning { format_seen: true, in_package: false, in_dependencies: false, fields: fields, packages: packages } }
+      else { cargo_lock_unknown(line: line) }
+  }
+}
+
+fn cargo_lock_read(text: String) -> CargoLockRead {
+  let start = CargoLockScanning { format_seen: false, in_package: false, in_dependencies: false, fields: empty_map(), packages: [] }
+  let scanned = fold(split(s: text, delimiter: "\n"), init: start, f: (acc, line) => cargo_lock_step(scan: acc, line: line))
+  match cargo_lock_closed(scan: scanned) {
+    CargoLockScanRefused { reason } => CargoLockUnreadable { reason: reason }
+    CargoLockScanning { format_seen: _, in_package: _, in_dependencies: _, fields: _, packages } => CargoLockPackages { packages: packages }
+  }
+}
+
+fn cargo_lock_external_lines(packages: std.types.List<CargoLockPackage>) -> std.types.List<String> {
+  packages |> flat_map(p => match p.origin {
+    CargoLockLocalPackage => []
+    CargoLockExternalPackage { source, checksum } => [join([p.name, p.version, source, checksum], "\t")]
+  })
+}

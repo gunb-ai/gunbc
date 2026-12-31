@@ -665,6 +665,7 @@ pub fn value_from_fixture_json(
 #[cfg(test)]
 mod map_set_fixture_encoding_tests {
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_infer_items::ResolvedGraph;
     use crate::v1_interpreter::{map_value, CanonKey, Env, ExecutionMode, Value};
     use crate::v1_std_core::{make_expr_node, ExprData, SourceSpan};

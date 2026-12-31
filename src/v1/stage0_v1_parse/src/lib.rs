@@ -21,6 +21,7 @@
 pub use v1_stage0_extdeps_languages::*;
 pub use v1_stage0_runtime::*;
 pub use v1_stage0_std_core::*;
+pub use v1_stage0_std_nodes::*;
 pub use v1_stage0_std_surface::*;
 
 #[rustfmt::skip]
