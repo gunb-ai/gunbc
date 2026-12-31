@@ -53,9 +53,43 @@ fn owes_before_its_table(use: product.p4261.mcio_cable.BreakoutUse, want: std.ty
   }
 }
 
-fn reaches_part(use: product.p4261.mcio_cable.BreakoutUse, own: std.nat.Nat, ground: std.nat.Nat, open: std.nat.Nat) -> Bool {
+fn reaches_part(use: product.p4261.mcio_cable.BreakoutUse, own: std.nat.Nat, ground: std.nat.Nat, unrouted_count: std.nat.Nat) -> Bool {
   match use {
-    product.p4261.mcio_cable.PartOfTheSocket { own_conductor, on_common_ground, not_connected } => own_conductor == own && on_common_ground == ground && not_connected == open
+    product.p4261.mcio_cable.PartOfTheSocket { own_conductor, on_common_ground, unrouted } => own_conductor == own && on_common_ground == ground && unrouted == unrouted_count
+    _ => false
+  }
+}
+
+fn read_as(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> product.p4261.mcio_cable.BreakoutUse {
+  product.p4261.mcio_cable.breakout_use(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: wiring }))
+}
+
+fn refused_as_not_covering_its_plug(use: product.p4261.mcio_cable.BreakoutUse) -> Bool {
+  match use {
+    product.p4261.mcio_cable.TableRefused { defect } => match defect {
+      product.p4261.mcio_cable.TableDoesNotCoverItsPlugOnce => true
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn refused_as_another_plug(use: product.p4261.mcio_cable.BreakoutUse) -> Bool {
+  match use {
+    product.p4261.mcio_cable.TableRefused { defect } => match defect {
+      product.p4261.mcio_cable.PlugIsNotTheSockets => true
+      _ => false
+    }
+    _ => false
+  }
+}
+
+fn refused_as_other_contacts(use: product.p4261.mcio_cable.BreakoutUse) -> Bool {
+  match use {
+    product.p4261.mcio_cable.TableRefused { defect } => match defect {
+      product.p4261.mcio_cable.ContactsAreNotTheSockets => true
+      _ => false
+    }
     _ => false
   }
 }
@@ -77,9 +111,42 @@ test fn the_held_cable_owes_its_wiring_table_before_it_serves_as_a_breakout() ->
 }
 
 test fn a_read_wiring_table_decides_what_a_cable_reaches() -> Bool {
-  reaches_part(use: product.p4261.mcio_cable.breakout_use(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: published() })), own: 39, ground: 24, open: 11)
-    && reaches_every_contact(use: product.p4261.mcio_cable.breakout_use(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through() })))
+  reaches_part(use: read_as(wiring: published()), own: 39, ground: 24, unrouted_count: 11)
+    && reaches_every_contact(use: read_as(wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through()))
     && !reaches_every_contact(use: product.p4261.mcio_cable.breakout_use(cable: held()))
+}
+
+test fn a_table_that_repeats_one_contact_and_omits_another_is_refused() -> Bool {
+  let table = test.claim.extdeps.genesis_mcio_cable_witness.first_contact_twice_second_omitted()
+  refused_as_not_covering_its_plug(use: read_as(wiring: table))
+    && !reaches_every_contact(use: read_as(wiring: table))
+    && extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: table) == product.p4261.mcio_cable.socket_contact_count(cable: held())
+}
+
+test fn a_table_that_gives_one_row_twice_and_omits_the_other_is_refused() -> Bool {
+  let table = test.claim.extdeps.genesis_mcio_cable_witness.one_row_given_twice()
+  refused_as_not_covering_its_plug(use: read_as(wiring: table))
+    && !reaches_every_contact(use: read_as(wiring: table))
+    && extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: table) == product.p4261.mcio_cable.socket_contact_count(cable: held())
+}
+
+test fn a_consistent_table_of_a_smaller_plug_is_refused_for_the_seventy_four_contact_socket() -> Bool {
+  let table = test.claim.extdeps.genesis_mcio_cable_witness.one_row_plug_of_thirty_seven()
+  let one_row_socket = held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: extdeps.corgitech.crm82p116.socket_row_a))
+  extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: table)
+    && refused_as_another_plug(use: read_as(wiring: table))
+    && !reaches_every_contact(use: read_as(wiring: table))
+    && reaches_every_contact(use: product.p4261.mcio_cable.breakout_use_of(wiring: table, riser: one_row_socket.riser))
+    && refused_as_another_plug(use: product.p4261.mcio_cable.breakout_use_of(wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through(), riser: one_row_socket.riser))
+}
+
+test fn a_table_of_the_sockets_size_whose_contacts_are_not_the_sockets_is_refused() -> Bool {
+  let table = test.claim.extdeps.genesis_mcio_cable_witness.uneven_rows_of_seventy_four()
+  extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: table)
+    && product.p4261.mcio_cable.plug_is_the_sockets(wiring: table, riser: held().riser)
+    && refused_as_other_contacts(use: read_as(wiring: table))
+    && product.p4261.mcio_cable.listed_exactly_once(contacts: extdeps.connector.genesis_mcio_320_10813_03.near_contacts(wiring: published()), expected: product.p4261.mcio_cable.socket_contacts(riser: held().riser))
+    && !product.p4261.mcio_cable.listed_exactly_once(contacts: extdeps.connector.genesis_mcio_320_10813_03.near_contacts(wiring: table), expected: product.p4261.mcio_cable.socket_contacts(riser: held().riser))
 }
 
 test fn the_risers_sockets_have_the_contact_count_reported_for_the_carrier_sockets() -> Bool {
@@ -101,8 +168,16 @@ test fn the_words_name_the_owed_table_the_standard_and_the_published_cable() -> 
   words.contains("one of the 2 cables, 60 cm each, of the CORGITECH LLC CRM82P116 riser kit")
     && words.contains("the riser's sockets J4 and J5 each define 74 contacts, the count reported for this socket. Owed before")
     && words.contains("Owed before it serves as a breakout: its contact-to-contact wiring table, from its seller")
-    && words.contains("Its plug does not settle that: SFF-TA-1016 rev 1.3 gives contact types that it says define no pinout and leaves to the application whether a cable connects each sideband contact end to end; Genesis Connected Solutions 320-10813-03 rev 1 has a plug of 74 positions, crosses its rows end to end, gives 39 contacts their own conductor, ties 24 to one ground, leaves 11 open and pulls 1 to ground through a part inside it.")
-    && !words.contains("label")
+    && words.contains("which far contact each conductor lands on, which contacts share one ground, which have no conductor, and any part inside a plug that pulls a contact. Its plug does not settle that:")
+    && words.contains("Its plug does not settle that: SFF-TA-1016 rev 1.3 gives contact types that it says define no pinout and leaves to the application whether a cable connects each sideband contact end to end; Genesis Connected Solutions 320-10813-03 rev 1 has a plug of 74 positions, crosses its rows end to end, gives 39 contacts their own conductor, ties 24 to one ground, routes no conductor for 11, which does not leave them all floating: its drawing pulls Bp_Type in plug S0 to VDD at a contact it does not name through a value it does not give and pulls Sideband A in plug P0 to ground at B8 through 20000 ohms.")
+    && !words.contains("label") && !words.contains(" open")
+}
+
+test fn the_words_say_no_pull_is_drawn_only_where_the_table_has_none() -> Bool {
+  let straight = product.p4261.mcio_cable.published_wiring_words(published: test.claim.extdeps.genesis_mcio_cable_witness.straight_through())
+  straight.contains(", routes no conductor for 0 and draws no pull inside either plug")
+    && !straight.contains("floating")
+    && !product.p4261.mcio_cable.published_wiring_words(published: published()).contains("draws no pull")
 }
 
 test fn the_words_say_what_the_riser_end_connects() -> Bool {
@@ -114,16 +189,19 @@ test fn the_words_say_what_the_riser_end_connects() -> Bool {
     && product.p4261.mcio_cable.off_pattern_ground_words(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: [extdeps.corgitech.crm82p116.ground(row: extdeps.snia.sff_ta_1016.RowA, index: 1)])), spec: spec(), guide: guide()) == "none of the grounds is at a location SFF-TA-1016 types as sideband."
 }
 
-test fn the_words_say_which_cable_reaches_the_riser_from_a_socket_assigned_as_the_guides_root_end() -> Bool {
-  let kept = "By SFF-9402 rev 1.1's eight-lane table for the SFF-8654 (74-circuit) connector, a socket assigned as that table's root end reaches the riser's signals through a cable that keeps its rows end to end; the guide's own cables cross theirs and tie no sideband signal to another."
-  let crossed = "By SFF-9402 rev 1.1's eight-lane table for the SFF-8654 (74-circuit) connector, a socket assigned as that table's root end reaches the riser's signals through a cable that crosses its rows end to end; the guide's own cables cross theirs and tie no sideband signal to another."
-  let neither = "By SFF-9402 rev 1.1's eight-lane table for the SFF-8654 (74-circuit) connector, a socket assigned as that table's root end reaches the riser's signals through neither a cable that keeps its rows nor one that crosses them."
+test fn the_riser_comparison_is_of_assigned_names_and_claims_no_cable_conductor() -> Bool {
+  let kept = "By SFF-9402 rev 1.1's eight-lane table for the SFF-8654 (74-circuit) connector, the riser's assigned signal names are the far-end names of that table's root end under a mapping that keeps each contact's row and index. That compares assigned names and establishes no conductor of any cable. The riser's brief marks A9, A27, B30 not connected. The guide's own cables cross their rows end to end and tie no sideband signal to another."
+  let exchanged = product.p4261.mcio_cable.riser_row_words(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.rows_exchanged(c: held().riser)), guide: guide())
+  let one_row = product.p4261.mcio_cable.riser_row_words(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: extdeps.corgitech.crm82p116.socket_row_a)), guide: guide())
   product.p4261.mcio_cable.riser_row_words(cable: held(), guide: guide()) == kept
     && words_for(cable: held()).contains(kept)
-    && product.p4261.mcio_cable.riser_row_words(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.rows_exchanged(c: held().riser)), guide: guide()) == crossed
-    && product.p4261.mcio_cable.riser_row_words(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: extdeps.corgitech.crm82p116.socket_row_a)), guide: guide()) == neither
-    && product.p4261.mcio_cable.riser_row_words(cable: held(), guide: guide_with(cable_rows: extdeps.snia.sff_9402.RowsKept, sidebands_isolated: true)).contains("the guide's own cables keep theirs and tie no sideband signal to another.")
-    && product.p4261.mcio_cable.riser_row_words(cable: held(), guide: guide_with(cable_rows: extdeps.snia.sff_9402.RowsCross, sidebands_isolated: false)).contains("the guide's own cables cross theirs.")
+    && !words_for(cable: held()).contains("reaches the riser's signals")
+    && exchanged.contains("under a mapping that exchanges the two rows and keeps each index. That compares assigned names and establishes no conductor of any cable. The riser's brief marks B9, B27, A30 not connected.")
+    && one_row.contains("under neither a mapping that keeps the rows nor one that exchanges them. That compares assigned names and establishes no conductor of any cable. The riser's brief marks A9, A27 not connected.")
+    && !one_row.contains("The guide's own cables")
+    && product.p4261.mcio_cable.riser_unconnected_words(card: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: [extdeps.corgitech.crm82p116.ground(row: extdeps.snia.sff_ta_1016.RowA, index: 1)])) == "The riser's brief marks none of its contacts unconnected."
+    && product.p4261.mcio_cable.riser_row_words(cable: held(), guide: guide_with(cable_rows: extdeps.snia.sff_9402.RowsKept, sidebands_isolated: true)).contains("The guide's own cables keep their rows end to end and tie no sideband signal to another.")
+    && product.p4261.mcio_cable.riser_row_words(cable: held(), guide: guide_with(cable_rows: extdeps.snia.sff_9402.RowsCross, sidebands_isolated: false)).contains("The guide's own cables cross their rows end to end.")
 }
 
 test fn the_standards_words_follow_what_it_states() -> Bool {
@@ -135,9 +213,15 @@ test fn the_words_follow_a_read_table() -> Bool {
   let part = words_for(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: published() }))
   let whole = words_for(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through() }))
   let other_size = words_for(cable: held_on(riser: test.claim.extdeps.corgitech_crm82p116_witness.card_with(pins: extdeps.corgitech.crm82p116.socket_row_a)))
-  part.contains("it reaches part of the socket: 39 contacts on their own conductor, 24 on one ground and 11 open") && !part.contains("Owed before")
+  let repeated = words_for(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.first_contact_twice_second_omitted() }))
+  let smaller = words_for(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.one_row_plug_of_thirty_seven() }))
+  let uneven = words_for(cable: held_with(wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.uneven_rows_of_seventy_four() }))
+  part.contains("it reaches part of the socket: 39 contacts on their own conductor, 24 on one ground and 11 with no conductor.") && !part.contains("Owed before")
     && whole.contains("it reaches every contact on its own conductor") && !whole.contains("part of the socket")
     && other_size.contains("the riser's sockets J4 and J5 each define 37 contacts, not the count reported for this socket")
+    && repeated.contains("Its wiring table is refused as a table of this socket: it does not give each contact of its own plug exactly one disposition.") && !repeated.contains("it reaches")
+    && smaller.contains("Its wiring table is refused as a table of this socket: its plug is not the socket's size.") && !smaller.contains("it reaches")
+    && uneven.contains("Its wiring table is refused as a table of this socket: its contacts are not the socket's contacts.") && !uneven.contains("it reaches")
 }
 
 test fn the_other_k1_readings_belong_to_the_free_plug_in_standby_only() -> Bool {

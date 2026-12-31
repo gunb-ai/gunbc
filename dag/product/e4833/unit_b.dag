@@ -62,6 +62,15 @@ type SerialPass {
   reads: std.types.List<PortRead>
 }
 
+type HostPortBinding {
+  host_ordinal: std.nat.Nat
+  interface: std.nat.Nat
+}
+
+type HostPortOrder
+  = HostPortOrderUnread
+  | HostPortOrderRead { bindings: std.types.List<HostPortBinding>, read_from: std.types.NonEmptyStr }
+
 type UsbObservation {
   connected_at: extdeps.electronic_component.types.Designator
   mac_vid_pid: std.types.NonEmptyStr
@@ -73,6 +82,7 @@ type UsbObservation {
   scope: std.types.NonEmptyStr
   passes: std.types.List<SerialPass>
   four_port_restart: std.types.List<PortRead>?
+  host_port_order: HostPortOrder
 }
 
 type UsbSummaryOnly {
@@ -201,6 +211,7 @@ data unit_b_session: HmcSession = HmcSession {
       },
     ],
     four_port_restart: std.optional.Absent,
+    host_port_order: HostPortOrderUnread,
   },
   other_usb: UsbSummaryOnly {
     position: extdeps.nvidia.e4833.e4833_ft4222_usb.designator,
@@ -254,23 +265,71 @@ fn usb_identity_is_the_adapters(usb: UsbObservation, adapter: extdeps.nvidia.pm3
 type LayoutOnCard
   = LayoutNotNamed
   | LayoutNamedWiringUnread { adapter: extdeps.nvidia.pm342.Pm342Automation, owed: std.types.List<std.types.NonEmptyStr> }
+  | LayoutNamedWiringEvidenced { adapter: extdeps.nvidia.pm342.Pm342Automation }
 
-data host_port_order_owed: std.types.NonEmptyStr = "the host's USB interface number behind each port name, from its registry: the join takes the ports in interface order"
+data host_port_order_owed: std.types.NonEmptyStr = "the host's USB interface number behind each port name, from its registry"
+
+fn layout_of(adapter: extdeps.nvidia.pm342.Pm342Automation) -> LayoutOnCard {
+  let owed = extdeps.nvidia.e4833.pm342_wiring_owed(adapter: adapter)
+  if count(owed) == 0 {
+    LayoutNamedWiringEvidenced { adapter: adapter }
+  } else { LayoutNamedWiringUnread { adapter: adapter, owed: owed } }
+}
 
 fn layout_on_card(session: HmcSession) -> LayoutOnCard {
   match adapter_named_at(port: session.usb.connected_at) {
     std.optional.Absent => LayoutNotNamed,
     std.optional.Present { value: adapter } => if usb_identity_is_the_adapters(usb: session.usb, adapter: adapter) {
-      LayoutNamedWiringUnread { adapter: adapter, owed: concat(extdeps.nvidia.e4833.pm342_wiring_owed(adapter: adapter), [host_port_order_owed]) }
+      layout_of(adapter: adapter)
     } else { LayoutNotNamed },
   }
 }
 
-fn role_of_host_port(session: HmcSession, host_ordinal: std.nat.Nat) -> extdeps.nvidia.pm342.InterfaceRole {
-  match layout_on_card(session: session) {
-    LayoutNotNamed => extdeps.nvidia.pm342.RoleNotDetermined,
-    LayoutNamedWiringUnread { adapter, owed: _ } => extdeps.nvidia.pm342.interface_role(adapter: adapter, interface: host_ordinal),
+fn named_adapter(layout: LayoutOnCard) -> extdeps.nvidia.pm342.Pm342Automation? {
+  match layout {
+    LayoutNotNamed => std.optional.Absent,
+    LayoutNamedWiringUnread { adapter, owed: _ } => std.optional.Present { value: adapter },
+    LayoutNamedWiringEvidenced { adapter } => std.optional.Present { value: adapter },
   }
+}
+
+fn evidenced_adapter(layout: LayoutOnCard) -> extdeps.nvidia.pm342.Pm342Automation? {
+  match layout {
+    LayoutNotNamed => std.optional.Absent,
+    LayoutNamedWiringUnread { adapter: _, owed: _ } => std.optional.Absent,
+    LayoutNamedWiringEvidenced { adapter } => std.optional.Present { value: adapter },
+  }
+}
+
+fn interface_bound_once(bindings: std.types.List<HostPortBinding>, host_ordinal: std.nat.Nat) -> std.nat.Nat? {
+  let mine = filter(bindings, b => b.host_ordinal == host_ordinal)
+  match mine.first() {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: b } => if count(mine) == 1 && count(filter(bindings, o => o.interface == b.interface)) == 1 {
+      std.optional.Present { value: b.interface }
+    } else { std.optional.Absent },
+  }
+}
+
+fn bound_interface(order: HostPortOrder, host_ordinal: std.nat.Nat) -> std.nat.Nat? {
+  match order {
+    HostPortOrderUnread => std.optional.Absent,
+    HostPortOrderRead { bindings, read_from: _ } => interface_bound_once(bindings: bindings, host_ordinal: host_ordinal),
+  }
+}
+
+fn role_under(layout: LayoutOnCard, order: HostPortOrder, host_ordinal: std.nat.Nat) -> extdeps.nvidia.pm342.InterfaceRole {
+  match evidenced_adapter(layout: layout) {
+    std.optional.Absent => extdeps.nvidia.pm342.RoleNotDetermined,
+    std.optional.Present { value: adapter } => match bound_interface(order: order, host_ordinal: host_ordinal) {
+      std.optional.Absent => extdeps.nvidia.pm342.RoleNotDetermined,
+      std.optional.Present { value: bound } => extdeps.nvidia.pm342.interface_role(adapter: adapter, interface: bound),
+    },
+  }
+}
+
+fn role_of_host_port(session: HmcSession, host_ordinal: std.nat.Nat) -> extdeps.nvidia.pm342.InterfaceRole {
+  role_under(layout: layout_on_card(session: session), order: session.usb.host_port_order, host_ordinal: host_ordinal)
 }
 
 type TransmitRefusal
@@ -283,20 +342,24 @@ type TransmitAdmission
   | TransmitOnOperatorDecision
 
 fn transmit_admission(session: HmcSession, host_ordinal: std.nat.Nat) -> TransmitAdmission {
-  transmit_admission_under(layout: layout_on_card(session: session), host_ordinal: host_ordinal)
+  transmit_admission_under(layout: layout_on_card(session: session), order: session.usb.host_port_order, host_ordinal: host_ordinal)
 }
 
-fn transmit_admission_under(layout: LayoutOnCard, host_ordinal: std.nat.Nat) -> TransmitAdmission {
-  match layout {
-    LayoutNotNamed => TransmitRefused { reason: PortRoleUnknown },
-    LayoutNamedWiringUnread { adapter, owed: _ } => match extdeps.nvidia.pm342.interface_role(adapter: adapter, interface: host_ordinal) {
-      extdeps.nvidia.pm342.SerialPort => TransmitOnOperatorDecision,
-      extdeps.nvidia.pm342.ControlInterface => if extdeps.nvidia.pm342.transmit_clocks_the_control_bus(adapter: adapter) {
-        TransmitRefused { reason: TransmitPinClocksTheControlBus }
-      } else { TransmitRefused { reason: ControlInterfaceCarriesNoSerialData } },
-      extdeps.nvidia.pm342.RoleNotDetermined => TransmitRefused { reason: PortRoleUnknown },
-      extdeps.nvidia.pm342.NoSuchInterface => TransmitRefused { reason: PortRoleUnknown },
-    },
+fn control_interface_refusal(layout: LayoutOnCard) -> TransmitRefusal {
+  match evidenced_adapter(layout: layout) {
+    std.optional.Absent => PortRoleUnknown,
+    std.optional.Present { value: adapter } => if extdeps.nvidia.pm342.transmit_clocks_the_control_bus(adapter: adapter) {
+      TransmitPinClocksTheControlBus
+    } else { ControlInterfaceCarriesNoSerialData },
+  }
+}
+
+fn transmit_admission_under(layout: LayoutOnCard, order: HostPortOrder, host_ordinal: std.nat.Nat) -> TransmitAdmission {
+  match role_under(layout: layout, order: order, host_ordinal: host_ordinal) {
+    extdeps.nvidia.pm342.SerialPort => TransmitOnOperatorDecision,
+    extdeps.nvidia.pm342.ControlInterface => TransmitRefused { reason: control_interface_refusal(layout: layout) },
+    extdeps.nvidia.pm342.RoleNotDetermined => TransmitRefused { reason: PortRoleUnknown },
+    extdeps.nvidia.pm342.NoSuchInterface => TransmitRefused { reason: PortRoleUnknown },
   }
 }
 
@@ -307,25 +370,88 @@ fn ports_transmitted_on(pass_record: SerialPass) -> std.types.List<std.nat.Nat> 
   }
 }
 
-fn transmissions_refused(session: HmcSession) -> std.types.List<std.nat.Nat> {
-  filter(flat_map(session.usb.passes, p => ports_transmitted_on(pass_record: p)), o => match transmit_admission(session: session, host_ordinal: o) {
-    TransmitRefused { reason: _ } => true,
-    TransmitOnOperatorDecision => false,
+type RefusedTransmission {
+  host_ordinal: std.nat.Nat
+  reason: TransmitRefusal
+}
+
+fn refused_transmissions_under(layout: LayoutOnCard, usb: UsbObservation) -> std.types.List<RefusedTransmission> {
+  flat_map(flat_map(usb.passes, p => ports_transmitted_on(pass_record: p)), o => match transmit_admission_under(layout: layout, order: usb.host_port_order, host_ordinal: o) {
+    TransmitRefused { reason } => [RefusedTransmission { host_ordinal: o, reason: reason }],
+    TransmitOnOperatorDecision => [],
   })
 }
 
+fn transmissions_refused_under(layout: LayoutOnCard, usb: UsbObservation) -> std.types.List<std.nat.Nat> {
+  map(refused_transmissions_under(layout: layout, usb: usb), r => r.host_ordinal)
+}
+
+fn transmissions_refused(session: HmcSession) -> std.types.List<std.nat.Nat> {
+  transmissions_refused_under(layout: layout_on_card(session: session), usb: session.usb)
+}
+
 fn listened_at_the_demux_rate(session: HmcSession) -> Bool {
-  match layout_on_card(session: session) {
-    LayoutNotNamed => false,
-    LayoutNamedWiringUnread { adapter, owed: _ } => session.usb.baud_outside_sweep == adapter.demux.baud,
+  match named_adapter(layout: layout_on_card(session: session)) {
+    std.optional.Absent => false,
+    std.optional.Present { value: adapter } => session.usb.baud_outside_sweep == adapter.demux.baud,
+  }
+}
+
+fn wiring_words(layout: product.e4833.unit_b.LayoutOnCard) -> String {
+  match layout {
+    product.e4833.unit_b.LayoutNotNamed => "",
+    product.e4833.unit_b.LayoutNamedWiringUnread { adapter: _, owed } => join(["Unread on this card: ", join(map(owed, o => o as String), "; "), ". "], ""),
+    product.e4833.unit_b.LayoutNamedWiringEvidenced { adapter: _ } => "NVIDIA validates that adapter on this card. ",
+  }
+}
+
+fn host_port_order_words(order: product.e4833.unit_b.HostPortOrder) -> String {
+  match order {
+    product.e4833.unit_b.HostPortOrderUnread => join(["Unread on this host: ", product.e4833.unit_b.host_port_order_owed as String, ". "], ""),
+    product.e4833.unit_b.HostPortOrderRead { bindings, read_from } => join(["Host ports bound to interfaces: ", join(map(bindings, b => join([to_string(b.host_ordinal), " to ", to_string(b.interface)], "")), ", "), " (", read_from as String, "). "], ""),
+  }
+}
+
+fn a_read_port_is_admitted(layout: product.e4833.unit_b.LayoutOnCard, usb: product.e4833.unit_b.UsbObservation) -> Bool {
+  any(flat_map(usb.passes, p => map(p.reads, r => r.host_ordinal)), o => match product.e4833.unit_b.transmit_admission_under(layout: layout, order: usb.host_port_order, host_ordinal: o) {
+    product.e4833.unit_b.TransmitOnOperatorDecision => true,
+    product.e4833.unit_b.TransmitRefused { reason: _ } => false,
+  })
+}
+
+fn layout_line_under(layout: product.e4833.unit_b.LayoutOnCard, usb: product.e4833.unit_b.UsbObservation) -> String {
+  match product.e4833.unit_b.named_adapter(layout: layout) {
+    std.optional.Absent => "No published layout is named for the connected port.",
+    std.optional.Present { value: adapter } => join([
+      "NVIDIA's PM342 layout puts the control interface on interface ", to_string(adapter.control.interface), " and serial ports on the other ", to_string(adapter.serial.count), ". ",
+      product.e4833.unit_b.wiring_words(layout: layout),
+      product.e4833.unit_b.host_port_order_words(order: usb.host_port_order),
+      if extdeps.nvidia.pm342.transmit_clocks_the_control_bus(adapter: adapter) { "A byte sent on the control interface would clock its bus. " } else { "" },
+      if product.e4833.unit_b.a_read_port_is_admitted(layout: layout, usb: usb) {
+        "A byte may go out, on the operator's decision, on a host port bound to a serial interface and on no other."
+      } else { "No host port read in this session has an established role, so a byte is refused on each of them." },
+    ], ""),
   }
 }
 
 fn layout_line(session: product.e4833.unit_b.HmcSession) -> String {
-  match product.e4833.unit_b.layout_on_card(session: session) {
-    product.e4833.unit_b.LayoutNotNamed => "No published layout is named for the connected port.",
-    product.e4833.unit_b.LayoutNamedWiringUnread { adapter, owed } => join(["Read against NVIDIA's PM342 layout, host port ", to_string(adapter.control.interface), " is the control interface and the other ", to_string(adapter.serial.count), " are serial ports. Unread on this card: ", join(map(owed, o => o as String), "; "), "."], ""),
+  product.e4833.unit_b.layout_line_under(layout: product.e4833.unit_b.layout_on_card(session: session), usb: session.usb)
+}
+
+fn refusal_words(reason: product.e4833.unit_b.TransmitRefusal) -> String {
+  match reason {
+    product.e4833.unit_b.PortRoleUnknown => " while its role on this card was not established",
+    product.e4833.unit_b.TransmitPinClocksTheControlBus => ", which is bound to the control interface, where a byte clocks the control bus",
+    product.e4833.unit_b.ControlInterfaceCarriesNoSerialData => ", which is bound to the control interface, which carries no serial data",
   }
+}
+
+fn unadmitted_transmission_lines_under(layout: product.e4833.unit_b.LayoutOnCard, usb: product.e4833.unit_b.UsbObservation) -> std.types.List<String> {
+  map(product.e4833.unit_b.refused_transmissions_under(layout: layout, usb: usb), r => join(["A byte was sent on host port ", to_string(r.host_ordinal), product.e4833.unit_b.refusal_words(reason: r.reason), "."], ""))
+}
+
+fn unadmitted_transmission_lines(session: product.e4833.unit_b.HmcSession) -> std.types.List<String> {
+  product.e4833.unit_b.unadmitted_transmission_lines_under(layout: product.e4833.unit_b.layout_on_card(session: session), usb: session.usb)
 }
 
 fn received_text(received: product.e4833.unit_b.ReceivedSerial) -> String {
@@ -343,11 +469,14 @@ fn session_lines(session: product.e4833.unit_b.HmcSession) -> std.types.List<Str
   concat([
     session.reported as String,
     join(["Ethernet at ", to_string(session.ethernet.link_mbit_per_second), " Mbit/s, ", to_string(session.ethernet.frames_from_card), " frames attributed to the card in the observed window. ", session.ethernet.reported as String], ""),
-    join(["J19 ", usb.mac_vid_pid as String, " ", usb.product_name as String, ". ", usb.scope as String], ""),
+    join([extdeps.electronic_component.types.designator_text(designator: usb.connected_at) as String, " ", usb.mac_vid_pid as String, " ", usb.product_name as String, ". ", usb.scope as String], ""),
     session.other_usb.reported as String,
     product.e4833.unit_b.layout_line(session: session),
     product.e4833.unit_b.other_p2312_line(comparison: product.e4833.unit_b.compare_p2312(session: session, report: extdeps.nvidia.e4833.other_p2312_report)),
-  ], map(usb.passes, p => join([p.timing_est as String, " ", join(map(p.reads, r => join(["Host port ", to_string(r.host_ordinal), " received ", product.e4833.unit_b.received_text(received: r.received)], "")), ", ")], "")))
+  ], concat(
+    map(usb.passes, p => join([p.timing_est as String, " ", join(map(p.reads, r => join(["Host port ", to_string(r.host_ordinal), " received ", product.e4833.unit_b.received_text(received: r.received)], "")), ", ")], "")),
+    product.e4833.unit_b.unadmitted_transmission_lines(session: session),
+  ))
 }
 
 type UsbPositionComparison

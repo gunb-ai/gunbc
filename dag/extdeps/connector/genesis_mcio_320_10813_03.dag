@@ -32,14 +32,20 @@ type RowWiring {
   far_row: extdeps.snia.sff_ta_1016.ContactRow
   own_conductor: std.types.List<std.nat.Nat>
   on_common_ground: std.types.List<std.nat.Nat>
-  not_connected: std.types.List<std.nat.Nat>
+  unrouted: std.types.List<std.nat.Nat>
 }
 
-type PullToGround {
+type PullRail
+  = TowardGround
+  | TowardSupply
+
+type PlugPull {
   plug: std.types.NonEmptyStr
-  row: extdeps.snia.sff_ta_1016.ContactRow
-  index: std.nat.Nat
-  ohms: std.nat.Nat
+  toward: PullRail
+  drawn_as: std.types.NonEmptyStr
+  routed_through_the_cable: Bool
+  contact: extdeps.snia.sff_ta_1016.Contact?
+  ohms: std.nat.Nat?
 }
 
 type CableAssemblyWiring {
@@ -49,7 +55,7 @@ type CableAssemblyWiring {
   near: CablePlug
   far: CablePlug
   rows: std.types.List<RowWiring>
-  pulls_to_ground: std.types.List<PullToGround>
+  pulls: std.types.List<PlugPull>
   standing: extdeps.external_authority.CitedFigureStanding
 }
 
@@ -66,7 +72,7 @@ data genesis_320_10813_03: CableAssemblyWiring = CableAssemblyWiring {
       far_row: extdeps.snia.sff_ta_1016.RowB,
       own_conductor: [2, 3, 5, 6, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23, 24, 32, 33, 35, 36],
       on_common_ground: [1, 4, 7, 10, 13, 16, 19, 22, 25, 31, 34, 37],
-      not_connected: [8, 26, 27, 28, 29, 30],
+      unrouted: [8, 26, 27, 28, 29, 30],
     },
     RowWiring {
       row: extdeps.snia.sff_ta_1016.RowB,
@@ -74,10 +80,20 @@ data genesis_320_10813_03: CableAssemblyWiring = CableAssemblyWiring {
       far_row: extdeps.snia.sff_ta_1016.RowA,
       own_conductor: [2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23, 24, 32, 33, 35, 36],
       on_common_ground: [1, 4, 7, 10, 13, 16, 19, 22, 25, 31, 34, 37],
-      not_connected: [26, 27, 28, 29, 30],
+      unrouted: [26, 27, 28, 29, 30],
     },
   ],
-  pulls_to_ground: [PullToGround { plug: "P0", row: extdeps.snia.sff_ta_1016.RowB, index: 8, ohms: 20000 }],
+  pulls: [
+    PlugPull { plug: "S0", toward: TowardSupply, drawn_as: "Bp_Type", routed_through_the_cable: false, contact: std.optional.Absent, ohms: std.optional.Absent },
+    PlugPull {
+      plug: "P0",
+      toward: TowardGround,
+      drawn_as: "Sideband A",
+      routed_through_the_cable: false,
+      contact: std.optional.Present { value: extdeps.snia.sff_ta_1016.Contact { row: extdeps.snia.sff_ta_1016.RowB, index: 8 } },
+      ohms: std.optional.Present { value: 20000 },
+    },
+  ],
   standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
@@ -85,22 +101,14 @@ fn listed(indices: std.types.List<std.nat.Nat>, index: std.nat.Nat) -> Bool {
   any(indices, i => i == index)
 }
 
-fn shares_an_index(a: std.types.List<std.nat.Nat>, b: std.types.List<std.nat.Nat>) -> Bool {
-  any(a, i => listed(indices: b, index: i))
-}
-
-fn within_the_row(indices: std.types.List<std.nat.Nat>, last_index: std.nat.Nat) -> Bool {
-  all(indices, i => i >= 1 && i <= last_index)
+fn row_dispositions(r: RowWiring) -> std.types.List<std.nat.Nat> {
+  concat(r.own_conductor, concat(r.on_common_ground, r.unrouted))
 }
 
 fn row_is_covered_once(r: RowWiring) -> Bool {
-  count(r.own_conductor) + count(r.on_common_ground) + count(r.not_connected) == r.last_index
-    && within_the_row(indices: r.own_conductor, last_index: r.last_index)
-    && within_the_row(indices: r.on_common_ground, last_index: r.last_index)
-    && within_the_row(indices: r.not_connected, last_index: r.last_index)
-    && !shares_an_index(a: r.own_conductor, b: r.on_common_ground)
-    && !shares_an_index(a: r.own_conductor, b: r.not_connected)
-    && !shares_an_index(a: r.on_common_ground, b: r.not_connected)
+  let given = row_dispositions(r: r)
+  count(given) == r.last_index
+    && all(given, i => i >= 1 && i <= r.last_index && count(filter(given, j => j == i)) == 1)
 }
 
 fn own_conductor_total(wiring: CableAssemblyWiring) -> std.nat.Nat {
@@ -111,21 +119,40 @@ fn on_common_ground_total(wiring: CableAssemblyWiring) -> std.nat.Nat {
   fold(wiring.rows, init: 0, f: fn(acc, r) { acc + count(r.on_common_ground) })
 }
 
-fn not_connected_total(wiring: CableAssemblyWiring) -> std.nat.Nat {
-  fold(wiring.rows, init: 0, f: fn(acc, r) { acc + count(r.not_connected) })
+fn unrouted_total(wiring: CableAssemblyWiring) -> std.nat.Nat {
+  fold(wiring.rows, init: 0, f: fn(acc, r) { acc + count(r.unrouted) })
 }
 
 fn near_plug_is_covered_once(wiring: CableAssemblyWiring) -> Bool {
-  all(wiring.rows, r => row_is_covered_once(r: r))
+  all(wiring.rows, r => row_is_covered_once(r: r) && count(filter(wiring.rows, o => extdeps.snia.sff_ta_1016.row_eq(a: o.row, b: r.row))) == 1)
     && fold(wiring.rows, init: 0, f: fn(acc, r) { acc + r.last_index }) == wiring.near.positions
+}
+
+fn near_contacts(wiring: CableAssemblyWiring) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  flat_map(wiring.rows, r => map(row_dispositions(r: r), i => extdeps.snia.sff_ta_1016.contact(row: r.row, index: i)))
 }
 
 fn rows_cross(wiring: CableAssemblyWiring) -> Bool {
   any(wiring.rows, r => !extdeps.snia.sff_ta_1016.row_eq(a: r.row, b: r.far_row))
 }
 
+fn rail_name(rail: PullRail) -> String {
+  match rail {
+    TowardGround => "ground"
+    TowardSupply => "VDD"
+  }
+}
+
+fn pulls_inside(wiring: CableAssemblyWiring, plug: CablePlug) -> std.types.List<PlugPull> {
+  filter(wiring.pulls, p => p.plug == plug.label)
+}
+
+fn a_near_contact_without_a_conductor_is_pulled(wiring: CableAssemblyWiring) -> Bool {
+  any(pulls_inside(wiring: wiring, plug: wiring.near), p => !p.routed_through_the_cable)
+}
+
 fn reaches_every_contact_separately(wiring: CableAssemblyWiring) -> Bool {
   near_plug_is_covered_once(wiring: wiring)
     && own_conductor_total(wiring: wiring) == wiring.near.positions
-    && count(wiring.pulls_to_ground) == 0
+    && count(wiring.pulls) == 0
 }

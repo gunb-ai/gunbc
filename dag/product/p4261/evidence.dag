@@ -69,18 +69,22 @@ fn marking_contradicts_revision(m: product.p4261.carrier.BoardMarking, r: extdep
   }
 }
 
-fn assembly_revision_standing(layout: product.p4261.carrier.CarrierLayoutObservation) -> AssemblyRevisionStanding {
-  let read = filter(layout.markings, m => is_revision_marking(m: m))
+fn revision_standing_of(markings: std.types.List<product.p4261.carrier.BoardMarking>, revision: extdeps.nvidia.p4261.P4261AssemblyRevision) -> AssemblyRevisionStanding {
+  let read = filter(markings, m => is_revision_marking(m: m))
   let label_read = any(read, m => is_received_label(m: m))
   let pcb_read = any(read, m => is_received_pcb_print(m: m))
-  match (filter(read, m => marking_contradicts_revision(m: m, r: layout.revision))).first() {
-    Present { value: m } => RevisionContradictedOnBoard { revision: layout.revision, marking: m }
+  match (filter(read, m => marking_contradicts_revision(m: m, r: revision))).first() {
+    Present { value: m } => RevisionContradictedOnBoard { revision: revision, marking: m }
     Absent =>
-      if label_read && pcb_read { RevisionReadOnBoard { revision: layout.revision } }
-      else { if label_read { RevisionLabelReadPcbUnread { revision: layout.revision } }
-      else { if pcb_read { RevisionPcbReadLabelUnread { revision: layout.revision } }
-      else { RevisionUnreadOnBoard { revision: layout.revision } } } }
+      if label_read && pcb_read { RevisionReadOnBoard { revision: revision } }
+      else { if label_read { RevisionLabelReadPcbUnread { revision: revision } }
+      else { if pcb_read { RevisionPcbReadLabelUnread { revision: revision } }
+      else { RevisionUnreadOnBoard { revision: revision } } } }
   }
+}
+
+fn assembly_revision_standing(layout: product.p4261.carrier.CarrierLayoutObservation) -> AssemblyRevisionStanding {
+  revision_standing_of(markings: layout.markings, revision: layout.revision)
 }
 
 type ObservationBearing

@@ -13,7 +13,7 @@ type HeldCable {
   wiring: WiringStanding
 }
 
-data riser_kit_cable_wiring_owed: std.types.NonEmptyStr = "its contact-to-contact wiring table, from its seller: whether each row lands on the same row at the far plug, which contacts have their own conductor, which share one ground and which are open"
+data riser_kit_cable_wiring_owed: std.types.NonEmptyStr = "its contact-to-contact wiring table, from its seller: which far contact each conductor lands on, which contacts share one ground, which have no conductor, and any part inside a plug that pulls a contact"
 
 data riser_kit_cable: HeldCable = HeldCable {
   riser: extdeps.corgitech.crm82p116.crm82p116,
@@ -23,26 +23,61 @@ data riser_kit_cable: HeldCable = HeldCable {
   wiring: WiringUnread { owed: riser_kit_cable_wiring_owed },
 }
 
+type TableDefect
+  = TableDoesNotCoverItsPlugOnce
+  | PlugIsNotTheSockets
+  | ContactsAreNotTheSockets
+
 type BreakoutUse
   = EveryContactSeparately
-  | PartOfTheSocket { own_conductor: std.nat.Nat, on_common_ground: std.nat.Nat, not_connected: std.nat.Nat }
+  | PartOfTheSocket { own_conductor: std.nat.Nat, on_common_ground: std.nat.Nat, unrouted: std.nat.Nat }
+  | TableRefused { defect: TableDefect }
   | UnknownBeforeItsTable { owed: std.types.NonEmptyStr }
 
-fn breakout_use_of(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> BreakoutUse {
-  if extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: wiring) {
-    EveryContactSeparately
+fn socket_contacts(riser: extdeps.corgitech.crm82p116.RiserCard) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  map(riser.socket_pins, p => p.contact)
+}
+
+fn listed_exactly_once(contacts: std.types.List<extdeps.snia.sff_ta_1016.Contact>, expected: std.types.List<extdeps.snia.sff_ta_1016.Contact>) -> Bool {
+  count(contacts) == count(expected)
+    && all(expected, e => count(filter(contacts, c => extdeps.snia.sff_ta_1016.contact_eq(a: c, b: e))) == 1)
+    && all(expected, e => count(filter(expected, c => extdeps.snia.sff_ta_1016.contact_eq(a: c, b: e))) == 1)
+}
+
+fn plug_is_the_sockets(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, riser: extdeps.corgitech.crm82p116.RiserCard) -> Bool {
+  wiring.near.lanes == riser.socket_lanes && wiring.near.positions == count(riser.socket_pins)
+}
+
+fn table_defect(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, riser: extdeps.corgitech.crm82p116.RiserCard) -> TableDefect? {
+  if !extdeps.connector.genesis_mcio_320_10813_03.near_plug_is_covered_once(wiring: wiring) {
+    std.optional.Present { value: TableDoesNotCoverItsPlugOnce }
+  } else if !plug_is_the_sockets(wiring: wiring, riser: riser) {
+    std.optional.Present { value: PlugIsNotTheSockets }
+  } else if !listed_exactly_once(contacts: extdeps.connector.genesis_mcio_320_10813_03.near_contacts(wiring: wiring), expected: socket_contacts(riser: riser)) {
+    std.optional.Present { value: ContactsAreNotTheSockets }
   } else {
-    PartOfTheSocket {
-      own_conductor: extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: wiring),
-      on_common_ground: extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: wiring),
-      not_connected: extdeps.connector.genesis_mcio_320_10813_03.not_connected_total(wiring: wiring),
+    std.optional.Absent
+  }
+}
+
+fn breakout_use_of(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, riser: extdeps.corgitech.crm82p116.RiserCard) -> BreakoutUse {
+  match table_defect(wiring: wiring, riser: riser) {
+    std.optional.Present { value: defect } => TableRefused { defect: defect }
+    std.optional.Absent => if extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: wiring) {
+      EveryContactSeparately
+    } else {
+      PartOfTheSocket {
+        own_conductor: extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: wiring),
+        on_common_ground: extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: wiring),
+        unrouted: extdeps.connector.genesis_mcio_320_10813_03.unrouted_total(wiring: wiring),
+      }
     }
   }
 }
 
 fn breakout_use(cable: HeldCable) -> BreakoutUse {
   match cable.wiring {
-    WiringRead { wiring } => breakout_use_of(wiring: wiring)
+    WiringRead { wiring } => breakout_use_of(wiring: wiring, riser: cable.riser)
     WiringUnread { owed } => UnknownBeforeItsTable { owed: owed }
   }
 }
@@ -56,7 +91,33 @@ fn plug_is_the_reported_size(cable: HeldCable, report: extdeps.nvidia.p4261_k1_c
 }
 
 fn specimen_has_the_same_plug(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> Bool {
-  published.near.lanes == cable.riser.socket_lanes && published.near.positions == socket_contact_count(cable: cable)
+  plug_is_the_sockets(wiring: published, riser: cable.riser)
+}
+
+fn pull_words(p: extdeps.connector.genesis_mcio_320_10813_03.PlugPull) -> String {
+  join([
+    p.drawn_as as String, " in plug ", p.plug as String, " to ", extdeps.connector.genesis_mcio_320_10813_03.rail_name(rail: p.toward),
+    match p.contact {
+      std.optional.Present { value: c } => join([" at ", extdeps.snia.sff_ta_1016.contact_text(c: c)], "")
+      std.optional.Absent => " at a contact it does not name"
+    },
+    match p.ohms {
+      std.optional.Present { value: ohms } => join([" through ", to_string(ohms), " ohms"], "")
+      std.optional.Absent => " through a value it does not give"
+    },
+  ], "")
+}
+
+fn unrouted_words(published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
+  join([
+    ", routes no conductor for ", to_string(extdeps.connector.genesis_mcio_320_10813_03.unrouted_total(wiring: published)),
+    if extdeps.connector.genesis_mcio_320_10813_03.a_near_contact_without_a_conductor_is_pulled(wiring: published) { ", which does not leave them all floating" } else { "" },
+    if count(published.pulls) == 0 {
+      " and draws no pull inside either plug"
+    } else {
+      join([": its drawing pulls ", join(map(published.pulls, p => pull_words(p: p)), " and pulls ")], "")
+    },
+  ], "")
 }
 
 fn published_wiring_words(published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
@@ -66,8 +127,7 @@ fn published_wiring_words(published: extdeps.connector.genesis_mcio_320_10813_03
     if extdeps.connector.genesis_mcio_320_10813_03.rows_cross(wiring: published) { ", crosses its rows end to end" } else { ", keeps its rows end to end" },
     ", gives ", to_string(extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: published)), " contacts their own conductor",
     ", ties ", to_string(extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: published)), " to one ground",
-    ", leaves ", to_string(extdeps.connector.genesis_mcio_320_10813_03.not_connected_total(wiring: published)), " open",
-    " and pulls ", to_string(count(published.pulls_to_ground)), " to ground through a part inside it",
+    unrouted_words(published: published),
   ], "")
 }
 
@@ -94,13 +154,22 @@ fn plug_words(cable: HeldCable, report: extdeps.nvidia.p4261_k1_chassis.McioRepo
   ], "")
 }
 
+fn table_defect_words(defect: TableDefect) -> String {
+  match defect {
+    TableDoesNotCoverItsPlugOnce => "it does not give each contact of its own plug exactly one disposition"
+    PlugIsNotTheSockets => "its plug is not the socket's size"
+    ContactsAreNotTheSockets => "its contacts are not the socket's contacts"
+  }
+}
+
 fn breakout_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, spec: extdeps.snia.sff_ta_1016.Specification) -> String {
   match breakout_use(cable: cable) {
     EveryContactSeparately => "By its wiring table it reaches every contact on its own conductor."
-    PartOfTheSocket { own_conductor, on_common_ground, not_connected } => join([
+    PartOfTheSocket { own_conductor, on_common_ground, unrouted } => join([
       "By its wiring table it reaches part of the socket: ", to_string(own_conductor), " contacts on their own conductor, ",
-      to_string(on_common_ground), " on one ground and ", to_string(not_connected), " open.",
+      to_string(on_common_ground), " on one ground and ", to_string(unrouted), " with no conductor.",
     ], "")
+    TableRefused { defect } => join(["Its wiring table is refused as a table of this socket: ", table_defect_words(defect: defect), "."], "")
     UnknownBeforeItsTable { owed } => join([
       "Owed before it serves as a breakout: ", owed as String, ". Its plug does not settle that: ",
       plug_does_not_settle_words(cable: cable, published: published, spec: spec), ".",
@@ -133,17 +202,17 @@ fn off_pattern_ground_words(cable: HeldCable, spec: extdeps.snia.sff_ta_1016.Spe
   }
 }
 
-fn row_mapping_words(mapping: extdeps.snia.sff_9402.RowMapping) -> String {
+fn name_alignment_words(mapping: extdeps.snia.sff_9402.RowMapping) -> String {
   match mapping {
-    extdeps.snia.sff_9402.RowsKept => "keeps its rows end to end"
-    extdeps.snia.sff_9402.RowsCross => "crosses its rows end to end"
+    extdeps.snia.sff_9402.RowsKept => "keeps each contact's row and index"
+    extdeps.snia.sff_9402.RowsCross => "exchanges the two rows and keeps each index"
   }
 }
 
 fn guide_cable_row_words(mapping: extdeps.snia.sff_9402.RowMapping) -> String {
   match mapping {
-    extdeps.snia.sff_9402.RowsKept => "keep theirs"
-    extdeps.snia.sff_9402.RowsCross => "cross theirs"
+    extdeps.snia.sff_9402.RowsKept => "keep their rows end to end"
+    extdeps.snia.sff_9402.RowsCross => "cross their rows end to end"
   }
 }
 
@@ -154,11 +223,21 @@ fn guide_cable_words(guide: extdeps.snia.sff_9402.Guide) -> String {
   ], "")
 }
 
+fn riser_unconnected_words(card: extdeps.corgitech.crm82p116.RiserCard) -> String {
+  let unconnected = extdeps.corgitech.crm82p116.unconnected_contacts(card: card)
+  if count(unconnected) == 0 {
+    "The riser's brief marks none of its contacts unconnected."
+  } else {
+    join(["The riser's brief marks ", join(map(unconnected, c => extdeps.snia.sff_ta_1016.contact_text(c: c)), ", "), " not connected."], "")
+  }
+}
+
 fn riser_row_words(cable: HeldCable, guide: extdeps.snia.sff_9402.Guide) -> String {
-  let table = join(["By ", extdeps.snia.sff_9402.designation_text(guide: guide), "'s eight-lane table for the ", guide.eight_lane_74.connector as String, " connector, a socket assigned as that table's root end reaches the riser's signals through "], "")
-  match extdeps.corgitech.crm82p116.row_mapping_from_the_guides_root(card: cable.riser, guide: guide) {
-    std.optional.Present { value: mapping } => join([table, "a cable that ", row_mapping_words(mapping: mapping), "; the guide's own cables ", guide_cable_words(guide: guide), "."], "")
-    std.optional.Absent => join([table, "neither a cable that keeps its rows nor one that crosses them."], "")
+  let table = join(["By ", extdeps.snia.sff_9402.designation_text(guide: guide), "'s eight-lane table for the ", guide.eight_lane_74.connector as String, " connector, the riser's assigned signal names are the far-end names of that table's root end under "], "")
+  let scope = join([" That compares assigned names and establishes no conductor of any cable. ", riser_unconnected_words(card: cable.riser)], "")
+  match extdeps.corgitech.crm82p116.row_mapping_aligning_names_with_the_guides_root(card: cable.riser, guide: guide) {
+    std.optional.Present { value: mapping } => join([table, "a mapping that ", name_alignment_words(mapping: mapping), ".", scope, " The guide's own cables ", guide_cable_words(guide: guide), "."], "")
+    std.optional.Absent => join([table, "neither a mapping that keeps the rows nor one that exchanges them.", scope], "")
   }
 }
 
