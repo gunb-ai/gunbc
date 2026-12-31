@@ -1,0 +1,27 @@
+module extdeps.land_use.njogis
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "njogis-newjersey.opendata.arcgis.com"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.land_use.njogis",
+      decl_name: "nj_lot_layer",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data nj_lot_layer: extdeps.esri.arcgis_rest.MapLayer = extdeps.esri.arcgis_rest.MapLayer { code_field: none, label: "Lot", url: "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0", fields: [extdeps.esri.arcgis_rest.MapField { name: "PCLBLOCK", label: "block " }, extdeps.esri.arcgis_rest.MapField { name: "PCLLOT", label: "lot " }, extdeps.esri.arcgis_rest.MapField { name: "PROP_CLASS", label: "property class " }] }
+
+fn nj_geocode_url(encoded_address: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["https://geo.nj.gov/arcgis/rest/services/Tasks/NJ_Geocode/GeocodeServer/findAddressCandidates?outSR=4326&maxLocations=5&outFields=Addr_type&f=json&SingleLine=", encoded_address as String], "") as std.types.NonEmptyStr
+}

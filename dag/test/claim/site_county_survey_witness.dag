@@ -1,0 +1,154 @@
+module test.claim.site_county_survey_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn ask(watts: std.nat.Nat, square_feet: std.nat.Nat) -> gunbc.site_county_survey.SiteAsk {
+  gunbc.site_county_survey.SiteAsk { power: std.measure.watt(count: watts), floor_area: std.measure.square_foot(count: square_feet), main_building: none }
+}
+
+fn closes(rule: gunbc.land_use.types.MunicipalRule, ask: gunbc.site_county_survey.SiteAsk) -> Bool { gunbc.site_county_survey.is_closed(rule: rule, ask: ask) }
+
+fn fixture_rule(effect: gunbc.land_use.types.RuleEffect, reach: gunbc.land_use.types.RuleReach) -> gunbc.land_use.types.MunicipalRule {
+  gunbc.land_use.types.MunicipalRule {
+    county: gunbc.land_use.types.County { name: "Fixture", region_code: "NJ" }, municipality: "Fixture", effect: effect, reach: reach,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" },
+  }
+}
+
+test fn a_ban_above_a_power_limit_spares_a_site_at_the_limit() -> Bool {
+  let rule = fixture_rule(effect: gunbc.land_use.types.Prohibits, reach: gunbc.land_use.types.AbovePower { limit: std.measure.watt(count: 5000) })
+  !closes(rule: rule, ask: ask(watts: 5000, square_feet: 1)) && closes(rule: rule, ask: ask(watts: 5001, square_feet: 1))
+}
+
+test fn a_ban_from_a_power_limit_closes_a_site_at_the_limit() -> Bool {
+  let rule = fixture_rule(effect: gunbc.land_use.types.Prohibits, reach: gunbc.land_use.types.FromPower { limit: std.measure.watt(count: 5000) })
+  closes(rule: rule, ask: ask(watts: 5000, square_feet: 1)) && !closes(rule: rule, ask: ask(watts: 4999, square_feet: 1))
+}
+
+test fn a_floor_area_limit_reads_the_floor_and_not_the_power() -> Bool {
+  let rule = fixture_rule(effect: gunbc.land_use.types.Pauses { until: "fixture" }, reach: gunbc.land_use.types.AboveFloorArea { limit: std.measure.square_foot(count: 5000) })
+  !closes(rule: rule, ask: ask(watts: 9000000, square_feet: 5000)) && closes(rule: rule, ask: ask(watts: 1, square_feet: 5001))
+}
+
+fn asks(rule: gunbc.land_use.types.MunicipalRule, ask: gunbc.site_county_survey.SiteAsk) -> Bool { gunbc.site_county_survey.turns_on_definition(rule: rule, ask: ask) }
+
+test fn a_ban_with_an_unread_definition_is_a_question_and_not_a_closure() -> Bool {
+  let unread = fixture_rule(effect: gunbc.land_use.types.Prohibits, reach: gunbc.land_use.types.ByDefinition)
+  let every = fixture_rule(effect: gunbc.land_use.types.Prohibits, reach: gunbc.land_use.types.AnySize)
+  let site = ask(watts: 20000, square_feet: 200)
+  asks(rule: unread, ask: site) && !closes(rule: unread, ask: site)
+    && closes(rule: every, ask: site) && !asks(rule: every, ask: site)
+}
+
+fn town_asks(county: std.types.NonEmptyStr, town: String, ask: gunbc.site_county_survey.SiteAsk) -> Bool {
+  gunbc.site_county_survey.town_rules(county: gunbc.land_use.types.County { name: county, region_code: "NJ" }).any(r => (r.municipality as String) == town && asks(rule: r, ask: ask))
+}
+
+test fn a_size_cap_spares_the_designed_site_and_hampton_turns_on_its_definition() -> Bool {
+  let site = gunbc.site_county_survey.designed_site()
+  let cap = extdeps.municipality.new_brunswick_nj.new_brunswick_data_center_rule
+  town_asks(county: "Sussex", town: "Hampton Township", ask: site)
+    && town_asks(county: "Hudson", town: "Bayonne City", ask: site)
+    && !asks(rule: extdeps.municipality.jersey_city_nj.jersey_city_data_center_rule, ask: site)
+    && !town_asks(county: "Middlesex", town: "New Brunswick City", ask: site)
+    && !closes(rule: cap, ask: site)
+    && closes(rule: cap, ask: ask(watts: 6000000, square_feet: 1))
+}
+
+test fn the_designed_site_stays_under_twenty_kilowatts() -> Bool {
+  std.measure.measure_le(gunbc.site_county_survey.designed_site().power, std.measure.watt(count: 20000))
+}
+
+type Facts { supports: Bool?, away: Bool?, customers: Bool? }
+
+fn yes() -> Bool? { std.optional.Present { value: true } }
+
+fn no() -> Bool? { std.optional.Present { value: false } }
+
+fn activity(facts: Facts, placement: gunbc.site_county_survey.Placement, building: std.nat.Nat) -> gunbc.site_county_survey.SiteActivity {
+  gunbc.site_county_survey.SiteActivity {
+    label: "fixture", placement: placement, supports_main_use: facts.supports, reaches_off_site: facts.away, outside_customers: facts.customers,
+    floor_area: std.measure.square_foot(count: 100), main_building: if building == 0 { none } else { std.optional.Present { value: std.measure.square_foot(count: building) } },
+  }
+}
+
+fn office_room() -> Facts { Facts { supports: yes(), away: no(), customers: no() } }
+
+fn verdict(town: String, activity: gunbc.site_county_survey.SiteActivity) -> String {
+  match std.list.first_where(xs: gunbc.site_county_survey.all_definitions(), keep: d => (d.municipality as String) == town) {
+    std.optional.Present { value: d } => gunbc.site_county_survey.verdict_text(verdict: gunbc.site_county_survey.definition_verdict(definition: d, activity: activity))
+    std.optional.Absent => "no such town"
+  }
+}
+
+test fn the_same_room_changes_answer_with_what_it_is_for() -> Bool {
+  let office = verdict(town: "Bethlehem township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  let remote = verdict(town: "Bethlehem township", activity: activity(facts: Facts { supports: none, away: yes(), customers: no() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  office == "not a data center" && remote.contains("open until you know") && remote.contains("secondary to a lawful main use")
+}
+
+test fn a_separate_building_with_no_stated_main_use_is_not_called_exempt() -> Bool {
+  let unknown = activity(facts: Facts { supports: none, away: none, customers: no() }, placement: gunbc.site_county_survey.SeparateOnSameLot, building: 2000)
+  verdict(town: "Bethlehem township", activity: unknown).contains("open until you know") && verdict(town: "Bayonne City", activity: unknown).contains("open until you know")
+}
+
+test fn own_use_exemption_stays_open_when_your_people_are_elsewhere() -> Bool {
+  let away = activity(facts: Facts { supports: yes(), away: yes(), customers: no() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)
+  verdict(town: "Bayonne City", activity: away).contains("your own people somewhere else")
+    && verdict(town: "Bayonne City", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
+}
+
+test fn no_written_exemption_is_not_proof_that_a_supporting_room_is_covered() -> Bool {
+  let palmer = verdict(town: "Palmer township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000))
+  palmer.contains("because its rule does not say")
+}
+
+test fn a_two_percent_room_needs_a_building_fifty_times_its_size() -> Bool {
+  verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 5000)) == "not a data center"
+    && verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 4999)) != "not a data center"
+    && verdict(town: "Burlington Township", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 0)).contains("how big the main building is")
+}
+
+test fn a_small_site_that_sells_is_covered_where_the_town_names_it() -> Bool {
+  verdict(town: "South Plainfield Borough", activity: activity(facts: Facts { supports: yes(), away: yes(), customers: yes() }, placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "a data center"
+    && verdict(town: "South Plainfield Borough", activity: activity(facts: office_room(), placement: gunbc.site_county_survey.InsideMainBuilding, building: 2000)) == "not a data center"
+}
+
+test fn a_tracker_entry_and_a_read_rule_for_one_town_are_both_kept() -> Bool {
+  let county = gunbc.land_use.types.County { name: "Hunterdon", region_code: "NJ" }
+  let clinton = join(map(filter(gunbc.site_county_survey.town_rules(county: county), r => (r.municipality as String) == "Clinton Township"), r => gunbc.site_county_survey.rule_text(rule: r)), " / ")
+  clinton.contains("permitted use, any size") && clinton.contains("a ban or limit has passed")
+}
+
+test fn every_pennsylvania_county_with_towns_is_in_the_survey() -> Bool {
+  let unread = map(gunbc.site_county_survey.unread_counties(), c => c.name as String)
+  unread.any(c => c == "Chester") && unread.any(c => c == "Montgomery") && !unread.any(c => c == "Northampton")
+}
+
+fn rule_places(rule: gunbc.land_use.types.MunicipalRule) -> Bool {
+  extdeps.census.town_positions_2020.towns_in(county: rule.county).any(m => (m as String) == (rule.municipality as String))
+}
+
+test fn every_new_jersey_rule_names_a_real_municipality_or_one_owed_its_type() -> Bool {
+  let rules = flat_map(extdeps.census.town_positions_2020.counties_in(region_code: "NJ"), c => gunbc.site_county_survey.town_rules(county: c))
+  let unplaced = filter(rules, r => !rule_places(rule: r))
+  std.list.list_cover(held: unplaced, expected: extdeps.land_use.anjec_data_center_tracker.anjec_names_without_municipal_type, eq: same_town)
+}
+
+fn same_town(a: gunbc.land_use.types.MunicipalRule, b: gunbc.land_use.types.MunicipalRule) -> Bool {
+  gunbc.land_use.types.county_eq(a: a.county, b: b.county) && (a.municipality as String) == (b.municipality as String)
+}
+
+fn has_county(counties: std.types.List<gunbc.land_use.types.County>, name: std.types.NonEmptyStr) -> Bool {
+  std.list.list_member(xs: counties, x: gunbc.land_use.types.County { name: name, region_code: "NJ" }, eq: gunbc.land_use.types.county_eq)
+}
+
+test fn every_new_jersey_county_has_an_electric_utility_and_every_plan_share_a_county() -> Bool {
+  let counties = extdeps.census.town_positions_2020.counties_in(region_code: "NJ")
+  let served = map(extdeps.energy.nj_electric_territories.nj_electric_shares, u => u.county)
+  let planned = flat_map(gunbc.site_county_survey.regional_plans, p => map(p.shares, s => s.county))
+  std.list.list_cover(held: served, expected: counties, eq: gunbc.land_use.types.county_eq)
+    && planned.all(c => std.list.list_member(xs: counties, x: c, eq: gunbc.land_use.types.county_eq))
+    && has_county(counties: counties, name: "Hudson")
+}

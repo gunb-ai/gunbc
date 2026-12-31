@@ -127,6 +127,10 @@ type CheckOutput {
   annotations_count: Int
 }
 
+type CheckApp {
+  slug: std.optional.Optional<std.types.NonEmptyStr>
+}
+
 type CheckRun {
   id: Int
   name: String
@@ -137,6 +141,7 @@ type CheckRun {
   completed_at: std.types.Timestamp?
   output: CheckOutput
   html_url: std.types.NonEmptyStr
+  app: extdeps.github.checks.CheckApp?
 }
 
 type CheckRunList {
@@ -159,6 +164,8 @@ service github.Checks {
       repo: String
       ref: String
       per_page: Int = extdeps.github.github.default_per_page
+      page: Int = 1
+      run_filter: std.types.NonEmptyStr = "latest"
     }
     output {
       result: CheckRunList
@@ -167,7 +174,7 @@ service github.Checks {
     transport rest {
       method: extdeps.ietf.http_semantics.GET,
       path: "/repos/\{owner\}/\{repo\}/commits/\{ref\}/check-runs",
-      query: { per_page: per_page }
+      query: { per_page: per_page, page: page, filter: run_filter }
     }
     response {
       200 => CheckRunList
