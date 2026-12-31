@@ -490,7 +490,7 @@ fn cd_error_unread_gap_text(g: gunbc.machine_intake.megarac_media_attach.CdError
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadFieldMissing => "cd_error_code was missing from the answer or not of the expected form"
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAnInteger => "cd_error_code was not a rendered integer"
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted => "no cd_error_code read was attempted"
-    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered => "the read was not answered"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered => "the read was not read successfully"
   }
 }
 
@@ -504,7 +504,7 @@ fn cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorReading) 
 
 fn raw_read_text(r: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead) -> String {
   join([
-    if r.answered { "answered" } else { "UNANSWERED" },
+    if r.answered { "answered" } else { "NOT READ SUCCESSFULLY" },
     " at ", match r.observed_at { std.optional.Present { value: t } => to_string(t)  std.optional.Absent => "clock-unreadable" },
   ], "")
 }
@@ -591,7 +591,7 @@ fn readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.AttachRea
     gunbc.machine_intake.megarac_media_attach.ReadinessStartedUnbound { row: w, configurations: _ } =>
       join(["started with no bound session, configurations were listed"], "")
     gunbc.machine_intake.megarac_media_attach.ReadinessNotPresented { configurations: _ } => "not presented"
-    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered => "the configurations GET was not answered"
+    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered => "the configurations GET was not read successfully"
     gunbc.machine_intake.megarac_media_attach.ReadinessUncatalogued { image_name: _, unread: u, configurations: _ } => join(["a listed row's redirection status can't be read, ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u)], "")
     gunbc.machine_intake.megarac_media_attach.ReadinessMalformed  => "MALFORMED configurations"
     gunbc.machine_intake.megarac_media_attach.ReadinessDuplicate { configurations: _ } => "DUPLICATE rows present the image"
@@ -2638,18 +2638,18 @@ fn megarac_boot_inventory(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
 
 
 
-type BundleWrite = BundleWritten | BundleWriteFailed { error: String }
+type BundleWrite = BundleWritten | BundleWriteFailed
 
 fn bundle_write_receipt_line(row: MegaRacBootRow, w: BundleWrite) -> String {
   match w {
     BundleWritten => concat("diagnostics=", row.diagnostics_path)
-    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed { error: _ } => "diagnostics=write-failed"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed => "diagnostics=write-failed"
   }
 }
 
 fn megarac_boot_write_bundle(row: MegaRacBootRow, bundle: BootDiagnosticBundle, account: MegaRacAccountReceipt) -> BundleWrite {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: row.diagnostics_path, content: megarac_boot_bundle_text(row: row, bundle: bundle, account: account))
-  if written.success { BundleWritten } else { BundleWriteFailed { error: written.error } }
+  if written.success { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten } else { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed }
 }
 
 fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: std.process.ProcessExit, bundle: BootDiagnosticBundle, write: BundleWrite, account: MegaRacAccountReceipt) -> std.process.ProcessExit {
@@ -2662,10 +2662,10 @@ fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: std.process.P
   let with_findings = megarac_boot_outcome_with_findings(row: row, outcome: gated, findings: megarac_boot_findings(row: row, bundle: bundle, account: account))
   match write {
     BundleWritten => with_findings
-    BundleWriteFailed { error: e } =>
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed =>
       match with_findings {
         std.process.ExitSuccess => std.process.ExitSuccess
-        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: concat(r, " | diagnostics bundle could not be written: ", e) }
+        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: concat(r, " | the diagnostics bundle could not be written") }
       }
   }
 }
@@ -2684,8 +2684,8 @@ fn megarac_boot_hpm_check(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
       gunbc.host.host_boot_attempt_admission.pre_power_firmware_observed(clearance: clearance, run_attempt: run_attempt, table: table, source: megarac_boot_hpm_check_source(row: row, at: at))
     gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: transport_stderr, at: at } =>
       gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: megarac_boot_hpm_check_refusal(row: row, at: at, exit_code: exit_code, transport_stderr: transport_stderr) }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: write_error, at: at } =>
-      gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: megarac_boot_hpm_retention_refusal(at: at, retained_path: retained_path, write_error: write_error) }
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: _, at: at } =>
+      gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_retention_refusal(at: at, retained_path: retained_path) }
   }
 }
 
@@ -2697,8 +2697,8 @@ fn megarac_boot_hpm_check_refusal(row: MegaRacBootRow, at: std.types.NonEmptyStr
   concat("hpm check was not read: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the hpm check", exit_code: exit_code, stderr: transport_stderr))) as std.types.NonEmptyStr
 }
 
-fn megarac_boot_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr, write_error: String) -> std.types.NonEmptyStr {
-  join(["hpm check answered but its evidence could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the controller answered; the boot is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
+fn megarac_boot_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["hpm check answered but its evidence could not be retained at ", retained_path as String, " (", at as String, ") -- the controller answered; the boot is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
 }
 
 fn megarac_boot_hpm_check_path(row: MegaRacBootRow, run_attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
@@ -2709,9 +2709,9 @@ type MegaRacRetainedBuildReading
   = MegaRacBuildReadRetained { path: std.types.NonEmptyStr, established: gunbc.host.bmc_release_capability_catalog.MegaRacVersionEstablishment }
   | MegaRacBuildReadNotRetained { reason: std.types.NonEmptyStr }
 
-fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, error: String) -> MegaRacRetainedBuildReading {
+fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRetainedBuildReading {
   if !read_ok {
-    MegaRacBuildReadNotRetained { reason: concat("the retained hpm check could not be read back: ", error) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: "the retained hpm check could not be read back" as std.types.NonEmptyStr }
   } else if content == "" {
     MegaRacBuildReadNotRetained { reason: "no hpm check output was retained for this attempt" }
   } else {
@@ -2722,11 +2722,10 @@ fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content:
 fn megarac_boot_build_reading(row: MegaRacBootRow, attempt: gunbc.host.boot_attempt.AttemptIdentityReading) -> MegaRacRetainedBuildReading {
   match attempt {
     gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
-    gunbc.host.boot_attempt.AttemptIdentityPresentButEmpty { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: concat("the run identity is present but empty, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
     gunbc.host.boot_attempt.AttemptRunId { run_id: id } => {
       let path = megarac_boot_hpm_check_path(row: row, run_attempt: id)
       let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
-      megarac_build_reading_of(path: path, read_ok: r.success, content: r.content, error: r.error)
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: r.success, content: r.content)
     }
   }
 }
@@ -2754,7 +2753,7 @@ type MtCollins1PrePowerRetention
   = PrePowerRetained { path: std.types.NonEmptyStr, bytes: std.measure.ByteSize }
   | PrePowerNotRetained { reason: std.types.NonEmptyStr }
 
-fn mtcollins1_pre_power_retention_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, stage: std.types.NonEmptyStr, error: String) -> MtCollins1PrePowerRetention {
+fn mtcollins1_pre_power_retention_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, stage: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MtCollins1PrePowerRetention {
   if !read_ok {
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: concat("could not be ", stage as String) as std.types.NonEmptyStr }
   } else if content == "" {
@@ -2789,7 +2788,7 @@ fn mtcollins1_boot_mc_info_retain(row: MegaRacBootRow, username: std.types.NonEm
   if r.success {
     let path = mtcollins1_boot_mc_info_path(row: row, run_attempt: run_attempt)
     let retained = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: r.stdout)
-    mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written", error: retained.error)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written")
   } else {
     PrePowerNotRetained { reason: pre_power_read_failure_reason(row: row, capture: "mc info", at: gunbc.clock_read.clock_now_probed_at_or_unknown(), exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
@@ -2808,7 +2807,7 @@ fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: std.types.Non
   if r.success {
     let path = mtcollins1_boot_fru_print_path(row: row, run_attempt: run_attempt)
     let retained = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: r.stdout)
-    mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written", error: retained.error)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written")
   } else {
     PrePowerNotRetained { reason: pre_power_read_failure_reason(row: row, capture: "fru print 0", at: gunbc.clock_read.clock_now_probed_at_or_unknown(), exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
@@ -2817,11 +2816,10 @@ fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: std.types.Non
 fn mtcollins1_boot_pre_power_retained(attempt: gunbc.host.boot_attempt.AttemptIdentityReading, path_of: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr) -> MtCollins1PrePowerRetention {
   match attempt {
     gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
-    gunbc.host.boot_attempt.AttemptIdentityPresentButEmpty { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: concat("the run identity is present but empty, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
     gunbc.host.boot_attempt.AttemptRunId { run_id: id } => {
       let path = path_of(id)
       let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
-      mtcollins1_pre_power_retention_of(path: path, read_ok: r.success, content: r.content, stage: "read back", error: r.error)
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: r.success, content: r.content, stage: "read back")
     }
   }
 }

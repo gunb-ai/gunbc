@@ -1913,7 +1913,7 @@ fn sol_release_outcome_text(outcome: SolReleaseOutcome) -> String {
     SolReleased { evidence: _ } => "released: our collector was observed gone and its record retired"
     SolReleaseNoRecord => "released: no collector record was held"
     gunbc.machine_intake.mtcollins1_boot_run.SolReleaseForeignRecord => "SOL pid record is not confirmed as this attempt's collector; nothing signalled or retired"
-    gunbc.machine_intake.mtcollins1_boot_run.SolReleaseStillHeld => concat("SOL collector still held ", concat(to_string(std.measure.second_count(s: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_observe_allowance)), " s after its stop was attempted"))
+    gunbc.machine_intake.mtcollins1_boot_run.SolReleaseStillHeld => concat("SOL collector still held after its stop was attempted and up to ", concat(to_string(std.measure.second_count(s: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_observe_allowance)), " s of waiting"))
     gunbc.machine_intake.mtcollins1_boot_run.SolReleaseUnobservable { cause: c } => concat("SOL collector state could not be observed: ", c)
     gunbc.machine_intake.mtcollins1_boot_run.SolReleaseRetireFailed { pid_failed: pf, receipt_failed: rf } => concat("SOL collector observed gone but its record could not be retired (", concat(join(if pf { if rf { ["pid file", "activation receipt"] } else { ["pid file"] } } else { if rf { ["activation receipt"] } else { [] } }, ", "), ")"))
   }
@@ -2728,7 +2728,7 @@ fn mtcollins1_boot_run_record(pxe: gunbc.host.pxe_boot_delivery.PxeRunInputs?, m
 fn mtcollins1_boot_attempt_identity(read: gunbc.actions_run_binding.ActionsVariableRead) -> gunbc.host.boot_attempt.AttemptIdentityReading {
   match read {
     gunbc.actions_run_binding.ActionsVariablePresent { value: v } =>
-      if std.algebra.trim(s: v) == "" { gunbc.host.boot_attempt.AttemptIdentityPresentButEmpty { variable: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr } }
+      if std.algebra.trim(s: v) == "" { gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr } }
       else { gunbc.host.boot_attempt.AttemptRunId { run_id: std.algebra.trim(s: v) as std.types.NonEmptyStr } }
     gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: d } => gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr }
   }

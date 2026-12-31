@@ -505,7 +505,7 @@ test fn a_missing_run_id_is_a_typed_unavailable_identity_not_a_blank() -> Bool {
 test fn the_unavailable_identity_is_rendered_as_such() -> Bool {
   let b = bundle_bmc_silent()
   let bundle = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle { configuration: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_receipt_configuration(), attempt: gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: "GITHUB_RUN_ID" }, outcome: b.outcome, sel_before: b.sel_before, sel_after: b.sel_after, sdr_cache: b.sdr_cache, sensors: b.sensors, smpro: b.smpro, inventory: b.inventory, console: b.console, run: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_run(), screen: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.no_screen() }
-  contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), "attempt=UNAVAILABLE: GITHUB_RUN_ID is not set in this run")
+  contains(gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_bundle_text(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, bundle: bundle, account: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)), "attempt=UNAVAILABLE: GITHUB_RUN_ID is unset or empty in this run")
 }
 
 test fn an_empty_dram_socket_in_the_console_reaches_the_refusal() -> Bool {
@@ -991,6 +991,21 @@ test fn a_success_over_a_run_whose_delivery_was_not_established_is_not_a_success
     && !gunbc.host.pxe_boot_delivery.pxe_run_admits_success(record: gunbc.host.pxe_boot_delivery.PxeDeliveryNoOfferObserved { missing: [] })
 }
 
+test fn a_failed_bundle_write_over_a_failed_boot_appends_only_our_own_sentence() -> Bool {
+  let bundle = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_socket1_absent()
+  let account = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.row_account(bundle: bundle)
+  let written = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_after_bundle(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.ExitFailure { code: 7, reason: "own" }, bundle: bundle, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten, account: account)
+  let failed = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_after_bundle(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, outcome: std.process.ExitFailure { code: 7, reason: "own" }, bundle: bundle, write: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed, account: account)
+  match written {
+    std.process.ExitFailure { code: _, reason: base } =>
+      match failed {
+        std.process.ExitFailure { code: c, reason: r } => c == 7 && (r as String) == concat(base, " | the diagnostics bundle could not be written")
+        std.process.ExitSuccess => false
+      }
+    std.process.ExitSuccess => false
+  }
+}
+
 fn bundle_with_delivery(delivery: gunbc.host.pxe_boot_delivery.PxeDeliveryRunRecord) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootDiagnosticBundle {
   let b = bundle_socket1_absent()
   let r = b.run
@@ -1253,7 +1268,7 @@ test fn a_raw_read_has_two_sentences() -> Bool {
   gunbc.machine_intake.megarac_boot_diagnostic_bundle.raw_read_text(r: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: true, body: "answer-body-alpha", observed_at: std.optional.Present { value: 1790776024465 }))
     == "answered at 1790776024465"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.raw_read_text(r: gunbc.machine_intake.megarac_media_attach.megarac_raw_read_of(answered: false, body: "answer-body-alpha", observed_at: std.optional.Present { value: 1790776024465 }))
-      == "UNANSWERED at 1790776024465"
+      == "NOT READ SUCCESSFULLY at 1790776024465"
 }
 
 test fn an_unread_cd_code_has_one_sentence_per_gap() -> Bool {
@@ -1266,7 +1281,7 @@ test fn an_unread_cd_code_has_one_sentence_per_gap() -> Bool {
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted })
       == "UNREAD (no cd_error_code read was attempted)"
     && gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered })
-          == "UNREAD (the read was not answered)"
+          == "UNREAD (the read was not read successfully)"
 }
 
 test fn a_held_session_says_our_own_sentence_and_its_own_code() -> Bool {
@@ -1277,7 +1292,7 @@ test fn a_held_session_says_our_own_sentence_and_its_own_code() -> Bool {
 }
 
 test fn an_unanswered_configuration_get_says_only_that() -> Bool {
-  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered) == "the configurations GET was not answered"
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered) == "the configurations GET was not read successfully"
 }
 
 test fn the_unparseable_listing_says_only_that_the_listing_could_not_be_read_as_an_images_list() -> Bool {
@@ -1483,7 +1498,7 @@ test fn a_stop_whose_general_settings_went_unanswered_reads_differently() -> Boo
   let a = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.stopped_after_detach(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 })))
   let b = test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_text_of(bundle: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.bundle_with_media_outcome(outcome: gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.detached_evidence_general_unanswered(stop_body: test.claim.machine_intake.megarac_boot_diagnostic_bundle_witness.answer_pair_left, observed_at: std.optional.Present { value: 1790776024465 }) }))
   std.algebra.string_contains(s: a, pattern: "; general settings after the stop answered at 1790776024465")
-    && std.algebra.string_contains(s: b, pattern: "; general settings after the stop UNANSWERED at 1790776024465")
+    && std.algebra.string_contains(s: b, pattern: "; general settings after the stop NOT READ SUCCESSFULLY at 1790776024465")
     && a != b
 }
 
@@ -1719,11 +1734,6 @@ test fn the_general_share_gap_sentences_are_each_one_fixed_text() -> Bool {
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.MountCdMissing) == "mount_cd was missing from the answer or not of the expected form"
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.RemoteMediaSupportMissing) == "remote_media_support was missing from the answer or not of the expected form"
     && gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: gunbc.machine_intake.megarac_media_attach.AnswerUnanswered) == "the general settings were not answered"
-}
-
-test fn an_attempt_identity_present_but_empty_says_only_that_it_is_present_but_empty() -> Bool {
-  gunbc.host.boot_attempt.attempt_identity_text(a: gunbc.host.boot_attempt.AttemptIdentityPresentButEmpty { variable: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr })
-    == "UNAVAILABLE: GITHUB_RUN_ID is present but empty"
 }
 
 test fn an_unanswered_clear_write_says_only_that_whether_it_landed_is_unknown() -> Bool {

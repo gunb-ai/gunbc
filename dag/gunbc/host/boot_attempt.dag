@@ -279,14 +279,12 @@ fn override_consumption_text(c: BootOverrideConsumption) -> String {
 
 type AttemptIdentityReading
   = AttemptRunId { run_id: std.types.NonEmptyStr }
-  | AttemptIdentityPresentButEmpty { variable: std.types.NonEmptyStr }
   | AttemptIdentityAbsent { variable: std.types.NonEmptyStr }
 
 fn attempt_identity_text(a: AttemptIdentityReading) -> String {
   match a {
     AttemptRunId { run_id: r } => r as String
-    gunbc.host.boot_attempt.AttemptIdentityPresentButEmpty { variable: v } => concat("UNAVAILABLE: ", v as String, " is present but empty")
-    gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => concat("UNAVAILABLE: ", v as String, " is not set in this run")
+    gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => concat("UNAVAILABLE: ", v as String, " is unset or empty in this run")
   }
 }
 
