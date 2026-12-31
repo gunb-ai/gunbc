@@ -2878,8 +2878,9 @@ test fn a_ui_asset_observation_with_no_branch_and_a_lost_receipt_names_both() ->
         && match value {
           std.process.ExitSuccess => false
           std.process.ExitFailure { code: _, reason: reason } =>
-            string_contains(s: reason, pattern: "held no status-0 branch")
-              && !string_contains(s: reason, pattern: "session did not open")
+            string_contains(s: reason, pattern: "no rendering branch to quote")
+              && !string_contains(s: reason, pattern: "status-0 branch")
+              && !string_contains(s: reason, pattern: "did not open")
               && string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: reason, pattern: "Is a directory")
               && ui_claim_receipt_of(w: after) == ""
@@ -2906,11 +2907,13 @@ test fn a_ui_asset_observation_failed_login_and_a_lost_receipt_names_the_login_a
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.OpenSession") >= 1
         && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 0
         && match value {
           std.process.ExitSuccess => false
           std.process.ExitFailure { code: _, reason: reason } =>
-            string_contains(s: reason, pattern: "session did not open")
+            string_contains(s: reason, pattern: "the login was not confirmed")
               && string_contains(s: reason, pattern: "no asset was read and no CloseSession was sent")
+              && !string_contains(s: reason, pattern: "did not open")
               && !string_contains(s: reason, pattern: "branch")
               && string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: reason, pattern: "Is a directory")
@@ -2978,10 +2981,13 @@ test fn a_ui_asset_observation_with_an_unreadable_token_names_the_token_and_not_
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.OpenSession") >= 1
         && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 1
         && match value {
           std.process.ExitSuccess => false
           std.process.ExitFailure { code: _, reason: reason } =>
             string_contains(s: reason, pattern: "CSRF token could not be read")
+              && string_contains(s: reason, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "the session was open")
               && !string_contains(s: reason, pattern: "did not open")
               && !string_contains(s: reason, pattern: "no page answered with a reference to an asset")
           _ => false
@@ -2991,3 +2997,101 @@ test fn a_ui_asset_observation_with_an_unreadable_token_names_the_token_and_not_
 }
 
 
+
+data ui_fixture_asset_no_zero: String = "/*function r(e)\{return e.redirection_status===0&&e.media_type===1?1:\"Ejected\":2:\"Inserted\"\}"
+
+fn ui_get_resource_no_zero_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset_no_zero } else { ui_fixture_page }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_no_status_branch_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_no_zero_handler }]),
+  }
+}
+
+fn ui_get_resource_broken_transfer_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  if string_contains(s: path, pattern: "app.js") {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 18, stdout: concat(ui_fixture_asset, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  } else {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(ui_fixture_page, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  }
+}
+
+fn ui_broken_transfer_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_broken_transfer_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_an_asset_without_a_zero_branch_names_the_no_status_branch() -> Bool {
+  match run_ui_claim_over(realization: ui_no_status_branch_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "an asset was read but it held no status-0 branch")
+              && !string_contains(s: reason, pattern: "transport broke")
+              && !string_contains(s: reason, pattern: "no rendering branch to quote")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !ui_receipt_is_complete(text: ui_claim_receipt_of(w: after))
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport_and_not_a_branch() -> Bool {
+  match run_ui_claim_over(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: ui_receipt_path_blocked(fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "the transport broke after the controller answered 200")
+              && string_contains(s: reason, pattern: "the body is partial")
+              && !string_contains(s: reason, pattern: "status-0 branch")
+              && !string_contains(s: reason, pattern: "did not open")
+              && string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: reason, pattern: "Is a directory")
+              && ui_claim_receipt_of(w: after) == ""
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_that_cannot_stage_its_header_file_reports_the_session_open_and_no_page() -> Bool {
+  match run_ui_claim_over(realization: fan_claim_production_realization(world: with_mktemp_refused(w: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 0
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "the session was open but the CSRF header file could not be staged")
+              && !string_contains(s: reason, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !string_contains(s: reason, pattern: "no page answered with a reference to an asset")
+          _ => false
+        }
+    _ => false
+  }
+}
