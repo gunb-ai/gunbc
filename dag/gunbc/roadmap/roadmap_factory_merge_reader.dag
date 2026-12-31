@@ -24,12 +24,12 @@ data reader_file_status_changed: std.types.NonEmptyStr = "changed"
 data reader_file_status_copied: std.types.NonEmptyStr = "copied"
 
 data reader_file_status_words: std.types.List<std.types.NonEmptyStr> = [
-  reader_file_status_added,
-  reader_file_status_removed,
-  reader_file_status_modified,
-  reader_file_status_renamed,
-  reader_file_status_changed,
-  reader_file_status_copied
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_added,
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_removed,
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_modified,
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_renamed,
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_changed,
+  gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_copied
 ]
 
 data reader_checks_page_bound: std.page_fold.PageBound = std.page_fold.PageBound { max_pages: 30 }
@@ -98,15 +98,15 @@ fn reader_checks_reading(
     fetch: fetch
   ) {
     std.page_fold.PageWalkFailed { cursor: cursor, cause: cause, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: ReaderChecksPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, cursor: cursor, cause: cause } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, cursor: cursor, cause: cause } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesRefused { refusal: refusal }, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: ReaderChecksFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, refusal: refusal } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint, refusal: refusal } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesClosed { subject: _, pages_read: _, items: pages }, state: _ } =>
       match pages {
-        std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: ReaderChecksCountDisagreed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
+        std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksCountDisagreed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
         std.algebra.Cons { head: first, tail: _ } =>
           if gunbc.roadmap.roadmap_factory_merge_reader.reader_check_pages_total_disagrees(pages: pages, first_total: first.total_count) {
-            gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: ReaderChecksCountDisagreed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
+            gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksCountDisagreed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
           }
           else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksRead { pages: pages } }
       }
@@ -125,15 +125,15 @@ fn reader_reviews_reading(
     fetch: fetch
   ) {
     std.page_fold.PageWalkFailed { cursor: cursor, cause: cause, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: ReaderReviewsPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, cursor: cursor, cause: cause } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, cursor: cursor, cause: cause } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesRefused { refusal: refusal }, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: ReaderReviewsFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, refusal: refusal } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint, refusal: refusal } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesClosed { subject: _, pages_read: _, items: pages }, state: _ } => {
       let all_reviews = std.algebra.list_flat_map(xs: pages, f: page => page.reviews)
       let ids = std.list.distinct_by_key(xs: all_reviews, key: review => to_string(review.id))
       let total = count(all_reviews)
       if count(ids) != total {
-        gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: ReaderReviewsIdDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint } }
+        gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsIdDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint } }
       }
       else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsRead { pages: pages } }
     }
@@ -149,15 +149,15 @@ fn reader_file_word_refused(file: extdeps.github.pulls.PullRequestFile) -> Bool 
 
 fn reader_file_word_admission(file: extdeps.github.pulls.PullRequestFile) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStop? {
   match file.status {
-    std.optional.Absent => std.optional.Present { value: ReaderFileWordRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, word: "absent" } }
+    std.optional.Absent => std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFileWordRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, word: "absent" } }
     std.optional.Present { value: word } =>
       if !any(gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_words, admitted => admitted == word) {
-        std.optional.Present { value: ReaderFileWordRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, word: word as String } }
+        std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFileWordRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, word: word as String } }
       }
       else if word == gunbc.roadmap.roadmap_factory_merge_reader.reader_file_status_renamed {
         match file.previous_filename {
           std.optional.Present { value: _ } => std.optional.Absent
-          std.optional.Absent => std.optional.Present { value: ReaderFileRenamingNameMissing { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
+          std.optional.Absent => std.optional.Present { value: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFileRenamingNameMissing { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
         }
       }
       else { std.optional.Absent }
@@ -184,26 +184,26 @@ fn reader_files_reading(
     fetch: fetch
   ) {
     std.page_fold.PageWalkFailed { cursor: cursor, cause: cause, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: ReaderFilesPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, cursor: cursor, cause: cause } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPageFailed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, cursor: cursor, cause: cause } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesRefused { refusal: refusal }, state: _ } =>
-      gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: ReaderFilesFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, refusal: refusal } }
+      gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesFoldRefused { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint, refusal: refusal } }
     std.page_fold.PageWalked { outcome: std.page_fold.PagesClosed { subject: _, pages_read: _, items: pages }, state: _ } => {
       let files = std.algebra.list_map(xs: std.algebra.list_flat_map(xs: pages, f: page => page.files), f: file => gunbc.roadmap.roadmap_factory_merge_reader.reader_file_copied_normalization(file: file))
       let names = std.list.distinct_by_key(xs: files, key: file => file.filename as String)
       let refused = filter(files, file => gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_refused(file: file))
       if count(files) != changed_files {
-        gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
+        gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
       }
       else if count(names) != count(files) {
-        gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: ReaderFileNameDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
+        gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFileNameDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
       }
       else if count(refused) > 0 {
         gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: match refused {
           std.algebra.Cons { head: offender, tail: _ } => match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: offender) {
             std.optional.Present { value: stop } => stop
-            std.optional.Absent => ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
+            std.optional.Absent => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
           }
-          std.algebra.Empty => ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
+          std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
         } }
       }
       else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesRead { files: files } }
