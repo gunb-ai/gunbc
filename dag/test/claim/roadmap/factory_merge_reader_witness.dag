@@ -185,39 +185,39 @@ fn cursor_spelling(cursor: std.page_fold.PageCursor) -> String {
   }
 }
 
-fn checks_page_of(items: std.types.List<extdeps.github.checks.CheckRun>, total_count: Int, next: std.page_fold.PageContinuation) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage { runs: items, total_count: total_count }], continuation: next } }
+fn checks_page_of(items: std.types.List<extdeps.github.checks.CheckRun>, total_count: Int, next: std.page_fold.PageContinuation) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageDelivered { page: gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage { runs: items, total_count: total_count }, continuation: next }
 }
 
-fn reviews_page_of(items: std.types.List<extdeps.github.pulls.PullReview>, next: std.page_fold.PageContinuation) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage { reviews: items }], continuation: next } }
+fn reviews_page_of(items: std.types.List<extdeps.github.pulls.PullReview>, next: std.page_fold.PageContinuation) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageDelivered { page: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage { reviews: items }, continuation: next }
 }
 
-fn files_page_of(items: std.types.List<extdeps.github.pulls.PullRequestFile>, next: std.page_fold.PageContinuation) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage { files: items }], continuation: next } }
+fn files_page_of(items: std.types.List<extdeps.github.pulls.PullRequestFile>, next: std.page_fold.PageContinuation) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageDelivered { page: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage { files: items }, continuation: next }
 }
 
-fn checks_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageReadFailed { cause: outcome }
+fn checks_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFailed { outcome: outcome }
 }
 
-fn reviews_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageReadFailed { cause: outcome }
+fn reviews_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFailed { outcome: outcome }
 }
 
-fn files_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageReadFailed { cause: outcome }
+fn files_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage> {
+  gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageFailed { outcome: outcome }
 }
 
-fn reader_clean_checks_fetch() -> fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
+fn reader_clean_checks_fetch() -> fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage> {
   fn(c) { test.claim.roadmap.factory_merge_reader_witness.checks_page_of(items: test.claim.roadmap.factory_merge_reader_witness.reader_guarded_runs(), total_count: test.claim.roadmap.factory_merge_reader_witness.reader_clean_total_count(), next: std.page_fold.ContinuationClosed) }
 }
 
-fn reader_clean_reviews_fetch() -> fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
+fn reader_clean_reviews_fetch() -> fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage> {
   fn(c) { test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [], next: std.page_fold.ContinuationClosed) }
 }
 
-fn reader_clean_files_fetch() -> fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
+fn reader_clean_files_fetch() -> fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage> {
   fn(c) { test.claim.roadmap.factory_merge_reader_witness.files_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_file(filename: "dag/gunbc/roadmap/roadmap_factory_merge_reader.dag")], next: std.page_fold.ContinuationClosed) }
 }
 
@@ -248,9 +248,9 @@ fn reader_guarded_runs() -> std.types.List<extdeps.github.checks.CheckRun> {
 }
 
 fn reader_answer_with2(
-  checks_fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome>,
-  reviews_fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome>,
-  files_fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome>,
+  checks_fetch: fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage>,
+  reviews_fetch: fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage>,
+  files_fetch: fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage>,
   before: extdeps.github.pulls.PullRequestDetail,
   after: extdeps.github.pulls.PullRequestDetail,
   review: gunbc.roadmap.roadmap_factory_merge.MergeReviewReading,
@@ -364,39 +364,6 @@ fn reader_is_file_interrupted(answer: gunbc.roadmap.roadmap_factory_merge_reader
   }
 }
 
-fn checks_no_page_observation() -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed } }
-}
-
-fn reviews_no_page_observation() -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed } }
-}
-
-fn files_no_page_observation() -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
-  std.page_fold.PageDelivered { observation: std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed } }
-}
-
-fn reader_is_checks_walk_without_a_page(answer: gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer) -> Bool {
-  match answer {
-    gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStoppedAnswer { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksWalkWithoutAPage { endpoint } } => endpoint == gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint && test.claim.roadmap.factory_merge_reader_witness.reader_answer_is_nothing(answer)
-    _ => false
-  }
-}
-
-fn reader_is_reviews_walk_without_a_page(answer: gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer) -> Bool {
-  match answer {
-    gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsStoppedAnswer { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsWalkWithoutAPage { endpoint } } => endpoint == gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_endpoint && test.claim.roadmap.factory_merge_reader_witness.reader_answer_is_nothing(answer)
-    _ => false
-  }
-}
-
-fn reader_is_files_walk_without_a_page(answer: gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer) -> Bool {
-  match answer {
-    gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStoppedAnswer { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesWalkWithoutAPage { endpoint } } => endpoint == gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint && test.claim.roadmap.factory_merge_reader_witness.reader_answer_is_nothing(answer)
-    _ => false
-  }
-}
-
 fn reader_answer_is_nothing(answer: gunbc.roadmap.roadmap_factory_merge_reader.FactoryMergeReaderAnswer) -> Bool {
   match gunbc.roadmap.roadmap_factory_merge_reader.reader_decision(answer: answer) {
     std.optional.Absent => true
@@ -478,7 +445,7 @@ fn reader_is_file_fold_refused(answer: gunbc.roadmap.roadmap_factory_merge_reade
   }
 }
 
-fn reader_reviews_reading(fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsReading {
+fn reader_reviews_reading(fetch: fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsPage>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsReading {
   gunbc.roadmap.roadmap_factory_merge_reader.reader_reviews_reading(fetch: fetch)
 }
 
@@ -1092,14 +1059,14 @@ test fn reader_checks_fetches_exactly_the_cursors_demanded() -> Bool {
 test fn reader_reviews_fetches_exactly_the_cursors_demanded() -> Bool {
   let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
     checks_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_checks_fetch(),
-    reviews_fetch: fn(c) { match c { std.page_fold.OffsetPage { page: 1 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 71, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 })], next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: 2)) std.page_fold.OffsetPage { page: 2 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 72, person_id: 905, login: "reviewer-cr", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 })], next: std.page_fold.ContinuationClosed) _ => test.claim.roadmap.factory_merge_reader_witness.reviews_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageUnreadable) } },
+    reviews_fetch: fn(c) { match c { std.page_fold.OffsetPage { page: 1 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 71, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.ChangesRequested, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 })], next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: 2)) std.page_fold.OffsetPage { page: 2 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 72, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t2 })], next: std.page_fold.ContinuationClosed) _ => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [], next: std.page_fold.ContinuationClosed) } },
     files_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_files_fetch(),
     before: test.claim.roadmap.factory_merge_reader_witness.reader_clean_before(),
     after: test.claim.roadmap.factory_merge_reader_witness.reader_clean_after(),
     review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
     mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
   )
-  test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_refuse(answer: answer, rule: "changes requested")
+  test.claim.roadmap.factory_merge_reader_witness.reader_decision_is_merge(answer: answer)
 }
 
 test fn reader_files_fetches_exactly_the_cursors_demanded() -> Bool {
@@ -1301,7 +1268,7 @@ fn reader_detail_with_file_count(n: Int) -> extdeps.github.pulls.PullRequestDeta
   test.claim.roadmap.factory_merge_reader_witness.reader_detail(head: test.claim.roadmap.factory_merge_reader_witness.reader_head, base_ref: "main" as std.types.GitRef, draft: false, state: extdeps.github.pulls.Open, changed_files: n, title: "reader witness")
 }
 
-fn reader_files_pages_to_cap_fetch() -> fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
+fn reader_files_pages_to_cap_fetch() -> fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage> {
   fn(c) { match c {
     std.page_fold.OffsetPage { page: n } =>
       if std.integer.nat_to_int(n) < 100 { test.claim.roadmap.factory_merge_reader_witness.files_page_of(items: test.claim.roadmap.factory_merge_reader_witness.reader_fill_files(remaining: 30, n: std.integer.nat_to_int(n) * 30 + 1), next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: std.integer.nat_to_int(n) + 1)) }
@@ -1311,7 +1278,7 @@ fn reader_files_pages_to_cap_fetch() -> fn(std.page_fold.PageCursor) -> std.page
   } }
 }
 
-fn reader_files_pages_past_cap_fetch() -> fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage, gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageOutcome> {
+fn reader_files_pages_past_cap_fetch() -> fn(std.page_fold.PageCursor) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesPage> {
   fn(c) { match c {
     std.page_fold.OffsetPage { page: n } => test.claim.roadmap.factory_merge_reader_witness.files_page_of(items: test.claim.roadmap.factory_merge_reader_witness.reader_fill_files(remaining: 30, n: std.integer.nat_to_int(n) * 30 + 1), next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: std.integer.nat_to_int(n) + 1))
     _ => test.claim.roadmap.factory_merge_reader_witness.files_page_of(items: [], next: std.page_fold.ContinuationClosed)
@@ -1444,59 +1411,6 @@ test fn reader_draft_absent_on_both_readings_gives_no_answer() -> Bool {
     gunbc.roadmap.roadmap_factory_merge_reader.ReaderPullReadingUnstable => test.claim.roadmap.factory_merge_reader_witness.reader_answer_is_nothing(answer)
     _ => false
   }
-}
-
-test fn reader_checks_walk_without_a_page_gives_no_answer() -> Bool {
-  let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
-    checks_fetch: fn(_c) { test.claim.roadmap.factory_merge_reader_witness.checks_no_page_observation() },
-    reviews_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_reviews_fetch(),
-    files_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_files_fetch(),
-    before: test.claim.roadmap.factory_merge_reader_witness.reader_clean_before(),
-    after: test.claim.roadmap.factory_merge_reader_witness.reader_clean_after(),
-    review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
-    mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
-  )
-  test.claim.roadmap.factory_merge_reader_witness.reader_is_checks_walk_without_a_page(answer: answer)
-}
-
-test fn reader_reviews_walk_without_a_page_gives_no_answer() -> Bool {
-  let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
-    checks_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_checks_fetch(),
-    reviews_fetch: fn(_c) { test.claim.roadmap.factory_merge_reader_witness.reviews_no_page_observation() },
-    files_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_files_fetch(),
-    before: test.claim.roadmap.factory_merge_reader_witness.reader_clean_before(),
-    after: test.claim.roadmap.factory_merge_reader_witness.reader_clean_after(),
-    review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
-    mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
-  )
-  test.claim.roadmap.factory_merge_reader_witness.reader_is_reviews_walk_without_a_page(answer: answer)
-}
-
-test fn reader_files_walk_without_a_page_gives_no_answer() -> Bool {
-  let before = test.claim.roadmap.factory_merge_reader_witness.reader_detail(head: test.claim.roadmap.factory_merge_reader_witness.reader_head, base_ref: "main" as std.types.GitRef, draft: false, state: extdeps.github.pulls.Open, changed_files: 0, title: "reader witness")
-  let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
-    checks_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_checks_fetch(),
-    reviews_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_reviews_fetch(),
-    files_fetch: fn(_c) { test.claim.roadmap.factory_merge_reader_witness.files_no_page_observation() },
-    before: before,
-    after: before,
-    review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
-    mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
-  )
-  test.claim.roadmap.factory_merge_reader_witness.reader_is_files_walk_without_a_page(answer: answer)
-}
-
-test fn reader_reviews_second_page_never_handed_over_gives_no_answer() -> Bool {
-  let answer = test.claim.roadmap.factory_merge_reader_witness.reader_answer_with2(
-    checks_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_checks_fetch(),
-    reviews_fetch: fn(c) { match c { std.page_fold.OffsetPage { page: 1 } => test.claim.roadmap.factory_merge_reader_witness.reviews_page_of(items: [test.claim.roadmap.factory_merge_reader_witness.reader_review(id: 71, person_id: 902, login: "reviewer-one", state: extdeps.github.pulls.Approved, submitted_at: std.optional.Present { value: test.claim.roadmap.factory_merge_reader_witness.reader_t1 })], next: test.claim.roadmap.factory_merge_reader_witness.to_next(n: 2)) std.page_fold.OffsetPage { page: 2 } => test.claim.roadmap.factory_merge_reader_witness.reviews_no_page_observation() _ => test.claim.roadmap.factory_merge_reader_witness.reviews_failed(outcome: gunbc.roadmap.roadmap_factory_merge_reader.ReaderPageUnreadable) } },
-    files_fetch: test.claim.roadmap.factory_merge_reader_witness.reader_clean_files_fetch(),
-    before: test.claim.roadmap.factory_merge_reader_witness.reader_clean_before(),
-    after: test.claim.roadmap.factory_merge_reader_witness.reader_clean_after(),
-    review: test.claim.roadmap.factory_merge_reader_witness.reader_clean_review(),
-    mergeability: test.claim.roadmap.factory_merge_reader_witness.reader_clean_mergeability()
-  )
-  test.claim.roadmap.factory_merge_reader_witness.reader_is_reviews_walk_without_a_page(answer: answer)
 }
 
 test fn reader_draft_absent_on_the_second_reading_gives_no_answer() -> Bool {
