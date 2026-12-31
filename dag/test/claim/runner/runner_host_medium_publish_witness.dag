@@ -227,15 +227,101 @@ test fn publish_refuses_a_reserved_seed_name_before_reusing_an_existing_publicat
   }
 }
 
-test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
-  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
-  let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p } =>
-      (p as String) == (expected_path as String) && (b.output_digest.path as String) == (p as String)
+data publish_size_frame_identity: String = "runner-publish-size"
+
+data publish_standing_bytes: Int = 2000000000
+
+fn publish_size_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: publish_size_frame_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn publish_size_shell_binding() -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation,
+    handler: fn(state, call) {
+      let program: String = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "program") {
+        std.optional.Present { value: pr } => pr
+        std.optional.Absent => ""
+      }
+      let args: std.types.List<String> = match v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "arguments") {
+        std.optional.Present { value: a } => a
+        std.optional.Absent => []
+      }
+      let asks_size: Bool = program == (extdeps.tools.stat.stat_program().invocation as String)
+        && any(xs: args, predicate: a => a == "-c")
+        && any(xs: args, predicate: a => a == "%s")
+      let out: String = if asks_size { concat(to_string(publish_standing_bytes), "\n") } else { "" }
+      let err: String = if asks_size { "" } else { concat("no modelled answer for ", program) }
+      let code: Int = if asks_size { 0 } else { 1 }
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: out, stderr: err } },
+        state: state,
+        elapsed: std.measure.second(count: 0),
+      }
+    },
+  }
+}
+
+fn publish_size_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "runner-publish-size" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: [publish_size_grant(service: "shell.Exec", verb: std.effect_grant.Read), publish_size_grant(service: "shell.Exec", verb: std.effect_grant.Write)]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: publish_size_frame_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [publish_size_shell_binding()],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn publish_size_route_is_one_stat(route: std.types.List<v2.std.operation_realization.DispatchRecord>, path: String) -> Bool {
+  match route {
+    [only] =>
+      (match v2.std.operation_realization.operation_input_text(invocation: only.invocation, name: "program") {
+         std.optional.Present { value: pr } => pr == (extdeps.tools.stat.stat_program().invocation as String)
+         std.optional.Absent => false
+       })
+        && (match v2.std.operation_realization.operation_input_text_list(invocation: only.invocation, name: "arguments") {
+             std.optional.Present { value: a } => any(xs: a, predicate: w => w == path)
+             std.optional.Absent => false
+           })
     _ => false
   }
 }
+
+test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
+  let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: publish_size_frame(),
+    subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
+      match v {
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: s } =>
+          (p as String) == (expected_path as String)
+            && (b.output_digest.path as String) == (p as String)
+            && publish_size_route_is_one_stat(route: route, path: p as String)
+            && match s {
+              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } => std.measure.byte_size_count(b: sz) == publish_standing_bytes
+              gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
+            }
+        _ => false
+      }
+    _ => false
+  }
+}
+
 
 test fn publish_refuses_a_reserved_seed_name_through_the_entry() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "vendor-data", content: "x" }])
