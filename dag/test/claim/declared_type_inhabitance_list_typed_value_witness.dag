@@ -6,10 +6,6 @@ data list_product_at_list_string_source: String = "module probe_list_typed_value
 
 data list_product_converted_to_string_source: String = "module probe_list_typed_value_converted\nimport std.types { String, List, Int }\ntype RunProp { name: String, value: String }\nfn write(unit_properties: List<String>) -> Int { 1 }\nfn assignment(p: RunProp) -> String { concat(p.name, concat(\"=\", p.value)) }\nfn props() -> List<RunProp> { [RunProp { name: \"MemoryMax\", value: \"1\" }] }\nfn probe() -> Int { write(unit_properties: map(props(), p => assignment(p))) }\n"
 
-
-
-
-
 test fn a_list_of_product_at_a_list_of_string_argument_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.declared_type_inhabitance_list_typed_value_witness.list_product_at_list_string_source)),
@@ -17,7 +13,6 @@ test fn a_list_of_product_at_a_list_of_string_argument_is_refused() -> gunbc.ins
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'unit_properties'"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "generic type argument")],
   )
 }
-
 
 test fn mapping_each_product_to_a_string_at_a_list_of_string_argument_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
