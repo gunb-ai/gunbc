@@ -148,6 +148,7 @@ test fn witness_fci1_cannot_take_a_slot_the_operator_returned_to_ci_as_its_subje
 test fn witness_fci1_effect_legs_act_only_on_the_roster_selected_subject() -> Bool {
   let srv3_six = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, slot_index: 6 }
   let srv1_thirteen = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 13 }
+  let srv4_nine = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 9 }
   match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_authorized_from(roster: [srv3_six], served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host()) {
     gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv3_six)
     gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail: _ } => false
@@ -160,17 +161,29 @@ test fn witness_fci1_effect_legs_act_only_on_the_roster_selected_subject() -> Bo
       gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail } => detail != ""
       gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot: _ } => false
     }
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_authorized_from(roster: [srv4_nine], served_host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedSlot { slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv4_nine)
+      gunbc.instruments.fabric_control_plane_live_probe.CpProbeAuthorizedRefused { detail: _ } => false
+    }
 }
 
 test fn witness_fci1_refusal_projection_is_no_slot_at_all() -> Bool {
   let leg = gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), served_host: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_served_host())
+  let srv4_nine = gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, slot_index: 9 }
+  let chosen = gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [srv4_nine], served_host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_slot_from(subject: leg) {
     std.optional.Absent {} => true
     std.optional.Present { value: slot } => false
   }
-    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: leg) == gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label()
-    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_cell_text_from(subject: leg) == gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label() as String
-    && all(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), identity => identity.host != gunbc.instruments.fabric_control_plane_live_probe.cp_probe_no_subject_label())
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: leg) == "no-fabric-execution-slot-committed"
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_cell_text_from(subject: leg) == "no-fabric-execution-slot-committed" as String
+    && match gunbc.instruments.fabric_control_plane_live_probe.cp_probe_slot_from(subject: chosen) {
+      std.optional.Present { value: slot } => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: slot, b: srv4_nine)
+      std.optional.Absent {} => false
+    }
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: chosen) == "srv4-09"
+    && gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_cell_text_from(subject: chosen) == "srv4-09" as String
+    && all(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), identity => gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_key_label_from(subject: gunbc.instruments.fabric_control_plane_live_probe.cp_probe_subject_from(roster: [identity], served_host: identity.host)) != "no-fabric-execution-slot-committed")
 }
 
 test fn witness_fci1_no_subject_is_admitted_by_nothing_grants_no_generation() -> Bool {
