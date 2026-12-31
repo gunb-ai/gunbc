@@ -1,0 +1,184 @@
+module extdeps.esri.arcgis_rest
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "developers.arcgis.com/rest/services-reference/enterprise/query-feature-service-layer"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.esri.arcgis_rest",
+      decl_name: "MapLayer",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type MapField { name: std.types.NonEmptyStr, label: String }
+
+type MapLayer {
+  code_field: std.types.NonEmptyStr?
+  label: std.types.NonEmptyStr
+  url: std.types.NonEmptyStr
+  fields: std.types.List<MapField>
+}
+
+type MapPoint { longitude: std.types.NonEmptyStr, latitude: std.types.NonEmptyStr }
+
+type PointReach = AtThePoint | WithinMetres { metres: std.nat.Nat }
+
+fn point_query_url(layer: MapLayer, point: MapPoint, reach: PointReach) -> std.types.NonEmptyStr {
+  let near = match reach {
+    AtThePoint => ""
+    WithinMetres { metres: m } => join(["&distance=", to_string(m), "&units=esriSRUnit_Meter"], "")
+  }
+  join([
+    layer.url as String, "/query?geometry=", point.longitude as String, ",", point.latitude as String,
+    "&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&returnGeometry=false&f=json&outFields=",
+    join(map(layer.fields, x => x.name as String), ","), near,
+  ], "") as std.types.NonEmptyStr
+}
+
+type MapFeature { code: std.types.NonEmptyStr?, text: String }
+
+type LayerRead
+  = LayerFeatures { features: std.types.List<MapFeature>, complete: Bool }
+  | LayerUnanswered { cause: String }
+
+fn value_text(value: extdeps.languages.json.emit.JsonValue) -> String {
+  match value {
+    extdeps.languages.json.emit.JsonString { value: s } => std.host_text.trim(s: s)
+    extdeps.languages.json.emit.JsonNumber { lexeme: l } => l as String
+    _ => ""
+  }
+}
+
+fn field_text(attributes: extdeps.languages.json.emit.JsonValue, wanted: MapField) -> std.types.List<String> {
+  match extdeps.languages.json.parse.json_field(obj: attributes, key: wanted.name as String) {
+    extdeps.languages.json.parse.FieldRead { value: v } => {
+      let text = value_text(value: v)
+      if text == "" { [] } else { [concat(wanted.label, text)] }
+    }
+    _ => []
+  }
+}
+
+fn feature_code(attributes: extdeps.languages.json.emit.JsonValue, layer: MapLayer) -> std.types.NonEmptyStr? {
+  match layer.code_field {
+    std.optional.Absent => none
+    std.optional.Present { value: f } => match first(field_text(attributes: attributes, wanted: MapField { name: f, label: "" })) {
+      std.optional.Present { value: c } => std.optional.Present { value: c as std.types.NonEmptyStr }
+      std.optional.Absent => none
+    }
+  }
+}
+
+fn map_feature(feature: extdeps.languages.json.emit.JsonValue, layer: MapLayer) -> std.types.List<MapFeature> {
+  match extdeps.languages.json.parse.json_field(obj: feature, key: "attributes") {
+    extdeps.languages.json.parse.FieldRead { value: a } => [MapFeature { code: feature_code(attributes: a, layer: layer), text: join(flat_map(layer.fields, x => field_text(attributes: a, wanted: x)), ", ") }]
+    _ => []
+  }
+}
+
+fn limit_exceeded(answer: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_field(obj: answer, key: "exceededTransferLimit") {
+    extdeps.languages.json.parse.FieldRead { value: v } => match v {
+      extdeps.languages.json.emit.JsonBool { value: b } => b
+      _ => true
+    }
+    _ => false
+  }
+}
+
+fn code_key(feature: MapFeature) -> String {
+  match feature.code { std.optional.Present { value: c } => concat(c as String, "|"), std.optional.Absent => "" }
+}
+
+fn read_layer(body: String, layer: MapLayer) -> LayerRead {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => LayerUnanswered { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match extdeps.languages.json.parse.json_field(obj: v, key: "features") {
+      extdeps.languages.json.parse.FieldRead { value: found } => match found {
+        extdeps.languages.json.emit.JsonArray { elements: xs } => {
+          let features = flat_map(xs, x => map_feature(feature: x, layer: layer))
+          if (features |> count) == (xs |> count) {
+            LayerFeatures { features: std.list.distinct_by_key(xs: features, key: f => concat(code_key(feature: f), f.text)), complete: !limit_exceeded(answer: v) }
+          } else { LayerUnanswered { cause: "a feature came back without attributes" } }
+        }
+        _ => LayerUnanswered { cause: "features is not a list" }
+      }
+      _ => LayerUnanswered { cause: "the service refused the query" }
+    }
+  }
+}
+
+type AddressCandidate { address: String, point: MapPoint, at_address: Bool, full_score: Bool }
+
+fn number_at(obj: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => match v {
+      extdeps.languages.json.emit.JsonNumber { lexeme: l } => std.optional.Present { value: (l as String) as std.types.NonEmptyStr }
+      _ => none
+    }
+    _ => none
+  }
+}
+
+fn map_point(obj: extdeps.languages.json.emit.JsonValue) -> MapPoint? {
+  match number_at(obj: obj, key: "x") {
+    std.optional.Present { value: x } => match number_at(obj: obj, key: "y") {
+      std.optional.Present { value: y } => std.optional.Present { value: MapPoint { longitude: x, latitude: y } }
+      std.optional.Absent => none
+    }
+    std.optional.Absent => none
+  }
+}
+
+fn candidate(value: extdeps.languages.json.emit.JsonValue) -> AddressCandidate? {
+  match extdeps.languages.json.parse.json_field(obj: value, key: "location") {
+    extdeps.languages.json.parse.FieldRead { value: at } => match map_point(obj: at) {
+      std.optional.Present { value: p } => {
+        let address = match extdeps.languages.json.parse.json_field_string(obj: value, key: "address") {
+          extdeps.languages.json.parse.FieldRead { value: a } => a
+          _ => ""
+        }
+        let full_score = match number_at(obj: value, key: "score") {
+          std.optional.Present { value: s } => (s as String) == "100"
+          std.optional.Absent => false
+        }
+        let at_address = match extdeps.languages.json.parse.json_field(obj: value, key: "attributes") {
+          extdeps.languages.json.parse.FieldRead { value: a } => match extdeps.languages.json.parse.json_field_string(obj: a, key: "Addr_type") {
+            extdeps.languages.json.parse.FieldRead { value: t } => t == "PointAddress"
+            _ => false
+          }
+          _ => false
+        }
+        std.optional.Present { value: AddressCandidate { address: address, point: p, at_address: at_address, full_score: full_score } }
+      }
+      std.optional.Absent => none
+    }
+    _ => none
+  }
+}
+
+fn sole_candidate(body: String) -> AddressCandidate? {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match extdeps.languages.json.parse.json_field(obj: v, key: "candidates") {
+      extdeps.languages.json.parse.FieldRead { value: found } => match found {
+        extdeps.languages.json.emit.JsonArray { elements: xs } => match std.list.sole_where(xs: xs, keep: x => true) {
+          std.list.SoleMatchOne { value: x } => candidate(value: x)
+          _ => none
+        }
+        _ => none
+      }
+      _ => none
+    }
+  }
+}

@@ -1944,6 +1944,7 @@ mod cli_run_arg_channel_tests {
         bind_run_arg_specs_against_admissions, bind_run_args_for_entry, parse_run_arg_specs,
         CliArgAdmission,
     };
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
@@ -6549,6 +6550,7 @@ fn decode_output_decision(
 #[cfg(test)]
 mod runtime_error_location_tests {
     use super::{run_claim_at, ClaimOutcome, WitnessRuntimeCause};
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::SourceFile;
     use crate::v1_interpreter::{ExecutionMode, InterpContext};
     use std::rc::Rc;
@@ -9186,6 +9188,7 @@ fn run_one_function(
 mod run_route_mode_tests {
     use super::run_one_function;
     use crate::cli_run;
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use crate::v1_interpreter::{ExecutionMode, InterpContext};
     use std::rc::Rc;
@@ -9606,6 +9609,7 @@ pub fn exit_status_for_class(class: ExitClass, function: &str) -> (i32, Option<S
 // ------------------------------------------------------------------------------------------------
 #[cfg(test)]
 mod cli_wire_classify_tests {
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -12705,8 +12709,27 @@ pub use v1_interpreter::{
 
 // Public entry points select the CLI services once. Fresh evaluations keep the
 // same host and replace only the mutable state of the interpreter.
-impl v1_interpreter::InterpContext {
-    pub fn new(
+pub trait CliInterpreterContext: Sized {
+    fn new(
+        graph: &ResolvedGraph,
+        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        execution_mode: v1_interpreter::ExecutionMode,
+    ) -> Self;
+    fn with_fixture_store(
+        graph: &ResolvedGraph,
+        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        execution_mode: v1_interpreter::ExecutionMode,
+        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    ) -> Self;
+    fn over_scope_indexes(
+        indexes: Rc<v1_interpreter::PreparedScopeIndexes>,
+        execution_mode: v1_interpreter::ExecutionMode,
+        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    ) -> Self;
+}
+
+impl CliInterpreterContext for v1_interpreter::InterpContext {
+    fn new(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
         execution_mode: v1_interpreter::ExecutionMode,
@@ -12714,7 +12737,7 @@ impl v1_interpreter::InterpContext {
         Self::with_fixture_store(graph, source_indices, execution_mode, None)
     }
 
-    pub fn with_fixture_store(
+    fn with_fixture_store(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
         execution_mode: v1_interpreter::ExecutionMode,
@@ -12727,7 +12750,7 @@ impl v1_interpreter::InterpContext {
         )
     }
 
-    pub fn over_scope_indexes(
+    fn over_scope_indexes(
         indexes: Rc<v1_interpreter::PreparedScopeIndexes>,
         execution_mode: v1_interpreter::ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
@@ -12736,21 +12759,63 @@ impl v1_interpreter::InterpContext {
     }
 }
 
-static INTERPRETER_HOST: v1_interpreter::InterpreterHost = v1_interpreter::InterpreterHost {
-    peak_rss: peak_rss_vhwm_bytes,
-    dependencies: dependency_resolution_facts_accounted,
-    operations: shell_transport_operation_rows,
-    declaration: shell_transport_operation_declaration,
-    static_argument: OperationArgvDeclaration::static_argument,
-    artifact: pool_acquire::artifact_for,
-};
+use crate::coproduct_reflection::PoolRootDefect;
 
-impl OperationArgvDeclaration {
-    pub(crate) fn static_argument(&self, node: &Rc<crate::v1_std_core::Node>) -> Option<String> {
-        transport_word::word(&self.source, node, |name| {
-            self.declared_inputs.iter().any(|(input, _)| input == name)
-        })
+/// Classify one declared pool root. `None` means it contributes at least one `.dag` file.
+pub fn classify_pool_root(root: &str) -> Option<PoolRootDefect> {
+    let root_path = workspace_root().join(root);
+    if !root_path.exists() {
+        return Some(PoolRootDefect::Missing);
     }
+    if !root_path.is_dir() {
+        return Some(PoolRootDefect::NamesFile);
+    }
+    if !dag_tree_holds_any_file(&root_path) {
+        return Some(PoolRootDefect::DirectoryHasNoDagFiles);
+    }
+    None
+}
+
+/// The refusal every parse-only pool walk takes before it walks: typed, located, counted.
+///
+/// LOCATED is the root string the author wrote (the thing they can fix); COUNTED is every
+/// offending root in one answer, so three bad roots take one round-trip. Returns `None` when
+/// every root contributes.
+///
+/// THE DEFECTS CROSS THE SEAM. The earlier shape returned `Option<String>`: the three states were
+/// formatted into prose here and no consumer could match on them -- a carrier named for a rung it
+/// did not occupy, the enum's distinction unavailable to every reader of the error. The prose is
+/// now DERIVED from the defects at display time (`InterpError::PoolRootContributesNothing`), the
+/// one direction that cannot lose them.
+pub fn pool_root_defects(pool_roots: &[String]) -> Vec<(String, PoolRootDefect)> {
+    pool_roots
+        .iter()
+        .filter_map(|r| classify_pool_root(r).map(|d| (r.clone(), d)))
+        .collect()
+}
+
+pub(crate) static INTERPRETER_HOST: v1_interpreter::InterpreterHost =
+    v1_interpreter::InterpreterHost {
+        host_budget: crate::memory_governor::read_host_budget_bytes,
+        pool_root_defects,
+        peak_rss: peak_rss_vhwm_bytes,
+        dependencies: dependency_resolution_facts_accounted,
+        operations: shell_transport_operation_rows,
+        declaration: shell_transport_operation_declaration,
+        static_argument,
+        artifact: pool_acquire::artifact_for,
+    };
+
+fn static_argument(
+    declaration: &OperationArgvDeclaration,
+    node: &Rc<crate::v1_std_core::Node>,
+) -> Option<String> {
+    transport_word::word(&declaration.source, node, |name| {
+        declaration
+            .declared_inputs
+            .iter()
+            .any(|(input, _)| input == name)
+    })
 }
 
 fn operation_declared_inputs(
@@ -12827,7 +12892,10 @@ fn collect_argv_input_refs(
             }
         }
         ExprData::ExprStringInterp => {
-            for part in crate::v1_compiler_emit::extract_string_interp_parts(node.clone()).iter() {
+            for part in
+                crate::v1_compiler_emit_core_support::extract_string_interp_parts(node.clone())
+                    .iter()
+            {
                 if let StringPart::Interpolation { expr } = part.as_ref() {
                     collect_argv_input_refs(expr, source_indices, out);
                 }
@@ -12854,7 +12922,9 @@ fn collect_expression_var_reads(
         }
     }
     if let ExprData::ExprStringInterp = node.expr_data.as_ref() {
-        for part in crate::v1_compiler_emit::extract_string_interp_parts(node.clone()).iter() {
+        for part in
+            crate::v1_compiler_emit_core_support::extract_string_interp_parts(node.clone()).iter()
+        {
             if let StringPart::Interpolation { expr } = part.as_ref() {
                 collect_expression_var_reads(expr, source_indices, out);
             }

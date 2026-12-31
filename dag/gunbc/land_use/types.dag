@@ -1,0 +1,113 @@
+module gunbc.land_use.types
+
+
+type County {
+  name: std.types.NonEmptyStr
+  region_code: std.types.NonEmptyStr
+}
+
+fn county_eq(a: County, b: County) -> Bool {
+  (a.name as String) == (b.name as String) && (a.region_code as String) == (b.region_code as String)
+}
+
+type RuleReach
+  = AnySize
+  | ByDefinition
+  | AbovePower { limit: std.measure.Watt }
+  | FromPower { limit: std.measure.Watt }
+  | AboveFloorArea { limit: std.measure.SquareFoot }
+  | OnlyIn { area: std.types.NonEmptyStr }
+  | SizeSetLater { at_most: std.measure.Watt }
+
+type RuleEffect
+  = Prohibits
+  | RestrictsUnread
+  | Pauses { until: std.types.NonEmptyStr }
+  | PermitsUse
+  | ReportsUsage
+  | SeparateRateClass
+
+type DefinitionCore
+  = MainlyStoresAndProcessesData
+  | ServesRemoteUsers
+  | HousesComputers
+
+type AccessoryPlace = InsideTheBuilding | AnywhereOnTheLot
+
+type AccessoryRoom {
+  floor_share: std.measure.Percent
+  floor_area: std.measure.SquareFoot
+}
+
+type AccessoryTreatment
+  = AccessoryExcluded { place: AccessoryPlace, own_use_only: Bool, room: AccessoryRoom? }
+  | AccessoryIncluded
+  | AccessorySilent
+
+type SmallTreatment
+  = SmallSitesSellingComputeNamed
+  | EverySizeCounts
+  | SmallSilent
+
+type DataCenterDefinition {
+  county: County
+  municipality: std.types.NonEmptyStr
+  core: DefinitionCore
+  accessory: AccessoryTreatment
+  small: SmallTreatment
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type MunicipalRule {
+  county: County
+  municipality: std.types.NonEmptyStr
+  effect: RuleEffect
+  reach: RuleReach
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type StateRule {
+  region_code: std.types.NonEmptyStr
+  law: std.types.NonEmptyStr
+  effect: RuleEffect
+  reach: RuleReach
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type PlanShare {
+  county: County
+  share: std.measure.Percent
+  strictest: std.measure.Percent?
+}
+
+type UtilityShare {
+  county: County
+  utility: std.types.NonEmptyStr
+  share: std.measure.Percent
+}
+
+type ZoningCoverage
+  = SomeWithoutZoning { municipalities: std.types.List<std.types.NonEmptyStr> }
+  | EveryMunicipalityZoned
+  | CountyZoningFillsGaps
+  | ZoningUnread { obligation: std.types.NonEmptyStr }
+
+type LocalRules
+  = LocalRulesNamed { municipalities: std.types.List<std.types.NonEmptyStr>, note: std.types.NonEmptyStr }
+  | LocalRulesUnread { obligation: std.types.NonEmptyStr }
+
+type UtilityArea {
+  utility: std.types.NonEmptyStr
+  area: std.types.NonEmptyStr
+}
+
+type CountyReading {
+  county: County
+  zoning: ZoningCoverage
+  zoning_standing: extdeps.external_authority.CitedFigureStanding
+  local_rules: LocalRules
+  local_rules_standing: extdeps.external_authority.CitedFigureStanding
+  regional_limits: std.types.List<std.types.NonEmptyStr>
+  utilities: std.types.List<UtilityArea>
+  utility_standing: extdeps.external_authority.CitedFigureStanding
+}

@@ -54,7 +54,9 @@ pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
                     .iter()
                     .cloned()
                 {
-                    __result.extend((*bucket.clone()).iter().cloned());
+                    for __item in (*bucket.clone()).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }
@@ -83,17 +85,7 @@ pub fn dag_node_lists_value_eq(a: Rc<Vec<Rc<Node>>>, b: Rc<Vec<Rc<Node>>>) -> bo
     (v1_rt::rc_vec_ptr_eq(a.clone(), b.clone())
         || (((a.clone().len() as i64) == (b.clone().len() as i64)) && {
             let mut __all = true;
-            for pair in Rc::new(
-                a.clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
-            {
+            for pair in a.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
                 if !(match b.clone().get((pair.0.clone()) as usize).cloned() {
                     Some(other) => dag_node_value_eq(pair.1.clone(), other.clone()),
                     std::option::Option::None => false,
