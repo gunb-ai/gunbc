@@ -2856,31 +2856,25 @@ fn portable_value_from_ctx_at(
                 PortableValue::Map(out)
             }
             Value::Set(members) => PortableValue::Set(members.clone()),
-            Value::Record { type_name, fields } => {
-                let mut out = Vec::with_capacity(fields.len());
-                for (k, v) in fields.iter() {
-                    let name = ctx.resolve(*k);
-                    out.push((*k, descend!(format!(".{name}"), v)));
-                }
-                PortableValue::Record {
-                    type_name: *type_name,
-                    fields: out,
-                }
-            }
-            Value::Variant {
-                type_name,
-                variant_name,
-                fields,
+            Value::Record { type_name, fields }
+            | Value::Variant {
+                type_name, fields, ..
             } => {
                 let mut out = Vec::with_capacity(fields.len());
                 for (k, v) in fields.iter() {
-                    let name = ctx.resolve(*k);
-                    out.push((*k, descend!(format!(".{name}"), v)));
+                    out.push((*k, descend!(format!(".{}", ctx.resolve(*k)), v)));
                 }
-                PortableValue::Variant {
-                    type_name: *type_name,
-                    variant_name: *variant_name,
-                    fields: out,
+                if let Value::Variant { variant_name, .. } = value {
+                    PortableValue::Variant {
+                        type_name: *type_name,
+                        variant_name: *variant_name,
+                        fields: out,
+                    }
+                } else {
+                    PortableValue::Record {
+                        type_name: *type_name,
+                        fields: out,
+                    }
                 }
             }
             Value::Closure { .. } => {
@@ -2903,8 +2897,17 @@ fn portable_value_from_ctx(ctx: &InterpContext, value: &Value) -> Option<Portabl
     portable_value_from_ctx_at(ctx, value, &mut String::new()).ok()
 }
 
-fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Value {
+fn value_from_portable_ctx(portable: &PortableValue) -> Value {
     value_depth_guarded(|| {
+        // Symbols are process-canonical. Re-sort for binary search by fields_get.
+        let restore = |fields: &[(Symbol, PortableValue)]| {
+            Rc::new(sorted_fields(
+                fields
+                    .iter()
+                    .map(|(k, v)| (*k, value_from_portable_ctx(v)))
+                    .collect(),
+            ))
+        };
         match portable {
             PortableValue::Null => Value::Null,
             PortableValue::Unit => Value::Unit,
@@ -2915,31 +2918,23 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
             PortableValue::List(items) => list_value(
                 items
                     .iter()
-                    .map(|p| value_from_portable_ctx(ctx, p))
+                    .map(value_from_portable_ctx)
                     .collect::<Vec<_>>(),
             ),
             PortableValue::Map(entries) => {
                 let fields: HamtMap<CanonKey, Value> = entries
                     .iter()
                     .filter_map(|(k, v)| {
-                        CanonKey::new(value_from_portable_ctx(ctx, k))
-                            .map(|ck| (ck, value_from_portable_ctx(ctx, v)))
+                        CanonKey::new(value_from_portable_ctx(k))
+                            .map(|ck| (ck, value_from_portable_ctx(v)))
                     })
                     .collect();
                 map_value(fields)
             }
             PortableValue::Set(members) => Value::Set(members.clone()),
-            // Re-sort after reconstruction so the representation invariant stays local to this
-            // constructor. Symbols are already process-canonical; no consuming-frame re-interning
-            // is needed. Retaining the sort keeps `fields_get`'s binary-search contract explicit.
             PortableValue::Record { type_name, fields } => Value::Record {
                 type_name: *type_name,
-                fields: Rc::new(sorted_fields(
-                    fields
-                        .iter()
-                        .map(|(k, v)| (*k, value_from_portable_ctx(ctx, v)))
-                        .collect(),
-                )),
+                fields: restore(fields),
             },
             PortableValue::Variant {
                 type_name,
@@ -2948,13 +2943,7 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
             } => Value::Variant {
                 type_name: *type_name,
                 variant_name: *variant_name,
-                // Sorted for the same reason as the Record arm above.
-                fields: Rc::new(sorted_fields(
-                    fields
-                        .iter()
-                        .map(|(k, v)| (*k, value_from_portable_ctx(ctx, v)))
-                        .collect(),
-                )),
+                fields: restore(fields),
             },
         }
     })
@@ -2963,6 +2952,7 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
 #[derive(Default)]
 struct CrossClaimPureMemo {
     map: std::collections::HashMap<(usize, u64), Vec<CrossClaimEntry>>,
+    #[cfg(test)]
     overflow: u64,
     bytes: usize,
     #[cfg(test)]
@@ -2983,8 +2973,7 @@ const CROSS_CLAIM_PURE_MEMO_ENTRY_CAP: usize = 4096;
 /// not entries — one mis-enrolled producer returning whole-corpus values exhausts memory under
 /// any entry count. 256 MiB is ~25x observed retention (run 33273530722: 320 fills of
 /// target-model/grammar values) and well under the session container's headroom; an
-/// over-budget store refuses counted (`overflow`) and the producer recomputes per claim as if
-/// never enrolled.
+/// over-budget store refuses the entry and the producer recomputes per claim.
 const CROSS_CLAIM_PURE_MEMO_BYTE_BUDGET: usize = 256 * 1024 * 1024;
 
 #[cfg(test)]
@@ -3059,7 +3048,7 @@ pub fn cross_claim_pure_memo_serves() -> u64 {
 }
 
 #[cfg(test)]
-/// (stores, overflow) for the cross-claim tier on this thread — receipt fodder only.
+/// Keys retained and stores refused at either limit on this thread.
 pub fn cross_claim_pure_memo_counts() -> (usize, u64) {
     CROSS_CLAIM_PURE_MEMO.with(|m| {
         let m = m.borrow();
@@ -3272,7 +3261,6 @@ fn store_cross_claim_pure_memo(
             }
         }
         if m.map.len() >= CROSS_CLAIM_PURE_MEMO_ENTRY_CAP {
-            m.overflow += 1;
             return CrossClaimStoreOutcome::RefusedEntryCap;
         }
         // Byte budget on the retained representation, charged for the WHOLE entry —
@@ -3283,14 +3271,13 @@ fn store_cross_claim_pure_memo(
                 .map(|(n, v)| n.as_ref().map_or(0, |n| n.len()) + portable_value_size_bytes(v))
                 .sum::<usize>();
         if m.bytes.saturating_add(entry_bytes) > cross_claim_byte_budget() {
-            m.overflow += 1;
             return CrossClaimStoreOutcome::RefusedByteBudget;
         }
         m.bytes += entry_bytes;
         // Reify ONCE, at publication, and retain the value every later claim will be handed.
         // The portable form has done its two jobs by here — it proved total portability and it
         // measured the entry — and nothing downstream needs it again.
-        let served = value_from_portable_ctx(ctx, &portable);
+        let served = value_from_portable_ctx(&portable);
         // Its content hash, once, for every fresh context that will key a call on it.
         carry_cross_claim_served_hash(ctx, &served);
         m.map.entry(memo_key).or_default().push(CrossClaimEntry {
@@ -3300,6 +3287,13 @@ fn store_cross_claim_pure_memo(
         });
         CrossClaimStoreOutcome::Stored
     });
+    #[cfg(test)]
+    if matches!(
+        outcome,
+        CrossClaimStoreOutcome::RefusedEntryCap | CrossClaimStoreOutcome::RefusedByteBudget
+    ) {
+        CROSS_CLAIM_PURE_MEMO.with(|memo| memo.borrow_mut().overflow += 1);
+    }
     // Only a FRESH store bills a fill: an already-present entry did no work to charge, and
     // marking the guard would double-count the fill that actually landed the value.
     if outcome == CrossClaimStoreOutcome::Stored {
@@ -4596,12 +4590,11 @@ service pc.Probe {
         let portable = portable_value_from_ctx(&ctx_a, &value).expect("portable");
 
         let ctx_b = fresh_ctx();
-        // ...and pre-interned in a DIFFERENT order in frame B, so B's ordinals disagree
-        // with A's field order.
+        // Look up names in a different order in B. Symbols are shared across frames.
         let _ = ctx_b.sym("alpha");
         let _ = ctx_b.sym("midfield");
         let _ = ctx_b.sym("zeta");
-        let served = value_from_portable_ctx(&ctx_b, &portable);
+        let served = value_from_portable_ctx(&portable);
         let Value::Record { fields, .. } = &served else {
             panic!("expected Record, got {served:?}");
         };
@@ -5659,10 +5652,7 @@ impl EvalRecomputeHashMemo {
 // wrong value. Eviction is ScopeExit at the WITNESS frame: batch surfaces share one ctx across
 // an entry's witnesses and call eval_call_memo_frame_exit after each claim fn (ctx-lifetime
 // retention of argument+result values is byte-unbounded — the 2026-07-10 20GiB-class
-// regression). Admission stops at the entry cap with the refusal COUNTED (overflow). Default
-// ON everywhere; GUNBC_EVAL_MEMO=0 is a diagnostic realization switch (recompute instead of
-// serve, semantics identical), and the receipt discloses hits/misses so a disabled memo shows
-// as memo_hits=0, never assumed working.
+// regression). At capacity a new key recomputes. GUNBC_EVAL_MEMO=0 disables this tier.
 struct EvalCallMemo {
     // Per-ctx realization switch (GUNBC_EVAL_MEMO read at ctx construction, not a
     // process-wide latch): provider-attribution tests pin the outer eval-frame provider off on
@@ -5672,9 +5662,10 @@ struct EvalCallMemo {
     map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
     // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
     keepalive_fns: Vec<Rc<Node>>,
+    #[cfg(test)]
     hits: u64,
+    #[cfg(test)]
     misses: u64,
-    overflow: u64,
 }
 
 impl Default for EvalCallMemo {
@@ -5683,9 +5674,10 @@ impl Default for EvalCallMemo {
             enabled: eval_call_memo_env_default(),
             map: std::collections::HashMap::new(),
             keepalive_fns: Vec::new(),
+            #[cfg(test)]
             hits: 0,
+            #[cfg(test)]
             misses: 0,
-            overflow: 0,
         }
     }
 }
@@ -12801,14 +12793,8 @@ enum EvalRecomputeFrameKind {
     },
     Fields {
         rc: Rc<Vec<(Symbol, Value)>>,
-        // Content hashes of the resolved symbol TEXT (type/variant name, each field name) —
-        // never the interner ordinal. The cross-claim prepare_grammar memo (gunbc#8505) is a
-        // thread_local outliving any InterpContext, so an ordinal key is a function of
-        // interning ORDER, and two same-shaped, semantically different grammars from different
-        // contexts could alias onto one memo entry.
-        type_sym_hash: u64,
-        variant_sym_hash: u64,
-        is_variant: bool,
+        // Mix resolved text, never interning order. Only the fields are shared by allocation.
+        header: u64,
         field_name_hashes: Vec<u64>,
     },
     Map {
@@ -12893,13 +12879,7 @@ fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomp
             eval_list_evidence_put(memo, &rc, ev);
             ev.content_hash()
         }
-        EvalRecomputeFrameKind::Fields {
-            rc,
-            type_sym_hash,
-            variant_sym_hash,
-            is_variant,
-            ..
-        } => {
+        EvalRecomputeFrameKind::Fields { rc, header, .. } => {
             // The fields-content hash is memoized independently of the owning type/variant
             // symbols (a fields Rc could be shared across constructions), so the entry never
             // bakes in the wrapper identity.
@@ -12910,17 +12890,7 @@ fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomp
                     EvalCompositeEvidence::Aggregate(h),
                 ),
             );
-            if is_variant {
-                eval_recompute_mix(
-                    eval_recompute_mix(
-                        eval_recompute_mix(0xA5A5_0080, type_sym_hash),
-                        variant_sym_hash,
-                    ),
-                    h,
-                )
-            } else {
-                eval_recompute_mix(eval_recompute_mix(0xA5A5_0070, type_sym_hash), h)
-            }
+            eval_recompute_mix(header, h)
         }
         EvalRecomputeFrameKind::Map { rc, .. } => {
             let vh = eval_recompute_mix(EVAL_RECOMPUTE_MAP_FINAL_SEED, h);
@@ -13079,50 +13049,24 @@ fn eval_recompute_value_hash(
                         }
                     }
                 }
-                Value::Record { type_name, fields } => {
-                    let ptr = Rc::as_ptr(fields) as usize;
-                    let type_sym_hash = eval_recompute_str_hash(interner.resolve(*type_name));
-                    match eval_recompute_memo_get(memo, ptr) {
-                        Some(ev) => EvalRecomputeStep::Have(eval_recompute_mix(
-                            eval_recompute_mix(0xA5A5_0070, type_sym_hash),
-                            ev.content_hash(),
-                        )),
-                        _ => {
-                            let field_name_hashes = fields
-                                .iter()
-                                .map(|(s, _)| eval_recompute_str_hash(interner.resolve(*s)))
-                                .collect();
-                            frames.push(EvalRecomputeFrame {
-                                kind: EvalRecomputeFrameKind::Fields {
-                                    rc: fields.clone(),
-                                    type_sym_hash,
-                                    variant_sym_hash: 0,
-                                    is_variant: false,
-                                    field_name_hashes,
-                                },
-                                idx: 0,
-                                h: 0xA5A5_00F0,
-                            });
-                            EvalRecomputeStep::Opened
-                        }
-                    }
-                }
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
+                Value::Record { type_name, fields }
+                | Value::Variant {
+                    type_name, fields, ..
                 } => {
                     let ptr = Rc::as_ptr(fields) as usize;
-                    let type_sym_hash = eval_recompute_str_hash(interner.resolve(*type_name));
-                    let variant_sym_hash = eval_recompute_str_hash(interner.resolve(*variant_name));
+                    let type_hash = eval_recompute_str_hash(interner.resolve(*type_name));
+                    let header = if let Value::Variant { variant_name, .. } = &cursor {
+                        eval_recompute_mix(
+                            eval_recompute_mix(0xA5A5_0080, type_hash),
+                            eval_recompute_str_hash(interner.resolve(*variant_name)),
+                        )
+                    } else {
+                        eval_recompute_mix(0xA5A5_0070, type_hash)
+                    };
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(ev) => EvalRecomputeStep::Have(eval_recompute_mix(
-                            eval_recompute_mix(
-                                eval_recompute_mix(0xA5A5_0080, type_sym_hash),
-                                variant_sym_hash,
-                            ),
-                            ev.content_hash(),
-                        )),
+                        Some(ev) => {
+                            EvalRecomputeStep::Have(eval_recompute_mix(header, ev.content_hash()))
+                        }
                         _ => {
                             let field_name_hashes = fields
                                 .iter()
@@ -13131,9 +13075,7 @@ fn eval_recompute_value_hash(
                             frames.push(EvalRecomputeFrame {
                                 kind: EvalRecomputeFrameKind::Fields {
                                     rc: fields.clone(),
-                                    type_sym_hash,
-                                    variant_sym_hash,
-                                    is_variant: true,
+                                    header,
                                     field_name_hashes,
                                 },
                                 idx: 0,
@@ -13655,17 +13597,20 @@ fn eval_call_memo_get(
     key: &EvalRecomputeKey,
     args: &[(Option<String>, Value)],
 ) -> Option<Value> {
-    let mut m = ctx.eval_call_memo.borrow_mut();
-    let mm = &mut *m;
-    if let Some(bucket) = mm.map.get(key) {
-        for (stored_args, value) in bucket {
-            if eval_call_memo_args_match(stored_args, args) {
-                mm.hits += 1;
-                return Some(value.clone());
-            }
-        }
+    let value = ctx
+        .eval_call_memo
+        .borrow()
+        .map
+        .get(key)?
+        .iter()
+        .find_map(|(stored_args, v)| {
+            eval_call_memo_args_match(stored_args, args).then(|| v.clone())
+        })?;
+    #[cfg(test)]
+    {
+        ctx.eval_call_memo.borrow_mut().hits += 1;
     }
-    None
+    Some(value)
 }
 
 fn eval_call_memo_put(
@@ -13676,12 +13621,12 @@ fn eval_call_memo_put(
     value: Value,
 ) {
     let mut m = ctx.eval_call_memo.borrow_mut();
-    // Counter invariant: a miss means the call was NOT served (it evaluated), so a cap-refused
-    // store is still a miss — overflow ⊆ misses, and hits + misses == keyed Ok-resulting calls
-    // through the memo path, including under overflow. `misses` is NOT "entries stored".
-    m.misses += 1;
+    #[cfg(test)]
+    {
+        // A keyed call that evaluated is a miss even when the cap prevents storage.
+        m.misses += 1;
+    }
     if m.map.len() >= EVAL_CALL_MEMO_ENTRY_CAP && !m.map.contains_key(&key) {
-        m.overflow += 1;
         return;
     }
     m.keepalive_fns.push(fn_node.clone());
@@ -13690,12 +13635,11 @@ fn eval_call_memo_put(
 }
 
 #[cfg(test)]
-/// Per-ctx memo counters (hits, misses, overflow) — for witnesses and
-/// diagnostics; the process receipt aggregates these via ctx Drop.
-pub fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64, u64) {
+fn eval_call_memo_counters(ctx: &InterpContext) -> (u64, u64) {
     let m = ctx.eval_call_memo.borrow();
-    (m.hits, m.misses, m.overflow)
+    (m.hits, m.misses)
 }
+
 /// The key and its liveness witnesses come from ONE derivation: the address that keys a
 /// position and the Weak that validates it are taken from the same carrier in the same arm,
 /// so no entry can ever be keyed on an address its witnesses do not cover.
@@ -25436,6 +25380,7 @@ where
     f(&items, closure, env, ctx)
 }
 
+#[cfg(test)]
 thread_local! {
     static FLATTEN_COUNTERS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
@@ -25445,6 +25390,7 @@ pub fn flatten_counters_snapshot() -> (u64, u64) {
     FLATTEN_COUNTERS.with(|c| c.get())
 }
 
+#[cfg(test)]
 fn record_flatten(items: usize) {
     FLATTEN_COUNTERS.with(|c| {
         let (calls, total) = c.get();
@@ -25676,44 +25622,32 @@ fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, 
 
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
     let mut out = Vec::new();
-    let mut cur = val.clone();
+    let mut cur = val;
     let monoid_syms = active_ctx().and_then(free_monoid_ctx_syms);
     loop {
-        match &cur {
-            Value::List(items) => {
-                out.extend(items.iter().cloned());
-                record_flatten(out.len());
-                return Some(out);
-            }
-            Value::Str(s) => {
-                out.extend(s.chars().map(char_value));
-                record_flatten(out.len());
-                return Some(out);
-            }
+        match cur {
+            Value::List(items) => out.extend(items.iter().cloned()),
+            Value::Str(s) => out.extend(s.chars().map(char_value)),
             Value::Variant {
                 variant_name,
                 fields,
                 ..
             } => {
-                let (empty_sym, cons_sym, head_sym, tail_sym) = monoid_syms?;
-                if *variant_name == empty_sym {
-                    record_flatten(out.len());
-                    return Some(out);
+                let (empty, cons, head, tail) = monoid_syms?;
+                if *variant_name == cons {
+                    out.push(fields_get(fields, head)?.clone());
+                    cur = fields_get(fields, tail)?;
+                    continue;
                 }
-                if *variant_name == cons_sym {
-                    match (fields_get(fields, head_sym), fields_get(fields, tail_sym)) {
-                        (Some(head), Some(tail)) => {
-                            out.push(head.clone());
-                            cur = tail.clone();
-                        }
-                        _ => return None,
-                    }
-                } else {
+                if *variant_name != empty {
                     return None;
                 }
             }
             _ => return None,
         }
+        #[cfg(test)]
+        record_flatten(out.len());
+        return Some(out);
     }
 }
 
@@ -29674,6 +29608,11 @@ mod push_hash_extension_tests {
         };
         let v = variant("V", "A", fields.clone());
         assert!(value_fast_eq(&v, &v));
+        let mut memo = EvalRecomputeHashMemo::default();
+        let mut hash = |value: &Value| {
+            eval_recompute_value_hash(&mut memo, &ctx.symbols.borrow(), value).unwrap()
+        };
+        let key = hash(&v);
         for other in [
             variant("V", "B", Rc::new((*fields).clone())),
             variant("V", "B", fields.clone()),
@@ -29685,6 +29624,9 @@ mod push_hash_extension_tests {
         ] {
             assert!(v != other);
             assert!(!value_fast_eq(&v, &other));
+            let other_key = hash(&other);
+            assert_eq!(other_key, full_fold_hash(&ctx, &other));
+            assert_ne!(other_key, key);
         }
     }
 
@@ -31794,10 +31736,10 @@ mod suffix_witness_tests {
         reset_list_key_evidence_work();
         // THIS context's counters, not the process-wide ones: a parallel test must not be
         // able to move the positive control.
-        let (hits0, misses0, _) = eval_call_memo_counters(&ctx);
+        let (hits0, misses0) = eval_call_memo_counters(&ctx);
         let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
             .expect("suffix_sum_twice evaluates");
-        let (hits1, misses1, _) = eval_call_memo_counters(&ctx);
+        let (hits1, misses1) = eval_call_memo_counters(&ctx);
         (
             int_value(&out),
             list_key_evidence_work(),
@@ -31979,9 +31921,9 @@ mod suffix_witness_tests {
         );
         set_eval_call_memo_enabled(&ctx, true);
         reset_list_key_evidence_work();
-        let (_, misses0, _) = eval_call_memo_counters(&ctx);
+        let (_, misses0) = eval_call_memo_counters(&ctx);
         let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
-        let (_, misses1, _) = eval_call_memo_counters(&ctx);
+        let (_, misses1) = eval_call_memo_counters(&ctx);
         (int_value(&out), list_key_evidence_work(), misses1 - misses0)
     }
 
@@ -32103,18 +32045,18 @@ mod suffix_witness_tests {
         // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
         // this test's claim is about the two realizations, not about a default).
         set_eval_call_memo_enabled(&ctx, true);
-        let (on_hits0, on_misses0, _) = eval_call_memo_counters(&ctx);
+        let (on_hits0, on_misses0) = eval_call_memo_counters(&ctx);
         let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
-        let (on_hits1, on_misses1, _) = eval_call_memo_counters(&ctx);
+        let (on_hits1, on_misses1) = eval_call_memo_counters(&ctx);
         let ctx_off = InterpContext::new(
             graph.as_ref(),
             Rc::new(im::HashMap::new()),
             ExecutionMode::Hermetic,
         );
         set_eval_call_memo_enabled(&ctx_off, false);
-        let (hits0, misses0, _) = eval_call_memo_counters(&ctx_off);
+        let (hits0, misses0) = eval_call_memo_counters(&ctx_off);
         let off = run_witness(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
-        let (hits1, misses1, _) = eval_call_memo_counters(&ctx_off);
+        let (hits1, misses1) = eval_call_memo_counters(&ctx_off);
         assert_eq!(on, off, "memo state changed the value");
         assert_eq!(int_value(&on), 512);
         assert_eq!(
