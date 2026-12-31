@@ -102,6 +102,20 @@ test fn only_the_in_place_lab_provisions_a_private_service_store() -> Bool {
     && count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())) == 0
 }
 
+fn program_stores(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  let root = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: row.instance.serve_binary) as String
+  flat_map(gunbc.live_deploy.desired.selected_deployment_spec(row: row).directories, d => match d {
+    gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path, owner: _, mode: _, group_adoption: _ } => if starts_with(s: path as String, prefix: root) { [path as String] } else { [] }
+    _ => []
+  })
+}
+
+test fn an_instance_moved_by_the_release_route_declares_the_store_its_fixed_program_needs() -> Bool {
+  let live = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  program_stores(row: live) == ["/opt/gunbc/bin/resolved-programs", "/opt/gunbc/bin/resolved-programs/service"]
+    && all(gunbc.live_deploy.desired.desired_deployment_roster(), row => count(program_stores(row: row)) == match gunbc.live_deploy.spec.deployment_pair_root(mode: row.pair_delivery) { std.optional.Present { value: _ } => 2  std.optional.Absent => 0 })
+}
+
 test fn an_in_place_build_checks_out_the_admitted_revision_first() -> Bool {
   let order = flat_map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()), op => match op {
     gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo: _, anchor_ref: _ } => ["checkout"]

@@ -967,7 +967,14 @@ fn deployment_spec_for(
     ),
     names: names,
     instance_id: instance.instance_id,
-    directories: concat(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance))),
+    directories: concat(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_program_store_directories(instance: instance, pair_delivery: pair_delivery), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance)))),
+  }
+}
+
+fn deployment_program_store_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pair_delivery: PairDelivery) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  match deployment_pair_root(mode: pair_delivery) {
+    std.optional.Present { value: _ } => if count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_directories(instance: instance)) > 0 { [] } else { gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_rows(instance: instance) }
+    std.optional.Absent => []
   }
 }
 

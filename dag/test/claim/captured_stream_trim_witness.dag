@@ -34,3 +34,23 @@ test fn content_without_trailing_whitespace_reads_back_equal() -> Bool {
     }
   }
 }
+
+fn dump_claim_reads_back(written: String) -> Bool {
+  let put = extdeps.filesystem.filesystem_io.Filesystem.Write(path: trim_claim_path(), content: written)
+  if put.success == false { false } else {
+    match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.gnu_coreutils.od_hex_file_command(path: trim_claim_path()), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessOutputPresent { text: dump } =>
+        match extdeps.tools.coreutils_od.od_hex_dump_text(stdout: dump) {
+          extdeps.tools.coreutils_od.OdDumpDecoded { text: t } => t == written
+          extdeps.tools.coreutils_od.OdDumpNotWholeBytes => false
+          extdeps.tools.coreutils_od.OdDumpNotAscii => false
+        }
+      extdeps.shell.exec.ProcessOutputAbsent => false
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+    }
+  }
+}
+
+test fn a_dump_read_through_the_same_sink_keeps_or_lacks_the_last_newline_as_the_file_does() -> Bool {
+  dump_claim_reads_back(written: "ssh-ed25519 AAAA one\n") && dump_claim_reads_back(written: "ssh-ed25519 AAAA one")
+}
