@@ -837,7 +837,7 @@ fn rust_type_arg_identity_spelling(n: v1.std.core.Node, generic_param_names: Lis
       Present { value: owner } => {
         if owner.connective == v1.std.core.Disj && (owner.children |> any(ch => v1.compiler.infer_env.is_unit_variant_node(variant: ch) && v1.std.core.authored_name_at(source_indices: source_indices, node: ch) == leaf)) {
           let declaring = v1.compiler.infer_env.qualified_all_but_last(name: full)
-          return Present { value: concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declaring), "::", leaf) }
+          return std.optional.Present { value: v1.compiler.emit_rust.rust_reference_name(owner_module: declaring, name: leaf, spelling: v1.compiler.emit_rust.PathAlways) }
         }
       }
       Absent => ()
@@ -858,7 +858,7 @@ fn rust_type_arg_identity_spelling(n: v1.std.core.Node, generic_param_names: Lis
             match v1.std.core.expr_literal_int_optional(expr: n) {
               Present { value: v } =>
                 match v1.compiler.infer_env.static_width_index_declaring_module(env: env) {
-                  Present { value: declaring } => Present { value: concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declaring), "::", v1.compiler.infer_env.static_width_index_arm_name(), "<", v1.compiler.emit_core_support.to_string(v), ">") }
+                  std.optional.Present { value: declaring } => std.optional.Present { value: v1.compiler.emit_rust.rust_reference_name(owner_module: declaring, name: concat(v1.compiler.infer_env.static_width_index_arm_name(), "<", v1.compiler.emit_core_support.to_string(v), ">"), spelling: v1.compiler.emit_rust.PathAlways) }
                   Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
                 }
               Absent => Present { value: emit_width_type_arg_identity_refusal(n: n, name: name, source_indices: source_indices) }
@@ -1269,6 +1269,37 @@ fn external_type_owner(n: v1.std.core.Node, leaf: String, env: v1.compiler.infer
   }
 }
 
+type RustReferenceSpelling
+  = PathAlways
+  | PathWhenForeign { this_module: String }
+  | ShortUntilPathsEverywhere
+
+fn rust_reference_name(owner_module: String, name: String, spelling: v1.compiler.emit_rust.RustReferenceSpelling) -> String {
+  match spelling {
+    v1.compiler.emit_rust.PathAlways =>
+      v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: gunbc.rust_emitted_edge.module_to_filename(name: owner_module), name: name)
+    v1.compiler.emit_rust.PathWhenForeign { this_module: this_module } =>
+      if owner_module == this_module {
+        name
+      } else {
+        v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: gunbc.rust_emitted_edge.module_to_filename(name: owner_module), name: name)
+      }
+    v1.compiler.emit_rust.ShortUntilPathsEverywhere => name
+  }
+}
+
+fn rust_qualified_reference_text(owner_module_filename: String, name: String) -> String {
+  concat("crate::", owner_module_filename, "::", name)
+}
+
+fn rust_reference_name_at_module_filename(owner_module_filename: String, name: String, this_module_filename: String) -> String {
+  if owner_module_filename == this_module_filename {
+    name
+  } else {
+    v1.compiler.emit_rust.rust_qualified_reference_text(owner_module_filename: owner_module_filename, name: name)
+  }
+}
+
 fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv) -> String {
   let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
   let leaf = v1.std.core.qualified_last_segment(name: authored)
@@ -1287,8 +1318,12 @@ fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String,
       Present { value: d } =>
         match d.field {
           std.decl_ref.WholeDeclaration =>
-            if (d.module_path as String) == env.module_path || (d.decl_name as String) != leaf { rendered } else { concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: d.module_path as String), "::", leaf) }
-          _ => rendered
+            if (d.module_path as String) == env.module_path || (d.decl_name as String) != leaf {
+              v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: rendered, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
+            } else {
+              v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: leaf, spelling: v1.compiler.emit_rust.PathWhenForeign { this_module: env.module_path })
+            }
+          _ => v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: rendered, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
         }
       Absent => rendered
     }
@@ -1382,11 +1417,7 @@ fn render_rust_alias_rhs_type(n: v1.std.core.Node, generic_param_names: List<Str
     let def_mod = alias_rhs_rust_qualify_module_filename(name: leaf, alias_module: module_name, imports: imports, scope: scope, registry: registry, export_sets: export_sets, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let base = match rust_seed_host_container_base_of_head(n: n, name: leaf, source_indices: source_indices) {
       Present { value: host } => host
-      Absent => if def_mod != local_mod {
-        concat("crate::", def_mod, "::", leaf)
-      } else {
-        leaf
-      }
+      std.optional.Absent => v1.compiler.emit_rust.rust_reference_name_at_module_filename(owner_module_filename: def_mod, name: leaf, this_module_filename: local_mod)
     }
     match closed_alias_peel_verdict(env: scope.type_env, n: n) {
       ClosedAliasPeelZeroParam =>
@@ -2147,7 +2178,7 @@ fn lookup_item_for_declared_value_ref(resolved_name: String, self_module: String
 }
 
 fn emit_qualified_value_ref_crate_ident(leaf: String, info: v1.compiler.infer_items.ItemInfo, registry: Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: info.module_name), "::", emit_import_name(owner_module: info.module_name, n: leaf, registry: registry))
+  v1.compiler.emit_rust.rust_reference_name(owner_module: info.module_name, name: v1.compiler.emit_rust.emit_import_name(owner_module: info.module_name, n: leaf, registry: registry), spelling: v1.compiler.emit_rust.PathAlways)
 }
 
 fn ambiguous_leaf_value_ref_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, refs: v1.compiler.infer_emit_info.ValueRefIndex, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.std.core.ErrorNode> {
@@ -9406,8 +9437,7 @@ fn emit_func_params(params: List<v1.std.core.Node>, uses: List<v1.std.core.Node>
 fn rust_service_param_type_spelling(service_name: String, svc_module_map: Map<String, String>, this_module_path: String) -> String {
   match map_get(svc_module_map, service_name) {
     Present { value: mod_file } =>
-      if mod_file == gunbc.rust_emitted_edge.module_to_filename(name: this_module_path) { v1.compiler.emit_core_support.sanitize_service_name(name: service_name) }
-      else { concat("crate::", mod_file, "::", v1.compiler.emit_core_support.sanitize_service_name(name: service_name)) }
+      v1.compiler.emit_rust.rust_reference_name_at_module_filename(owner_module_filename: mod_file, name: v1.compiler.emit_core_support.sanitize_service_name(name: service_name), this_module_filename: gunbc.rust_emitted_edge.module_to_filename(name: this_module_path))
     Absent => v1.compiler.emit_core_support.sanitize_service_name(name: service_name)
   }
 }
@@ -9422,7 +9452,7 @@ fn rust_resource_use_type_spelling(n: v1.std.core.Node, rendered: String, source
         match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: declaring, decl_name: leaf })) {
           Present { value: info } =>
             match info.kind {
-              v1.compiler.infer_items.ResourceItem => concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declaring), "::", leaf)
+              v1.compiler.infer_items.ResourceItem => v1.compiler.emit_rust.rust_reference_name(owner_module: declaring, name: leaf, spelling: v1.compiler.emit_rust.PathWhenForeign { this_module: env.module_path })
               _ => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
             }
           Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
@@ -9799,28 +9829,43 @@ fn rust_variant_path(parent: String, rust_name: String) -> String {
   concat(v1.std.core.qualified_last_segment(name: parent), "::", v1.std.core.qualified_last_segment(name: rust_name))
 }
 
-fn rust_variant_parent_path(parent_identity: std.target_representation.VariantParentIdentity) -> String? {
+fn variant_parent_whole_declaration(parent_identity: std.target_representation.VariantParentIdentity) -> std.decl_ref.DeclarationRef? {
   match parent_identity {
     std.target_representation.VariantParentIdentified { key: std.target_representation.VariantParentDeclaration { declaration: d } } =>
       match d.field {
-        std.decl_ref.WholeDeclaration => Present { value: concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        std.decl_ref.WholeDeclaration => std.optional.Present { value: d }
         _ => Absent
       }
     _ => Absent
   }
 }
 
+fn rust_variant_parent_path(parent_identity: std.target_representation.VariantParentIdentity) -> String? {
+  match v1.compiler.emit_rust.variant_parent_whole_declaration(parent_identity: parent_identity) {
+    std.optional.Present { value: d } => std.optional.Present { value: v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: (d.decl_name as String), spelling: v1.compiler.emit_rust.PathAlways) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
 fn rust_variant_value_path(parent: String, name: String, binding_kind: v1.std.core.VarBindingKind?, refs: v1.compiler.infer_emit_info.ValueRefIndex) -> String {
   let rust_name = value_ref_qualified_leaf(name: name)
-  if name == rust_name { return rust_variant_path(parent: parent, rust_name: rust_name) }
+  let short_spelling = v1.compiler.emit_rust.rust_variant_path(parent: parent, rust_name: rust_name)
+  if name == rust_name {
+    return match v1.compiler.emit_rust.variant_parent_whole_declaration(parent_identity: v1.compiler.emit_rust.variant_binding_parent_identity(binding_kind: binding_kind)) {
+      std.optional.Present { value: d } => v1.compiler.emit_rust.rust_reference_name(owner_module: d.module_path as String, name: short_spelling, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
+      std.optional.Absent => short_spelling
+    }
+  }
   let parent_path = match map_get(refs.item_leaf_owner_modules, v1.std.core.qualified_last_segment(name: parent)) {
     Present { value: v1.std.core.LeafAmbiguous } =>
       rust_variant_parent_path(parent_identity: variant_binding_parent_identity(binding_kind: binding_kind))
+    std.optional.Present { value: v1.std.core.SingleOwner { module: m } } =>
+      std.optional.Present { value: v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: v1.std.core.qualified_last_segment(name: parent), spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere) }
     _ => none
   }
   match parent_path {
     Present { value: path } => concat(path, "::", rust_name)
-    Absent => rust_variant_path(parent: parent, rust_name: rust_name)
+    std.optional.Absent => short_spelling
   }
 }
 
@@ -10708,7 +10753,7 @@ fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: v1.comp
        }
 }
 
-fn emit_value_ref_ident(name: String, self_module: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
+fn emit_value_ref_ident(name: String, self_module: String, registry: std.types.Map<String, v1.compiler.infer_items.ItemInfo>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, owner_module: String?) -> String {
   if string_contains(s: name, pattern: ".") {
     let leaf = value_ref_qualified_leaf(name: name)
     let qualifier = value_ref_qualifier_prefix(name: name)
@@ -10727,11 +10772,17 @@ fn emit_value_ref_ident(name: String, self_module: String, registry: Map<String,
         v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
         v1.compiler.infer_items.ItemNotFound =>
           if freemonoid_empty_from_emit_info(leaf_name: leaf, emit_info: emit_info) { emit_freemonoid_empty_rc_value() }
-          else { v1.compiler.emit.emit_ident(name: leaf, target: v1.compiler.artifact.Rust) }
+          else { match owner_module {
+            std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: v1.compiler.emit.emit_ident(name: leaf, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
+            std.optional.Absent => v1.compiler.emit.emit_ident(name: leaf, target: v1.compiler.artifact.Rust)
+          } }
       }
     }
   } else {
-    v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)
+    match owner_module {
+      std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
+      std.optional.Absent => v1.compiler.emit.emit_ident(name: name, target: v1.compiler.artifact.Rust)
+    }
   }
 }
 
@@ -10780,13 +10831,13 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
           v1.compiler.infer_items.ItemFound { info: info } =>
             {
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info), "()") }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
               else {
               let is_function_value = match binding_kind {
                 Present { value: v1.std.core.FunctionValueBinding } => true
                 _ => false
               }
-              let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
+              let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name })
               let ident_str = if is_function_value {
                 ident
               } else if moves_by_value {
@@ -10799,7 +10850,7 @@ fn emit_var_ref(name: String, binding_kind: v1.std.core.VarBindingKind?, resolve
               }
             }
           v1.compiler.infer_items.ItemNotFound =>
-            let ident = emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info)
+            let ident = v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent)
             let ident_str = if moves_by_value {
               ident
             } else { match resolved_type {
@@ -10867,10 +10918,10 @@ fn emit_typed_expr_base(texpr: v1.std.core.Node, registry: Map<String, v1.compil
             v1.compiler.infer_items.ItemLeafAmbiguous { leaf: ambiguous_leaf } => ambiguous_leaf_module_refusal(leaf: ambiguous_leaf)
             v1.compiler.infer_items.ItemFound { info: info } =>
               let is_data = info.kind == v1.compiler.infer_items.DataItem
-              if is_data { concat(emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info), "()") }
-              else { emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info) }
+              if is_data { concat(v1.compiler.emit_rust.emit_value_ref_ident(name: name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }), "()") }
+              else { v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Present { value: info.module_name }) }
             v1.compiler.infer_items.ItemNotFound =>
-              emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info)
+              v1.compiler.emit_rust.emit_value_ref_ident(name: resolved_name, self_module: scope.module_name, registry: registry, emit_info: emit_info, owner_module: std.optional.Absent)
           }
       }
     _ => emit_typed_expr(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -11727,9 +11778,14 @@ fn emit_discriminant_call_scrutinee_lowering(arg: v1.std.core.Node, registry: Ma
 }
 
 fn v1_discriminant_match_arms(enum_node: v1.std.core.Node, ty_name: String, type_env: v1.compiler.infer_env.TypeEnv) -> String {
+  let enum_owner_module = map_get(type_env.symbol_index.file_modules, enum_node.span.file)
   enum_node.children |> map(child =>
     let child_text = v1.compiler.infer_env.authored_name(env: type_env, node: child)
-    let variant_path = rust_variant_path(parent: ty_name, rust_name: child_text)
+    let short_variant_path = v1.compiler.emit_rust.rust_variant_path(parent: ty_name, rust_name: child_text)
+    let variant_path = match enum_owner_module {
+      std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: short_variant_path, spelling: v1.compiler.emit_rust.ShortUntilPathsEverywhere)
+      std.optional.Absent => short_variant_path
+    }
     let pat = if child.children |> count == 0 {
       variant_path
     } else if variant_is_synthetic_positional_payload(fields: child.children, source_indices: type_env.source_indices) {
@@ -12242,8 +12298,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
   let func_ident = if is_rt { concat("v1_rt::", v1.compiler.emit.emit_ident(name: runtime_name, target: v1.compiler.artifact.Rust)) }
     else { match call_target {
       v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-        if owner == scope.module_name { v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust) }
-        else { concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: owner), "::", v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust)) }
+        v1.compiler.emit_rust.rust_reference_name(owner_module: owner, name: v1.compiler.emit.emit_ident(name: decl, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.PathWhenForeign { this_module: scope.module_name })
       v1.std.core.LocallyBoundCall { name: n } => v1.compiler.emit.emit_ident(name: n, target: v1.compiler.artifact.Rust)
       v1.std.core.CallableTargetUndetermined =>
         v1.compiler.emit.emit_error_expr(message: "call target identity was not established before Rust emission", target: v1.compiler.artifact.Rust)
@@ -12252,8 +12307,7 @@ fn emit_typed_call(func: String, args: List<v1.std.core.Node>, inferred: v1.std.
           Present { value: declared } =>
             if projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: unbridged_primitive) {
               unrealized_seam_emission_refusal(scope_module: scope.module_name, primitive_name: unbridged_primitive, declared: declared)
-            } else if declared.owner_module_path == scope.module_name { v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust) }
-            else { concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declared.owner_module_path), "::", v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust)) }
+            } else { v1.compiler.emit_rust.rust_reference_name(owner_module: declared.owner_module_path, name: v1.compiler.emit.emit_ident(name: declared.decl_name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.PathWhenForeign { this_module: scope.module_name }) }
           Absent =>
             v1.compiler.emit.emit_error_expr(message: concat("primitive ", unbridged_primitive, " has no v1_rt realization and no declaration to emit"), target: v1.compiler.artifact.Rust)
         }
@@ -14616,7 +14670,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<v1.std.core.Node>, par
         WitnessCtorPathResolved { path: rust_tn }
       } else if effective_parent == none && v1.compiler.infer_types.is_product_type(n: resolved_type) {
         let path = match product_owner {
-          Present { value: m } => concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: m), "::", ctor_name)
+          std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: ctor_name, spelling: v1.compiler.emit_rust.PathAlways)
           Absent => rust_qualified_type_reference_spelling(n: resolved_type, rendered: ctor_name, source_indices: si, env: scope.type_env)
         }
         WitnessCtorPathResolved { path: path }
@@ -15044,12 +15098,12 @@ fn binop_operator_realization(op: std.syntax.BinOp, operand: std.operator_realiz
 }
 
 fn rust_declaration_path(module_path: String, decl_name: String) -> String {
-  concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: module_path), "::", v1.compiler.emit.emit_ident(name: decl_name, target: v1.compiler.artifact.Rust))
+  v1.compiler.emit_rust.rust_reference_name(owner_module: module_path, name: v1.compiler.emit.emit_ident(name: decl_name, target: v1.compiler.artifact.Rust), spelling: v1.compiler.emit_rust.PathAlways)
 }
 
 fn emit_rust_structural_comparison(l_str: String, r_str: String, binding: std.operator_realization.StructuralOrderingBinding, test: std.operator_realization.OrderingTest) -> String {
   let call = concat(rust_declaration_path(module_path: binding.compare.module_path as String, decl_name: binding.compare.decl_name as String), "(", l_str, ", ", r_str, ")")
-  let ordering = concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: binding.ordering.module_path as String), "::", binding.ordering.decl_name as String)
+  let ordering = v1.compiler.emit_rust.rust_reference_name(owner_module: binding.ordering.module_path as String, name: binding.ordering.decl_name as String, spelling: v1.compiler.emit_rust.PathAlways)
   match test {
     std.operator_realization.OrderingIs { variant: v } => concat("(", call, " == ", ordering, "::", v as String, ")")
     std.operator_realization.OrderingIsNot { variant: v } => concat("(", call, " != ", ordering, "::", v as String, ")")
@@ -16738,7 +16792,7 @@ fn emit_rust_boxed_error_return(message_expr: String) -> String {
 }
 
 fn rust_rest_result_path() -> String {
-  concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: v1.compiler.infer_queries.rest_result_carrier_declaration.module_path as String), concat("::", v1.compiler.infer_queries.rest_result_carrier_declaration.decl_name as String))
+  v1.compiler.emit_rust.rust_reference_name(owner_module: v1.compiler.infer_queries.rest_result_carrier_declaration.module_path as String, name: v1.compiler.infer_queries.rest_result_carrier_declaration.decl_name as String, spelling: v1.compiler.emit_rust.PathAlways)
 }
 
 type RestRefusalArm
@@ -17450,7 +17504,7 @@ fn emit_data_def(name: String, type_node: v1.std.core.Node, value: v1.std.core.N
   }
   let raw_ty_str = if preserves_declared_brand || data_def_annotation_is_named_refinement(annotation: annotation_type_node, source_indices: scope.type_env.source_indices) {
     match external_type_owner(n: annotation_type_node, leaf: raw_ty_str, env: scope.type_env) {
-      Present { value: m } => concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: m), "::", raw_ty_str)
+      std.optional.Present { value: m } => v1.compiler.emit_rust.rust_reference_name(owner_module: m, name: raw_ty_str, spelling: v1.compiler.emit_rust.PathAlways)
       Absent => raw_ty_str
     }
   } else { raw_ty_str }

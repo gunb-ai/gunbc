@@ -1855,7 +1855,7 @@ fn remote_build_cli_text_option(text: String) -> String? {
 
 fn remote_build_operator_cli_refusal(operation: String) -> String {
   if operation == "gate" {
-    "remote-build client: gate is not offered remotely: the serving route admits one-file compiles, hermetic claim runs and declared rows only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
+    "remote-build client: gate is not offered remotely: the serving route admits one-file compiles, hermetic claim runs and declared rows only (gunbc.design_ruling.restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
     concat("remote-build client: OPERATION must be compile or test; got ", operation)
   }
@@ -2009,6 +2009,7 @@ type RemoteTestReading
   | RemoteTestOverTimeGrant { entry: String, cause: String }
   | RemoteTestNotRun { entry: String, killed: String }
   | RemoteTestModuleRefusedByTheHost { entry: String, refusal: String, cause: String }
+  | RemoteTestNotAnswered { cause: String }
   | RemoteTestNoReading { detail: String }
 
 fn remote_test_field_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
@@ -2268,6 +2269,10 @@ fn remote_test_each_no_reading(asked: std.types.List<gunbc.compute.remote_build.
   map(asked, m => RemoteTestModuleReading { entry: m.entry as String, reading: RemoteTestNoReading { detail: detail } })
 }
 
+fn remote_test_each_not_answered(asked: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, cause: String) -> std.types.List<RemoteTestModuleReading> {
+  map(asked, m => RemoteTestModuleReading { entry: m.entry as String, reading: RemoteTestNotAnswered { cause: cause } })
+}
+
 fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   match r {
     RemoteTestModuleClaimsRead { claims } => all(claims, c => gunbc.target_invocation.claim_route_judgement_admitted(j: remote_test_claim_judgement(c: c)))
@@ -2296,15 +2301,32 @@ fn remote_test_request_readings(asked: std.types.List<gunbc.compute.remote_build
       std.optional.Present { value: a } => match a {
         gunbc.compute.remote_build.HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         gunbc.compute.remote_build.HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-        _ => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostWorkInFlight { receipt: _ } => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostOutcomeUnknown { detail: _ } => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostLegDeadlineReached { detail: _ } => remote_test_each_no_reading(asked: asked, detail: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostCannotServe { detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostSetupCheckFails { findings: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostUnreachable { detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostUnknown { exit_code: _, detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostRefusedRequest { detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostLegOverran { deadline: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostExecutionClassRefused { admission: _, detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostNameUnresolved { name: _, detail: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
+        gunbc.compute.remote_build.HostNotAsked { refusal: _ } => remote_test_each_not_answered(asked: asked, cause: remote_test_answer_words(a: a))
       }
-      std.optional.Absent => match result.standing {
-        std.optional.Present { value: d } => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
-        std.optional.Absent => match result.step {
-          gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
-          _ => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
+      std.optional.Absent => if count(remote_test_reattach_unsent_causes(r: result)) > 0 { remote_test_each_not_answered(asked: asked, cause: join(remote_test_reattach_unsent_causes(r: result), "; ")) } else { match result.standing {
+        std.optional.Present { value: d } => match d {
+          std.delivery.ProvenNotSent { cause: _ } => remote_test_each_not_answered(asked: asked, cause: remote_build_open_standing_detail(d: d))
+          std.delivery.Answered { answer: _, running: _ } => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
+          std.delivery.Uncertain { cause: _ } => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
         }
-      }
+        std.optional.Absent => match result.step {
+          gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_not_answered(asked: asked, cause: "no host was available")
+          _ => remote_test_each_not_answered(asked: asked, cause: "the walk did not finish")
+        }
+      } }
     }
   }
 }
@@ -2356,7 +2378,7 @@ fn remote_test_dispatched_packs(packed: std.types.List<std.types.List<gunbc.comp
 fn remote_test_round_readings(packs: std.types.List<std.types.List<gunbc.compute.remote_build.RemoteClaimModule>>, run: RemoteBuildRun) -> std.types.List<RemoteTestModuleReading> {
   let asked = flat_map(packs, p => p)
   match run {
-    RemoteBuildNotSent { step, detail } => remote_test_each_no_reading(asked: asked, detail: join(["not sent, refused at ", step, ": ", detail], ""))
+    RemoteBuildNotSent { step, detail } => remote_test_each_not_answered(asked: asked, cause: join(["not sent, refused at ", step, ": ", detail], ""))
     RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
       if count(results) != count(packs) {
         remote_test_each_no_reading(asked: asked, detail: join(["the run made ", to_string(value: count(results)), " requests; ", to_string(value: count(packs)), " were packed"], ""))
@@ -2429,6 +2451,7 @@ fn remote_test_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteC
 fn remote_test_reading_judgements(reading: RemoteTestReading) -> std.types.List<gunbc.target_invocation.ClaimRouteJudgement> {
   match reading {
     RemoteTestNoReading { detail: _ } => [gunbc.target_invocation.ClaimJudgedUnobserved]
+    RemoteTestNotAnswered { cause: _ } => [gunbc.target_invocation.ClaimJudgedUnobserved]
     RemoteTestTooBigForMemory { entry: _, cause: _ } => [gunbc.target_invocation.ClaimJudgedUnobserved]
     RemoteTestOverTimeGrant { entry: _, cause: _ } => [gunbc.target_invocation.ClaimJudgedUnobserved]
     RemoteTestNotRun { entry: _, killed: _ } => [gunbc.target_invocation.ClaimJudgedUnobserved]
@@ -2495,6 +2518,7 @@ fn remote_test_reading_cause(reading: RemoteTestReading) -> String? {
     RemoteTestNotRun { entry: _, killed } => std.optional.Present { value: join([gunbc.compute.work_ending.work_refusal_claim_module_not_run_word as String, ": it never started, because ", killed, " was stopped at a grant of the same unit"], "") }
     RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => std.optional.Present { value: join([refusal, ": ", cause], "") }
     RemoteTestNoReading { detail } => std.optional.Present { value: detail }
+    RemoteTestNotAnswered { cause } => std.optional.Present { value: cause }
   }
 }
 
@@ -2539,6 +2563,7 @@ fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> extdeps.langua
       RemoteTestNotRun { entry: _, killed } => extdeps.languages.json.emit.json_kv(key: "not_run_after", value: extdeps.languages.json.emit.json_string(s: killed))
       RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => extdeps.languages.json.emit.json_kv(key: "refused_by_the_host", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "refusal", value: extdeps.languages.json.emit.json_string(s: refusal)), extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause))]))
       RemoteTestNoReading { detail } => extdeps.languages.json.emit.json_kv(key: "no_result", value: extdeps.languages.json.emit.json_string(s: detail))
+      RemoteTestNotAnswered { cause } => extdeps.languages.json.emit.json_kv(key: "no_result", value: extdeps.languages.json.emit.json_string(s: cause))
     },
   ])
 }
@@ -2597,17 +2622,19 @@ fn remote_test_outcome_members(run: RemoteTestRounds) -> std.types.List<extdeps.
   }
 }
 
+fn remote_test_reattach_unsent_causes(r: RemoteBuildRequestResult) -> std.types.List<String> {
+  match r.reattach {
+    ReattachNotSentWithinCallerBound { detail } => [join(["nothing was sent: ", detail], "")]
+    ReattachWalkStopped { stop } => [join(["the walk stopped: ", remote_build_walk_stop_text(stop: stop)], "")]
+    _ => [] as std.types.List<String>
+  }
+}
+
 fn remote_test_not_sent_causes(run: RemoteTestRounds) -> std.types.List<String> {
   flat_map(run.rounds, fn(round) {
     match round.run {
       RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
-        flat_map(results, fn(r) {
-          match r.reattach {
-            ReattachNotSentWithinCallerBound { detail } => [join(["nothing was sent: ", detail], "")]
-            ReattachWalkStopped { stop } => [join(["the walk stopped: ", remote_build_walk_stop_text(stop: stop)], "")]
-            _ => [] as std.types.List<String>
-          }
-        })
+        flat_map(results, r => remote_test_reattach_unsent_causes(r: r))
       RemoteBuildNotSent { step: _, detail } => [join(["nothing was sent: ", detail], "")]
     }
   })

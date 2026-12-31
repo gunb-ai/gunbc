@@ -1,0 +1,66 @@
+module test.claim.product.p4261_k1_input_witness
+
+fn displayed(first: std.types.NonEmptyStr, second: std.types.NonEmptyStr, rb: std.nat.Nat, br: std.nat.Nat) -> Bool {
+  let a = product.p4261.k1_a.k1_point(local: "U1_P5", name: first)
+  let b = product.p4261.k1_a.k1_point(local: "U1_P5", name: second)
+  let pair = filter(product.p4261.k1_a.k1_measured.bench.resistances, o => product.electrical.connectivity.terminal_ref_equal(a: o.first, b: a)
+    && product.electrical.connectivity.terminal_ref_equal(a: o.second, b: b))
+  count(pair) == 2
+    && all(pair, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: gunbc.fleet.fleet_asset_identity.p4261_k1_a)
+      && product.electrical.bench_session.seen_after(o: o.order, k: product.p4261.k1_a.k1_u10p2_lift.key)
+      && match o.conditions.power { product.electrical.continuity.Unpowered => true, _ => false }
+      && match o.range { product.electrical.bench_session.RangeUnrecorded => true, _ => false })
+    && any(pair, o => product.electrical.bench_session.red_was_on(o: o, a: a)
+      && match o.display { product.electrical.bench_session.DisplayValue { ohms, approximate } => !approximate && ohms == rb, _ => false })
+    && any(pair, o => product.electrical.bench_session.red_was_on(o: o, a: b)
+      && match o.display { product.electrical.bench_session.DisplayValue { ohms, approximate } => !approximate && ohms == br, _ => false })
+}
+
+test fn the_six_corrected_pairs_keep_both_probe_directions_on_p5_only() -> Bool {
+  let rows = product.p4261.k1_a.k1_measured.bench.resistances
+  count(product.p4261.k1_input.readings_at(view: product.p4261.k1_input.p1_view, observations: rows)) == 0
+    && count(product.p4261.k1_input.readings_at(view: product.p4261.k1_input.p5_view, observations: rows)) == 12
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 7", second: "pin 10", rb: 11000, br: 11000)
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 8", second: "pin 10", rb: 3700, br: 8000)
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 7", second: "pin 5", rb: 30000, br: 30000)
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 7", second: "pin 8", rb: 15000, br: 11000)
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 8", second: "pin 5", rb: 17000, br: 25000)
+    && test.claim.product.p4261_k1_input_witness.displayed(first: "pin 5", second: "pin 10", rb: 23000, br: 17000)
+}
+
+test fn the_example_has_four_targets_and_the_ground_displays_are_directional() -> Bool {
+  let example = extdeps.electronic_component.ti_lm5066i.option_b_example
+  let rows = product.p4261.k1_input.option_b_comparisons(observations: product.p4261.k1_a.k1_measured.bench.resistances)
+  let uv = filter(rows, r => product.electrical.connectivity.terminal_ref_equal(a: r.pin, b: product.p4261.k1_a.k1_u1_pin(pin: "pin 7")))
+  let ov = filter(rows, r => product.electrical.connectivity.terminal_ref_equal(a: r.pin, b: product.p4261.k1_a.k1_u1_pin(pin: "pin 8")))
+  example.nominal_input_volts == 48 && example.design_min_volts == 40 && example.design_max_volts == 60
+    && example.uv_rising_target_volts == 38 && example.uv_falling_target_volts == 35
+    && example.ov_rising_target_volts == 65 && example.ov_falling_target_volts == 63
+    && example.r1_ohms == 150000 && example.r2_ohms == 11500 && example.r3_ohms == 95300 && example.r4_ohms == 3740
+    && count(uv) == 2 && all(uv, r => r.difference_ohms == 500)
+    && count(ov) == 2 && any(ov, r => r.red_on_pin && r.difference_ohms == 40)
+    && any(ov, r => !r.red_on_pin && r.difference_ohms == 4260)
+    && count(product.p4261.k1_input.option_b_comparisons(observations: product.p4261.k1_a.k1_october_resistances)) == 0
+    && any(product.p4261.k1_input.input_comparison_lines(), line => line.contains("9 V turn-on estimate is withdrawn"))
+}
+
+test fn e1_pad_and_ideal_divider_ratios_have_distinct_sources() -> Bool {
+  let ppm = product.p4261.k1_input.e1_pad_parts_per_million()
+  let other = extdeps.nvidia.p4261_k1_chassis.k1_standby_report
+  count(ppm) == 2 && all(ppm, n => n == 37500)
+    && any(product.p4261.k1_input.e1_pad_to_ring_ohms(), n => n == 3500)
+    && product.p4261.k1_input.ideal_ovlo_parts_per_million() == 37762
+    && other.input_volts == 12 && other.external_enable_millivolts == 3300
+    && !other.autonomous_start_seen && other.standby_with_external_enable_seen
+    && product.p4261.k1_input.ideal_uvlo_millivolts(input_volts: other.input_volts) == 854
+}
+
+test fn the_views_leave_the_sticker_and_third_mark_open() -> Bool {
+  let photos = product.p4261.k1_input.december_inspection
+  count(photos.labels) == 2 && count(photos.connector_area) == 8
+    && !photos.ev1_sticker_visible && !photos.visible_socket_contact_damage && count(photos.debris_reported) == 2
+    && all([product.p4261.k1_input.p1_view, product.p4261.k1_input.p5_view], v => (v.device_mark as String) == "LM5066I"
+      && any(v.markings, m => (m as String) == "154") && any(v.markings, m => (m as String) == "95C")
+      && any(v.disputed_readings, m => (m as String) == "200") && any(v.disputed_readings, m => (m as String) == "20D")
+      && match v.frame { product.electrical.continuity.OperatorPhotograph { citation: _ } => true, _ => false })
+}

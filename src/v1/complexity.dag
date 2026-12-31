@@ -1355,7 +1355,10 @@ fn recursive_param_name_for_arg(idx: Int, arg_node: v1.std.core.Node, params: Li
   match v1.std.core.arg_name_at(n: arg_node, source_indices: si) {
     Present { value: name } => Present { value: name }
     Absent =>
-      params |> enumerate |> filter(pair => pair.first == idx) |> map(pair => v1.std.core.param_node_name_at(n: pair.second, source_indices: si)) |> first
+      match get(xs: params, index: idx) {
+        Present { value: param } => Present { value: v1.std.core.param_node_name_at(n: param, source_indices: si) }
+        Absent => none
+      }
   }
 }
 
