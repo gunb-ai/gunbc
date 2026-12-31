@@ -25,6 +25,28 @@ use im::{OrdSet as BTreeSet, Vector as Vec};
     suspicious_double_ref_op,
     clippy::all
 )]
+pub use v1_stage0_v1_analysis::*;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
+pub use v1_stage0_v1_emit_rust::*;
+#[allow(
+    unused_imports,
+    unused_variables,
+    unused_mut,
+    unused_parens,
+    dead_code,
+    non_shorthand_field_patterns,
+    suspicious_double_ref_op,
+    clippy::all
+)]
 pub use v1_stage0_v1_infer::*;
 
 #[allow(
@@ -70,73 +92,7 @@ pub mod extdeps_bazel_target_pattern;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod extdeps_filesystem_rust_realization;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod extdeps_languages_rust_derive_contracts;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod extdeps_process_posix_exit;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod extdeps_rust_cargo;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod extdeps_rust_version;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod extdeps_version;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod extdeps_version_semver;
 #[allow(
     unused_imports,
     unused_variables,
@@ -159,17 +115,6 @@ pub mod gunbc_cli_diagnostic;
     clippy::all
 )]
 pub mod gunbc_cli_dispatch_generated;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_cli_dispatch_surface;
 #[allow(
     unused_imports,
     unused_variables,
@@ -213,17 +158,6 @@ pub mod gunbc_host_memory_policy;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod gunbc_host_placement;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod gunbc_instruments_multi_module_compile_fixture;
 #[allow(
     unused_imports,
@@ -247,17 +181,6 @@ pub mod gunbc_invocation_termination;
     clippy::all
 )]
 pub mod gunbc_namespace_cut_namespace_reference_derived_closure_admission;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_namespace_cut_reference_derived_candidate;
 #[allow(
     unused_imports,
     unused_variables,
@@ -301,84 +224,7 @@ pub mod gunbc_rust_crate_package_ident;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod gunbc_rust_decl_type_overlay;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod gunbc_stage0_stage0_cargo_manifest;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_crate_layout_generated;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_crate_partition_generated;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_emitted_edge_admission;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_emitted_population_manifest;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_executable_assembly_generated;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod gunbc_stage0_stage0_partition_package_graph;
 #[allow(
     unused_imports,
     unused_variables,
@@ -401,17 +247,6 @@ pub mod gunbc_test_admission;
     clippy::all
 )]
 pub mod gunbc_test_operands;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod std_compiler_entry;
 #[allow(
     unused_imports,
     unused_variables,
@@ -488,29 +323,7 @@ pub mod std_reference_binding_observation;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod std_repair_input_origin;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod std_serialization;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod std_workspace_artifact;
 #[allow(
     unused_imports,
     unused_variables,
@@ -532,40 +345,7 @@ pub mod v1_compiler_annotation_bind;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod v1_compiler_closure_stub_v2_std_integer_rust;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_closure_stub_v2_std_text_rust;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod v1_compiler_compile;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_complexity;
 #[allow(
     unused_imports,
     unused_variables,
@@ -587,29 +367,7 @@ pub mod v1_compiler_dag_collect;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod v1_compiler_dag_collect_support;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod v1_compiler_effect_derivation;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_emit;
 #[allow(
     unused_imports,
     unused_variables,
@@ -632,17 +390,6 @@ pub mod v1_compiler_emit_go;
     clippy::all
 )]
 pub mod v1_compiler_emit_python;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_emit_rust;
 #[allow(
     unused_imports,
     unused_variables,
@@ -686,29 +433,7 @@ pub mod v1_compiler_frontend_observation;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod v1_compiler_normalize;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod v1_compiler_runtime_go;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_runtime_rust;
 #[allow(
     unused_imports,
     unused_variables,
@@ -731,39 +456,6 @@ pub mod v1_compiler_seed_host_policy;
     clippy::all
 )]
 pub mod v1_compiler_stage0_crates;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_tokenize;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_trait_bound_witness;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod v1_compiler_trait_derive_emit;
 #[allow(
     unused_imports,
     unused_variables,

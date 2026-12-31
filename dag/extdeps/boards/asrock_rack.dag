@@ -794,11 +794,34 @@ data altra_managed_fans: std.types.List<extdeps.boards.types.BoardPart> = [
   extdeps.boards.types.BoardPart { key: "FAN5", kind: extdeps.boards.types.LayoutFan, label: "6-pin fan header", connection: extdeps.boards.types.PathRequired, place: extdeps.boards.types.CadBoardOrigin { u: std.measure.micrometer(count: 210650), depth: std.measure.micrometer(count: 256728), face: extdeps.boards.types.ComponentFace, locator: "STEP 1.03 #140778 • §1.4 item 21 placement by footprint and order" } },
 ]
 
-data altrad8ud_temperature_sensors: std.types.List<std.types.NonEmptyStr> = [
-  "TEMP_CARD_SIDE", "TEMP_Core_VRD", "TEMP_DIMM_A1", "TEMP_DIMM_B1", "TEMP_DIMM_C1", "TEMP_DIMM_D1",
-  "TEMP_DIMM_E1", "TEMP_DIMM_F1", "TEMP_DIMM_G1", "TEMP_DIMM_H1", "TEMP_DIMM_VRD", "TEMP_M2_1",
-  "TEMP_M2_2", "TEMP_MB", "TEMP_RCA_VR", "TEMP_SOC", "TEMP_SOC_VRD", "TEMP_TR1", "TEMP_VR", "TEMP_X550",
+data altrad8ud_temperature_sensor_rows: std.types.List<extdeps.boards.types.BoardTemperatureSensor> = [
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_CARD_SIDE", measures: extdeps.boards.types.AirAtTheBoard, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_Core_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_A1", measures: extdeps.boards.types.MemorySlot { slot: "A1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_B1", measures: extdeps.boards.types.MemorySlot { slot: "B1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_C1", measures: extdeps.boards.types.MemorySlot { slot: "C1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_D1", measures: extdeps.boards.types.MemorySlot { slot: "D1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_E1", measures: extdeps.boards.types.MemorySlot { slot: "E1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_F1", measures: extdeps.boards.types.MemorySlot { slot: "F1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_G1", measures: extdeps.boards.types.MemorySlot { slot: "G1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_H1", measures: extdeps.boards.types.MemorySlot { slot: "H1" }, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_DIMM_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_M2_1", measures: extdeps.boards.types.StorageDrive, reader: extdeps.boards.types.ReadFromTheDrive },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_M2_2", measures: extdeps.boards.types.StorageDrive, reader: extdeps.boards.types.ReadFromTheDrive },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_MB", measures: extdeps.boards.types.AirAtTheBoard, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_RCA_VR", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_SOC", measures: extdeps.boards.types.ProcessorDie, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_SOC_VRD", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadThroughTheProcessor },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_TR1", measures: extdeps.boards.types.ExternalProbeHeader, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_VR", measures: extdeps.boards.types.PowerRegulator, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
+  extdeps.boards.types.BoardTemperatureSensor { name: "TEMP_X550", measures: extdeps.boards.types.NetworkControllerChip, reader: extdeps.boards.types.ReadFromAChipOnTheBoard },
 ]
+
+data altrad8ud_temperature_sensors: std.types.List<std.types.NonEmptyStr> = map(altrad8ud_temperature_sensor_rows, r => r.name)
+
+fn altrad8ud_sensors_of(subject: extdeps.boards.types.BoardTemperatureSubject) -> std.types.List<extdeps.boards.types.BoardTemperatureSensor> {
+  filter(altrad8ud_temperature_sensor_rows, r => r.measures == subject)
+}
 
 fn altra_dimm_keys() -> std.types.List<std.types.NonEmptyStr> {
   match asrock_altrad8ud_dimm_slot_rows {

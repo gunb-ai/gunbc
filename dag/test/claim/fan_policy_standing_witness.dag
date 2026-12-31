@@ -595,6 +595,19 @@ test fn w_own_duty_is_no_gap_unless_full_cooling_is_wanted() -> Bool {
       && gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent)
 }
 
+fn at_full_while(work: product.fan_policy_standing.WorkWhileTheReadingIsLost) -> product.fan_policy_standing.FansWithoutControl {
+  product.fan_policy_standing.FansTurnAtFull { evidence: designed_authority.declaration, work: work }
+}
+
+test fn w_full_speed_is_no_gap_only_where_it_is_wanted_and_the_work_is_reduced_too() -> Bool {
+  let reduced = at_full_while(work: product.fan_policy_standing.WorkIsReduced { evidence: designed_authority.declaration })
+  let goes_on = at_full_while(work: product.fan_policy_standing.WorkGoesOn { read_obligation: "designed question" })
+  let lost = product.fan_policy_standing.TemperatureReadingLost
+  gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Absent
+    && gap_of(occasion: lost, fans: goes_on, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Present { value: product.fan_policy_standing.LessHeatNotInForce { read_obligation: "designed question" } }
+    && gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent
+}
+
 test fn w_a_board_that_drives_the_fans_is_right_only_at_full_duty_where_full_is_wanted() -> Bool {
   let at_full = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(100), evidence: designed_authority.declaration }
   let lower = product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(67), evidence: designed_authority.declaration }

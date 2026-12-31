@@ -1,0 +1,143 @@
+module gunbc.roadmap.session_attestation
+
+
+data session_principal_namespace: std.types.NonEmptyStr = "sessions" as std.types.NonEmptyStr
+
+fn session_name_holds(session: String) -> Bool {
+  let parts = split(s: session, delimiter: "-")
+  count(parts) == 3 && all(parts, p => p != "") && all(session |> chars, c => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 45)
+    && all(parts.skip(n: 2), p => all(p |> chars, c => c >= 48 && c <= 57))
+}
+
+fn session_principal(session: String) -> gunbc.principal_projection.PrincipalRef? {
+  if !session_name_holds(session: session) { none }
+  else { Present { value: gunbc.principal_projection.PrincipalRef {
+    authority: gunbc.principal_projection.gunbc_principal_authority, namespace: session_principal_namespace, subject: session as std.types.NonEmptyStr } } }
+}
+
+fn session_of(p: gunbc.principal_projection.PrincipalRef) -> String {
+  if p.authority == gunbc.principal_projection.gunbc_principal_authority && p.namespace == session_principal_namespace { p.subject as String } else { "" }
+}
+
+fn session_of_label(label: String) -> String {
+  match gunbc.principal_projection.principal_ref_parse_label(s: label) {
+    Present { value: p } => session_of(p: p)
+    Absent => ""
+  }
+}
+
+data session_branch_prefix: String = "session/"
+
+fn branch_session(branch: String) -> String {
+  if !starts_with(s: branch, prefix: session_branch_prefix) { "" }
+  else {
+    let name = substring(s: branch, start: string_length(s: session_branch_prefix), end: string_length(s: branch))
+    let session = join(take(split(s: name, delimiter: "-"), 3), "-")
+    if session_name_holds(session: session) { session } else { "" }
+  }
+}
+
+type Delegation {
+  delegate: String
+  pieces: std.types.List<String>
+}
+
+data delegations: std.types.List<Delegation> = [
+  Delegation {
+    delegate: "deep-ant-617",
+    pieces: [
+      "served-cards-are-named-for-their-machine",
+      "operations-are-declarations",
+      "the-live-router-rules-and-rows-are-rendered",
+      "boot-nic-from-observation",
+      "install-subject-owns-secured-controller",
+      "install-refusal-through-generated-workflow",
+      "claims-run-on-the-remote-compile-route",
+      "replan-criterion-and-decision-modeled",
+      "an-observe-only-instance-refuses-a-launch-before-any-read",
+      "a-referred-piece-is-sent-back-or-checked-again",
+      "the-live-router-is-the-generated-one-by-tailnet-name",
+      "roadmap-operator-attested-acceptance",
+      "merged-work-nobody-claimed-is-judged",
+      "every-board-carries-its-physical-map",
+      "v2-bootstrap-runs-only-by-hand",
+      "a-bringup-phase-never-needs-a-later-one",
+      "each-bringup-phase-declares-what-it-reaches",
+      "a-fleet-job-states-its-needs-and-its-machine-is-derived",
+      "ssh-work-runs-where-the-tailnet-policy-lets-it",
+      "a-withdrawal-is-recorded-on-the-withdrawn-machine",
+      "every-tailnet-device-reaches-every-other",
+      "demand-closure-acquires-the-ancestor-chain",
+      "claim-route-resolves-on-the-demand-path",
+      "declaration-scope-does-not-change-an-answer",
+    ],
+  },
+]
+
+fn delegated(rows: std.types.List<Delegation>, session: String, piece: String) -> Bool {
+  any(rows, d => d.delegate == session && any(d.pieces, p => p == piece))
+}
+
+type NoteAuthority
+  = NoteAuthorityRefused { reason: String }
+  | NoteAuthorityHeld { words: String }
+
+type NoteClaim {
+  session: String
+  worker: String
+  manager: String
+  piece: String
+}
+
+fn claimant(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> String? {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => match assignee {
+      gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => Present { value: ref.subject as String }
+      gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => Present { value: "" }
+    }
+    _ => none
+  }
+}
+
+fn start_was_canceled(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => (action as String) == "piece_spawn_failed"
+    _ => false
+  }
+}
+
+fn claiming_sessions(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  let chain = match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: events) { Present { value } => value  Absent => [] }
+  let claimed = fold(chain, init: [], f: (acc, e) => match claimant(kind: e.event.kind) {
+    Present { value: who } => concat(acc, [who])
+    Absent => if start_was_canceled(kind: e.event.kind) { take(acc, count(acc) - 1) } else { acc }
+  })
+  filter(claimed, c => session_name_holds(session: c))
+}
+
+fn worker_refusal(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>) -> String? {
+  let named = map(branches, b => branch_session(branch: b))
+  if !session_name_holds(session: claim.worker) { Present { value: "the note names no worker session" } }
+  else if claim.worker == claim.session || any(claimed, c => c == claim.session) || any(named, n => n == claim.session) { Present { value: join(["session ", claim.session, " did this work, so it can't accept it"], "") } }
+  else if count(claimed) > 0 {
+    if all(claimed, c => c == claim.worker) { none } else { Present { value: join(["the piece's record names another worker than ", claim.worker, "; the operator decides it"], "") } }
+  }
+  else if count(named) == 0 || any(named, n => n == "") { Present { value: "neither the piece's record nor the branch of every delivering pull request says who did this work; the operator decides it" } }
+  else if any(named, n => n != claim.worker) { Present { value: join(["a delivering pull request came from another session than ", claim.worker, "; the operator decides it"], "") } }
+  else { none }
+}
+
+fn note_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, rows: std.types.List<Delegation>) -> NoteAuthority {
+  if !session_name_holds(session: claim.session) { NoteAuthorityRefused { reason: "the request names no session" } }
+  else { match worker_refusal(claim: claim, claimed: claimed, branches: branches) {
+    Present { value: why } => NoteAuthorityRefused { reason: why }
+    Absent =>
+      if claim.manager == claim.session { NoteAuthorityHeld { words: join(["as manager of ", claim.worker], "") } }
+      else if delegated(rows: rows, session: claim.session, piece: claim.piece) { NoteAuthorityHeld { words: join(["as delegate, for the work of ", claim.worker], "") } }
+      else { NoteAuthorityRefused { reason: join(["session ", claim.session, " is neither the manager of ", claim.worker, " nor a delegate for this piece"], "") } }
+  } }
+}
+
+fn signed_note(words: String, note: String) -> String {
+  if std.algebra.trim(s: note) == "" { "" } else { join(["[", words, "] ", std.algebra.trim(s: note)], "") }
+}

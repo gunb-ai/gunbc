@@ -98,10 +98,24 @@ fn join_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, host:
   gunbc.tailscale_join_key.described_key_can_still_be_used(key: key, description: gunbc.tailscale_join_key.join_key_description(host: host))
 }
 
+fn answer_says(said: String?, wanted: String) -> Bool {
+  match said {
+    std.optional.Present { value: text } => text == wanted
+    std.optional.Absent => false
+  }
+}
+
+fn answer_sets(flag: Bool?) -> Bool {
+  match flag {
+    std.optional.Present { value: set } => set
+    std.optional.Absent => false
+  }
+}
+
 fn described_key_can_still_be_used(key: extdeps.tailscale.key_api.TailscaleKey, description: String) -> Bool {
-  key.key_type == Present { value: extdeps.tailscale.key_api.tailscale_key_type_auth as String }
-    && key.description == std.optional.Present { value: description }
-    && key.invalid != Present { value: true }
+  gunbc.tailscale_join_key.answer_says(said: key.key_type, wanted: extdeps.tailscale.key_api.tailscale_key_type_auth as String)
+    && gunbc.tailscale_join_key.answer_says(said: key.description, wanted: description)
+    && !gunbc.tailscale_join_key.answer_sets(flag: key.invalid)
 }
 
 type UnusedJoinKeys
@@ -173,7 +187,7 @@ fn created_join_key_refusal(key: extdeps.tailscale.key_api.TailscaleCreatedKey, 
     std.optional.Absent => std.optional.Present { value: "the answer does not say what the new key can do" }
     std.optional.Present { value: made } => {
       let tags = match made.tags { std.optional.Present { value: t } => t std.optional.Absent => [] }
-      if made.reusable == Present { value: true } || made.ephemeral == Present { value: true } {
+      if gunbc.tailscale_join_key.answer_sets(flag: made.reusable) || gunbc.tailscale_join_key.answer_sets(flag: made.ephemeral) {
         std.optional.Present { value: "the new key is not a one-time key" }
       } else if !gunbc.tailscale_oauth_client.tailscale_same_members(a: tags, b: wanted) {
         std.optional.Present { value: concat("the new key's tags are not exactly ", join(wanted, ", ")) }
@@ -230,7 +244,7 @@ fn revoke_join_key(api: gunbc.tailscale_join_key.JoinKeyApi, token: Secret, key_
     std.optional.Absent => match list(token) {
       gunbc.tailscale_join_key.JoinKeyRowsUnread { cause: cause } => gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: concat("whether it is gone could not be read: ", cause) }
       gunbc.tailscale_join_key.JoinKeyRowsRead { keys: keys } =>
-        if any(keys, k => k.id == key_id && k.invalid != std.optional.Present { value: true }) { gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: "it is still listed as usable" } }
+        if any(keys, k => k.id == key_id && !gunbc.tailscale_join_key.answer_sets(flag: k.invalid)) { gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: "it is still listed as usable" } }
         else { gunbc.tailscale_join_key.JoinKeyRevoked }
     }
   }

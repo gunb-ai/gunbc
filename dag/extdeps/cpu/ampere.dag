@@ -78,12 +78,27 @@ data ampere_altra_max_m12830_thermal_limits: extdeps.cpu.types.ProcessorThermalL
   authority: ampere_altra_max_rev_a1_datasheet_authority,
 }
 
+data ampere_altra_q8030_thermal_limits: extdeps.cpu.types.ProcessorThermalLimits = extdeps.cpu.types.ProcessorThermalLimits {
+  maximum_continuous_junction_temperature: std.measure.celsius(100),
+  thermal_throttle_temperature: std.measure.celsius(105),
+  thermal_shutdown_temperature: std.measure.celsius(120),
+  authority: ampere_altra_classic_rev_a1_v1_55_authority,
+}
+
+type AltraThermalLimitsRow {
+  processor: extdeps.cpu.types.CpuModelCatalogRow
+  limits: extdeps.cpu.types.ProcessorThermalLimits
+}
+
+data ampere_altra_thermal_limit_rows: std.types.List<AltraThermalLimitsRow> = [
+  AltraThermalLimitsRow { processor: altra_max_m12830_catalog, limits: ampere_altra_max_m12830_thermal_limits },
+  AltraThermalLimitsRow { processor: altra_q8030_catalog, limits: ampere_altra_q8030_thermal_limits },
+]
+
 fn ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.types.CpuModelCatalogRow) -> extdeps.cpu.types.ProcessorThermalLimits? {
-  if row.vendor == altra_max_m12830_catalog.vendor
-    && (row.model_number as String) == (altra_max_m12830_catalog.model_number as String) {
-    std.optional.Present { value: ampere_altra_max_m12830_thermal_limits }
-  } else {
-    std.optional.Absent
+  match filter(ampere_altra_thermal_limit_rows, r => r.processor.vendor == row.vendor && (r.processor.model_number as String) == (row.model_number as String)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: r.limits }
   }
 }
 

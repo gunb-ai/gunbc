@@ -8,9 +8,9 @@ use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
 use crate::v1_compiler_emit::BoundOperation::*;
 pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
-pub use crate::v1_compiler_infer::InferScope;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
+pub use crate::v1_compiler_infer_queries::InferScope;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::Connective::*;
@@ -908,7 +908,7 @@ pub fn emit_py_fn_def(
             si.clone(),
         );
         let body_scope =
-            crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
+            crate::v1_compiler_infer_queries::build_params_scope(scope.clone(), params.clone());
         let use_tco = crate::v1_compiler_emit::is_tco_eligible(
             Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: scope.module_name.clone(),
@@ -1029,12 +1029,12 @@ pub fn emit_py_func_def(
             scope.type_env.source_indices.clone(),
         );
         let body_scope =
-            crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
+            crate::v1_compiler_infer_queries::build_params_scope(scope.clone(), params.clone());
         let si = scope.type_env.source_indices.clone();
         let body_scope = uses.iter().cloned().fold(
             body_scope.clone(),
-            |s: Rc<crate::v1_compiler_infer::InferScope>, u: Rc<Node>| {
-                crate::v1_compiler_infer::extend_scope(
+            |s: Rc<crate::v1_compiler_infer_queries::InferScope>, u: Rc<Node>| {
+                crate::v1_compiler_infer_queries::extend_scope(
                     s,
                     crate::v1_std_core::resource_use_name_at(u.clone(), si.clone()),
                     crate::v1_std_core::resource_use_resource(u.clone()),

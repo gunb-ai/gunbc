@@ -7,14 +7,11 @@ fn percent_of(duty: std.measure.Percent?) -> Int {
   match duty { std.optional.Absent => -1  std.optional.Present { value: d } => std.measure.percent_count(p: d) as Int }
 }
 
-test fn w_passive_cards_get_full_case_fans_and_other_machines_the_policy_duty() -> Bool {
-  let by_policy = fn() { std.optional.Present { value: std.measure.percent(count: 46) } }
-  percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.case_fan_duty(accelerators: gunbc.fleet.fleet_fan_tier_policy.PassiveAcceleratorsInZone { cards: "designed" }, by_policy: by_policy)) == 100
-    && percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.case_fan_duty(accelerators: gunbc.fleet.fleet_fan_tier_policy.NoPassiveAcceleratorInZone, by_policy: by_policy)) == 46
-    && percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.case_fan_duty(accelerators: gunbc.fleet.fleet_fan_tier_policy.NoPassiveAcceleratorInZone, by_policy: fn() { std.optional.Absent })) == -1
+test fn w_a_machine_whose_case_fans_cool_nothing_on_record_gets_no_setting() -> Bool {
+  percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.h11_case_fan_duty(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == -1
 }
 
-test fn w_every_machine_with_this_board_gets_the_full_duty_its_cards_need() -> Bool {
+test fn w_every_machine_with_this_board_runs_its_case_fans_at_full_because_they_follow_no_temperature() -> Bool {
   let hosts = gunbc.fleet.supermicro_h11_fan_actuation.h11_fan_hosts
   count(hosts) > 0 && all(hosts, h => percent_of(duty: gunbc.fleet.supermicro_h11_fan_actuation.h11_case_fan_duty(host: h)) == 100)
 }
