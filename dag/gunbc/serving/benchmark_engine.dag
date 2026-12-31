@@ -72,11 +72,15 @@ data launch_reads: String = "import os\ndef words(p):\n try: return open('/proc/
 
 data print_facts: String = concat(launch_reads, "f=[str(x) for x in facts()]\nfor i,v in zip((3,4),launched(sys.argv[4],url)):\n if f[i]=='unreported' and i==3 and sys.argv[4]!='-' and str(v) not in ('1','unset'): sys.exit('launched for '+str(v)+' requests at once, and the engine does not report running any together')\n if f[i]=='unreported': f[i]='1' if v=='unset' else str(v)\n elif v!='unreported' and f[i]!=str(v): sys.exit('the engine reports '+f[i]+' and its launch says '+str(v))\nprint(chr(10).join(f))\n")
 
-data write_requests: String = "import json,os,sys\npath,count=sys.argv[1],int(sys.argv[2])\ntext=open(path).read(); keep=path+'.before-requests'\nopen(os.open(keep,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w').write(text)\nc=json.loads(text); c['parallel']=count\nmode=os.stat(path).st_mode&0o777; new=path+'.new'\nwith open(os.open(new,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode),'w') as f: f.write(json.dumps(c,indent=1)+chr(10))\nos.replace(new,path); print(count)\n"
+data claim_launch: String = "import os,sys\npath=sys.argv[1]; keep=path+'.before-requests'\ntext=open(path).read()\ntry: f=os.fdopen(os.open(keep,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),'w')\nexcept FileExistsError: sys.exit('an earlier change to this card is unfinished; recover_requests finishes it')\nwith f: f.write(text)\nprint('claimed')\n"
 
-data put_requests_back: String = "import os,sys\nkeep=sys.argv[1]+'.before-requests'\nif os.path.exists(keep): os.replace(keep,sys.argv[1])\nprint('put back')\n"
+data write_requests: String = "import json,os,sys\npath=sys.argv[1]; keep=path+'.before-requests'\ntext=open(keep).read()\njson.loads(text)\nmode=os.stat(path).st_mode&0o777; new=path+'.new'\nc=json.loads(text); c['parallel']=int(sys.argv[2]); text=json.dumps(c,indent=1)+chr(10)\nwith os.fdopen(os.open(new,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode),'w') as f: f.write(text)\nos.replace(new,path)\nassert open(path).read()==text\nprint('written')\n"
 
-data keep_requests: String = "import os,sys\nos.remove(sys.argv[1]+'.before-requests')\nprint('kept')\n"
+data put_requests_back: String = "import json,os,sys\npath=sys.argv[1]; keep=path+'.before-requests'\ntext=open(keep).read()\njson.loads(text)\nmode=os.stat(path).st_mode&0o777; new=path+'.new'\nwith os.fdopen(os.open(new,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,mode),'w') as f: f.write(text)\nos.replace(new,path)\nassert open(path).read()==text\nprint('written')\n"
+
+data read_claim: String = "import sys\nopen(sys.argv[1]+'.before-requests').read()\nprint('claimed')\n"
+
+data release_launch: String = "import os,sys\nos.remove(sys.argv[1]+'.before-requests')\nprint('released')\n"
 
 fn reads_of(kind: EngineKind) -> String {
   match kind {
