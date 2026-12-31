@@ -280,7 +280,11 @@ test fn a_served_undecodable_word_keeps_the_fixed_words_and_not_the_served_tail(
 }
 
 test fn the_fabric_cas_store_path_prints_a_refused_fault_as_its_kind_only() -> Bool {
+  let obj = std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [] as std.types.List<std.fabric_storage.FabricObjectRef>, body: "witness-object" })
+  let wire = std.fabric_storage.fabric_object_ref_wire(object: obj) as String
   let publication = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "MARKER raw host words" } }) as String) == "store-publication-refused"
   let unreachable = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricStoreUnreachable { detail: "MARKER curl words" }) as String) == "store-access-not-completed"
-  publication && unreachable
+  let missing = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String) == "object-missing" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String, pattern: wire)
+  let corrupt = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String) == "object-corrupt" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String, pattern: wire)
+  publication && unreachable && missing && corrupt
 }

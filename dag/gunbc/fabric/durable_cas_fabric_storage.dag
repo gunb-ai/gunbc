@@ -48,7 +48,11 @@ type CasSlotHead
   | CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
 fn cas_fault_kind_cause(fault: std.fabric_storage.FabricStorageFault) -> std.types.NonEmptyStr {
-  std.fabric_storage.fabric_storage_fault_kind_words(fault: fault) as std.types.NonEmptyStr
+  match fault {
+    std.fabric_storage.FabricObjectMissing { object: _ } => "object-missing" as std.types.NonEmptyStr
+    std.fabric_storage.FabricObjectCorrupt { object: _, detail: _ } => "object-corrupt" as std.types.NonEmptyStr
+    _ => std.fabric_storage.fabric_storage_fault_kind_words(fault: fault) as std.types.NonEmptyStr
+  }
 }
 
 fn fabric_storage_observe_cas_slot_head(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr) -> CasSlotHead {

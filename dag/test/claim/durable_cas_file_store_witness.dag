@@ -298,3 +298,13 @@ test fn an_unadmitted_store_directory_keeps_its_own_path_words() -> Bool {
     _ => false
   }
 }
+
+test fn the_slot_keys_refusal_of_an_unknown_kind_gives_the_closed_word_not_the_word_heard() -> Bool {
+  let d = gunbc.durable_cas_file_store.cas_slot_keys_unreadable_detail(kind: "foreign-host-word")
+  d == "the directory is there but could not be read (unclassified)" && !std.algebra.string_contains(s: d, pattern: "foreign-host-word")
+}
+
+test fn the_store_admission_refusal_of_an_unknown_kind_gives_the_closed_word_not_the_word_heard() -> Bool {
+  let d = gunbc.durable_cas_file_store.slot_store_unreadable_detail(member: "carry_source_store", kind: "foreign-host-word")
+  d == "the carry_source_store store's directory exists but could not be read (unclassified)" && !std.algebra.string_contains(s: d, pattern: "foreign-host-word")
+}

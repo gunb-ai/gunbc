@@ -72,7 +72,7 @@ type CasSlotProbe
   | ProbedAbsenceUnestablished { cause: String }
   | ProbedHead { generation: std.durable_compare_and_set.CasGeneration, value: std.types.NonEmptyStr }
   | ProbedUnreadable { generation: std.durable_compare_and_set.CasGeneration, kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind }
-  | ProbedReadKindUnrecognized { generation: std.durable_compare_and_set.CasGeneration, observed: String }
+  | ProbedReadKindUnrecognized { generation: std.durable_compare_and_set.CasGeneration }
   | ProbedWindowHeadUnsettled { attempts: Int }
 
 type CasGenerationRead
@@ -95,8 +95,8 @@ fn cas_classify_generation_read(generation: std.durable_compare_and_set.CasGener
     extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => GenerationAbsent
     extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
       GenerationRefused { probe: ProbedUnreadable { generation: generation, kind: k } }
-    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
-      GenerationRefused { probe: ProbedReadKindUnrecognized { generation: generation, observed: o } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } =>
+      gunbc.durable_cas_file_store.GenerationRefused { probe: gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: generation } }
   }
 }
 
@@ -135,6 +135,14 @@ fn cas_probe_bisect(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, pre
 
 fn cas_listing_unlisted_cause(error_kind: String) -> String {
   join(["the store's directory could not be listed (", extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: error_kind), ")"], "")
+}
+
+fn cas_slot_keys_unreadable_detail(kind: String) -> String {
+  join(["the directory is there but could not be read (", extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: kind), ")"], "")
+}
+
+fn slot_store_unreadable_detail(member: String, kind: String) -> String {
+  join(["the ", member, " store's directory exists but could not be read (", extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: kind), ")"], "")
 }
 
 fn cas_first_generation_probe_observation(observation: extdeps.filesystem.filesystem_io.FilesystemListingObservation, error_kind: String, name: String) -> CasSlotProbe {
@@ -348,7 +356,7 @@ fn cas_probe_as_observation(probe: CasSlotProbe) -> std.durable_compare_and_set.
   match probe {
     ProbedUnreadable { generation: g, kind: k } =>
       std.durable_compare_and_set.CasObservedUnreadable { cause: cas_generation_unreadable(generation: g, kind: k) }
-    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g, observed: _ } =>
+    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g } =>
       std.durable_compare_and_set.CasObservedUnreadable { cause: gunbc.durable_cas_file_store.cas_generation_read_kind_unrecognized(generation: g) }
     ProbedAbsent => std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadableAbsent }
     ProbedAbsenceUnestablished { cause: c } => std.durable_compare_and_set.CasObservedUnreadable { cause: cas_absence_unestablished(cause: c) }
@@ -542,7 +550,7 @@ fn cas_owner_only_failed_publication(
     ProbedAbsenceUnestablished { cause: c } => std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_absence_unestablished(cause: c) } }
     ProbedUnreadable { generation: g, kind: k } =>
       std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: cas_generation_unreadable(generation: g, kind: k) } }
-    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g, observed: _ } =>
+    gunbc.durable_cas_file_store.ProbedReadKindUnrecognized { generation: g } =>
       std.durable_compare_and_set.CasStoreRefused {
         cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: gunbc.durable_cas_file_store.cas_generation_read_kind_unrecognized(generation: g) }
       }
@@ -582,7 +590,6 @@ fn cas_compare_and_set_outcome(
 
 type CasGenerationReclaimFailure {
   generation: std.durable_compare_and_set.CasGeneration
-  host_error: String
 }
 
 type CasGenerationDeleteAttempt {
@@ -628,7 +635,7 @@ fn cas_reclaim_below(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, wi
           } else {
             CasReclaimProgress {
               removed: acc.removed,
-              failed: [CasGenerationReclaimFailure { generation: g, host_error: d.error }],
+              failed: [gunbc.durable_cas_file_store.CasGenerationReclaimFailure { generation: g }],
             }
           }
         }
@@ -708,7 +715,7 @@ fn cas_slot_keys(root: std.types.NonEmptyStr) -> CasSlotKeys {
     extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => CasSlotKeysSubjectRefused { root: root, cause: c }
     extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => match extdeps.filesystem.filesystem_io.filesystem_listing_absence(directory: root as String, error: e, error_kind: listing.error_kind) {
       FilesystemDirectoryListingAbsent { directory: _ } => CasSlotKeysAbsent { root: root }
-      FilesystemDirectoryListingUnreadable { directory: _, error: err, error_kind: kind } => CasSlotKeysListingRefused { root: root, detail: join(["the directory is there but could not be read (error_kind ", kind, "): ", err], "") }
+      FilesystemDirectoryListingUnreadable { directory: _, error: _, error_kind: kind } => gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: root, detail: gunbc.durable_cas_file_store.cas_slot_keys_unreadable_detail(kind: kind) }
     }
     extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => {
       let keys: std.types.List<std.types.NonEmptyStr> = fold(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed), init: [], f: (acc, n) => match cas_key_of_slot_name(name: std.algebra.trim(s: n)) {
@@ -759,7 +766,7 @@ fn listed_slot_store(member: String, root: std.types.NonEmptyStr) -> SlotStoreAd
     extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => SlotStoreRefused { detail: join(["the ", member, " store's directory is not admissible: ", c], "") }
     extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => match extdeps.filesystem.filesystem_io.filesystem_listing_absence(directory: root as String, error: e, error_kind: listing.error_kind) {
       FilesystemDirectoryListingAbsent { directory: _ } => SlotStoreAbsent { member: member, root: root }
-      FilesystemDirectoryListingUnreadable { directory: _, error: err, error_kind: kind } => SlotStoreRefused { detail: join(["the ", member, " store's directory exists but could not be read (error_kind ", kind, "): ", err], "") }
+      FilesystemDirectoryListingUnreadable { directory: _, error: _, error_kind: kind } => gunbc.durable_cas_file_store.SlotStoreRefused { detail: gunbc.durable_cas_file_store.slot_store_unreadable_detail(member: member, kind: kind) }
     }
     extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => SlotStoreListed { root: root }
   }
