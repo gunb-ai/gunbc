@@ -43,15 +43,3 @@ fn delivery_plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, bindings: std.t
   gunbc.compute.prerequisites.plan(empty: empty, needs: map(bindings, b =>
     gunbc.compute.prerequisites.Requirement { consumer: b.delivery, inputs: [b.source] }))
 }
-
-fn finish_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity, result: V) -> v2.std.demand_engine.DemandEngine<V> {
-  gunbc.compute.prerequisites.finish(engine: engine, id: id, result: std.optional.Present { value: result })
-}
-
-fn admitted_delivery<V>(engine: v2.std.demand_engine.DemandEngine<V>, bindings: std.types.List<DeliveryBinding>, seats: Int) -> DeliveryBinding? {
-  match gunbc.compute.prerequisites.next(engine: engine, seats: seats) {
-    std.optional.Absent => none
-    std.optional.Present { value: id } =>
-      bindings |> filter(b => v2.std.demand_engine.demand_identity_eq(a: b.delivery, b: id)) |> first
-  }
-}

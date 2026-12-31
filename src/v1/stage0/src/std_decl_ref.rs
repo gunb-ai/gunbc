@@ -3,6 +3,7 @@
 
 use self::CitationIndexCoverage::*;
 use self::DeclField::*;
+use self::RequestedDeclarationReading::*;
 pub use crate::std_algebra::Ordering;
 use crate::std_algebra::Ordering::*;
 pub use crate::std_content_hash::Fnv1a64Structural;
@@ -244,6 +245,120 @@ pub fn declaration_ref_identity(reference: Rc<DeclarationRef>) -> Rc<Fnv1a64Stru
             crate::std_content_hash::content_hash_combine_structural(name_part, field_part),
         )
     }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RequestedDeclarationRefusal {
+    pub requested: String,
+    pub empty_component: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RequestedDeclarationReading {
+    RequestedDeclarationNamed {
+        reference: Rc<DeclarationRef>,
+    },
+    RequestedDeclarationRefused {
+        refusal: Rc<RequestedDeclarationRefusal>,
+    },
+}
+
+pub fn requested_declaration_first_empty_component(components: Rc<Vec<String>>) -> Option<i64> {
+    {
+        let scan = crate::std_algebra::fold_list(
+            components,
+            crate::std_algebra::StepPositionScan {
+                next: 0,
+                found: std::option::Option::None,
+            },
+            |acc, component| match acc.found.clone() {
+                Some(_) => acc.clone(),
+                std::option::Option::None => {
+                    if (component.clone() == "".to_string()) {
+                        crate::std_algebra::StepPositionScan {
+                            next: v1_rt::int_add(acc.next.clone(), 1),
+                            found: Some(acc.next.clone()),
+                        }
+                    } else {
+                        crate::std_algebra::StepPositionScan {
+                            next: v1_rt::int_add(acc.next.clone(), 1),
+                            found: std::option::Option::None,
+                        }
+                    }
+                }
+            },
+        );
+        scan.found.clone()
+    }
+}
+
+pub fn requested_declaration(
+    entry_module: String,
+    requested: String,
+) -> Rc<RequestedDeclarationReading> {
+    {
+        let components = crate::std_host_text::string_split_on(requested.clone(), ".".to_string());
+        match requested_declaration_first_empty_component(components.clone()) {
+            Some(at) => Rc::new(RequestedDeclarationReading::RequestedDeclarationRefused {
+                refusal: Rc::new(RequestedDeclarationRefusal {
+                    requested: requested.clone(),
+                    empty_component: at.clone(),
+                }),
+            }),
+            std::option::Option::None => match crate::std_algebra::list_last(components.clone()) {
+                Some(member) => {
+                    if (crate::std_algebra::length(components.clone()) == 1) {
+                        Rc::new(RequestedDeclarationReading::RequestedDeclarationNamed {
+                            reference: decl_ref(entry_module, member.clone()),
+                        })
+                    } else {
+                        Rc::new(RequestedDeclarationReading::RequestedDeclarationNamed {
+                            reference: decl_ref(
+                                v1_rt::concat_separated(
+                                    &crate::std_algebra::list_init(components.clone()),
+                                    ".".to_string(),
+                                ),
+                                member.clone(),
+                            ),
+                        })
+                    }
+                }
+                std::option::Option::None => {
+                    Rc::new(RequestedDeclarationReading::RequestedDeclarationRefused {
+                        refusal: Rc::new(RequestedDeclarationRefusal {
+                            requested: requested.clone(),
+                            empty_component: 0,
+                        }),
+                    })
+                }
+            },
+        }
+    }
+}
+
+pub fn requested_declaration_refusal_text(refusal: Rc<RequestedDeclarationRefusal>) -> String {
+    v1_rt::concat(
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    "requested declaration '".to_string(),
+                    refusal.requested.clone(),
+                ),
+                "' has an empty name at dotted component ".to_string(),
+            ),
+            (refusal.empty_component.clone()).to_string(),
+        ),
+        "; a request is a declaration name, or a module path and a declaration name joined by dots"
+            .to_string(),
+    )
+}
+
+pub fn declaration_ref_dotted_path(reference: Rc<DeclarationRef>) -> String {
+    v1_rt::concat(
+        v1_rt::concat(reference.module_path.clone(), ".".to_string()),
+        reference.decl_name.clone(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
