@@ -13193,8 +13193,8 @@ pub use partition_crate_boundary_host::{
 /// Re-exported here rather than reached directly so the lane addresses the producer through one
 /// surface, the way the regen and partition-crate paths do.
 pub use emitted_closure_compile_host::{
-    lane_emit_compile_probe_root, local_emit_compile_probe_root, CargoVerdict, MutationVerdict,
-    PrivateProbeRoot,
+    create_private_probe_root, lane_emit_compile_probe_root, local_emit_compile_probe_root,
+    CargoVerdict, MutationVerdict, PrivateProbeRoot,
 };
 
 #[cfg(test)]

@@ -611,7 +611,9 @@ impl std::ops::Deref for PrivateProbeRoot {
 /// Distinguishes two roots created by one process within one clock tick.
 static PROBE_ROOT_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub(crate) fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot, String> {
+/// Allocate an exclusive directory under a caller-owned base. Workspace-bound
+/// inputs must stay under their checkout even when the system temporary directory is elsewhere.
+pub fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot, String> {
     std::fs::create_dir_all(base).map_err(|e| {
         format!(
             "could not create the probe root's base {} ({e})",
