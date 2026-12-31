@@ -298,3 +298,28 @@ test fn a_reusable_key_decoded_from_an_answer_is_refused() -> Bool {
     && test.claim.fleet.site_router_join_key_witness.created_answer_refusal(reusable: "true", ephemeral: "false") == "the new key is not a one-time key"
     && test.claim.fleet.site_router_join_key_witness.created_answer_refusal(reusable: "false", ephemeral: "true") == "the new key is not a one-time key"
 }
+
+fn revoked_after_answer(member: String) -> String {
+  test.claim.fleet.site_router_join_key_witness.answered_from(
+    operation: "ListedKeys",
+    body: join(["\{\"keys\":[\{\"id\":\"kNEW\"", member, "\}]\}"], ""),
+    read: fn(_scope) {
+      match test.fixture.tailscale_key_answer_probe.test.TailscaleKeyAnswers.ListedKeys() {
+        extdeps.transports.rest.RestAnswered { answer: got } => match gunbc.tailscale_join_key.revoke_join_key(
+          api: test.claim.fleet.site_router_join_key_witness.api(rows: got.keys, creation: gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "unused" }, deletion: std.optional.Absent),
+          token: "T" as Secret, key_id: "kNEW",
+        ) {
+          gunbc.tailscale_join_key.JoinKeyRevoked => "revoked"
+          gunbc.tailscale_join_key.JoinKeyRevocationOpen { cause: _ } => "still usable"
+        }
+        extdeps.transports.rest.RestRefused { refusal: x } => extdeps.transports.rest.rest_refusal_text(o: x)
+      }
+    },
+  )
+}
+
+test fn a_key_decoded_as_invalid_counts_as_revoked_and_any_other_does_not() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.revoked_after_answer(member: ",\"invalid\":true") == "revoked"
+    && test.claim.fleet.site_router_join_key_witness.revoked_after_answer(member: ",\"invalid\":false") == "still usable"
+    && test.claim.fleet.site_router_join_key_witness.revoked_after_answer(member: "") == "still usable"
+}

@@ -148,7 +148,7 @@ fn platform_with_lan(current: String, available: String, container: String, tail
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
     packages: [extdeps.mikrotik.routeros.RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
-    device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: container },
+    device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: container, attempt_count: std.optional.Absent },
     routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
     tailnet: tailnet,
     citizenship: citizenship,
@@ -287,7 +287,7 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
     identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"),
     platform: gunbc.fleet.site_router.SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1", packages: [],
-      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
+      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "yes", attempt_count: std.optional.Absent },
       routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
       citizenship: citizenship_converged(),
@@ -1067,7 +1067,7 @@ test fn witness_platform_refusal_uses_our_own_word_for_a_package() -> Bool {
     platform: gunbc.fleet.site_router.SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1",
       packages: [extdeps.mikrotik.routeros.RouterOsPackageWire { name: "ZQXV61pkg", version: "7.20.8", disabled: "ZQXV62maybe" }],
-      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "true" },
+      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "true", attempt_count: std.optional.Absent },
       routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
       citizenship: citizenship_converged(),
@@ -1145,8 +1145,6 @@ test fn witness_auth_key_refusal_line_composes_the_cause() -> Bool {
 
 test fn witness_container_mode_lines_are_fixed() -> Bool {
   gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: "router router-01 DIVERGED (container mode is off)") == "container mode not requested (it must be the only deviation): router router-01 DIVERGED (container mode is off)"
-    && gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: "router router-01 CONVERGED") == "container mode confirmed; readback: router router-01 CONVERGED"
-    && gunbc.fleet.site_router_text.site_router_container_mode_requested_line(requested: "answered", inspection: "router router-01 DIVERGED (container mode is off)") == "container mode requested (answered); readback: router router-01 DIVERGED (container mode is off)"
 }
 
 test fn witness_changes_text_says_nothing_for_none() -> Bool {
@@ -1367,17 +1365,6 @@ test fn witness_an_unread_wire_entry_shows_its_id_in_the_plan_text() -> Bool {
   contains(line, "a pool value at entry *1A cannot be read") && !contains(line, "not-a-range")
 }
 
-test fn container_mode_is_asked_for_in_a_job_that_outlives_the_request() -> Bool {
-  let text = test.fixture.site_router_entry_frame.unanswered_call_text(call: fn(_scope) {
-    match gunbc.fleet.site_router.apply_site_router_change(base: "http://10.206.133.1", username: "admin", password: "P" as Secret, auth_key: std.optional.Absent, change: gunbc.fleet.site_router.EnableRouterContainerMode) {
-      gunbc.fleet.site_router.SiteRouterApplied => "applied"
-      _ => "refused by the router"
-    }
-  })
-  test.fixture.site_router_entry_frame.text_has(text: text, words: ["refused: ", "http://10.206.133.1/rest/execute"])
-    && extdeps.mikrotik.routeros.routeros_container_mode_on_command == "/system/device-mode/update container=yes"
-}
-
 fn container_mode_seen(container: String) -> Bool {
   gunbc.fleet.site_router.container_mode_is_read_as_on(i: gunbc.fleet.site_router.inspect_site_router(
     site: gunbc.fleet.site_router_site.site_router_01,
@@ -1387,4 +1374,10 @@ fn container_mode_seen(container: String) -> Bool {
 
 test fn container_mode_counts_as_on_while_other_settings_are_still_to_do() -> Bool {
   test.claim.fleet.site_router_witness.container_mode_seen(container: "true") && !test.claim.fleet.site_router_witness.container_mode_seen(container: "false")
+}
+
+test fn a_firmware_upgrade_ends_a_pass_only_because_a_reboot_follows_it() -> Bool {
+  let staged = extdeps.mikrotik.routeros.routeros_restart_of_steps(steps: [extdeps.mikrotik.routeros.routeros_boot_firmware_upgrade_restart])
+  let composed = gunbc.fleet.site_router.site_router_change_restart(change: gunbc.fleet.site_router.UpgradeRouterBootFirmware)
+  staged == extdeps.mikrotik.routeros.RouterOsTakesEffectAtTheNextRestart && composed == extdeps.mikrotik.routeros.RouterOsRestartsItself
 }

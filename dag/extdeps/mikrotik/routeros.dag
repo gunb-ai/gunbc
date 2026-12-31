@@ -22,6 +22,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
 
 type RouterOsRestart
   = RouterOsKeepsRunning
+  | RouterOsTakesEffectAtTheNextRestart
   | RouterOsRestartsItself
   | RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.Second }
 
@@ -47,9 +48,23 @@ data routeros_package_install_restart: extdeps.mikrotik.routeros.RouterOsRestart
   citation: extdeps.mikrotik.routeros.routeros_upgrade_authority,
 }
 
-data routeros_boot_firmware_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+data routeros_boot_firmware_upgrade_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsTakesEffectAtTheNextRestart,
+  citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
+}
+
+data routeros_reboot_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
   restart: extdeps.mikrotik.routeros.RouterOsRestartsItself,
   citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
+}
+
+fn routeros_restart_of_steps(steps: std.types.List<extdeps.mikrotik.routeros.RouterOsRestartFact>) -> extdeps.mikrotik.routeros.RouterOsRestart {
+  fold(steps, init: extdeps.mikrotik.routeros.RouterOsKeepsRunning, f: fn(acc, step) {
+    match step.restart {
+      extdeps.mikrotik.routeros.RouterOsKeepsRunning => acc
+      _ => step.restart
+    }
+  })
 }
 
 type RouterOsBackgroundJobWire {
@@ -58,8 +73,11 @@ type RouterOsBackgroundJobWire {
 
 data routeros_container_mode_on_command: String = "/system/device-mode/update container=yes"
 
+data routeros_device_mode_confirm_within: std.measure.Second = std.measure.second(count: 300)
+data routeros_device_mode_attempt_limit: Int = 3
+
 data routeros_device_mode_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
-  restart: extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.second(count: 300) },
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: extdeps.mikrotik.routeros.routeros_device_mode_confirm_within },
   citation: extdeps.mikrotik.routeros.routeros_device_mode_authority,
 }
 
@@ -87,6 +105,7 @@ type RouterOsResourceWire {
 type RouterOsDeviceModeWire {
   mode: String
   container: String
+  attempt_count: String? from "attempt-count"
 }
 
 data routeros_long_term_channel: std.types.NonEmptyStr = "long-term"
@@ -306,7 +325,7 @@ service routeros.Rest {
   operation GetDeviceMode {
     requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { mode: String from "mode", container: String from "container" }
+    output { mode: String from "mode", container: String from "container", attempt_count: String? from "attempt-count" }
     readonly
     transport rest {
       method: GET,
