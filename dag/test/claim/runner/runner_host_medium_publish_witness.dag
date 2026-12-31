@@ -67,7 +67,7 @@ test fn a_refused_publication_does_not_hold() -> Bool {
 test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr }
+      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
       gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
@@ -79,11 +79,15 @@ test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> B
   }
 }
 
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+}
+
 test fn a_published_image_with_an_unremoved_build_directory_does_not_hold() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
       !gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
+        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none, size: seeded_publication_size() }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
     _ => false
   }
 }
@@ -101,7 +105,7 @@ fn link_word(l: gunbc.runner.runner_host_medium_publish.ServedLinkReading) -> St
 test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let set_ok_read_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandUnanswered { cause: "readlink overran its deadline" } })
       let set_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandUnanswered { cause: "ln overran its deadline" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
       link_word(l: set_ok_read_lost) == "set-unverified"
@@ -122,7 +126,7 @@ test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification
 test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let pointed = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso\n" } })
       let elsewhere = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/older.iso\n" } })
       let unset = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "ln: Permission denied" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
@@ -144,7 +148,7 @@ test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly
 test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
       let link_ok = gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
       let ran = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: held, link: link_ok , receipt: std.optional.Absent }
       let cleanup_path = "/var/tmp/gunbc-mtcollins1-baked-release.AAAAAAAA" as std.types.NonEmptyStr
@@ -223,12 +227,102 @@ test fn publish_refuses_a_reserved_seed_name_before_reusing_an_existing_publicat
   }
 }
 
+data publish_size_frame_identity: String = "runner-publish-size"
+
+data publish_standing_bytes: Int = 2000000000
+
+fn publish_size_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant {
+    verb: verb
+    root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }
+    binding: std.effect_grant.ModeledRealization { realization: publish_size_frame_identity as String }
+    lifecycle: std.effect_grant.LifecycleByConstruction
+  }
+}
+
+fn publish_size_shell_binding() -> v2.std.operation_realization.OperationBinding<String> {
+  v2.std.operation_realization.OperationBinding {
+    at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation,
+    handler: fn(state, call) {
+      let program: String = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "program") {
+        std.optional.Present { value: pr } => pr
+        std.optional.Absent => ""
+      }
+      let args: std.types.List<String> = match v2.std.operation_realization.operation_input_text_list(invocation: call.invocation, name: "arguments") {
+        std.optional.Present { value: a } => a
+        std.optional.Absent => []
+      }
+      let asks_size: Bool = program == (extdeps.tools.wc.wc_program().invocation as String)
+        && any(xs: args, predicate: a => a == "--bytes")
+      let asked_path: String = std.algebra.fold_list(xs: args, empty: "", cons: fn(_acc, a) { a })
+      let out: String = if asks_size { join([to_string(publish_standing_bytes), " ", asked_path, "\n"], "") } else { "" }
+      let err: String = if asks_size { "" } else { concat("no modelled answer for ", program) }
+      let code: Int = if asks_size { 0 } else { 1 }
+      v2.std.operation_realization.OperationObserved {
+        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: code, stdout: out, stderr: err } },
+        state: state,
+        elapsed: std.measure.second(count: 0),
+      }
+    },
+  }
+}
+
+fn publish_size_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<String> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "runner-publish-size" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
+      grants: [publish_size_grant(service: "shell.Exec", verb: std.effect_grant.Read), publish_size_grant(service: "shell.Exec", verb: std.effect_grant.Write)]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: publish_size_frame_identity,
+      initial: "",
+      epoch: v2.std.operation_realization.virtual_clock_origin(),
+      bindings: [publish_size_shell_binding()],
+      advance: fn(state, _now) { state },
+    } }
+  }
+}
+
+fn publish_size_route_is_one_byte_count(route: std.types.List<v2.std.operation_realization.DispatchRecord>, path: String) -> Bool {
+  length(route) == 1
+    && (match route.first() {
+         std.optional.Present { value: only } =>
+           (match v2.std.operation_realization.operation_input_text(invocation: only.invocation, name: "program") {
+             std.optional.Present { value: pr } => pr == (extdeps.tools.wc.wc_program().invocation as String)
+             std.optional.Absent => false
+           })
+             && (match v2.std.operation_realization.operation_input_text_list(invocation: only.invocation, name: "arguments") {
+                 std.optional.Present { value: a } => any(xs: a, predicate: w => w == path) && any(xs: a, predicate: w => w == "--bytes")
+                 std.optional.Absent => false
+               })
+         std.optional.Absent => false
+       })
+}
+
+fn publish_size_standing_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, String> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: publish_size_frame(),
+    subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) },
+  )
+}
+
 test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
   let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p } =>
-      (p as String) == (expected_path as String) && (b.output_digest.path as String) == (p as String)
+  match publish_size_standing_evaluation(input: input) {
+    v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
+      match v {
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: s } =>
+          (p as String) == (expected_path as String)
+            && (b.output_digest.path as String) == (p as String)
+            && publish_size_route_is_one_byte_count(route: route, path: p as String)
+            && match s {
+              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } => std.measure.byte_size_count(b: sz) == publish_standing_bytes
+              gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
+            }
+        _ => false
+      }
     _ => false
   }
 }

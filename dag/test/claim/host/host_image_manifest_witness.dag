@@ -47,12 +47,17 @@ fn gpu_driver_seed_artifact() -> extdeps.provisioning.ubuntu_seeded_install_medi
   }
 }
 
+fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+}
+
 fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
     built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
     path: "/srv/bmc/gunbc-host.iso",
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
+    size: seeded_publication_size(),
   }
 }
 
@@ -336,6 +341,7 @@ fn publication_with_digest_path(input: extdeps.provisioning.ubuntu_seeded_instal
     path: "/srv/bmc/gunbc-host.iso",
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
+    size: seeded_publication_size(),
   }
 }
 
