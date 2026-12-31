@@ -31,11 +31,9 @@ fn account_state_of(
   controller_network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork,
   capture_binding: gunbc.machine_intake.mtjade1_access_observation.ManagerCaptureBinding,
   manager_capture_path: std.types.NonEmptyStr,
-  manager_capture_sha256: std.types.NonEmptyStr,
   manager_resource: std.types.NonEmptyStr,
   record: AccountStateTexts,
 ) -> AccountStateDerivation
-  uses fs: std.resources.Filesystem
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
   ]
@@ -54,23 +52,18 @@ fn account_state_of(
                       Present { value: managed_row } => managed_row
                       Absent => AccountStateRefused { reason: "unreachable: the managed census match was checked to be exactly one" as std.types.NonEmptyStr }
                     }
-                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.current_manager_read_of(
+                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.fresh_manager_answer_of(
                       content: record.manager_body,
-                      expected_sha256: manager_capture_sha256,
                       subject: unit as std.types.NonEmptyStr,
                       resource: manager_resource,
                       endpoint: controller_network,
                       binding: capture_binding,
                       capture_path: manager_capture_path,
                     )
-                    let decoded_manager = match manager_read.identity.decoded {
-                      RecordedManagerDecoded { observation: observed_manager } => Present { value: observed_manager }
-                      RecordedManagerRefused { gap: g } => Absent
-                    }
-                    match decoded_manager {
-                      Absent =>
-                        AccountStateRefused { reason: "this run's AccessDiscover refused: the committed Manager capture did not decode, so there is no carrier for the firmware fact and the door refuses rather than row a firmware value" as std.types.NonEmptyStr }
-                      Present { value: observed_manager } => {
+                    match manager_read.identity.decoded {
+                      RecordedManagerRefused { gap: g } =>
+                        AccountStateRefused { reason: gunbc.machine_intake.mtjade1_access_observation.manager_answer_refusal_reason(gap: g) }
+                      RecordedManagerDecoded { observation: observed_manager } => {
                         let family_standing = gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: observed_manager))
                         match family_standing {
                           gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
