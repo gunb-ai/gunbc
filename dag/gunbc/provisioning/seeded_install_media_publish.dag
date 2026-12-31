@@ -30,22 +30,67 @@ fn seeded_image_size_text(s: SeededImageSize) -> String {
   }
 }
 
-fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
-  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.stat.stat_size_bytes_command(path: path as String)) {
-    gunbc.host_command_binding.HostCommandDone { stdout: o } =>
-      match parse_int(s: std.algebra.trim(s: o)) {
-        std.optional.Absent => SizeUnreadable { reason: concat("stat of ", path as String, " answered no byte count: <", std.algebra.trim(s: o), ">") }
-        std.optional.Present { value: n } =>
-          if n < 0 {
-            SizeUnreadable { reason: concat("stat of ", path as String, " answered a negative byte count") }
-          } else {
-            match std.checked_arithmetic.checked_int_magnitude(a: n) {
-              std.checked_arithmetic.CheckedNatOverflow { cause: _ } => SizeUnreadable { reason: concat("stat's byte count for ", path as String, " does not fit a Nat") }
-              std.checked_arithmetic.CheckedNatReady { value: v } => SizeMeasured { size: std.measure.byte_size(count: v) }
-            }
-          }
+fn seeded_image_byte_count_fields(answer: String) -> std.types.List<String> {
+  filter(split(s: std.algebra.trim(s: answer), delimiter: " "), w => w != "")
+}
+
+fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match parse_int(s: count_field) {
+    std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no byte count: <", count_field, ">"], "") }
+    std.optional.Present { value: n } =>
+      if n < 0 {
+        SizeUnreadable { reason: join(["wc of ", path as String, " answered a negative byte count"], "") }
+      } else {
+        match std.checked_arithmetic.checked_int_magnitude(a: n) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => SizeUnreadable { reason: join(["wc's byte count for ", path as String, " does not fit a Nat"], "") }
+          std.checked_arithmetic.CheckedNatReady { value: v } => SizeMeasured { size: std.measure.byte_size(count: v) }
+        }
       }
-    other => SizeUnreadable { reason: concat("stat of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
+  }
+}
+
+fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize {
+  let fields = seeded_image_byte_count_fields(answer: answer)
+  if count(fields) != 2 {
+    SizeUnreadable { reason: join(["wc of ", path as String, " did not answer one byte count and its path: <", std.algebra.trim(s: answer), ">"], "") }
+  } else {
+    match get(xs: fields, index: 1) {
+      std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no path: <", std.algebra.trim(s: answer), ">"], "") }
+      std.optional.Present { value: path_field } =>
+        if path_field != (path as String) {
+          SizeUnreadable { reason: join(["wc answered the byte count of ", path_field, " where ", path as String, " was asked"], "") }
+        } else {
+          match get(xs: fields, index: 0) {
+            std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no byte count"], "") }
+            std.optional.Present { value: count_field } => seeded_image_wc_number(count_field: count_field, path: path)
+          }
+        }
+    }
+  }
+}
+
+fn seeded_image_byte_count_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.tools.wc.wc_program(),
+    arguments: extdeps.tools.wc.wc_bytes_arguments(paths: [path as String]),
+  )
+}
+
+fn seeded_image_byte_count_as_root_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: seeded_image_byte_count_command(path: path)))
+}
+
+fn seeded_image_size_of_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_as_root_command(path: path)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
+    other => SizeUnreadable { reason: join(["wc as root of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+  }
+}
+
+fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_command(path: path)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
+    other => SizeUnreadable { reason: join(["wc of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
   }
 }
 
@@ -236,11 +281,18 @@ fn build_and_publish_seeded_image(host: gunbc.host_command_binding.CommandHost, 
   )
 }
 
+fn seeded_image_size_is_measured(size: SeededImageSize) -> Bool {
+  match size {
+    SizeMeasured { size: _ } => true
+    SizeUnreadable { reason: _ } => false
+  }
+}
+
 fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
   match p {
-    SeededImageAlreadyPublished { built: _, path: _, size: _ } => true
-    SeededImagePublished { built: _, path: _, work: w, staging_residue: residue, size: _ } =>
-      gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
+    SeededImageAlreadyPublished { built: _, path: _, size: size } => seeded_image_size_is_measured(size: size)
+    SeededImagePublished { built: _, path: _, work: w, staging_residue: residue, size: size } =>
+      seeded_image_size_is_measured(size: size) && gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
     SeededImagePublicationRefused { reason: _, work: _ } => false
     SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } => false
   }

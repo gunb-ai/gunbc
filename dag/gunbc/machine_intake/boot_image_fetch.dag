@@ -75,6 +75,16 @@ fn boot_image_measurement_of(
   }
 }
 
+fn boot_image_measured_digest_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
+  boot_image_measurement_of(
+    outcome: gunbc.host_command_binding.host_command(
+      host: host,
+      command: extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))),
+    ),
+    path: path,
+  )
+}
+
 fn boot_image_measured_digest_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> BootImageMeasurement {
   boot_image_measurement_of(
     outcome: gunbc.host_command_binding.host_command(host: host, command: extdeps.crypto.hash.sha256sum_file_command(path: path as String)),
