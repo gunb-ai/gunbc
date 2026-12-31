@@ -221,3 +221,14 @@ test fn an_unknown_builder_needs_the_operators_permission_for_that_session_and_p
     unknown_builder_words("deep-ant-617", "one-piece", [], [worker_branch])]
     == concat(map([1, 2], _ => "with the operator's permission of 2026-12-31, builder not known"), map([1, 2, 3, 4, 5, 6], _ => "refused"))
 }
+
+test fn each_permission_holds_for_its_session_and_for_none_of_the_known_builders() -> Bool {
+  let permissions = gunbc.roadmap.session_attestation.unknown_builder_permissions
+  let accepts = fn(who, piece, rows) { match gunbc.roadmap.session_attestation.note_authority(
+    claim: gunbc.roadmap.session_attestation.NoteClaim { session: who, worker: "unknown", manager: "", piece: piece }, claimed: [], branches: ["unnamed"], rows: [], permissions: rows) {
+    gunbc.roadmap.session_attestation.NoteAuthorityHeld { words: _ } => true
+    gunbc.roadmap.session_attestation.NoteAuthorityRefused { reason: _ } => false
+  } }
+  count(permissions) > 0 && all(permissions, p => accepts(p.session, p.piece, permissions)
+    && all(p.known, k => !accepts(k, p.piece, [gunbc.roadmap.session_attestation.UnknownBuilderPermission { piece: p.piece, session: k, known: p.known, given: p.given }])))
+}
