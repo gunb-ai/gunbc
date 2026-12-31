@@ -1,0 +1,287 @@
+module test.claim.compute.restricted_compile_thermal_guard_witness
+
+
+fn tgw_stop() -> gunbc.compute.restricted_compile_capacity.RestrictedCompileThermalStop {
+  gunbc.compute.restricted_compile_capacity.lionel_thermal_stop
+}
+
+fn tgw_taken(at: Int, cpu: Int, accelerator: Int) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardReading {
+  gunbc.compute.restricted_compile_capacity.GuardReadingTaken { at_seconds: at, cpu_max_celsius: cpu, accelerator_max_celsius: accelerator }
+}
+
+fn tgw_step(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState, reading: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardReading) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_step(stop: tgw_stop(), state: state, reading: reading)
+}
+
+fn tgw_feed(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState, at: Int, samples: Int, cpu: Int, accelerator: Int) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  if samples <= 0 {
+    state
+  } else {
+    tgw_feed(tgw_step(state: state, reading: tgw_taken(at: at, cpu: cpu, accelerator: accelerator)), at: at + tgw_stop().sample_period_seconds, samples: samples - 1, cpu: cpu, accelerator: accelerator)
+  }
+}
+
+fn tgw_admits(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState) -> Bool {
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_admits(state: state)
+}
+
+fn tgw_stopped_at(at: Int, accelerator: Int) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  tgw_step(state: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial, reading: tgw_taken(at: at, cpu: 45, accelerator: accelerator))
+}
+
+fn tgw_is_latched(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState) -> Bool {
+  match state {
+    gunbc.compute.restricted_compile_capacity.GuardLatched { latch: _ } => true
+    gunbc.compute.restricted_compile_capacity.GuardRunnable { unreadable_run: _, last_at: _ } => false
+    gunbc.compute.restricted_compile_capacity.GuardAcceleratorHeld { cool_since: _, unreadable_run: _, last_at: _ } => false
+  }
+}
+
+test fn the_guard_stops_at_or_above_the_accelerator_limit_and_not_below_it() -> Bool {
+  !tgw_admits(state: tgw_stopped_at(at: 0, accelerator: 80))
+    && !tgw_admits(state: tgw_stopped_at(at: 0, accelerator: 82))
+    && tgw_admits(state: tgw_stopped_at(at: 0, accelerator: 79))
+    && !tgw_is_latched(state: tgw_stopped_at(at: 0, accelerator: 82))
+}
+
+test fn the_guard_does_not_resume_while_an_accelerator_reads_76() -> Bool {
+  !tgw_admits(state: tgw_feed(state: tgw_stopped_at(at: 0, accelerator: 82), at: 10, samples: 120, cpu: 45, accelerator: 76))
+}
+
+test fn the_guard_does_not_resume_on_75_itself() -> Bool {
+  !tgw_admits(state: tgw_feed(state: tgw_stopped_at(at: 0, accelerator: 82), at: 10, samples: 120, cpu: 45, accelerator: 75))
+}
+
+test fn a_short_dip_below_the_resume_mark_does_not_resume_and_a_warm_sample_restarts_the_hold() -> Bool {
+  let dipped = tgw_feed(state: tgw_stopped_at(at: 0, accelerator: 82), at: 10, samples: 30, cpu: 45, accelerator: 74)
+  let warmed = tgw_step(state: dipped, reading: tgw_taken(at: 310, cpu: 45, accelerator: 77))
+  !tgw_admits(state: dipped)
+    && !tgw_admits(state: tgw_feed(state: warmed, at: 320, samples: 60, cpu: 45, accelerator: 74))
+    && tgw_admits(state: tgw_feed(state: warmed, at: 320, samples: 61, cpu: 45, accelerator: 74))
+}
+
+test fn a_flap_from_75_back_to_84_within_three_minutes_does_not_resume() -> Bool {
+  let stopped = tgw_stopped_at(at: 0, accelerator: 84)
+  let at_75 = tgw_step(state: stopped, reading: tgw_taken(at: 10, cpu: 45, accelerator: 75))
+  let cooling = tgw_feed(state: at_75, at: 20, samples: 14, cpu: 45, accelerator: 74)
+  let back = tgw_step(state: cooling, reading: tgw_taken(at: 167, cpu: 45, accelerator: 84))
+  !tgw_admits(state: at_75) && !tgw_admits(state: cooling) && !tgw_admits(state: back)
+    && !tgw_admits(state: tgw_feed(state: back, at: 177, samples: 60, cpu: 45, accelerator: 74))
+}
+
+test fn the_guard_resumes_after_ten_minutes_of_consecutive_samples_below_75() -> Bool {
+  let stopped = tgw_stopped_at(at: 0, accelerator: 82)
+  tgw_stop().accelerator_resume.below_celsius == 75
+    && tgw_stop().accelerator_resume.hold_seconds == 600
+    && !tgw_admits(state: tgw_feed(state: stopped, at: 10, samples: 60, cpu: 45, accelerator: 74))
+    && tgw_admits(state: tgw_feed(state: stopped, at: 10, samples: 61, cpu: 45, accelerator: 74))
+    && tgw_admits(state: tgw_feed(state: stopped, at: 10, samples: 61, cpu: 45, accelerator: 50))
+}
+
+test fn a_missed_sample_breaks_the_consecutive_hold() -> Bool {
+  let stopped = tgw_stopped_at(at: 0, accelerator: 82)
+  let first = tgw_step(state: stopped, reading: tgw_taken(at: 10, cpu: 45, accelerator: 70))
+  !tgw_admits(state: tgw_step(state: first, reading: tgw_taken(at: 610, cpu: 45, accelerator: 70)))
+    && tgw_admits(state: tgw_feed(state: first, at: 20, samples: 60, cpu: 45, accelerator: 70))
+}
+
+test fn the_cpu_stop_stays_latched_through_an_hour_of_cool_readings() -> Bool {
+  let latched = tgw_step(state: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial, reading: tgw_taken(at: 0, cpu: 63, accelerator: 50))
+  let held = tgw_stopped_at(at: 0, accelerator: 82)
+  let held_then_hot = tgw_step(state: held, reading: tgw_taken(at: 10, cpu: 63, accelerator: 70))
+  tgw_is_latched(state: latched)
+    && !tgw_admits(state: tgw_feed(state: latched, at: 10, samples: 360, cpu: 40, accelerator: 50))
+    && tgw_is_latched(state: held_then_hot)
+    && !tgw_admits(state: tgw_feed(state: held_then_hot, at: 20, samples: 360, cpu: 40, accelerator: 50))
+    && tgw_admits(state: tgw_step(state: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial, reading: tgw_taken(at: 0, cpu: 62, accelerator: 50)))
+}
+
+test fn unreadable_samples_latch_at_the_declared_run() -> Bool {
+  let once = tgw_step(state: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial, reading: gunbc.compute.restricted_compile_capacity.GuardReadingIncomplete { at_seconds: 0, cpu_max_celsius: none, accelerator_max_celsius: none })
+  let twice = tgw_step(state: once, reading: gunbc.compute.restricted_compile_capacity.GuardReadingIncomplete { at_seconds: 10, cpu_max_celsius: none, accelerator_max_celsius: none })
+  tgw_admits(state: once)
+    && tgw_admits(state: tgw_step(state: once, reading: tgw_taken(at: 10, cpu: 45, accelerator: 50)))
+    && tgw_is_latched(state: twice)
+    && !tgw_admits(state: tgw_feed(state: twice, at: 20, samples: 120, cpu: 40, accelerator: 50))
+}
+
+fn tgw_partial(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState, at: Int, cpu: Int?, read: std.types.List<Int>) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  tgw_step(state: state, reading: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_reading(at_seconds: at, cpu_max_celsius: cpu, accelerators_read: read, accelerators_installed: 3))
+}
+
+fn tgw_latched_on_cpu(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState) -> Bool {
+  match state {
+    gunbc.compute.restricted_compile_capacity.GuardLatched { latch } => match latch {
+      gunbc.compute.restricted_compile_capacity.GuardLatchedCpuOverLimit { celsius: _ } => true
+      gunbc.compute.restricted_compile_capacity.GuardLatchedUnreadable { samples: _ } => false
+    }
+    gunbc.compute.restricted_compile_capacity.GuardRunnable { unreadable_run: _, last_at: _ } => false
+    gunbc.compute.restricted_compile_capacity.GuardAcceleratorHeld { cool_since: _, unreadable_run: _, last_at: _ } => false
+  }
+}
+
+test fn a_breach_read_beside_an_unreadable_sensor_still_stops_the_seat() -> Bool {
+  let initial = gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial
+  let hot_cpu = tgw_partial(state: initial, at: 0, cpu: std.optional.Present { value: 63 }, read: [70, 71])
+  let hot_card = tgw_partial(state: initial, at: 0, cpu: none, read: [85, 50])
+  let cool_partial = tgw_partial(state: initial, at: 0, cpu: std.optional.Present { value: 45 }, read: [70, 71])
+  let held = tgw_stopped_at(at: 0, accelerator: 82)
+  tgw_latched_on_cpu(state: hot_cpu)
+    && !tgw_admits(state: tgw_feed(state: hot_cpu, at: 10, samples: 360, cpu: 40, accelerator: 50))
+    && !tgw_admits(state: hot_card)
+    && !tgw_is_latched(state: hot_card)
+    && !tgw_admits(state: tgw_feed(state: hot_card, at: 10, samples: 1, cpu: 45, accelerator: 50))
+    && tgw_latched_on_cpu(state: tgw_partial(state: held, at: 10, cpu: std.optional.Present { value: 63 }, read: [70]))
+    && tgw_admits(state: cool_partial)
+    && tgw_admits(state: tgw_feed(state: cool_partial, at: 10, samples: 1, cpu: 45, accelerator: 50))
+}
+
+fn tgw_settings_files(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  match gunbc.compute.restricted_compile_setup.rcs_with_thermal_guard_settings(host: host, planned: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [] }) {
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupUnplannable { reason } => [concat("unplannable: ", reason)]
+    gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps } => steps |> map(st => match st {
+      gunbc.compute.restricted_compile_setup.SetupFile { path, owner: _, mode: _, content } => join([path, content], "|")
+      _ => "another step"
+    })
+  }
+}
+
+test fn the_setup_route_renders_the_lionel_row_into_the_guard_settings_and_nothing_for_a_host_alone() -> Bool {
+  let lionel = tgw_settings_files(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
+  lionel == [join([gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings_path, "CPU_MAX_C=62\nACCEL_STOP_C=80\nACCEL_RESUME_BELOW_C=75\nACCEL_RESUME_HOLD_S=600\nACCELERATORS_INSTALLED=3\nUNREADABLE_SAMPLES_LATCH=2\nSAMPLE_PERIOD_S=10\n"], "|")]
+    && tgw_settings_files(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) == []
+}
+
+fn tgw_read(state: gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState, at: Int, read: std.types.List<Int>, installed: Int) -> gunbc.compute.restricted_compile_capacity.RestrictedCompileGuardState {
+  tgw_step(state: state, reading: gunbc.compute.restricted_compile_capacity.restricted_compile_guard_reading(at_seconds: at, cpu_max_celsius: std.optional.Present { value: 45 }, accelerators_read: read, accelerators_installed: installed))
+}
+
+test fn the_readable_card_count_is_the_installed_record_so_a_two_card_host_runs_on_two_and_stops_on_one() -> Bool {
+  let initial = gunbc.compute.restricted_compile_capacity.restricted_compile_guard_initial
+  let two_of_two = tgw_read(state: tgw_read(state: initial, at: 0, read: [70, 71], installed: 2), at: 10, read: [70, 71], installed: 2)
+  let one_of_two = tgw_read(state: tgw_read(state: initial, at: 0, read: [70], installed: 2), at: 10, read: [70], installed: 2)
+  let two_of_three = tgw_read(state: tgw_read(state: initial, at: 0, read: [70, 71], installed: 3), at: 10, read: [70, 71], installed: 3)
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_accelerators_installed(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == std.optional.Present { value: 3 }
+    && tgw_admits(state: two_of_two)
+    && !tgw_admits(state: tgw_read(state: two_of_two, at: 20, read: [70, 81], installed: 2))
+    && tgw_is_latched(state: one_of_two)
+    && tgw_is_latched(state: two_of_three)
+}
+
+fn tgw_cli_text(host: String) -> String {
+  match gunbc.compute.restricted_compile_setup.restricted_compile_guard_settings_cli(host: host) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit } => match exit {
+      std.process.ExitSuccess => concat("ok|", bytes)
+      _ => concat("refused|", bytes)
+    }
+    gunbc.cli_wire.CliWireUnprintable { cause } => concat("unprintable|", cause as String)
+  }
+}
+
+test fn the_guard_settings_entry_prints_the_file_setup_apply_writes_and_refuses_a_host_alone() -> Bool {
+  tgw_cli_text(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42 as String) == concat("ok|", gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.lionel_thermal_stop, accelerators_installed: 3))
+    && starts_with(s: tgw_cli_text(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa as String), prefix: "refused|")
+    && starts_with(s: tgw_cli_text(host: "host-000000"), prefix: "refused|")
+}
+
+fn tgw_lionel_settings() -> String {
+  gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.lionel_thermal_stop, accelerators_installed: 3)
+}
+
+fn tgw_runnable_record(at: Int) -> String {
+  join(["STATE=runnable", "UNREADABLE_RUN=0", concat("LAST_AT=", to_string(value: at)), ""], "\n")
+}
+
+data tgw_timer_active: gunbc.compute.compute_exec.ComputeExec = gunbc.compute.compute_exec.ComputeExecOk { stdout: "active\n", stderr: "" }
+
+fn tgw_findings_holding(host: product.host_identity.HostIdentity, timer: gunbc.compute.compute_exec.ComputeExec, settings_read: String?, record: String?, now: Int?) -> std.types.List<Bool> {
+  gunbc.compute.restricted_compile_setup.restricted_compile_guard_findings(
+    stop: tgw_stop(),
+    timer: timer,
+    settings: gunbc.compute.restricted_compile_setup.rcs_with_thermal_guard_settings(host: host, planned: gunbc.compute.restricted_compile_setup.RestrictedCompileSetupPlanned { steps: [] }),
+    settings_read: settings_read,
+    record: record,
+    now_seconds: now,
+  ) |> map(f => f.holds)
+}
+
+fn tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExec, settings_read: String?, record: String?, now: Int?) -> std.types.List<Bool> {
+  tgw_findings_holding(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, timer: timer, settings_read: settings_read, record: record, now: now)
+}
+
+test fn the_guard_timer_holds_only_on_a_successful_readback_that_reads_active() -> Bool {
+  let settings = std.optional.Present { value: tgw_lionel_settings() }
+  let record = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  let now = std.optional.Present { value: 1010 }
+  tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: record, now: now) == [true, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 3, stdout: "active\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecFailed { exit_code: 3, stdout: "inactive\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+    && tgw_lionel_findings(timer: gunbc.compute.compute_exec.ComputeExecOk { stdout: "activating\n", stderr: "" }, settings_read: settings, record: record, now: now) == [false, true, true]
+}
+
+test fn the_guard_settings_hold_only_when_the_installed_bytes_are_the_row_s_rendering() -> Bool {
+  let record = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  let now = std.optional.Present { value: 1010 }
+  let stop = tgw_stop()
+  let warmer = gunbc.compute.restricted_compile_capacity.restricted_compile_guard_settings(stop: gunbc.compute.restricted_compile_capacity.RestrictedCompileThermalStop { cpu_max_celsius: 70, accelerator_stop_celsius: stop.accelerator_stop_celsius, accelerator_resume: stop.accelerator_resume, unreadable_samples_latch: stop.unreadable_samples_latch, sample_period_seconds: stop.sample_period_seconds, guard_unit: stop.guard_unit }, accelerators_installed: 3)
+  warmer != tgw_lionel_settings()
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: std.optional.Present { value: warmer }, record: record, now: now) == [true, false, true]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: none, record: record, now: now) == [true, false, true]
+    && tgw_findings_holding(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, timer: tgw_timer_active, settings_read: std.optional.Present { value: tgw_lionel_settings() }, record: record, now: now) == [true, false, true]
+}
+
+test fn the_guard_permits_work_only_while_its_current_record_reads_runnable() -> Bool {
+  let settings = std.optional.Present { value: tgw_lionel_settings() }
+  let held = std.optional.Present { value: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=0\nLAST_AT=1000\n" }
+  let latched = std.optional.Present { value: "STATE=latched\nLATCH=cpu_over_limit\nCELSIUS=63\n" }
+  let runnable = std.optional.Present { value: tgw_runnable_record(at: 1000) }
+  tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 1020 }) == [true, true, true]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: held, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: latched, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: none, now: std.optional.Present { value: 1010 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 1021 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: std.optional.Present { value: 999 }) == [true, true, false]
+    && tgw_lionel_findings(timer: tgw_timer_active, settings_read: settings, record: runnable, now: none) == [true, true, false]
+}
+
+fn tgw_cool_since(t: Int?) -> String {
+  match t {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => concat(" cool since ", to_string(value: v))
+  }
+}
+
+fn tgw_standing_word(record: String?, now: Int) -> String {
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_guard_standing(stop: tgw_stop(), record: record, now_seconds: std.optional.Present { value: now }) {
+    gunbc.compute.restricted_compile_capacity.GuardStandingRunnable { last_at } => concat("runnable@", to_string(value: last_at))
+    gunbc.compute.restricted_compile_capacity.GuardStandingHeld { cool_since, last_at } => join(["held@", to_string(value: last_at), tgw_cool_since(t: cool_since)], "")
+    gunbc.compute.restricted_compile_capacity.GuardStandingLatched { latch } => match latch {
+      gunbc.compute.restricted_compile_capacity.GuardLatchedCpuOverLimit { celsius } => concat("latched cpu ", to_string(value: celsius))
+      gunbc.compute.restricted_compile_capacity.GuardLatchedUnreadable { samples } => concat("latched unreadable ", to_string(value: samples))
+    }
+    gunbc.compute.restricted_compile_capacity.GuardStandingNotCurrent { last_at: _, now_seconds: _ } => "not current"
+    gunbc.compute.restricted_compile_capacity.GuardStandingUnread => "unread"
+    gunbc.compute.restricted_compile_capacity.GuardStandingUndecodable { record: _ } => "undecodable"
+  }
+}
+
+fn tgw_word(record: String, now: Int) -> String {
+  tgw_standing_word(record: std.optional.Present { value: record }, now: now)
+}
+
+test fn the_guard_record_reads_as_runnable_held_or_latched_and_anything_else_is_refused() -> Bool {
+  tgw_word(record: tgw_runnable_record(at: 1000), now: 1010) == "runnable@1000"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "held@1000"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=1\nLAST_AT=1000\n", now: 1010) == "held@1000 cool since 990"
+    && tgw_word(record: "STATE=latched\nLATCH=cpu_over_limit\nCELSIUS=63\n", now: 900000) == "latched cpu 63"
+    && tgw_word(record: "STATE=latched\nLATCH=unreadable\nSAMPLES=2\n", now: 900000) == "latched unreadable 2"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=990\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1100) == "not current"
+    && tgw_standing_word(record: none, now: 1010) == "unread"
+    && tgw_word(record: "STATE=runnable\nUNREADABLE_RUN=0\nLAST_AT=1000\nLATCH=cpu_over_limit\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=runnable\nSTATE=runnable\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=runnable\nUNREADABLE_RUN=0\nLAST_AT=\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=paused\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=held\nCOOL_SINCE=soon\nUNREADABLE_RUN=0\nLAST_AT=1000\n", now: 1010) == "undecodable"
+    && tgw_word(record: "STATE=latched\nLATCH=fan\nCELSIUS=63\n", now: 1010) == "undecodable"
+    && tgw_word(record: "", now: 1010) == "undecodable"
+}

@@ -925,7 +925,7 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
       let keys = map(observed, o => o.key)
       let tally = gunbc.membership_reconcile.membership_tally(plan: gunbc.host.host_authorized_keys_reconcile.host_authorized_keys_reconcile(observed: keys))
       join([
-        "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " read_at=", at as String, "\n",
+        "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " gid=", to_string(user.gid), " read_at=", at as String, "\n",
         join(map(observed, o => administrator_access_observed_key_line(o: o)), ""),
         join(map(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
         "plan adds=", to_string(tally.adds), " changes=", to_string(tally.changes), " removals=", to_string(tally.removals), " refusals=", to_string(tally.refusals), "\n",

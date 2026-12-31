@@ -32,7 +32,7 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 
 ## What reaches the operator
 
-A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. The operator, and nobody else, can then send it back with a reason or have it checked again. Accepting it on a note is a third answer, off while `gunbc.roadmap.piece_switch.notes_admitted` is false; until then such a piece waits.
+A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. Its page then offers the operator, and nobody else, three answers: accept it with a note, send it back with a reason, or have it checked again. Each answer holds for what the page showed: if the piece changed since, reload it and decide again. `gunbc.roadmap.piece_switch.notes_admitted` turns the first answer on; an instance offers it once it runs a release that has it on.
 
 ## Recording trial
 
