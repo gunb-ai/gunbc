@@ -29,8 +29,16 @@ test fn the_first_machine_answers_with_its_three_run_files() -> Bool {
   }
 }
 
-test fn the_percard_paths_follow_the_identity_not_the_endpoint_spelling() -> Bool {
+test fn the_first_percard_identity_with_a_strange_endpoint_still_answers_with_strata_paths() -> Bool {
   gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_74c35a, endpoint: "elsewhere.example" }) == ["/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-0.json", "/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-1.json"]
+}
+
+test fn the_second_percard_identity_with_a_strange_endpoint_still_answers_with_strata_paths() -> Bool {
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_ab7230, endpoint: "elsewhere.example" }) == ["/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-0.json", "/home/ubuntu/qwen4-percard/run/elsewhere.example-strata-1.json"]
+}
+
+test fn an_unrelated_machine_with_a_percard_spelled_endpoint_gets_no_paths() -> Bool {
+  gunbc.instruments.fleet_gpu_thermal.config_row_paths(host: gunbc.instruments.fleet_gpu_thermal.Host { id: gunbc.fleet.fleet_host_identity.operator_host_3598aa, endpoint: "srv3" }) == ([] as std.types.List<String>)
 }
 
 test fn any_other_machine_gets_no_paths() -> Bool {
