@@ -4,6 +4,7 @@ type NotPlainCause
   = NotPlainEmpty {}
   | NotPlainBackslash {}
   | NotPlainImpure {}
+  | NotPlainAbsolute {}
 
 type RootText
   = RootAsText { text: String }
@@ -32,9 +33,24 @@ type EntryShape
   | AbsoluteShape { shape: gunbc.entry_one_path.ShapeAbsolute }
   | RefusedShape { shape: gunbc.entry_one_path.ShapeRefusal }
 
-type FolderHolds
-  = HoldsNothing {}
-  | HoldsTwin {}
+type PathProbe
+  = There {}
+  | NotThere {}
+  | CouldNotRead { cause: String }
+
+type FolderText
+  = FolderAt { path: String }
+  | FolderUnnameable { display: String, cause: String }
+
+type AdmittedEntry {
+  read: String,
+  identity: String
+}
+
+type EntryRefusal {
+  phase: String,
+  text: String
+}
 
 type FolderTwin
   = NoTwin {}
@@ -47,16 +63,17 @@ type AmbiguousCause
   | TwinCouldNotBeRead {}
 
 type RootPosition
-  = NotUnderRoot { folder_holds: gunbc.entry_one_path.FolderHolds }
+  = NotUnderRoot { folder_probe: gunbc.entry_one_path.PathProbe }
   | UnderRoot { twin: gunbc.entry_one_path.FolderTwin }
 
 type RelativeFacts
-  = OneCandidate { under_root: Bool }
+  = OneCandidate { under_root: gunbc.entry_one_path.PathProbe }
   | TwoCandidates { folder: String, position: gunbc.entry_one_path.RootPosition }
 
 type EntryFacts
   = FactsRelative { shape: gunbc.entry_one_path.ShapeRelative, facts: gunbc.entry_one_path.RelativeFacts }
-  | FactsAbsolute { shape: gunbc.entry_one_path.ShapeAbsolute, under_root: Bool }
+  | FactsAbsolute { shape: gunbc.entry_one_path.ShapeAbsolute, under_root: gunbc.entry_one_path.PathProbe }
+  | FactsFolderUnreadable { shape: gunbc.entry_one_path.ShapeRelative, display: String, cause: String }
   | FactsRefused { shape: gunbc.entry_one_path.ShapeRefusal }
 
 type EntryRefusalReason
@@ -67,13 +84,16 @@ type EntryRefusalReason
   | ReasonAmbiguous { folder_display: String, cause: gunbc.entry_one_path.AmbiguousCause }
   | ReasonRootNotText { read: String }
   | ReasonRootBackslash { read: String }
+  | ReasonProbeUnreadable { read: String, cause: String }
+  | ReasonFolderUnreadable { display: String, cause: String }
 
 type EntryVerdict
-  = Found { read: String, identity: String }
+  = Found { entry: gunbc.entry_one_path.AdmittedEntry }
   | Refused { spelling: String, root: String, read: String, reason: gunbc.entry_one_path.EntryRefusalReason }
 
 type ProbePlan
   = ProbeRootOnly { shape: gunbc.entry_one_path.EntryShape, read: String }
+  | ProbeUnreadableFolder { shape: gunbc.entry_one_path.ShapeRelative, display: String, cause: String }
   | ProbeFolderToo { shape: gunbc.entry_one_path.ShapeRelative, read: String, other: String, folder: String }
   | ProbeNothing { shape: gunbc.entry_one_path.ShapeRefusal }
 
@@ -91,6 +111,8 @@ data not_plain_backslash_cause: String = "the spelling holds a `\\`, and source 
 
 data not_plain_impure_cause: String = "a path component steps out of its folder (`..`), or is no name"
 
+data not_plain_absolute_cause: String = "the spelling is absolute, and this route names files only from the workspace root: folded to a relative key an absolute path would lose the fact that it was absolute"
+
 data root_not_text_cause: String = "the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one admitted here"
 
 data root_backslash_cause: String = "the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one admitted here"
@@ -99,11 +121,14 @@ data twin_different_files_cause: String = "two different files stand under that 
 
 data twin_could_not_be_read_cause: String = "the two files could not be compared, so nothing says the two are one file under that one spelling"
 
+data folder_unreadable_cause: String = "the folder the reader runs in could not be read, so the second candidate for that spelling could not be examined"
+
 fn not_plain_cause_text(cause: gunbc.entry_one_path.NotPlainCause) -> String {
   match cause {
     gunbc.entry_one_path.NotPlainEmpty {} => gunbc.entry_one_path.not_plain_empty_cause
     gunbc.entry_one_path.NotPlainBackslash {} => gunbc.entry_one_path.not_plain_backslash_cause
     gunbc.entry_one_path.NotPlainImpure {} => gunbc.entry_one_path.not_plain_impure_cause
+    gunbc.entry_one_path.NotPlainAbsolute {} => gunbc.entry_one_path.not_plain_absolute_cause
   }
 }
 
@@ -198,7 +223,12 @@ fn plain_fold_parts(parts: std.types.List<String>) -> gunbc.entry_one_path.FoldR
 fn plain_fold(spelling: String) -> gunbc.entry_one_path.FoldResult {
   match gunbc.entry_one_path.whole_spelling_check(spelling: spelling) {
     gunbc.entry_one_path.SpellingRefused { cause: cause } => gunbc.entry_one_path.FoldRefused { cause: cause }
-    gunbc.entry_one_path.SpellingPlain {} => gunbc.entry_one_path.plain_fold_parts(parts: gunbc.entry_one_path.path_parts(text: spelling))
+    gunbc.entry_one_path.SpellingPlain {} =>
+      if gunbc.entry_one_path.spelling_is_absolute(spelling: spelling) {
+        gunbc.entry_one_path.FoldRefused { cause: gunbc.entry_one_path.NotPlainAbsolute {} }
+      } else {
+        gunbc.entry_one_path.plain_fold_parts(parts: gunbc.entry_one_path.path_parts(text: spelling))
+      }
   }
 }
 
@@ -249,7 +279,15 @@ fn refused_shape(spelling: String, root: String, reason: gunbc.entry_one_path.En
 fn absolute_shape(spelling: String, root_text: String, root: gunbc.entry_one_path.RootText) -> gunbc.entry_one_path.EntryShape {
   let parts = gunbc.entry_one_path.path_parts(text: spelling)
   let root_parts = gunbc.entry_one_path.path_parts(text: root_text)
-  if !gunbc.entry_one_path.parts_start_with(parts: parts, head: root_parts) {
+  if gunbc.entry_one_path.parts_have_parent_segment(parts: parts) {
+    gunbc.entry_one_path.case_fold(
+      fold: gunbc.entry_one_path.plain_fold_parts(parts: parts),
+      spelling: spelling,
+      root_text: root_text,
+      root: root,
+      absolute: true
+    )
+  } else if !gunbc.entry_one_path.parts_start_with(parts: parts, head: root_parts) {
     gunbc.entry_one_path.refused_shape(spelling: spelling, root: root_text, reason: gunbc.entry_one_path.ReasonOutside {})
   } else {
     gunbc.entry_one_path.case_fold(
@@ -277,16 +315,16 @@ fn case_fold(fold: gunbc.entry_one_path.FoldResult, spelling: String, root_text:
   }
 }
 
-fn entry_probes(shape: gunbc.entry_one_path.EntryShape, folder: std.optional.Optional<String>) -> gunbc.entry_one_path.ProbePlan {
+fn entry_probes(shape: gunbc.entry_one_path.EntryShape, folder: gunbc.entry_one_path.FolderText) -> gunbc.entry_one_path.ProbePlan {
   match shape {
     gunbc.entry_one_path.RefusedShape { shape: shape } => gunbc.entry_one_path.ProbeNothing { shape: shape }
     gunbc.entry_one_path.AbsoluteShape { shape: shape } =>
       gunbc.entry_one_path.ProbeRootOnly { shape: gunbc.entry_one_path.AbsoluteShape { shape: shape }, read: gunbc.entry_one_path.path_under(base: shape.root, identity: shape.identity) }
     gunbc.entry_one_path.RelativeShape { shape: shape } =>
       match folder {
-        std.optional.Absent =>
-          gunbc.entry_one_path.ProbeRootOnly { shape: gunbc.entry_one_path.RelativeShape { shape: shape }, read: gunbc.entry_one_path.path_under(base: shape.root, identity: shape.identity) }
-        std.optional.Present { value: value } =>
+        gunbc.entry_one_path.FolderUnnameable { display: display, cause: cause } =>
+          gunbc.entry_one_path.ProbeUnreadableFolder { shape: shape, display: display, cause: cause }
+        gunbc.entry_one_path.FolderAt { path: value } =>
           if value == shape.root {
             gunbc.entry_one_path.ProbeRootOnly { shape: gunbc.entry_one_path.RelativeShape { shape: shape }, read: gunbc.entry_one_path.path_under(base: shape.root, identity: shape.identity) }
           } else {
@@ -301,7 +339,7 @@ fn entry_probes(shape: gunbc.entry_one_path.EntryShape, folder: std.optional.Opt
   }
 }
 
-fn facts_root_only(shape: gunbc.entry_one_path.EntryShape, under_root: Bool) -> gunbc.entry_one_path.EntryFacts {
+fn facts_root_only(shape: gunbc.entry_one_path.EntryShape, under_root: gunbc.entry_one_path.PathProbe) -> gunbc.entry_one_path.EntryFacts {
   match shape {
     gunbc.entry_one_path.RelativeShape { shape: s } => gunbc.entry_one_path.FactsRelative { shape: s, facts: gunbc.entry_one_path.OneCandidate { under_root: under_root } }
     gunbc.entry_one_path.AbsoluteShape { shape: s } => gunbc.entry_one_path.FactsAbsolute { shape: s, under_root: under_root }
@@ -313,22 +351,49 @@ fn facts_under_root(shape: gunbc.entry_one_path.ShapeRelative, folder: String, t
   gunbc.entry_one_path.FactsRelative { shape: shape, facts: gunbc.entry_one_path.TwoCandidates { folder: folder, position: gunbc.entry_one_path.UnderRoot { twin: twin } } }
 }
 
-fn facts_not_under_root(shape: gunbc.entry_one_path.ShapeRelative, folder: String, folder_holds: Bool) -> gunbc.entry_one_path.EntryFacts {
+fn facts_not_under_root(shape: gunbc.entry_one_path.ShapeRelative, folder: String, folder_probe: gunbc.entry_one_path.PathProbe) -> gunbc.entry_one_path.EntryFacts {
   gunbc.entry_one_path.FactsRelative {
     shape: shape,
-    facts: gunbc.entry_one_path.TwoCandidates {
-      folder: folder,
-      position: gunbc.entry_one_path.NotUnderRoot { folder_holds: if folder_holds { gunbc.entry_one_path.HoldsTwin {} } else { gunbc.entry_one_path.HoldsNothing {} } }
-    }
+    facts: gunbc.entry_one_path.TwoCandidates { folder: folder, position: gunbc.entry_one_path.NotUnderRoot { folder_probe: folder_probe } }
   }
 }
 
-fn comparison_asked(root_holds: Bool, folder_holds: Bool) -> Bool {
-  root_holds && folder_holds
+fn facts_folder_unreadable(shape: gunbc.entry_one_path.ShapeRelative, display: String, cause: String) -> gunbc.entry_one_path.EntryFacts {
+  gunbc.entry_one_path.FactsFolderUnreadable { shape: shape, display: display, cause: cause }
 }
 
-fn twin_of_probes(root_holds: Bool, folder_holds: Bool, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.FolderTwin {
-  if gunbc.entry_one_path.comparison_asked(root_holds: root_holds, folder_holds: folder_holds) {
+fn probe_is_there(probe: gunbc.entry_one_path.PathProbe) -> Bool {
+  match probe {
+    gunbc.entry_one_path.There {} => true
+    gunbc.entry_one_path.CouldNotRead { cause: _ } => false
+    gunbc.entry_one_path.NotThere {} => false
+  }
+}
+
+fn probe_could_not_read(probe: gunbc.entry_one_path.PathProbe) -> Bool {
+  match probe {
+    gunbc.entry_one_path.CouldNotRead { cause: _ } => true
+    gunbc.entry_one_path.There {} => false
+    gunbc.entry_one_path.NotThere {} => false
+  }
+}
+
+fn probe_cause(probe: gunbc.entry_one_path.PathProbe) -> String {
+  match probe {
+    gunbc.entry_one_path.CouldNotRead { cause: cause } => cause
+    gunbc.entry_one_path.There {} => ""
+    gunbc.entry_one_path.NotThere {} => ""
+  }
+}
+
+fn comparison_asked(root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe) -> Bool {
+  gunbc.entry_one_path.probe_is_there(probe: root_probe) && gunbc.entry_one_path.probe_is_there(probe: folder_probe)
+}
+
+fn twin_of_probes(root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.FolderTwin {
+  if gunbc.entry_one_path.probe_could_not_read(probe: root_probe) || gunbc.entry_one_path.probe_could_not_read(probe: folder_probe) {
+    gunbc.entry_one_path.Unreadable {}
+  } else if gunbc.entry_one_path.comparison_asked(root_probe: root_probe, folder_probe: folder_probe) {
     match same {
       std.optional.Present { value: value } => if value { gunbc.entry_one_path.SameFile {} } else { gunbc.entry_one_path.DifferentFile {} }
       std.optional.Absent => gunbc.entry_one_path.Unreadable {}
@@ -338,11 +403,14 @@ fn twin_of_probes(root_holds: Bool, folder_holds: Bool, same: std.optional.Optio
   }
 }
 
-fn facts_after_probes(shape: gunbc.entry_one_path.ShapeRelative, folder: String, root_holds: Bool, folder_holds: Bool, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.EntryFacts {
-  if root_holds {
-    gunbc.entry_one_path.facts_under_root(shape: shape, folder: folder, twin: gunbc.entry_one_path.twin_of_probes(root_holds: root_holds, folder_holds: folder_holds, same: same))
-  } else {
-    gunbc.entry_one_path.facts_not_under_root(shape: shape, folder: folder, folder_holds: folder_holds)
+fn facts_after_probes(shape: gunbc.entry_one_path.ShapeRelative, folder: String, root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.EntryFacts {
+  match root_probe {
+    gunbc.entry_one_path.CouldNotRead { cause: _ } =>
+      gunbc.entry_one_path.FactsRelative { shape: shape, facts: gunbc.entry_one_path.OneCandidate { under_root: root_probe } }
+    gunbc.entry_one_path.There {} =>
+      gunbc.entry_one_path.facts_under_root(shape: shape, folder: folder, twin: gunbc.entry_one_path.twin_of_probes(root_probe: root_probe, folder_probe: folder_probe, same: same))
+    gunbc.entry_one_path.NotThere {} =>
+      gunbc.entry_one_path.facts_not_under_root(shape: shape, folder: folder, folder_probe: folder_probe)
   }
 }
 
@@ -351,11 +419,15 @@ fn entry_verdict(facts: gunbc.entry_one_path.EntryFacts) -> gunbc.entry_one_path
     gunbc.entry_one_path.FactsRefused { shape: r } =>
       gunbc.entry_one_path.Refused { spelling: r.spelling, root: r.root, read: "", reason: r.reason }
     gunbc.entry_one_path.FactsAbsolute { shape: s, under_root: under_root } =>
-      if under_root {
-        gunbc.entry_one_path.Found { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), identity: s.identity }
+      if gunbc.entry_one_path.probe_could_not_read(probe: under_root) {
+        gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), cause: gunbc.entry_one_path.probe_cause(probe: under_root) } }
+      } else if gunbc.entry_one_path.probe_is_there(probe: under_root) {
+        gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), identity: s.identity } }
       } else {
         gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), reason: gunbc.entry_one_path.ReasonMissing {} }
       }
+    gunbc.entry_one_path.FactsFolderUnreadable { shape: s, display: display, cause: cause } =>
+      gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: "", reason: gunbc.entry_one_path.ReasonFolderUnreadable { display: display, cause: cause } }
     gunbc.entry_one_path.FactsRelative { shape: s, facts: facts } =>
       gunbc.entry_one_path.verdict_relative(shape: s, facts: facts)
   }
@@ -365,8 +437,10 @@ fn verdict_relative(shape: gunbc.entry_one_path.ShapeRelative, facts: gunbc.entr
   let read = gunbc.entry_one_path.path_under(base: shape.root, identity: shape.identity)
   match facts {
     gunbc.entry_one_path.OneCandidate { under_root: under_root } =>
-      if under_root {
-        gunbc.entry_one_path.Found { read: read, identity: shape.identity }
+      if gunbc.entry_one_path.probe_could_not_read(probe: under_root) {
+        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: read, cause: gunbc.entry_one_path.probe_cause(probe: under_root) } }
+      } else if gunbc.entry_one_path.probe_is_there(probe: under_root) {
+        gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
       } else {
         gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissing {} }
       }
@@ -378,14 +452,18 @@ fn verdict_relative(shape: gunbc.entry_one_path.ShapeRelative, facts: gunbc.entr
 fn verdict_two_candidates(shape: gunbc.entry_one_path.ShapeRelative, read: String, folder: String, position: gunbc.entry_one_path.RootPosition) -> gunbc.entry_one_path.EntryVerdict {
   let folder_read = gunbc.entry_one_path.path_under(base: folder, identity: shape.identity)
   match position {
-    gunbc.entry_one_path.NotUnderRoot { folder_holds: gunbc.entry_one_path.HoldsTwin {} } =>
-      gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissingFolderHolds { folder_display: folder_read } }
-    gunbc.entry_one_path.NotUnderRoot { folder_holds: gunbc.entry_one_path.HoldsNothing {} } =>
-      gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissing {} }
+    gunbc.entry_one_path.NotUnderRoot { folder_probe: folder_probe } =>
+      if gunbc.entry_one_path.probe_could_not_read(probe: folder_probe) {
+        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: folder_read, cause: gunbc.entry_one_path.probe_cause(probe: folder_probe) } }
+      } else if gunbc.entry_one_path.probe_is_there(probe: folder_probe) {
+        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissingFolderHolds { folder_display: folder_read } }
+      } else {
+        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissing {} }
+      }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.NoTwin {} } =>
-      gunbc.entry_one_path.Found { read: read, identity: shape.identity }
+      gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.SameFile {} } =>
-      gunbc.entry_one_path.Found { read: read, identity: shape.identity }
+      gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.DifferentFile {} } =>
       gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonAmbiguous { folder_display: folder_read, cause: gunbc.entry_one_path.TwinDifferentFiles {} } }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.Unreadable {} } =>
@@ -402,6 +480,8 @@ fn entry_refusal_phase(reason: gunbc.entry_one_path.EntryRefusalReason) -> Strin
     gunbc.entry_one_path.ReasonAmbiguous { folder_display: _, cause: _ } => "entry-read"
     gunbc.entry_one_path.ReasonRootNotText { read: _ } => "root-admission"
     gunbc.entry_one_path.ReasonRootBackslash { read: _ } => "root-admission"
+    gunbc.entry_one_path.ReasonProbeUnreadable { read: _, cause: _ } => "entry-read"
+    gunbc.entry_one_path.ReasonFolderUnreadable { display: _, cause: _ } => "entry-read"
   }
 }
 
@@ -421,6 +501,10 @@ fn entry_refusal_sentence(reason: gunbc.entry_one_path.EntryRefusalReason, spell
       gunbc.entry_one_path.root_unnameable_sentence(spelling: spelling, root: root, read: stand_at, cause: gunbc.entry_one_path.root_not_text_cause)
     gunbc.entry_one_path.ReasonRootBackslash { read: stand_at } =>
       gunbc.entry_one_path.root_unnameable_sentence(spelling: spelling, root: root, read: stand_at, cause: gunbc.entry_one_path.root_backslash_cause)
+    gunbc.entry_one_path.ReasonProbeUnreadable { read: candidate, cause: cause } =>
+      concat("the entry `", concat(spelling, concat("` could not be examined. cause: ", concat(cause, concat(": no answer for ", concat(gunbc.entry_one_path.quoted(text: candidate), ". remedy: make that file readable, or name the entry with a plain path from the workspace root."))))))
+    gunbc.entry_one_path.ReasonFolderUnreadable { display: display, cause: cause } =>
+      concat("the entry `", concat(spelling, concat("` cannot be judged from the folder the reader runs in. cause: ", concat(cause, concat(": ", concat(gunbc.entry_one_path.quoted(text: display), " could not be read, so ", concat(gunbc.entry_one_path.folder_unreadable_cause, ". remedy: run from a readable folder, or give the absolute path of the file you mean.")))))))
   }
 }
 
@@ -429,21 +513,29 @@ fn missing_sentence(spelling: String, root: String, read: String, seen: String) 
 }
 
 fn root_unnameable_sentence(spelling: String, root: String, read: String, cause: String) -> String {
-  concat("the entry `", concat(spelling, concat("` cannot be read under the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), concat(". cause: ", concat(cause, concat(": the file admitted stands at ", concat(gunbc.entry_one_path.quoted(text: read), ". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))))))))
+  concat("the entry `", concat(spelling, concat("` cannot be read under the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), concat(". cause: ", concat(cause, concat(": nothing is admitted, so no file stands anywhere; the candidate for this spelling would be ", concat(gunbc.entry_one_path.quoted(text: read), ". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))))))))
 }
 
 fn entry_verdict_phase(verdict: gunbc.entry_one_path.EntryVerdict) -> String {
   match verdict {
-    gunbc.entry_one_path.Found { read: _, identity: _ } => "entry-read"
+    gunbc.entry_one_path.Found { entry: _ } => "entry-read"
     gunbc.entry_one_path.Refused { spelling: _, root: _, read: _, reason: reason } => gunbc.entry_one_path.entry_refusal_phase(reason: reason)
   }
 }
 
 fn entry_verdict_text(verdict: gunbc.entry_one_path.EntryVerdict) -> String {
   match verdict {
-    gunbc.entry_one_path.Found { read: read, identity: identity } => concat("found ", concat(read, concat(" key ", identity)))
+    gunbc.entry_one_path.Found { entry: entry } => concat("found ", concat(entry.read, concat(" key ", entry.identity)))
     gunbc.entry_one_path.Refused { spelling: spelling, root: root, read: read, reason: reason } =>
       gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: root, read: read)
+  }
+}
+
+fn refusal_of(verdict: gunbc.entry_one_path.EntryVerdict) -> gunbc.entry_one_path.EntryRefusal {
+  match verdict {
+    gunbc.entry_one_path.Found { entry: _ } => gunbc.entry_one_path.EntryRefusal { phase: "", text: "" }
+    gunbc.entry_one_path.Refused { spelling: spelling, root: root, read: read, reason: reason } =>
+      gunbc.entry_one_path.EntryRefusal { phase: gunbc.entry_one_path.entry_refusal_phase(reason: reason), text: gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: root, read: read) }
   }
 }
 
