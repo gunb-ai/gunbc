@@ -49,6 +49,20 @@ test fn the_files_a_host_is_handed_carry_the_compilers_own_identity() -> Bool {
 test fn one_missing_source_file_does_not_carry_it() -> Bool {
   match identity_line(checkout: ".") {
     std.optional.Absent => false
-    std.optional.Present { value: whole } => identity_of_the_handed_files(without: "src/v1/stage0/src/main.rs") != std.optional.Present { value: whole }
+    std.optional.Present { value: whole } => match identity_of_the_handed_files(without: "src/v1/stage0/src/main.rs") {
+      std.optional.Absent => false
+      std.optional.Present { value: other } => starts_with(s: other, prefix: "checkout sha256:") && other != whole
+    }
+  }
+}
+
+test fn the_repositorys_crate_list_is_complete_so_its_tests_are_not_handed_over() -> Bool {
+  let paths = listed_paths()
+  match gunbc.compute.work_provider_local.compute_build_slice_read(directory: ".", paths: paths) {
+    gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail: _ } => false
+    gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition } => {
+      let handed = gunbc.compute.restricted_compile_source.restricted_compile_build_slice_paths(paths: paths, slice: composition)
+      any(paths, p => p == "src/v1/04_infer.dag") && !any(handed, p => p == "src/v1/04_infer.dag") && any(handed, p => p == "src/v1/stage0/src/main.rs")
+    }
   }
 }

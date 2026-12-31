@@ -38,15 +38,40 @@ fn seed_workspace_member_files(seed_paths: std.types.List<String>, crates: std.t
   wanted |> filter(w => any(seed_paths, p => p == w)) |> map(w => v2.std.read_set.ReadSetFile { path: w })
 }
 
-fn seed_build_slice(linked: String?, paths: std.types.List<String>) -> SeedBuildSlice {
+fn seed_manifest_package_name(manifest: String?) -> String? {
+  let head = "[package]\nname = \""
+  match manifest {
+    std.optional.Absent => none
+    std.optional.Present { value: text } => if !starts_with(s: text, prefix: head) { none } else { split(s: text, delimiter: "\"") |> skip(1) |> first }
+  }
+}
+
+fn seed_crates_cover_the_executable(crates: std.types.List<String>, lock: String, manifest_of: fn(String) -> String?) -> Bool {
+  match seed_manifest_package_name(manifest: manifest_of(seed_executable_package)) {
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
+      match extdeps.rust.cargo_lock.cargo_lock_read(text: lock) {
+        extdeps.rust.cargo_lock.CargoLockUnreadable { reason: _ } => false
+        extdeps.rust.cargo_lock.CargoLockPackages { packages } => {
+          let listed = crates |> flat_map(c => match seed_manifest_package_name(manifest: manifest_of(c)) { std.optional.Present { value: n } => [n]  std.optional.Absent => [] })
+          any(packages, p => p.name == root) && all(extdeps.rust.cargo_lock.cargo_lock_local_closure(packages: packages, root: root), n => n == root || any(listed, l => l == n))
+        }
+      }
+  }
+}
+
+data seed_whole_slice: SeedBuildSlice = SeedBuildSliceRead { stamped: seed_build_input_members, workspace: [] }
+
+fn seed_build_slice(linked: String?, lock: String, manifest_of: fn(String) -> String?, paths: std.types.List<String>) -> SeedBuildSlice {
   match linked {
-    std.optional.Absent => SeedBuildSliceRead { stamped: seed_build_input_members, workspace: [] }
+    std.optional.Absent => seed_whole_slice
     std.optional.Present { value: text } => {
       let crates = split(s: text, delimiter: "\n") |> map(l => std.algebra.trim(s: l)) |> filter(l => l != "" && !starts_with(s: l, prefix: "#"))
       let seed_paths = paths |> filter(p => starts_with(s: p, prefix: "src/v1/"))
       let missing = crates |> filter(c => !any(seed_paths, p => p == join([c, "/Cargo.toml"], "")))
       if count(crates) == 0 { SeedBuildSliceUnreadable { reason: concat(seed_linked_crates_path, " names no crate") } }
       else if count(missing) != 0 { SeedBuildSliceUnreadable { reason: join([seed_linked_crates_path, " names a crate the tree does not carry: ", join(missing, ", ")], "") } }
+      else if !seed_crates_cover_the_executable(crates: crates, lock: lock, manifest_of: manifest_of) { seed_whole_slice }
       else { SeedBuildSliceRead { stamped: seed_stamped_members(crates: crates), workspace: seed_workspace_member_files(seed_paths: seed_paths, crates: crates) } }
     }
   }

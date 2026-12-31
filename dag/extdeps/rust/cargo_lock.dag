@@ -16,6 +16,7 @@ type CargoLockPackage {
   name: String
   version: String
   origin: CargoLockPackageOrigin
+  dependencies: std.types.List<String>
 }
 
 type CargoLockRead
@@ -51,6 +52,13 @@ fn cargo_lock_field_of(line: String) -> std.types.List<std.types.List<String>> {
   })
 }
 
+fn cargo_lock_dependencies_of(fields: Map<String, String>) -> std.types.List<String> {
+  match map_get(fields, "dependencies") {
+    std.optional.Absent => []
+    std.optional.Present { value: text } => split(s: text, delimiter: "\n") |> filter(l => l != "") |> flat_map(l => split(s: l, delimiter: " ") |> take(1))
+  }
+}
+
 fn cargo_lock_package_of(fields: Map<String, String>) -> CargoLockPackage? {
   match map_get(fields, "name") {
     std.optional.Absent => none
@@ -58,12 +66,12 @@ fn cargo_lock_package_of(fields: Map<String, String>) -> CargoLockPackage? {
       std.optional.Absent => none
       std.optional.Present { value: version } => match map_get(fields, "source") {
         std.optional.Present { value: source } => match map_get(fields, "checksum") {
-          std.optional.Present { value: checksum } => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockExternalPackage { source: source, checksum: checksum } } }
+          std.optional.Present { value: checksum } => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockExternalPackage { source: source, checksum: checksum }, dependencies: cargo_lock_dependencies_of(fields: fields) } }
           std.optional.Absent => none
         }
         std.optional.Absent => match map_get(fields, "checksum") {
           std.optional.Present { value: _ } => none
-          std.optional.Absent => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockLocalPackage } }
+          std.optional.Absent => std.optional.Present { value: CargoLockPackage { name: name, version: version, origin: CargoLockLocalPackage, dependencies: cargo_lock_dependencies_of(fields: fields) } }
         }
       }
     }
@@ -127,7 +135,13 @@ fn cargo_lock_step(scan: CargoLockScan, line: String) -> CargoLockScan {
     CargoLockScanning { format_seen, in_package, in_dependencies, fields, packages } =>
       if in_dependencies {
         if line == "]" { CargoLockScanning { format_seen: format_seen, in_package: in_package, in_dependencies: false, fields: fields, packages: packages } }
-        else { match cargo_lock_quoted(line: line, before: " ", after: ",") { std.optional.Present { value: _ } => scan  std.optional.Absent => cargo_lock_unknown(line: line) } }
+        else { match cargo_lock_quoted(line: line, before: " ", after: ",") { 
+          std.optional.Present { value: dependency } => CargoLockScanning {
+            format_seen: format_seen, in_package: in_package, in_dependencies: true,
+            fields: map_insert(fields, "dependencies", join([match map_get(fields, "dependencies") { std.optional.Present { value: d } => d  std.optional.Absent => "" }, dependency], "\n")), packages: packages,
+          }
+          std.optional.Absent => cargo_lock_unknown(line: line)
+        } }
       }
       else if line == "" || starts_with(s: line, prefix: "#") { scan }
       else if line == cargo_lock_package_line { cargo_lock_opened(scan: scan) }
@@ -151,4 +165,16 @@ fn cargo_lock_external_lines(packages: std.types.List<CargoLockPackage>) -> std.
     CargoLockLocalPackage => []
     CargoLockExternalPackage { source, checksum } => [join([p.name, p.version, source, checksum], "\t")]
   })
+}
+
+fn cargo_lock_local_needs(local: std.types.List<CargoLockPackage>, names: std.types.List<String>) -> std.types.List<String> {
+  local
+    |> filter(p => any(names, n => n == p.name))
+    |> flat_map(p => p.dependencies)
+    |> filter(d => any(local, p => p.name == d))
+}
+
+fn cargo_lock_local_closure(packages: std.types.List<CargoLockPackage>, root: String) -> std.types.List<String> {
+  let local = packages |> filter(p => p.origin == CargoLockLocalPackage)
+  fold(local, init: [root], f: (reached, _) => std.list.distinct_by_key(xs: concat(reached, cargo_lock_local_needs(local: local, names: reached)), key: n => n))
 }

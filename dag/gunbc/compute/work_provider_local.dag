@@ -213,22 +213,35 @@ fn compute_subject_in_declared_source(path: String) -> Bool {
   compute_subject_in_composition(composition: gunbc.compute.work_request.work_declared_source, path: path)
 }
 
+data compute_whole_build_slice: gunbc.fabric.fabric_source_snapshot.SourceComposition = gunbc.compute.work_request.work_build_slice_composition(members: gunbc.seed_build_inputs.seed_build_input_members)
+
 type ComputeBuildSlice
   = ComputeBuildSliceComposed { composition: gunbc.fabric.fabric_source_snapshot.SourceComposition }
   | ComputeBuildSliceRefused { detail: String }
 
-fn compute_build_slice_of(linked: String?, paths: std.types.List<String>) -> ComputeBuildSlice {
-  match gunbc.seed_build_inputs.seed_build_slice(linked: linked, paths: paths) {
+fn compute_build_slice_of(linked: String?, lock: String, manifest_of: fn(String) -> String?, paths: std.types.List<String>) -> ComputeBuildSlice {
+  match gunbc.seed_build_inputs.seed_build_slice(linked: linked, lock: lock, manifest_of: manifest_of, paths: paths) {
     gunbc.seed_build_inputs.SeedBuildSliceUnreadable { reason } => ComputeBuildSliceRefused { detail: concat("the compiler's source files could not be named: ", reason) }
     gunbc.seed_build_inputs.SeedBuildSliceRead { stamped, workspace } => ComputeBuildSliceComposed { composition: gunbc.compute.work_request.work_build_slice_composition(members: concat(stamped, workspace)) }
   }
 }
 
+fn compute_source_text(directory: String, path: String) -> String? {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", path], ""))
+  if read.success { std.optional.Present { value: read.content } } else { none }
+}
+
 fn compute_build_slice_read(directory: String, paths: std.types.List<String>) -> ComputeBuildSlice {
-  if !any(paths, p => p == gunbc.seed_build_inputs.seed_linked_crates_path) { compute_build_slice_of(linked: none, paths: paths) } else {
-    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([directory, "/", gunbc.seed_build_inputs.seed_linked_crates_path], ""))
-    if read.success { compute_build_slice_of(linked: std.optional.Present { value: read.content }, paths: paths) }
-    else { ComputeBuildSliceRefused { detail: join([gunbc.seed_build_inputs.seed_linked_crates_path, " is unreadable: ", read.error], "") } }
+  let manifest_of = package => compute_source_text(directory: directory, path: concat(package, "/Cargo.toml"))
+  if !any(paths, p => p == gunbc.seed_build_inputs.seed_linked_crates_path) { compute_build_slice_of(linked: none, lock: "", manifest_of: manifest_of, paths: paths) } else {
+    match compute_source_text(directory: directory, path: gunbc.seed_build_inputs.seed_linked_crates_path) {
+      std.optional.Absent => ComputeBuildSliceRefused { detail: concat(gunbc.seed_build_inputs.seed_linked_crates_path, " is unreadable") }
+      std.optional.Present { value: linked } =>
+        match compute_source_text(directory: directory, path: "Cargo.lock") {
+          std.optional.Absent => ComputeBuildSliceRefused { detail: "Cargo.lock is unreadable" }
+          std.optional.Present { value: lock } => compute_build_slice_of(linked: std.optional.Present { value: linked }, lock: lock, manifest_of: manifest_of, paths: paths)
+        }
+    }
   }
 }
 
@@ -331,16 +344,12 @@ fn compute_manifest_of_files(directory: String, paths: std.types.List<String>, c
   match compute_digest_batches(directory: directory, paths: paths) {
     SubjectDigestsRefused { detail } => SubjectManifestRefused { detail: detail }
     SubjectDigestsRead { digests } =>
-      match compute_build_slice_read(directory: directory, paths: paths) {
-        ComputeBuildSliceRefused { detail } => SubjectManifestRefused { detail: detail }
-        ComputeBuildSliceComposed { composition: build_slice } =>
-          match compute_subject_manifests(composition: composition, build_slice: build_slice, paths: paths, digests: digests) {
-            SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
-            SubjectManifestsIdentified { manifest, build_manifest, files } =>
-              match compute_toolchain_file_text(directory: directory, paths: paths) {
-                SubjectToolchainUnread { detail } => SubjectManifestRefused { detail: detail }
-                SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
-              }
+      match compute_subject_manifests(composition: composition, build_slice: compute_whole_build_slice, paths: paths, digests: digests) {
+        SubjectManifestsRefused { detail } => SubjectManifestRefused { detail: detail }
+        SubjectManifestsIdentified { manifest, build_manifest, files } =>
+          match compute_toolchain_file_text(directory: directory, paths: paths) {
+            SubjectToolchainUnread { detail } => SubjectManifestRefused { detail: detail }
+            SubjectToolchainText { text } => SubjectManifestRead { manifest: manifest, build_manifest: build_manifest, files: files, toolchain_file: text }
           }
       }
   }

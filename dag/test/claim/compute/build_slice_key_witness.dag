@@ -28,8 +28,18 @@ fn digests(cargo_config: String, dag: String, v1: String, v2: String) -> std.typ
   [hex(c: cargo_config), hex(c: "2"), hex(c: "3"), hex(c: dag), hex(c: "5"), hex(c: v1), hex(c: v2)]
 }
 
+fn fixture_manifest(package: String) -> String? {
+  std.optional.Present { value: join(["[package]\nname = \"", join(split(s: package, delimiter: "/") |> skip(2), "/"), "\"\nversion = \"0.1.0\"\n"], "") }
+}
+
+fn locked(name: String, needs: std.types.List<String>) -> String {
+  join(["\n[[package]]\nname = \"", name, "\"\nversion = \"0.1.0\"\n", if count(needs) == 0 { "" } else { join(["dependencies = [\n", join(map(needs, n => join([" \"", n, "\",\n"], "")), ""), "]\n"], "") }], "")
+}
+
+data fixture_lock: String = join(["version = 4\n", locked(name: "stage0", needs: ["stage0_infer"]), locked(name: "stage0_infer", needs: ["stage0_parse 0.1.0"]), locked(name: "stage0_parse", needs: []), locked(name: "tests", needs: ["stage0"])], "")
+
 fn slice_of(linked: String?, paths: std.types.List<String>) -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
-  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: linked, paths: paths) {
+  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: linked, lock: fixture_lock, manifest_of: fixture_manifest, paths: paths) {
     gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition } => composition
     gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail: _ } => gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition { directory_roots: [], file_paths: [] }
   }
@@ -127,14 +137,14 @@ test fn claim_run_RED_the_declared_source_composition_refuses_a_path_under_artif
 data linked_crates: String = "# generated\nsrc/v1/stage0_parse\nsrc/v1/stage0_infer\n"
 data linked_paths: std.types.List<String> = [
   "Cargo.lock", "Cargo.toml", "dag/gunbc/a.dag", "src/v1/04_infer.dag", "src/v1/stage0/Cargo.toml", "src/v1/stage0/build.rs", "src/v1/stage0/linked_partition_crates.generated.txt",
-  "src/v1/stage0/src/main.rs", "src/v1/stage0/testdata/a.txt", "src/v1/stage0/tests/a.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/Cargo.toml",
+  "src/v1/stage0/src/main.rs", "src/v1/stage0/testdata/a.txt", "src/v1/stage0/tests/a.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/build.rs", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/Cargo.toml", "src/v1/stage0_parse/build.rs",
   "src/v1/stage0_parse/src/lib.rs", "src/v1/tests/Cargo.toml", "src/v1/tests/claim/a.dag", "src/v1/tests/src/lib.rs", "src/v1/tests/src/one_test.rs",
 ]
 
-fn linked_key(changed: String) -> String {
+fn linked_key(changed: String, crates: String = linked_crates) -> String {
   build_key(m: gunbc.compute.work_provider_local.compute_subject_manifests(
     composition: gunbc.compute.work_request.work_declared_source,
-    build_slice: slice_of(linked: std.optional.Present { value: linked_crates }, paths: linked_paths),
+    build_slice: slice_of(linked: std.optional.Present { value: crates }, paths: linked_paths),
     paths: linked_paths,
     digests: map(linked_paths, p => hex(c: if p == changed { "a" } else { "1" }))))
 }
@@ -149,7 +159,7 @@ test fn a_file_the_compiler_is_not_built_from_moves_no_key() -> Bool {
 }
 
 test fn every_file_the_compiler_is_built_from_moves_the_key() -> Bool {
-  let inputs = ["Cargo.lock", "Cargo.toml", "src/v1/stage0/Cargo.toml", "src/v1/stage0/build.rs", "src/v1/stage0/linked_partition_crates.generated.txt", "src/v1/stage0/src/main.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/src/lib.rs"]
+  let inputs = ["Cargo.lock", "Cargo.toml", "src/v1/stage0/Cargo.toml", "src/v1/stage0/build.rs", "src/v1/stage0/linked_partition_crates.generated.txt", "src/v1/stage0/src/main.rs", "src/v1/stage0_infer/Cargo.toml", "src/v1/stage0_infer/build.rs", "src/v1/stage0_infer/src/lib.rs", "src/v1/stage0_parse/build.rs", "src/v1/stage0_parse/src/lib.rs"]
   keys_moved_by(paths: inputs) == inputs
 }
 
@@ -159,7 +169,7 @@ test fn cargo_is_handed_the_manifest_and_target_of_a_crate_that_is_not_linked() 
 }
 
 fn refused_naming(linked: String, words: String) -> Bool {
-  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: std.optional.Present { value: linked }, paths: linked_paths) {
+  match gunbc.compute.work_provider_local.compute_build_slice_of(linked: std.optional.Present { value: linked }, lock: fixture_lock, manifest_of: fixture_manifest, paths: linked_paths) {
     gunbc.compute.work_provider_local.ComputeBuildSliceRefused { detail } => std.algebra.string_contains(s: detail, pattern: words)
     gunbc.compute.work_provider_local.ComputeBuildSliceComposed { composition: _ } => false
   }
@@ -168,4 +178,15 @@ fn refused_naming(linked: String, words: String) -> Bool {
 test fn a_crate_list_that_names_none_or_one_the_tree_lacks_refuses() -> Bool {
   refused_naming(linked: "# generated\n", words: "names no crate")
     && refused_naming(linked: concat(linked_crates, "src/v1/stage0_gone\n"), words: "src/v1/stage0_gone")
+}
+
+test fn a_needed_crate_the_list_omits_still_moves_the_key() -> Bool {
+  let omits_infer = "src/v1/stage0_parse\n"
+  let omits_a_transitive_one = "src/v1/stage0_infer\n"
+  linked_key(changed: "src/v1/stage0_infer/build.rs", crates: omits_infer) != linked_key(changed: "", crates: omits_infer)
+    && linked_key(changed: "src/v1/stage0_parse/build.rs", crates: omits_a_transitive_one) != linked_key(changed: "", crates: omits_a_transitive_one)
+}
+
+test fn a_build_outside_the_hosts_confinement_keys_everything_under_the_compilers_folder() -> Bool {
+  all(["src/v1/04_infer.dag", "src/v1/tests/src/one_test.rs", "src/v1/stage0/src/main.rs"], p => gunbc.compute.work_provider_local.compute_subject_in_composition(composition: gunbc.compute.work_provider_local.compute_whole_build_slice, path: p))
 }
