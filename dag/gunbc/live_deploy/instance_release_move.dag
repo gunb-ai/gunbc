@@ -24,7 +24,6 @@ type InstanceMove {
   current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
   target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection
   bootstrap: Bool
-  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition
   approval: MoveApprovalStanding
 }
 
@@ -385,7 +384,6 @@ fn instance_move_admit(
   revision: String,
   digest: String,
   current: CurrentSelectionReading,
-  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
   approval: fn() -> InstanceMoveApproval,
   lineage: fn() -> extdeps.git.inspect.MergeBaseOutcome?,
   composing: Bool = false,
@@ -403,13 +401,13 @@ fn instance_move_admit(
             if instance_move_selects_capability(selection: selection) {
               match (if composing { std.optional.Absent } else { instance_move_lineage_refusal(row: row, revision: revision, lineage: lineage) }) {
                 std.optional.Present { value: refused } => refused
-                std.optional.Absent => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveOwesCapability { selection: selection }, composing: composing)
+                std.optional.Absent => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, approval: MoveOwesCapability { selection: selection }, composing: composing)
               }
             } else {
               MoveApprovalUnadmissible { instance_id: row.instance.instance_id, selection: selection }
             }
           MoveApprovalUnderivable { cause } => MoveRefused { reason: concat("instance_release_move refuses before deriving its effect: ", cause) }
-          MoveApprovalNotOwed { risk: _ } => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, disposition: disposition, approval: MoveRunsUnwitnessed, composing: composing)
+          MoveApprovalNotOwed { risk: _ } => instance_move_admitted_over(row: row, root: root, revision: revision, digest: digest, current: current, approval: MoveRunsUnwitnessed, composing: composing)
         }
       }
   }
@@ -424,12 +422,12 @@ fn instance_move_selects_capability(selection: gunbc.auth.authorization_pattern_
 
 fn instance_move_admitted_over(
   row: gunbc.live_deploy.desired.DesiredDeployment, root: String, revision: String, digest: String, current: CurrentSelectionReading,
-  disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, approval: MoveApprovalStanding, composing: Bool,
+  approval: MoveApprovalStanding, composing: Bool,
 ) -> InstanceMoveAdmission {
   match current {
     CurrentSelectionRefused { cause } => MoveRefused { reason: concat("the current selection could not be read: ", cause) }
-    CurrentPairSelected { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: false, disposition: disposition, approval: approval)
-    CurrentFixedOnly { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, disposition: disposition, approval: approval)
+    CurrentPairSelected { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: false, approval: approval)
+    CurrentFixedOnly { head, digest: held } => instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, approval: approval)
     CurrentFixedUnreceipted { head, digest: held } =>
       if !composing && ((head as String) != revision || (held as String) != digest) {
         MoveRefused { reason: join([
@@ -437,7 +435,7 @@ fn instance_move_admitted_over(
           "), named explicitly, so the one-time root step binds exactly what was approved; run plan again",
         ], "") }
       } else {
-        instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, disposition: disposition, approval: approval)
+        instance_move_admitted(row: row, root: root, head: head, held: held, revision: revision, digest: digest, bootstrap: true, approval: approval)
       }
   }
 }
@@ -488,7 +486,7 @@ fn instance_move_root_step_selection(row: gunbc.live_deploy.desired.DesiredDeplo
 
 fn instance_move_admitted(
   row: gunbc.live_deploy.desired.DesiredDeployment, root: String, head: std.types.CommitSha, held: std.types.NonEmptyStr,
-  revision: String, digest: String, bootstrap: Bool, disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition,
+  revision: String, digest: String, bootstrap: Bool,
   approval: MoveApprovalStanding,
 ) -> InstanceMoveAdmission {
   if (head as String) == revision && (held as String) != digest {
@@ -499,7 +497,6 @@ fn instance_move_admitted(
       current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: head, digest: held),
       target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: revision as std.types.CommitSha, digest: digest as std.types.NonEmptyStr),
       bootstrap: bootstrap,
-      disposition: disposition,
       approval: approval,
     } }
   }
@@ -720,16 +717,55 @@ fn instance_move_selector_decision(
 }
 
 fn instance_move_rollback_admitted(move: InstanceMove) -> std.optional.Optional<String> {
-  if !gunbc.convergence_failure_disposition.convergence_failure_restore_admitted(disposition: move.disposition) {
-    std.optional.Present { value: join([
-      "the failure disposition for ", move.row.instance.deployment.name as String, " is ",
-      gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition),
-      ": a failed move is left refused for investigation and never restored by this route",
-    ], "") }
-  } else if move.bootstrap {
-    std.optional.Present { value: "a fixed install has no recorded pair predecessor to restore" }
+  match instance_move_prior_standing(move: move) {
+    gunbc.convergence_failure_disposition.PriorExactIntact => std.optional.Absent
+    other => std.optional.Present { value: gunbc.convergence_failure_disposition.convergence_failure_prior_text(prior: other) }
+  }
+}
+
+fn instance_move_prior_standing(move: InstanceMove) -> gunbc.convergence_failure_disposition.PriorStanding {
+  if move.bootstrap {
+    gunbc.convergence_failure_disposition.PriorAbsent { cause: "a fixed install has no recorded pair predecessor" }
   } else {
-    std.optional.Absent
+    let path = join([move.target.locus, "/", instance_move_checkpoint_name], "")
+    match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path) {
+      extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("the incoming release holds no record of its predecessor at ", path) }
+      extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause } => gunbc.convergence_failure_disposition.PriorUnobservable { cause: concat("the predecessor record could not be looked up: ", cause) }
+      extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => {
+        let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+        if !read.success { gunbc.convergence_failure_disposition.PriorUnobservable { cause: concat("the predecessor record could not be read at ", path) } }
+        else if read.content != instance_move_checkpoint_body(move: move) { gunbc.convergence_failure_disposition.PriorAbsent { cause: concat("the incoming release records a predecessor other than this move's at ", path) } }
+        else { instance_move_predecessor_member(prior: move.current) }
+      }
+    }
+  }
+}
+
+fn instance_move_predecessor_member(prior: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.convergence_failure_disposition.PriorStanding {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_observe_member(selection: prior, expected_digest: prior.digest) {
+    gunbc.live_deploy.release_pair_activation.MemberVerified { path: _, digest: _ } =>
+      if instance_move_checkout(path: prior.source_root, head: prior.head) { gunbc.convergence_failure_disposition.PriorExactIntact }
+      else { gunbc.convergence_failure_disposition.PriorDamaged { cause: join(["its source tree is not a clean checkout of ", prior.head as String, " at ", prior.source_root], "") } }
+    gunbc.live_deploy.release_pair_activation.MemberEstablishedAbsent { path } => gunbc.convergence_failure_disposition.PriorDamaged { cause: concat("its executable is missing at ", path as String) }
+    gunbc.live_deploy.release_pair_activation.MemberDisagrees { path } => gunbc.convergence_failure_disposition.PriorDamaged { cause: concat("its executable does not carry the recorded digest at ", path as String) }
+    gunbc.live_deploy.release_pair_activation.MemberUnobservable { cause } => gunbc.convergence_failure_disposition.PriorUnobservable { cause: cause as String }
+  }
+}
+
+fn instance_move_launch_admits(row: gunbc.live_deploy.desired.DesiredDeployment, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  instance_move_selected(row: row, target: target) && instance_move_ready(target: target) && instance_move_fixed_matches(row: row, target: target)
+}
+
+fn instance_move_restart_standing(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.convergence_failure_disposition.RestartStanding {
+  match instance_move_observe_current(row: row) {
+    CurrentPairSelected { head, digest } => {
+      let selected = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: row.instance.instance_root as String, head: head, digest: digest)
+      if instance_move_launch_admits(row: row, target: selected) { gunbc.convergence_failure_disposition.RestartStartsAdmitted }
+      else { gunbc.convergence_failure_disposition.RestartRefused { cause: concat("the launcher would refuse the selected release, because the fixed install no longer matches it: ", head as String) } }
+    }
+    CurrentSelectionRefused { cause } => gunbc.convergence_failure_disposition.RestartUnobservable { cause: cause }
+    CurrentFixedOnly { head: _, digest: _ } => gunbc.convergence_failure_disposition.RestartRefused { cause: "no pair release is selected" }
+    CurrentFixedUnreceipted { head: _, digest: _ } => gunbc.convergence_failure_disposition.RestartRefused { cause: "no pair release is selected" }
   }
 }
 
@@ -2224,8 +2260,90 @@ fn instance_move_restore_text(row: gunbc.live_deploy.desired.DesiredDeployment, 
   if count(outstanding) == 0 || restore_failure != std.optional.Absent { restored } else { join([restored, "; still owed: ", instance_move_paused_text(row: row, units: outstanding)], "") }
 }
 
-fn instance_move_switch_exit(move: InstanceMove, run: MoveSwitchRun) -> std.process.ProcessExit {
-  let disposition = gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition)
+type MoveFailureRestore
+  = FailureLeft { facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts }
+  | FailureRestored { facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts }
+  | FailureRestoreRefused { facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts, why: String }
+
+fn instance_move_failure_facts(move: InstanceMove) -> gunbc.convergence_failure_disposition.ConvergenceFailureFacts {
+  gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: instance_move_restart_standing(row: move.row), prior: instance_move_prior_standing(move: move) }
+}
+
+fn instance_move_restore_prior(move: InstanceMove, activated: Bool) -> std.optional.Optional<String> {
+  let back = instance_move_forward_of(move: move)
+  if activated {
+    match instance_move_rollback(move: back) {
+      std.process.ExitSuccess => std.optional.Absent
+      std.process.ExitFailure { code: _, reason } => std.optional.Present { value: reason }
+    }
+  } else {
+    match instance_move_restore_selector(move: move) {
+      std.process.ExitFailure { code: _, reason } => std.optional.Present { value: concat("the selector could not be restored: ", reason) }
+      std.process.ExitSuccess => match instance_move_fixed_converge(move: back) {
+        std.optional.Present { value: why } => std.optional.Present { value: concat("the fixed install could not be restored: ", why) }
+        std.optional.Absent => std.optional.Absent
+      }
+    }
+  }
+}
+
+fn instance_move_failure_restore(
+  found: gunbc.convergence_failure_disposition.ConvergenceFailureFacts, activated: Bool,
+  restore: fn(Bool) -> std.optional.Optional<String>,
+  after: fn() -> gunbc.convergence_failure_disposition.RestartStanding,
+) -> MoveFailureRestore {
+  match gunbc.convergence_failure_disposition.convergence_failure_disposition_of(observation: gunbc.convergence_failure_disposition.RestartabilityObserved { facts: found }) {
+    gunbc.convergence_failure_disposition.RestoreCapturedPrior => match restore(activated) {
+      std.optional.Present { value: why } => FailureRestoreRefused { facts: found, why: why }
+      std.optional.Absent => {
+        let restart = after()
+        if restart == gunbc.convergence_failure_disposition.RestartStartsAdmitted { FailureRestored { facts: found } }
+        else { FailureRestoreRefused { facts: found, why: concat("the restore reported success, but the readback disagrees: ", gunbc.convergence_failure_disposition.convergence_failure_restart_text(restart: restart)) } }
+      }
+    }
+    _ => FailureLeft { facts: found }
+  }
+}
+
+fn instance_move_install_touched(move: InstanceMove) -> Bool {
+  match instance_move_paused_reading(move: move) {
+    PausedRecorded { record } => record.install != NoInstallBegun
+    PausedUnreadable { why: _ } => true
+  }
+}
+
+fn instance_move_after_change_text(move: InstanceMove, state: MoveSwitchState, outcome: MoveFailureRestore, resume: fn() -> std.optional.Optional<String>) -> String {
+  let paused = if count(state.record) == 0 { "this attempt paused no trigger" } else { instance_move_paused_text(row: move.row, units: state.record) }
+  let forward = join(["Forward convergence: run move again to go forward to ", move.target.head as String, "; ", paused], "")
+  match outcome {
+    FailureLeft { facts } => join([
+      "Disposition ", gunbc.convergence_failure_disposition.convergence_failure_derivation_text(facts: facts), ". Restartability: not restored; ",
+      match gunbc.convergence_failure_disposition.convergence_failure_disposition_of_facts(facts: facts) {
+        gunbc.convergence_failure_disposition.LeaveRefused => "a restart still starts an admitted release"
+        gunbc.convergence_failure_disposition.DispositionUnobserved { cause } => concat("nothing was restored because the host could not be read; the evidence and the paused triggers are kept: ", cause)
+        _ => "there is no exact intact predecessor to restore"
+      },
+      ". No trigger was resumed. ", forward,
+    ], "")
+    FailureRestoreRefused { facts, why } => join([
+      "Disposition ", gunbc.convergence_failure_disposition.convergence_failure_derivation_text(facts: facts), ". Restartability: NOT restored, the restore refused: ", why,
+      ". No trigger was resumed. ", forward, "; or run rollback",
+    ], "")
+    FailureRestored { facts } => {
+      let restored = join([
+        "Disposition ", gunbc.convergence_failure_disposition.convergence_failure_derivation_text(facts: facts),
+        ". Restartability: restored; the fixed install and the selection are back at ", move.current.head as String, " and a restart starts it",
+      ], "")
+      if instance_move_install_touched(move: move) {
+        join([restored, ". The units the install phase rewrote stay at ", move.target.head as String, ", so no trigger was resumed. ", forward], "")
+      } else {
+        join([restored, ". ", instance_move_restore_text(row: move.row, restore_failure: resume(), state: state)], "")
+      }
+    }
+  }
+}
+
+fn instance_move_switch_exit(move: InstanceMove, run: MoveSwitchRun, after_change: fn() -> MoveFailureRestore, resume: fn() -> std.optional.Optional<String>) -> std.process.ProcessExit {
   match run.end {
     SwitchCompleted => std.process.ExitSuccess
     SwitchDeferred { text, restore_failure } =>
@@ -2237,9 +2355,8 @@ fn instance_move_switch_exit(move: InstanceMove, run: MoveSwitchRun) -> std.proc
       ], ""))
     SwitchFailedAfterChange { step, why } =>
       std.process.exit_failure(reason: join([
-        "switch refused at ", instance_move_switch_step_name(step: step), ": ", why,
-        ". The host may hold parts of two releases, so no trigger was resumed; run move again to go forward",
-        ". Disposition ", disposition, ": left refused for this disposition; ", if step == SwitchPauseTriggers && count(run.state.record) == 0 { "this attempt paused no trigger" } else { instance_move_paused_text(row: move.row, units: run.state.record) },
+        "The requested move failed: switch refused at ", instance_move_switch_step_name(step: step), ": ", why, ". ",
+        instance_move_after_change_text(move: move, state: run.state, outcome: after_change(), resume: resume),
       ], ""))
   }
 }
@@ -2315,6 +2432,34 @@ fn instance_move_as_found(move: InstanceMove) -> Bool {
     && !any(instance_move_release_units(row: move.row), u => instance_move_unit_answers_as(selection: move.current, unit: u) != std.optional.Absent)
 }
 
+fn instance_move_program_store_paths(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  let root = gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: row.instance.serve_binary) as String
+  flat_map(gunbc.live_deploy.desired.selected_deployment_spec(row: row).directories, d => match d {
+    gunbc.owned_directory.OwnedDirectoryDeclared { member: _, path, owner: _, mode: _, group_adoption: _ } => if starts_with(s: path as String, prefix: root) { [path as String] } else { [] }
+    _ => []
+  })
+}
+
+fn instance_move_program_store_converged(observed: gunbc.live_deploy.member_identity.ObservedMember) -> Bool {
+  match observed {
+    gunbc.live_deploy.member_identity.MemberObserved { identity: gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: _, standing: gunbc.live_deploy.member_identity.RootConverged } } } => true
+    _ => false
+  }
+}
+
+fn instance_move_program_store_refusal(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.optional.Optional<String> {
+  let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
+  let paths = instance_move_program_store_paths(row: row)
+  if count(paths) == 0 {
+    std.optional.Present { value: "the deployment declares no program store for its fixed executable" }
+  } else {
+    match first(filter(paths, p => !instance_move_program_store_converged(observed: gunbc.live_deploy.member_observe.observe_owned_directory(arm: gunbc.live_deploy.member_observe.OnTheHostItself, spec: spec, path: p as std.types.NonEmptyStr)))) {
+      std.optional.Present { value: missing } => std.optional.Present { value: concat("the fixed executable's program store is not in place as declared at ", missing) }
+      std.optional.Absent => std.optional.Absent
+    }
+  }
+}
+
 fn instance_move_switch(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   match instance_move_switch_rehearsal_refusal(target: move.target, record: instance_move_rehearsal_record_read(target: move.target)) {
     std.optional.Present { value: why } => std.process.exit_failure(reason: why)
@@ -2333,12 +2478,27 @@ fn instance_move_switch_rehearsed(move: InstanceMove, candidate: String) -> std.
         std.optional.Present { value: launcher_legs } => match instance_move_drain_legs(row: row, revision: target.head) {
           std.optional.Absent => std.process.exit_failure(reason: "the attempt drain refused its launch argument; refusing before any effect")
           std.optional.Present { value: drain_legs } => {
-            if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; refusing before any effect") } else { instance_move_switch_exit(move: move, run: instance_move_run_switch(
-              steps: instance_move_switch_steps(),
-              run: fn(step, state) { instance_move_switch_step_on_host(move: move, candidate: candidate, triggers: triggers, launcher_legs: launcher_legs, drain_legs: drain_legs, step: step, state: state) },
-              restore: fn(state) { instance_move_restore_triggers(move: move, state: state, source_root: candidate) },
-              as_found: fn() { instance_move_as_found(move: move) },
-            )) }
+            match instance_move_program_store_refusal(row: row) {
+              std.optional.Present { value: why } => std.process.exit_failure(reason: concat(why, "; refusing before any effect, run prepare again"))
+              std.optional.Absent =>
+            if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; refusing before any effect") } else { {
+              let run = instance_move_run_switch(
+                steps: instance_move_switch_steps(),
+                run: fn(step, state) { instance_move_switch_step_on_host(move: move, candidate: candidate, triggers: triggers, launcher_legs: launcher_legs, drain_legs: drain_legs, step: step, state: state) },
+                restore: fn(state) { instance_move_restore_triggers(move: move, state: state, source_root: candidate) },
+                as_found: fn() { instance_move_as_found(move: move) },
+              )
+              instance_move_switch_exit(
+                move: move, run: run,
+                after_change: fn() { instance_move_failure_restore(
+                  found: instance_move_failure_facts(move: move), activated: any(run.state.executed, s => s == SwitchActivate),
+                  restore: fn(activated) { instance_move_restore_prior(move: move, activated: activated) },
+                  after: fn() { instance_move_restart_standing(row: move.row) },
+                ) },
+                resume: fn() { instance_move_restore_triggers(move: move, state: run.state, source_root: candidate) },
+              )
+            } }
+            }
           }
         }
       }
@@ -2451,8 +2611,8 @@ fn instance_move_confirmed(move: InstanceMove, confirmation: InstanceMoveConfirm
 fn instance_move_confirm(move: InstanceMove, candidate: String) -> std.process.ProcessExit {
   match instance_move_verification_exit(verification: instance_move_await_verified(move: move)) {
     std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: join([
-      if code == instance_move_readiness_pending_exit { "confirm pending: " } else { "confirm refused: " }, reason, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_disposition_text(disposition: move.disposition),
-      ": left refused for this disposition; ", instance_move_paused_now_text(move: move),
+      if code == instance_move_readiness_pending_exit { "confirm pending: " } else { "confirm refused: " }, reason, ". Disposition ", gunbc.convergence_failure_disposition.convergence_failure_derivation_text(facts: instance_move_failure_facts(move: move)),
+      ": the confirm does not restore; run rollback, or move again to go forward; ", instance_move_paused_now_text(move: move),
     ], "") }
     std.process.ExitSuccess => match instance_move_wrong_checkout(target: move.target.head as String, reading: gunbc.live_deploy.candidate.observe_candidate_release()) {
       std.optional.Present { value: why } => std.process.exit_failure(reason: join([why, "; nothing was changed; ", instance_move_paused_now_text(move: move)], ""))
@@ -2506,7 +2666,7 @@ fn instance_move_sequence(prepare_step: fn() -> std.process.ProcessExit, switch_
 }
 
 fn instance_move_forward_of(move: InstanceMove) -> InstanceMove {
-  InstanceMove { row: move.row, current: move.target, target: move.current, bootstrap: move.bootstrap, disposition: move.disposition, approval: move.approval }
+  InstanceMove { row: move.row, current: move.target, target: move.current, bootstrap: move.bootstrap, approval: move.approval }
 }
 
 fn instance_move_rollback(move: InstanceMove) -> std.process.ProcessExit {
@@ -3117,7 +3277,7 @@ fn instance_move_redeemed(move: InstanceMove, action: String, route: MoveRoute, 
             std.process.exit_failure(reason: reason)
           }
           gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => instance_move_spent(record_dir: record_dir, run: fn() { run(InstanceMove {
-            row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap, disposition: move.disposition,
+            row: move.row, current: move.current, target: move.target, bootstrap: move.bootstrap,
             approval: MoveHoldsCapability { capability: capability },
           }) })
         }
@@ -3224,7 +3384,6 @@ fn instance_release_move_cli(instance_id: String, action: String, revision: Stri
       let lineage = fn() { if instance_move_introduces_revision(action: instance_move_planned_action(action: action, candidate: candidate)) { std.optional.Present { value: instance_move_revision_lineage(repository_path: std.algebra.trim(s: extdeps.git.inspect.git.Inspect.Toplevel().path as String), revision: requested_revision, admitted: row.admitted_branch) } } else { std.optional.Absent } }
       let admission = instance_move_admit(
         row: row, revision: requested_revision, digest: requested_digest, current: current,
-        disposition: gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: row.instance.deployment),
         approval: fn() { instance_move_owed_approval(row: row, action: instance_move_action_of(action: instance_move_planned_action(action: action, candidate: candidate)), revision: requested_revision, digest: requested_digest) },
         lineage: lineage,
         composing: composing,

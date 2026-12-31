@@ -17,7 +17,6 @@ fn move_from(current: String) -> gunbc.live_deploy.instance_release_move.Instanc
     current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: current as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: false,
-    disposition: gunbc.convergence_failure_disposition.LeaveRefused,
     approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
 }
@@ -104,6 +103,16 @@ fn exit_reason(e: std.process.ProcessExit) -> String {
   }
 }
 
+fn switch_exit(move: gunbc.live_deploy.instance_release_move.InstanceMove, run: gunbc.live_deploy.instance_release_move.MoveSwitchRun) -> std.process.ProcessExit {
+  gunbc.live_deploy.instance_release_move.instance_move_switch_exit(
+    move: move, run: run,
+    after_change: fn() { gunbc.live_deploy.instance_release_move.FailureLeft { facts: gunbc.convergence_failure_disposition.ConvergenceFailureFacts {
+      restart: gunbc.convergence_failure_disposition.RestartStartsAdmitted, prior: gunbc.convergence_failure_disposition.PriorExactIntact,
+    } } },
+    resume: fn() { std.optional.Present { value: "RESUMED" } },
+  )
+}
+
 test fn the_switch_pauses_triggers_before_it_observes_workers() -> Bool {
   let names = map(gunbc.live_deploy.instance_release_move.instance_move_switch_steps(), s => gunbc.live_deploy.instance_release_move.instance_move_switch_step_name(step: s))
   names == ["pause-triggers", "observe-workers", "admit-continuation", "install-owned", "record-checkpoint", "report-workers", "converge-fixed", "prepare-fixed", "install-launchers", "activate"]
@@ -112,7 +121,7 @@ test fn the_switch_pauses_triggers_before_it_observes_workers() -> Bool {
 test fn a_deferral_resumes_exactly_the_triggers_this_attempt_paused_and_exits_76() -> Bool {
   let move = move_from(current: prior)
   let run = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: deferred(), failing: "", as_found: true)
-  let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: run)
+  let ended = switch_exit(move: move, run: run)
   executed_names(run: run) == ["pause-triggers", "observe-workers"]
     && run.end == (gunbc.live_deploy.instance_release_move.SwitchDeferred { text: gunbc.live_deploy.instance_release_move.instance_move_worker_safety_text(safety: deferred()), restore_failure: restored(units: "t-exit.path, t-belt.timer") })
     && exit_code(e: ended) == gunbc.live_deploy.instance_release_move.instance_move_child_deferred_exit
@@ -123,7 +132,7 @@ test fn a_refusal_before_any_change_resumes_the_triggers_and_leaves_the_release_
   let move = move_from(current: prior)
   let admit = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "admit-continuation", as_found: true)
   let install = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "install-owned", as_found: true)
-  let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: admit)
+  let ended = switch_exit(move: move, run: admit)
   admit.end == (gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: gunbc.live_deploy.instance_release_move.SwitchAdmitContinuation, why: "refused at admit-continuation", restore_failure: restored(units: "t-exit.path, t-belt.timer") })
     && install.end == (gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: gunbc.live_deploy.instance_release_move.SwitchInstallOwned, why: "refused at install-owned", restore_failure: restored(units: "t-exit.path, t-belt.timer") })
     && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "No release-bound unit was restarted")
@@ -133,11 +142,13 @@ test fn a_refusal_before_any_change_resumes_the_triggers_and_leaves_the_release_
 test fn a_failure_after_the_restart_keeps_the_triggers_paused_and_names_them() -> Bool {
   let move = move_from(current: prior)
   let run = attempt(pause: paused(prior_record: [], active: ["t-exit.path", "t-belt.timer"]), safety: safe(), failing: "activate", as_found: false)
-  let ended = gunbc.live_deploy.instance_release_move.instance_move_switch_exit(move: move, run: run)
+  let ended = switch_exit(move: move, run: run)
   run.end == (gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: gunbc.live_deploy.instance_release_move.SwitchActivate, why: "refused at activate" })
     && run.state.record == ["t-exit.path", "t-belt.timer"]
     && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "these triggers stay recorded until a confirm finishes: t-exit.path, t-belt.timer")
-    && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "LeaveRefused")
+    && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "The requested move failed: switch refused at activate")
+    && std.algebra.string_contains(s: exit_reason(e: ended), pattern: "Disposition LeaveRefused (a restart would start an admitted release). Restartability: not restored")
+    && !std.algebra.string_contains(s: exit_reason(e: ended), pattern: "RESUMED")
 }
 
 fn stays_paused(run: gunbc.live_deploy.instance_release_move.MoveSwitchRun) -> Bool {

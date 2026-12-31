@@ -1,0 +1,28 @@
+module gunbc.recurring_failure_mode.a_failed_convergence_is_left_in_a_state_a_restart_turns_into_an_outage
+
+import std.types { NonEmptyStr }
+import gunbc.recurring_failure_mode { RecurringFailureMode }
+
+data a_failed_convergence_is_left_in_a_state_a_restart_turns_into_an_outage: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_failed_convergence_is_left_in_a_state_a_restart_turns_into_an_outage" as NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.MechanicallyPreventable }, ceiling: gunbc.guarantee_rung.StructurallyImpossible, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the capability of a release move to change the fixed install and the release selection in one atomic step, so that no host state exists in which the launcher's admission predicate refuses what is installed, during a failure or during a successful move" } },
+
+  receipts: [
+    "INVALID STATE: a convergence that fails part-way is left as it stands, while what it already changed means that an uncontrolled restart of the subject (a package upgrade restarting a service whose binary changed on disk, a crash, an out-of-memory kill, a reboot) starts nothing. The running processes keep serving from memory, so the failure reads as harmless, and the outage arrives later, at a time nobody chose, and lands on whoever is on shift." as NonEmptyStr,
+
+    "SPECIMEN (srv1-live, 2026-12-31). The instance release move's converge-fixed step replaced the fixed executable, the checkout and the admitted ref with the incoming revision, and a later switch step refused. The failure disposition was a hand-authored row per deployment, and it said LeaveRefused, so the host stayed half-converged with the old processes still serving. At 06:05 unattended-upgrade ran needrestart, which restarted the three serving units because their executable on disk had changed. The release-pair launcher then correctly refused, because the fixed install no longer matched the selected release, and production was down from 06:07 to 06:45 until the fixed install was restored by hand." as NonEmptyStr,
+
+    "WHY THE ROW WAS THE DEFECT: a per-deployment disposition answers in advance a question whose answer depends on the state the failure leaves behind. LeaveRefused is free when a restart still starts an admitted release, and it is an outage postponed onto someone else's time (DESIGN section 5, externalization) when a restart would refuse. No constant can be right for both." as NonEmptyStr,
+
+    "REPAIR (gunbc.design_ruling.a_failed_convergence_restores_its_exact_predecessor_only_when_a_restart_would_refuse_2026_12_31::a_failed_convergence_restores_its_exact_predecessor_only_when_a_restart_would_refuse_2026_12_31, a refinement of the 2026-12-10 no-rollback default): gunbc.convergence_failure_disposition derives the disposition from two observed facts. First, what a restart would start (RestartStanding), read with the launcher's own admission predicate, gunbc.live_deploy.instance_release_move instance_move_launch_admits. Second, whether this move's exact predecessor is intact (PriorStanding): its checkpoint record must name both revisions and digests, and its member must verify. The rules: LeaveRefused when a restart still starts an admitted release; RestoreCapturedPrior when it would not and the exact predecessor is intact; FixForward when there is no predecessor or it is damaged; DispositionUnobserved when either fact cannot be read, which never restores. Operations that observe neither fact keep the no-rollback default. The move's after-change failure arm carries out the restore and believes only the readback. Its receipt states the original failure, the restartability outcome and the forward convergence still owed. Units the install phase rewrote cannot be put back by the same run, so their triggers stay paused." as NonEmptyStr,
+
+    "RUNG: found at mitigatable (the launcher refused loudly, so nothing served wrongly, but availability was lost). It is mechanically preventable now, with executing evidence: test.claim.convergence_failure_disposition_witness for the derivation, test.claim.live_deploy.instance_release_move_witness for the orchestration, and test.claim.live_deploy.instance_release_move_wet_witness, which rebuilds the half-converged specimen on a fixture and restores it. It is below ceiling, because a restart during a SUCCESSFUL move, between converge-fixed and activate, still meets the same disagreement." as NonEmptyStr,
+
+    "REVIEW TELL: a failure disposition, retry policy or rollback policy chosen per deployment, per environment or per flag rather than derived from the state the failure leaves. Ask: if this subject restarts uncontrolled right after this failure, what starts? If the answer is nothing, leaving it is not investigation, it is a postponed outage." as NonEmptyStr,
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "gunbc.convergence_failure_disposition", decl_name: "convergence_failure_disposition_of"),
+    std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.instance_release_move", decl_name: "instance_move_failure_restore"),
+  ],
+}

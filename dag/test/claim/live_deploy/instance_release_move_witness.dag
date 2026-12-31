@@ -34,8 +34,7 @@ fn admission_for(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc
 
 fn admission_over(row: gunbc.live_deploy.desired.DesiredDeployment, action: gunbc.live_deploy.instance_release_move.InstanceMoveAction, rev: String, sum: String, current: gunbc.live_deploy.instance_release_move.CurrentSelectionReading, lineage: extdeps.git.inspect.MergeBaseOutcome?) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
   gunbc.live_deploy.instance_release_move.instance_move_admit(
-    row: row, revision: rev, digest: sum, current: current, disposition: gunbc.convergence_failure_disposition.LeaveRefused,
-    approval: fn() { supplied_approval(row: row, action: action, rev: rev, sum: sum) },
+    row: row, revision: rev, digest: sum, current: current, approval: fn() { supplied_approval(row: row, action: action, rev: rev, sum: sum) },
     lineage: fn() { lineage },
   )
 }
@@ -143,8 +142,7 @@ test fn a_prod_move_admits_owing_the_operator_capability_and_a_lab_move_runs_unw
 test fn an_owed_selection_that_is_not_the_operator_capability_refuses_at_admission() -> Bool {
   let manual = gunbc.live_deploy.instance_release_move.instance_move_root_step_selection(row: prod())
   let a = gunbc.live_deploy.instance_release_move.instance_move_admit(
-    row: prod(), revision: next, digest: held, current: selected_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
-    approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: manual } },
+    row: prod(), revision: next, digest: held, current: selected_prior(), approval: fn() { gunbc.live_deploy.instance_release_move.MoveApprovalOwed { selection: manual } },
     lineage: fn() { on_branch(rev: next) },
   )
   !gunbc.live_deploy.instance_release_move.instance_move_selects_capability(selection: manual)
@@ -222,7 +220,6 @@ fn prod_root_step_owned(receipted: Bool, ref_head: String?, root_owner: String?)
     current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: "/opt/gunbc", head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: true,
-    disposition: gunbc.convergence_failure_disposition.LeaveRefused,
     approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
   gunbc.live_deploy.instance_release_move.instance_move_root_step_text(move: move, checkout: "/work/gunbc", receipted: receipted, admitted_ref_head: ref_head, root_owner: root_owner)
@@ -282,14 +279,13 @@ test fn the_move_keeps_its_own_records_in_the_serving_directory_and_never_at_the
     && gunbc.live_deploy.instance_move_approval.instance_move_approval_record_path(record_dir: gunbc.live_deploy.instance_release_move.instance_move_state_dir(row: prod()) as std.types.NonEmptyStr) == "/opt/gunbc/serving/.gunbc-move-approval"
 }
 
-fn failed_move(disposition: gunbc.convergence_failure_disposition.ConvergenceFailureDisposition, bootstrap: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMove {
+fn failed_move(bootstrap: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMove {
   let root = lab().instance.instance_root as String
   gunbc.live_deploy.instance_release_move.InstanceMove {
     row: lab(),
     current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     bootstrap: bootstrap,
-    disposition: disposition,
     approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
 }
@@ -301,14 +297,8 @@ fn restore_refusal(move: gunbc.live_deploy.instance_release_move.InstanceMove) -
   }
 }
 
-test fn a_failed_move_restores_only_where_the_disposition_row_names_restore() -> Bool {
-  gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: lab().instance.deployment) == gunbc.convergence_failure_disposition.LeaveRefused
-    && gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.deployment) == gunbc.convergence_failure_disposition.LeaveRefused
-    && gunbc.convergence_failure_disposition.convergence_failure_disposition_for(deployment: gunbc.live_deploy.desired.srv2_deploy_desired_deployment().instance.deployment) == gunbc.convergence_failure_disposition.convergence_failure_disposition_default
-    && std.algebra.string_contains(s: restore_refusal(move: failed_move(disposition: gunbc.convergence_failure_disposition.LeaveRefused, bootstrap: false)), pattern: "is LeaveRefused")
-    && restore_refusal(move: failed_move(disposition: gunbc.convergence_failure_disposition.FixForward, bootstrap: false)) != ""
-    && restore_refusal(move: failed_move(disposition: gunbc.convergence_failure_disposition.RestoreCapturedPrior, bootstrap: false)) == ""
-    && restore_refusal(move: failed_move(disposition: gunbc.convergence_failure_disposition.RestoreCapturedPrior, bootstrap: true)) != ""
+test fn a_first_install_has_no_predecessor_to_restore() -> Bool {
+  std.algebra.string_contains(s: restore_refusal(move: failed_move(bootstrap: true)), pattern: "there is no predecessor to restore: a fixed install has no recorded pair predecessor")
 }
 
 fn drop_in_named(row: gunbc.live_deploy.desired.DesiredDeployment, name: String) -> String {
@@ -525,7 +515,7 @@ fn exit_reason(e: std.process.ProcessExit) -> String {
 }
 
 test fn the_rehearsal_runs_the_placed_release_under_the_instance_root() -> Bool {
-  let move = failed_move(disposition: gunbc.convergence_failure_disposition.LeaveRefused, bootstrap: false)
+  let move = failed_move(bootstrap: false)
   let candidate = gunbc.live_deploy.instance_release_move.instance_move_rehearsal_candidate(target: move.target)
   let dir = join([lab().instance.instance_root as String, "/startup-rehearsal.XXXXXX"], "")
   (candidate.binary as String) == move.target.executable
@@ -795,7 +785,7 @@ fn prod_move() -> gunbc.live_deploy.instance_release_move.InstanceMove {
     row: prod(),
     current: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: prior as std.types.CommitSha, digest: held as std.types.NonEmptyStr),
     target: gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: root, head: next as std.types.CommitSha, digest: other as std.types.NonEmptyStr),
-    bootstrap: false, disposition: gunbc.convergence_failure_disposition.LeaveRefused, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
+    bootstrap: false, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed,
   }
 }
 
@@ -875,8 +865,7 @@ fn unreceipted_prior() -> gunbc.live_deploy.instance_release_move.CurrentSelecti
 fn plan_admission(composing: Bool) -> gunbc.live_deploy.instance_release_move.InstanceMoveAdmission {
   let row = prod()
   gunbc.live_deploy.instance_release_move.instance_move_admit(
-    row: row, revision: next, digest: other, current: unreceipted_prior(), disposition: gunbc.convergence_failure_disposition.LeaveRefused,
-    approval: fn() { supplied_approval(row: row, action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: other) },
+    row: row, revision: next, digest: other, current: unreceipted_prior(), approval: fn() { supplied_approval(row: row, action: gunbc.live_deploy.instance_release_move.MoveEffect, rev: next, sum: other) },
     lineage: fn() { std.optional.Present { value: extdeps.git.inspect.MergeBaseReported { base_hex: prior } } },
     composing: composing,
   )
@@ -971,5 +960,40 @@ test fn an_owed_bootstrap_checks_its_own_inputs_and_declares_its_post_state_to_t
 }
 
 fn steady_move(move: gunbc.live_deploy.instance_release_move.InstanceMove) -> gunbc.live_deploy.instance_release_move.InstanceMove {
-  gunbc.live_deploy.instance_release_move.InstanceMove { row: move.row, current: move.current, target: move.target, bootstrap: false, disposition: move.disposition, approval: move.approval }
+  gunbc.live_deploy.instance_release_move.InstanceMove { row: move.row, current: move.current, target: move.target, bootstrap: false, approval: move.approval }
+}
+
+fn failure_outcome(
+  restart: gunbc.convergence_failure_disposition.RestartStanding, prior: gunbc.convergence_failure_disposition.PriorStanding,
+  restore: std.optional.Optional<String>, after: gunbc.convergence_failure_disposition.RestartStanding,
+) -> gunbc.live_deploy.instance_release_move.MoveFailureRestore {
+  gunbc.live_deploy.instance_release_move.instance_move_failure_restore(
+    found: gunbc.convergence_failure_disposition.ConvergenceFailureFacts { restart: restart, prior: prior }, activated: false,
+    restore: fn(activated) { if activated { std.optional.Present { value: "activation was not supplied" } } else { restore } },
+    after: fn() { after },
+  )
+}
+
+fn outcome_kind(outcome: gunbc.live_deploy.instance_release_move.MoveFailureRestore) -> String {
+  match outcome {
+    gunbc.live_deploy.instance_release_move.FailureLeft { facts: _ } => "left"
+    gunbc.live_deploy.instance_release_move.FailureRestored { facts: _ } => "restored"
+    gunbc.live_deploy.instance_release_move.FailureRestoreRefused { facts: _, why } => concat("refused: ", why)
+  }
+}
+
+data restart_refuses: gunbc.convergence_failure_disposition.RestartStanding = gunbc.convergence_failure_disposition.RestartRefused { cause: "the fixed install no longer matches" }
+
+test fn a_failed_move_restores_only_what_its_derived_disposition_names_and_believes_only_the_readback() -> Bool {
+  let admitted = gunbc.convergence_failure_disposition.RestartStartsAdmitted
+  let intact = gunbc.convergence_failure_disposition.PriorExactIntact
+  let first = gunbc.convergence_failure_disposition.PriorAbsent { cause: "a first install" }
+  let unread = gunbc.convergence_failure_disposition.PriorUnobservable { cause: "the record could not be read" }
+  let would_fail = std.optional.Present { value: "the restore must not run" }
+  outcome_kind(outcome: failure_outcome(restart: admitted, prior: intact, restore: would_fail, after: admitted)) == "left"
+    && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: first, restore: would_fail, after: admitted)) == "left"
+    && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Absent, after: admitted)) == "restored"
+    && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Present { value: "the ref moved" }, after: admitted)) == "refused: the ref moved"
+    && outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: unread, restore: would_fail, after: admitted)) == "left"
+    && std.algebra.string_contains(s: outcome_kind(outcome: failure_outcome(restart: restart_refuses, prior: intact, restore: std.optional.Absent, after: restart_refuses)), pattern: "the restore reported success, but the readback disagrees")
 }
