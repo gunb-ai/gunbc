@@ -11642,20 +11642,14 @@ pub fn status_expr_to_str(
 }
 
 pub fn int_to_string(value: i64) -> String {
-    if (value.clone() == 0) {
-        "0".to_string()
+    if (value.clone() >= 0) {
+        crate::v1_std_core::integer_text(value.clone())
     } else {
-        {
-            let digits = int_to_string_acc(value.clone(), Rc::new(vec![]));
-            digits.clone().join(&"".to_string())
-        }
+        negative_literal_digits(value.clone(), "".to_string())
     }
 }
 
-pub fn int_to_string_acc(
-    mut __tco_loop_value: i64,
-    mut __tco_loop_acc: Rc<Vec<String>>,
-) -> Rc<Vec<String>> {
+pub fn negative_literal_digits(mut __tco_loop_value: i64, mut __tco_loop_acc: String) -> String {
     {
         loop {
             #[allow(unused_mut)]
@@ -11666,48 +11660,14 @@ pub fn int_to_string_acc(
                 break acc.clone();
             } else {
                 let rest = v1_rt::int_div(value.clone(), 10);
-                let digit = v1_rt::int_sub(value.clone(), v1_rt::int_mul(rest.clone(), 10));
-                let digit_chars = Rc::new(vec![
-                    "0".to_string(),
-                    "1".to_string(),
-                    "2".to_string(),
-                    "3".to_string(),
-                    "4".to_string(),
-                    "5".to_string(),
-                    "6".to_string(),
-                    "7".to_string(),
-                    "8".to_string(),
-                    "9".to_string(),
-                ]);
-                let ch = match Rc::new({
-                    let mut __result = Vec::new();
-                    for p in Rc::new(
-                        digit_chars
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
-                    {
-                        if (p.0.clone() == digit.clone()) {
-                            __result.push(p);
-                        }
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
-                    Some(p) => p.1.clone(),
-                    std::option::Option::None => "?".to_string(),
+                let ch = if (value.clone() == v1_rt::int_mul(rest.clone(), 10)) {
+                    "0".to_string()
+                } else {
+                    "?".to_string()
                 };
                 {
                     let __tco_0 = rest.clone();
-                    let __tco_1 = v1_rt::concat(Rc::new(vec![ch.clone()]), acc);
+                    let __tco_1 = [(ch).as_str(), (acc).as_str()].concat();
                     __tco_loop_value = __tco_0;
                     __tco_loop_acc = __tco_1;
                     continue;
