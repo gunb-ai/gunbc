@@ -390,7 +390,14 @@ fn breaking_at(word: String) -> fn(gunbc.instruments.compute_benchmark_run.Step)
 
 fn withdrawal(breaks: String) -> String { ending(o: gunbc.instruments.compute_benchmark_run.execute_all(act: breaking_at(word: breaks), steps: gunbc.instruments.compute_benchmark_run.out_of_service_steps(b: card()))) }
 
-test fn a_card_is_out_only_once_the_running_router_says_so() -> Bool { all(["hold", "-t", "reload", "resting"], w => withdrawal(breaks: w) == w) && withdrawal(breaks: "nothing") != "nothing" }
+test fn only_reopening_ends_a_hold() -> Bool {
+  let writes = fn(b, state) { flat_map(gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: state), s => if s.payload == gunbc.instruments.compute_benchmark_run.router_set { s.argv.skip(n: 3) } else { [] }) }
+  let held_row = "r[0]['in_service']=state in ('in','reopen') and not r[0].get('held')"
+  writes(card(), "reopen") == ["reopen"] && writes(hot(), "reopen") == ["hold"] && writes(card(), "in") == ["in"]
+    && string_contains(s: gunbc.instruments.compute_benchmark_run.router_set, pattern: held_row) && string_contains(s: gunbc.instruments.compute_benchmark_run.router_live, pattern: "want=='serving' and any(u['name']==name and u.get('held')")
+}
+
+test fn a_card_is_out_only_once_the_running_router_says_so() -> Bool { all(["close", "-t", "reload", "resting"], w => withdrawal(breaks: w) == w) && withdrawal(breaks: "nothing") != "nothing" }
 
 test fn a_trial_that_changes_how_the_engine_drafts_is_not_run_in_service() -> Bool {
   let tried = fn(n) { ending(o: gunbc.instruments.compute_benchmark_run.in_its_mode(b: card(), requests: n, run: b => ran(b: b))) }
