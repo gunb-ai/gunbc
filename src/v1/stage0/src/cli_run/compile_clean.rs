@@ -197,8 +197,6 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
         ReferenceDerivedImportExportUnproven { name, .. } => name.clone();
         AmbiguousReference { name, .. } => name.clone();
         SharedTypeSharingDisagreement { name, .. } => name.clone();
-        AmbiguousAnonymousRecordLiteral { candidates, .. } =>
-            candidates.iter().cloned().collect::<Vec<_>>().join("|");
         EffectfulSelfRecursionUnrealized { name, .. } => name.clone();
         ModuleFilenameCollision { filename, .. } => filename.clone();
         EmittedSymbolCollision { symbol, .. } => symbol.clone();
@@ -250,46 +248,6 @@ fn fixture_message_subject(message: &str) -> String {
     }
     let end = message.floor_char_boundary(LIMIT - '…'.len_utf8());
     format!("{}…", &message[..end])
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_norm(path: &str) -> &str {
-    path.strip_prefix("./").unwrap_or(path)
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_docs_only(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).starts_with("docs/")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_dag_source(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).ends_with(".dag")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) -> bool {
-    !touched_paths.is_empty()
-        && !touched_paths
-            .iter()
-            .all(|p| compile_clean_touched_path_is_docs_only(p))
-        && touched_paths
-            .iter()
-            .any(|p| compile_clean_touched_path_is_dag_source(p))
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
-    entry_path: &str,
-    touched_paths: &[String],
-) -> bool {
-    if !compile_clean_verdict_affecting_touch(touched_paths) {
-        return false;
-    }
-    let entry_rel = workspace_relative_repo_path(entry_path);
-    [COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY]
-        .iter()
-        .any(|check| workspace_relative_repo_path(check) == entry_rel)
 }
 
 #[cfg(test)]
