@@ -10,6 +10,118 @@ const FANOUT: usize = 16;
 const CAPACITY: usize = 64;
 
 type Page<T> = Vec<Rc<T>>;
+// Small sequences stay entirely inline. Once promoted, use the same
+// contiguous allocation for the full page and subsequent tree reads.
+const INLINE: usize = 4;
+enum Tail<T> {
+    Inline {
+        used: usize,
+        slots: [Option<Rc<T>>; INLINE],
+    },
+    Heap(Page<T>),
+}
+
+impl<T> Default for Tail<T> {
+    fn default() -> Self {
+        Self::Inline {
+            used: 0,
+            slots: Default::default(),
+        }
+    }
+}
+
+impl<T> Clone for Tail<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline { used, slots } => Self::Inline {
+                used: *used,
+                slots: slots.clone(),
+            },
+            Self::Heap(page) => Self::Heap(page.clone()),
+        }
+    }
+}
+
+impl<T> Tail<T> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Inline { used, .. } => *used,
+            Self::Heap(page) => page.len(),
+        }
+    }
+
+    #[inline(always)]
+    fn push(&mut self, value: Rc<T>) {
+        match self {
+            Self::Inline { used, slots } if *used < INLINE => {
+                slots[*used] = Some(value);
+                *used += 1;
+            }
+            Self::Inline { .. } => self.promote(value),
+            Self::Heap(page) => page.push(value),
+        }
+    }
+
+    #[inline(never)]
+    fn promote(&mut self, value: Rc<T>) {
+        let Self::Inline { slots, .. } = self else {
+            unreachable!()
+        };
+        let mut page = Vec::with_capacity(2 * INLINE);
+        page.extend(slots.iter_mut().filter_map(Option::take));
+        page.push(value);
+        *self = Self::Heap(page);
+    }
+
+    #[inline]
+    fn get(&self, index: usize) -> Option<&Rc<T>> {
+        match self {
+            Self::Inline { slots, .. } => slots.get(index)?.as_ref(),
+            Self::Heap(page) => page.get(index),
+        }
+    }
+
+    fn replace(&mut self, index: usize, value: Rc<T>) -> Rc<T> {
+        match self {
+            Self::Inline { slots, .. } => std::mem::replace(slots[index].as_mut().unwrap(), value),
+            Self::Heap(page) => std::mem::replace(&mut page[index], value),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &Rc<T>> {
+        (0..self.len()).map(|i| self.get(i).unwrap())
+    }
+
+    fn split_off(&mut self, index: usize) -> Self {
+        match self {
+            Self::Inline { used, slots } => {
+                let mut rest = Self::default();
+                for slot in &mut slots[index..*used] {
+                    rest.push(slot.take().unwrap());
+                }
+                *used = index;
+                rest
+            }
+            Self::Heap(page) => Self::Heap(page.split_off(index)),
+        }
+    }
+
+    fn into_items(self) -> impl Iterator<Item = Rc<T>> {
+        let (slots, page) = match self {
+            Self::Inline { slots, .. } => (slots, Vec::new()),
+            Self::Heap(page) => (Default::default(), page),
+        };
+        slots.into_iter().flatten().chain(page)
+    }
+
+    fn into_page(self) -> Page<T> {
+        match self {
+            Self::Inline { slots, .. } => slots.into_iter().flatten().collect(),
+            Self::Heap(page) => page,
+        }
+    }
+}
+
 type Root = Option<Node>;
 
 #[derive(Clone)]
@@ -150,7 +262,7 @@ impl Node {
 // the expected page type via subtyping. No unchecked casts or raw pointers.
 pub(super) struct Sequence<T: 'static> {
     root: Root,
-    tail: Page<T>,
+    tail: Tail<T>,
     element: PhantomData<fn(T) -> T>,
 }
 
@@ -171,7 +283,7 @@ impl<T: 'static> Sequence<T> {
     pub(super) fn new() -> Self {
         Self {
             root: None,
-            tail: Vec::new(),
+            tail: Tail::default(),
             element: PhantomData,
         }
     }
@@ -198,15 +310,17 @@ impl<T: 'static> Sequence<T> {
 
     // Keep the growing edge typed. An ordinary push neither traverses
     // branches nor performs a type check on an already known page.
+    #[inline(never)]
     fn flush(&mut self) {
-        if self.tail.is_empty() {
+        if self.tail.len() == 0 {
             return;
         }
         let page = std::mem::take(&mut self.tail);
-        let node = Self::page(page);
+        let node = Self::page(page.into_page());
         self.root = Node::concat(self.root.take(), Some(node));
     }
 
+    #[inline(always)]
     pub(super) fn push(&mut self, value: Rc<T>) {
         self.tail.push(value);
         if self.tail.len() == CAPACITY {
@@ -215,19 +329,23 @@ impl<T: 'static> Sequence<T> {
     }
 
     pub(super) fn get(&self, index: usize) -> Option<&T> {
+        self.handle(index).map(Rc::as_ref)
+    }
+
+    pub(super) fn handle(&self, index: usize) -> Option<&Rc<T>> {
         let prefix = self.prefix_len();
         if index >= prefix {
-            return self.tail.get(index - prefix).map(Rc::as_ref);
+            return self.tail.get(index - prefix);
         }
         let root = self.root.as_ref().unwrap();
         let (leaf, offset) = root.leaf(index);
-        Some(leaf.downcast_ref::<Page<T>>().unwrap()[offset].as_ref())
+        Some(&leaf.downcast_ref::<Page<T>>().unwrap()[offset])
     }
 
     pub(super) fn replace(&mut self, index: usize, value: Rc<T>) -> Rc<T> {
         let prefix = self.prefix_len();
         if index >= prefix {
-            return std::mem::replace(&mut self.tail[index - prefix], value);
+            return self.tail.replace(index - prefix, value);
         }
         let root = self.root.as_mut().unwrap();
         let (leaf, offset) = root.leaf_mut(index);
@@ -238,10 +356,10 @@ impl<T: 'static> Sequence<T> {
         let prefix = self.prefix_len();
         assert!(index <= prefix + self.tail.len());
         if index >= prefix {
-            let rest = self.tail.split_off(index - prefix);
+            let tail = self.tail.split_off(index - prefix);
             return Self {
                 root: None,
-                tail: rest,
+                tail,
                 element: PhantomData,
             };
         }
@@ -261,7 +379,7 @@ impl<T: 'static> Sequence<T> {
 
     pub(super) fn append(&mut self, right: Self) {
         if right.root.is_none() {
-            for item in right.tail {
+            for item in right.tail.into_items() {
                 self.push(item);
             }
             return;
@@ -297,6 +415,6 @@ impl<T: 'static> Sequence<T> {
             }
         })
         .flatten()
-        .chain(self.tail)
+        .chain(self.tail.into_items())
     }
 }

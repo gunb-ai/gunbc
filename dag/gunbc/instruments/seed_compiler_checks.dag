@@ -10,6 +10,7 @@ type SeedTrial
   | TypedSequenceSpine
   | SharedSequenceSpine
   | TypedLeafSequenceSpine
+  | ParserSequenceSpine
 
 type SeedTrialReport {
   passed: Bool
@@ -30,6 +31,7 @@ fn run_trial(trial: SeedTrial) -> SeedTrialReport {
     TypedSequenceSpine => ["--test", "sequence_spine_typed"]
     SharedSequenceSpine => ["--test", "sequence_spine_shared"]
     TypedLeafSequenceSpine => ["--test", "sequence_spine_leaves"]
+    ParserSequenceSpine => ["--test", "sequence_spine_parser"]
   }
   let capture = match trial {
     CompilerCheck { check_name: _ } => []
@@ -74,8 +76,9 @@ fn sequence_spine_report(path: String) -> std.process.ProcessExit {
   let typed = run_trial(trial: TypedSequenceSpine)
   let shared = run_trial(trial: SharedSequenceSpine)
   let leaves = run_trial(trial: TypedLeafSequenceSpine)
-  let report = concat(typed.output, "\n", shared.output, "\n", leaves.output)
-  if !typed.passed || !shared.passed || !leaves.passed {
+  let parser = run_trial(trial: ParserSequenceSpine)
+  let report = concat(typed.output, "\n", shared.output, "\n", leaves.output, "\n", parser.output)
+  if !typed.passed || !shared.passed || !leaves.passed || !parser.passed {
     std.process.exit_failure(reason: report)
   } else {
     let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: report)
