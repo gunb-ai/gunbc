@@ -185,7 +185,7 @@ fn project_resolved_rust_fn_signatures(
     resolved: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> ResolvedRustFunctions {
     use crate::v1_compiler_artifact::RenderTarget;
-    use crate::v1_compiler_emit::emit_ident;
+    use crate::v1_compiler_emit_core_support::emit_ident;
     use crate::v1_compiler_infer_items::ItemKind;
     use crate::v1_std_core::param_node_name_at;
     use std::collections::HashMap;

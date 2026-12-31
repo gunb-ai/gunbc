@@ -25,15 +25,23 @@ pub mod extdeps_languages_string_literal {
 }
 
 pub mod gunbc_rust_emitted_crate {
-    pub use v1_stage0_std_core::gunbc_rust_emitted_crate::*;
+    pub use v1_stage0_std_nodes::gunbc_rust_emitted_crate::*;
 }
 
 pub mod gunbc_rust_emitted_edge {
-    pub use v1_stage0_std_core::gunbc_rust_emitted_edge::*;
+    pub use v1_stage0_std_nodes::gunbc_rust_emitted_edge::*;
+}
+
+pub mod std_induction {
+    pub use v1_stage0_std_core::std_induction::*;
+}
+
+pub mod std_syntax {
+    pub use v1_stage0_std_core::std_syntax::*;
 }
 
 pub mod std_unicode_scalar {
-    pub use v1_stage0_std_core::std_unicode_scalar::*;
+    pub use v1_stage0_std_nodes::std_unicode_scalar::*;
 }
 
 pub mod v1_compiler_artifact {
@@ -46,6 +54,10 @@ pub mod v1_compiler_infer_env {
 
 pub mod v1_compiler_infer_items {
     pub use v1_stage0_v1_semantics::v1_compiler_infer_items::*;
+}
+
+pub mod v1_compiler_infer_queries {
+    pub use v1_stage0_v1_semantics::v1_compiler_infer_queries::*;
 }
 
 pub mod v1_compiler_infer_service {
@@ -69,7 +81,7 @@ pub mod v1_rt {
 }
 
 pub mod v1_std_core {
-    pub use v1_stage0_std_core::v1_std_core::*;
+    pub use v1_stage0_std_nodes::v1_std_core::*;
 }
 
 #[rustfmt::skip]
