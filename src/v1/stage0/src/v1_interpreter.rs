@@ -18927,34 +18927,38 @@ struct FileResult {
     content: String,
 }
 
-impl FileResult {
-    // Only successful writes report bytes. Keep the host error kind for callers
-    // distinguishing an existing path from a permission or cross-device error.
-    fn mutation(path: String, bytes: i64, result: std::io::Result<()>) -> Self {
-        let (success, byte_count, error, error_kind) = match result {
-            Ok(()) => (true, bytes, String::new(), String::new()),
-            Err(e) => (false, 0, e.to_string(), io_error_kind_name(&e)),
-        };
-        Self {
-            success,
-            byte_count,
-            path,
-            error,
-            error_kind,
-            content: String::new(),
-        }
+// Only committed work carries bytes or content. Keep the host error kind so
+// callers can distinguish an existing target from a permission or link failure.
+fn file_io_result(path: String, result: std::io::Result<(i64, String)>) -> FileResult {
+    let (success, byte_count, content, error, error_kind) = match result {
+        Ok((bytes, content)) => (true, bytes, content, String::new(), String::new()),
+        Err(e) => (
+            false,
+            0,
+            String::new(),
+            e.to_string(),
+            io_error_kind_name(&e),
+        ),
+    };
+    FileResult {
+        success,
+        byte_count,
+        content,
+        path,
+        error,
+        error_kind,
     }
 }
 
 #[cfg(test)]
 #[test]
 fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
-    let written = FileResult::mutation("p".into(), 12, Ok(()));
+    let written = file_io_result("p".into(), Ok((12, String::new())));
     assert!(written.success && written.error_kind.is_empty() && written.error.is_empty());
     assert_eq!(written.byte_count, 12);
     let exists = std::io::Error::new(std::io::ErrorKind::AlreadyExists, "taken");
-    let failed = FileResult::mutation("p".into(), 12, Err(exists));
-    assert!(!failed.success);
+    let failed = file_io_result("p".into(), Err(exists));
+    assert!(!failed.success && failed.content.is_empty());
     assert_eq!(failed.byte_count, 0);
     assert_eq!(
         (failed.error_kind.as_str(), failed.error.as_str()),
@@ -18962,9 +18966,8 @@ fn file_mutation_reports_only_committed_bytes_and_preserves_failure_kind() {
     );
 }
 
-/// The one projection from a host `std::io::Error` onto the `error_kind` channel's closed roster
-/// (extdeps.filesystem.filesystem_io admit_filesystem_failure_kind). Every kind outside the three
-/// named ones is "other" -- the host still distinguished it, but no consumer has asked for it yet.
+/// Project host errors onto the closed names accepted by
+/// `extdeps.filesystem.filesystem_io.admit_filesystem_failure_kind`.
 fn io_error_kind_name(e: &std::io::Error) -> String {
     match e.kind() {
         std::io::ErrorKind::NotFound => "not_found",
@@ -19017,286 +19020,151 @@ fn dispatch_file(
 
     let path = file_transport_path(transport, param_env, ctx)?;
 
-    // Optional explicit verb on the transport row (`transport file { path: ..., verb: "delete" }`).
-    // Delete/List are structurally indistinguishable from Read (path-only inputs), so the
-    // transport declares its own action; absent verb keeps the content-param convention
-    // (write iff a `content` param exists, else read).
+    // A missing verb uses the declaration's content parameter to distinguish a write
+    // from a read. An unknown explicit verb must never fall through to either action.
     let verb = find_property(transport.properties.clone(), "verb".to_string(), si.clone())
-        .map(|verb_node| eval_expr(&verb_node, param_env, ctx).map(|v| format!("{}", v)))
+        .map(|node| eval_expr(&node, param_env, ctx).map(|value| value.to_string()))
         .transpose()?;
-
-    if let Some(verb) = verb.as_deref() {
-        match verb {
-            "acquire_stage" | "release_stage" => {
-                let result = crate::gunbc_file_transport_generated::gunbc_process_stage(&path, verb == "acquire_stage");
-                let (success, content, error, error_kind) = match result {
-                    Ok(value) => (true, value, String::new(), String::new()),
-                    Err(e) => (false, String::new(), e.to_string(), io_error_kind_name(&e)),
-                };
-                return Ok(FileResult { success, byte_count: 0, path, error_kind, error, content });
-            }
-            "stage_stdin" => {
-                let Some(Value::Int(limit)) = param_env.lookup(ctx.sym("limit")) else {
-                    return Err(InterpError::TypeError {
-                        msg: "stage_stdin requires an integer byte limit".to_string(),
-                    });
-                };
-                let Some(Value::Int(deadline)) = param_env.lookup(ctx.sym("deadline_epoch_s")) else {
-                    return Err(InterpError::TypeError {
-                        msg: "stage_stdin requires a host deadline".to_string(),
-                    });
-                };
-                let read = crate::gunbc_file_transport_generated::gunbc_stage_process_stdin(
-                    &path, *limit, *deadline,
-                );
-                let (success, byte_count, error_kind, error) = match read {
-                    Ok(Some(bytes)) => (true, bytes, String::new(), String::new()),
-                    Ok(None) => (false, 0, "limit_exceeded".to_string(), "stdin exceeds the byte limit".to_string()),
-                    Err(e) if e.kind() == std::io::ErrorKind::TimedOut => (false, 0, "timed_out".to_string(), e.to_string()),
-                    Err(e) => (false, 0, io_error_kind_name(&e), e.to_string()),
-                };
-                return Ok(FileResult { success, byte_count, path, error_kind, error, content: String::new() });
-            }
-            "delete" => {
-                trace_emit(
-                    OutputChannel::ShellTrace,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.Delete",
-                        &path,
-                        "",
-                        shell_obs_emoji(),
-                    ),
-                );
-                let result = std::fs::remove_file(&path);
-                return Ok(FileResult::mutation(path, 0, result));
-            }
-            "list" => {
-                trace_emit(
-                    OutputChannel::Instrumentation,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.List",
-                        &path,
-                        "",
-                        shell_obs_emoji(),
-                    ),
-                );
-                return match std::fs::read_dir(&path) {
-                    Ok(entries) => match collect_listing_entry_names(entries) {
-                        Ok(mut names) => {
-                            names.sort();
-                            let content = names.join("\n");
-                            Ok(FileResult {
-                                success: true,
-                                byte_count: content.len() as i64,
-                                path,
-                                error: String::new(),
-                                error_kind: String::new(),
-                                content,
-                            })
-                        }
-                        Err(error) => Ok(FileResult {
-                            success: false,
-                            byte_count: 0,
-                            path,
-                            error,
-                            error_kind: "other".to_string(),
-                            content: String::new(),
-                        }),
-                    },
-                    Err(e) => Ok(FileResult {
-                        success: false,
-                        byte_count: 0,
-                        path,
-                        error: format!("{}", e),
-                        error_kind: io_error_kind_name(&e),
-                        content: String::new(),
-                    }),
-                };
-            }
-            "write_owner_only" => {
-                let content = match param_env.lookup(ctx.sym("content")) {
-                    Some(v) => format!("{}", v),
-                    None => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "file write_owner_only operation missing `content` argument for {}",
-                                path
-                            ),
-                        })
-                    }
-                };
-                let byte_count = content.len() as i64;
-                trace_emit(
-                    OutputChannel::ShellTrace,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.WriteOwnerOnly",
-                        &path,
-                        &file_payload_clause(byte_count as u64, None),
-                        shell_obs_emoji(),
-                    ),
-                );
-                let result = write_file_owner_only(&path, content.as_bytes());
-                return Ok(FileResult::mutation(path, byte_count, result));
-            }
-            "link_create_new" => {
-                let source = match param_env.lookup(ctx.sym("source")) {
-                    Some(v) => format!("{}", v),
-                    None => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "file link_create_new operation missing `source` argument for {}",
-                                path
-                            ),
-                        })
-                    }
-                };
-                trace_emit(
-                    OutputChannel::ShellTrace,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.LinkCreateNew",
-                        &path,
-                        &format!("from {}", source),
-                        shell_obs_emoji(),
-                    ),
-                );
-                // One link(2) through the same realization the emitted program calls
-                // (extdeps.filesystem.rust_realization gunbc_file_link_create_new): an existing
-                // target answers already_exists and a source on another filesystem answers
-                // cross_device, both by the host's io::ErrorKind; nothing falls back to a copy.
-                let result = link_file_create_new(&source, &path);
-                return Ok(FileResult::mutation(path, 0, result));
-            }
-            "write_create_new" => {
-                let content = match param_env.lookup(ctx.sym("content")) {
-                    Some(v) => format!("{}", v),
-                    None => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "file write_create_new operation missing `content` argument for {}",
-                                path
-                            ),
-                        })
-                    }
-                };
-                let byte_count = content.len() as i64;
-                trace_emit(
-                    OutputChannel::ShellTrace,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.WriteCreateNew",
-                        &path,
-                        &file_payload_clause(byte_count as u64, None),
-                        shell_obs_emoji(),
-                    ),
-                );
-                let result = write_file_create_new(&path, content.as_bytes(), None);
-                return Ok(FileResult::mutation(path, byte_count, result));
-            }
-            // THE DECLARED-MODE ARM. Same canonical realization as write_create_new; the only
-            // difference is that the staged inode is given the caller's declared permission bits
-            // before publication, so the published mode is the model's and not the process umask's.
-            // `mode` is the permission-bit VALUE (extdeps.access.posix file_mode_bits), refused
-            // rather than truncated when it is not a mode.
-            "write_create_new_with_mode" => {
-                let content = match param_env.lookup(ctx.sym("content")) {
-                    Some(v) => format!("{}", v),
-                    None => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "file write_create_new_with_mode operation missing `content` argument for {}",
-                                path
-                            ),
-                        })
-                    }
-                };
-                let mode = match param_env.lookup(ctx.sym("mode")) {
-                    Some(Value::Int(n)) if (0..=0o7777).contains(n) => *n as u32,
-                    other => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "file write_create_new_with_mode for {} needs an Int `mode` within 0..=0o7777, got {:?}",
-                                path,
-                                other.map(|v| match v {
-                                    Value::Int(n) => n.to_string(),
-                                    v => v.type_and_arm(),
-                                })
-                            ),
-                        })
-                    }
-                };
-                let byte_count = content.len() as i64;
-                trace_emit(
-                    OutputChannel::ShellTrace,
-                    &render_file_effect_begin_line_mirror(
-                        "Filesystem.WriteCreateNewWithMode",
-                        &path,
-                        &file_payload_clause(byte_count as u64, Some(mode)),
-                        shell_obs_emoji(),
-                    ),
-                );
-                let result = write_file_create_new(&path, content.as_bytes(), Some(mode));
-                return Ok(FileResult::mutation(path, byte_count, result));
-            }
-            _ => {
-                return Err(InterpError::TypeError {
-                    msg: "the file transport verb is not a known action (delete, list, write_owner_only, write_create_new, write_create_new_with_mode)".to_string(),
-                })
-            }
+    let argument = |action: &str, name: &str| {
+        param_env
+            .lookup(ctx.sym(name))
+            .map(ToString::to_string)
+            .ok_or_else(|| InterpError::TypeError {
+                msg: format!("file {action} operation missing `{name}` argument for {path}"),
+            })
+    };
+    let trace = |channel, intent: &str, clause: &str| {
+        trace_emit(
+            channel,
+            &render_file_effect_begin_line_mirror(intent, &path, clause, shell_obs_emoji()),
+        );
+    };
+    let declared_mode = || match param_env.lookup(ctx.sym("mode")) {
+        Some(Value::Int(n)) if (0..=0o7777).contains(n) => Ok(*n as u32),
+        other => {
+            let found = other.map(|value| match value {
+                Value::Int(n) => n.to_string(),
+                v => v.type_and_arm(),
+            });
+            Err(InterpError::TypeError {
+                msg: format!(
+                    "file write_create_new_with_mode for {path} needs an Int `mode` within 0..=0o7777, got {found:?}"
+                ),
+            })
         }
-    }
+    };
+    let text = |content: String| (content.len() as i64, content);
+    let empty = |()| (0, String::new());
 
-    let has_content = op_node
-        .params
-        .iter()
-        .any(|p| param_node_name_at(p.clone(), si.clone()) == "content");
-
-    if has_content {
-        let content = match param_env.lookup(ctx.sym("content")) {
-            Some(v) => format!("{}", v),
-            None => {
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "file write operation missing `content` argument for {}",
-                        path
-                    ),
-                })
-            }
-        };
-        let byte_count = content.len() as i64;
-        trace_emit(
-            OutputChannel::ShellTrace,
-            &render_file_effect_begin_line_mirror(
-                "Filesystem.Write",
+    let result = match verb.as_deref() {
+        Some(action @ ("acquire_stage" | "release_stage")) => {
+            crate::gunbc_file_transport_generated::gunbc_process_stage(
                 &path,
-                &file_payload_clause(byte_count as u64, None),
-                shell_obs_emoji(),
-            ),
-        );
-        let result = std::fs::write(&path, content.as_bytes());
-        Ok(FileResult::mutation(path, byte_count, result))
-    } else {
-        trace_emit(
-            OutputChannel::Instrumentation,
-            &render_file_effect_begin_line_mirror("Filesystem.Read", &path, "", shell_obs_emoji()),
-        );
-        match std::fs::read_to_string(&path) {
-            Ok(s) => Ok(FileResult {
-                success: true,
-                byte_count: s.len() as i64,
-                path,
-                error: String::new(),
-                error_kind: String::new(),
-                content: s,
-            }),
-            Err(e) => Ok(FileResult {
+                action == "acquire_stage",
+            )
+            .map(|stage| (0, stage))
+        }
+        Some("stage_stdin") => {
+            let Some(Value::Int(limit)) = param_env.lookup(ctx.sym("limit")) else {
+                return Err(InterpError::TypeError {
+                    msg: "stage_stdin requires an integer byte limit".to_string(),
+                });
+            };
+            let Some(Value::Int(deadline)) = param_env.lookup(ctx.sym("deadline_epoch_s")) else {
+                return Err(InterpError::TypeError {
+                    msg: "stage_stdin requires a host deadline".to_string(),
+                });
+            };
+            let read = crate::gunbc_file_transport_generated::gunbc_stage_process_stdin(
+                &path, *limit, *deadline,
+            );
+            let (error_kind, error) = match read {
+                Ok(Some(bytes)) => return Ok(file_io_result(path, Ok((bytes, String::new())))),
+                Ok(None) => ("limit_exceeded", "stdin exceeds the byte limit".to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => ("timed_out", e.to_string()),
+                Err(e) => return Ok(file_io_result(path, Err(e))),
+            };
+            return Ok(FileResult {
                 success: false,
                 byte_count: 0,
                 path,
-                error: format!("{}", e),
-                error_kind: io_error_kind_name(&e),
+                error_kind: error_kind.to_string(),
+                error,
                 content: String::new(),
-            }),
+            });
         }
-    }
+        Some("delete") => {
+            trace(OutputChannel::ShellTrace, "Filesystem.Delete", "");
+            std::fs::remove_file(&path).map(empty)
+        }
+        Some("list") => {
+            trace(OutputChannel::Instrumentation, "Filesystem.List", "");
+            std::fs::read_dir(&path).and_then(|entries| {
+                let mut names =
+                    collect_listing_entry_names(entries).map_err(std::io::Error::other)?;
+                names.sort();
+                Ok(text(names.join("\n")))
+            })
+        }
+        Some("link_create_new") => {
+            let source = argument("link_create_new", "source")?;
+            trace(
+                OutputChannel::ShellTrace,
+                "Filesystem.LinkCreateNew",
+                &format!("from {source}"),
+            );
+            // Preserve already_exists and cross_device from the same link operation as emitted code.
+            link_file_create_new(&source, &path).map(empty)
+        }
+        None if !op_node
+            .params
+            .iter()
+            .any(|p| param_node_name_at(p.clone(), si.clone()) == "content") =>
+        {
+            trace(OutputChannel::Instrumentation, "Filesystem.Read", "");
+            std::fs::read_to_string(&path).map(text)
+        }
+        None | Some("write_owner_only" | "write_create_new" | "write_create_new_with_mode") => {
+            let content = argument(verb.as_deref().unwrap_or("write"), "content")?;
+            let report = |intent: &str, mode| {
+                trace(
+                    OutputChannel::ShellTrace,
+                    intent,
+                    &file_payload_clause(content.len() as u64, mode),
+                );
+            };
+            let write = match verb.as_deref() {
+                None => {
+                    report("Filesystem.Write", None);
+                    std::fs::write(&path, content.as_bytes())
+                }
+                Some("write_owner_only") => {
+                    report("Filesystem.WriteOwnerOnly", None);
+                    write_file_owner_only(&path, content.as_bytes())
+                }
+                Some(action) => {
+                    // The generated writer sets declared permission bits before publication.
+                    let mode = if action == "write_create_new_with_mode" {
+                        let bits = declared_mode()?;
+                        report("Filesystem.WriteCreateNewWithMode", Some(bits));
+                        Some(bits)
+                    } else {
+                        report("Filesystem.WriteCreateNew", None);
+                        None
+                    };
+                    write_file_create_new(&path, content.as_bytes(), mode)
+                }
+            };
+            write.map(|()| (content.len() as i64, String::new()))
+        }
+        Some(_) => {
+            return Err(InterpError::TypeError {
+                msg: "the file transport verb is not a known action (delete, list, write_owner_only, \
+                      write_create_new, write_create_new_with_mode)".to_string(),
+            });
+        }
+    };
+    Ok(file_io_result(path, result))
 }
 
 fn map_file_outputs(
