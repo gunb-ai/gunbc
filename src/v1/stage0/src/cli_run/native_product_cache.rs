@@ -2055,15 +2055,13 @@ mod tests {
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
-        let late = sources.join("another.dag");
-        std::fs::write(&late, "module fixture.another\nfn other() -> Int { 7 }\n").unwrap();
-        let late_text = late.strip_prefix(&workspace).unwrap().to_str().unwrap();
-        let late_admitted = admit(late_text, &workspace);
-        let late_probe = probe_entry(&store, &workspace, &build, &roots, &late_admitted);
+        let dependency = provider.strip_prefix(&workspace).unwrap().to_str().unwrap();
+        let second = admit(dependency, &workspace);
         assert!(
-            late_probe.is_none(),
-            "an admitted entry with no product of its own is a miss"
+            probe_entry(&store, &workspace, &build, &roots, &second).is_none(),
+            "a file the run read, named as an entry with no product of its own, is a miss"
         );
+        assert!(probe().is_some(), "the first entry's own product stands");
         assert!(
             probe_entry(&store, &workspace, &build_at("probe-build"), &[], &admitted).is_none()
         );

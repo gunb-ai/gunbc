@@ -22,14 +22,13 @@ fn folder_as_text() -> Rc<rule::FolderText> {
             Some(name) => Rc::new(rule::FolderText::FolderAt {
                 path: name.to_string(),
             }),
-            None => Rc::new(rule::FolderText::FolderUnnameable {
+            None => Rc::new(rule::FolderText::FolderNoText {
                 display: dir.to_string_lossy().into_owned(),
-                cause: "the folder path is no UTF-8 text".to_string(),
             }),
         },
-        Err(failure) => Rc::new(rule::FolderText::FolderUnnameable {
+        Err(failure) => Rc::new(rule::FolderText::FolderUnobservable {
             display: "<unknown>".to_string(),
-            cause: format!("the working directory is unavailable: {failure}"),
+            failure: failure.to_string(),
         }),
     }
 }
@@ -109,5 +108,6 @@ pub(crate) fn not_plain(typed: &str, cause: &rule::NotPlainCause) -> EntryRefusa
     EntryRefusal {
         phase: rule::entry_refusal_phase(reason.clone()),
         text: rule::entry_refusal_sentence(reason, typed.to_string(), String::new(), String::new()),
+        missing: false,
     }
 }

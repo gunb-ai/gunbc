@@ -103,9 +103,12 @@ pub enum FolderText {
     FolderAt {
         path: String,
     },
-    FolderUnnameable {
+    FolderNoText {
         display: String,
-        cause: String,
+    },
+    FolderUnobservable {
+        display: String,
+        failure: String,
     },
 }
 
@@ -119,6 +122,7 @@ pub struct AdmittedEntry {
 pub struct EntryRefusal {
     pub phase: String,
     pub text: String,
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -313,7 +317,7 @@ pub fn not_plain_absolute_cause() -> String {
 pub fn root_not_text_cause() -> String {
     thread_local! {
         static CACHED: String = {
-            "the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one admitted here".to_string()
+            "the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one meant".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -322,7 +326,7 @@ pub fn root_not_text_cause() -> String {
 pub fn root_backslash_cause() -> String {
     thread_local! {
         static CACHED: String = {
-            "the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one admitted here".to_string()
+            "the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one meant".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -350,6 +354,24 @@ pub fn folder_unreadable_cause() -> String {
     thread_local! {
         static CACHED: String = {
             "the folder the reader runs in could not be read, so the second candidate for that spelling could not be examined".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn folder_no_text_cause() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "the folder path is no UTF-8 text".to_string()
+        };
+    }
+    CACHED.with(|c: &String| c.clone())
+}
+
+pub fn folder_unavailable_cause() -> String {
+    thread_local! {
+        static CACHED: String = {
+            "the working directory is unavailable: ".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -576,10 +598,15 @@ pub fn entry_probes(shape: Rc<EntryShape>, folder: Rc<FolderText>) -> Rc<ProbePl
     read: path_under(shape.root.clone(), shape.identity.clone()),
 }),
     crate::gunbc_entry_one_path::EntryShape::RelativeShape { shape: shape, .. } => match (*folder.clone()).clone() {
-    crate::gunbc_entry_one_path::FolderText::FolderUnnameable { display, cause, .. } => Rc::new(ProbePlan::ProbeUnreadableFolder {
+    crate::gunbc_entry_one_path::FolderText::FolderNoText { display: display, .. } => Rc::new(ProbePlan::ProbeUnreadableFolder {
     shape: shape.clone(),
     display: display.clone(),
-    cause: cause.clone(),
+    cause: crate::gunbc_entry_one_path::folder_no_text_cause(),
+}),
+    crate::gunbc_entry_one_path::FolderText::FolderUnobservable { display, failure, .. } => Rc::new(ProbePlan::ProbeUnreadableFolder {
+    shape: shape.clone(),
+    display: display.clone(),
+    cause: [(crate::gunbc_entry_one_path::folder_unavailable_cause()).as_str(), (failure).as_str()].concat(),
 }),
     crate::gunbc_entry_one_path::FolderText::FolderAt { path: value, .. } => if (value.clone() == shape.root.clone()) {
         Rc::new(ProbePlan::ProbeRootOnly {
@@ -691,8 +718,19 @@ pub fn facts_after_probes(shape: Rc<ShapeRelative>, folder: String, root_probe: 
     under_root: root_probe.clone(),
 }),
 }),
-    crate::gunbc_entry_one_path::PathProbe::There => facts_under_root(shape.clone(), folder.clone(), twin_of_probes(root_probe.clone(), folder_probe.clone(), same)),
+    crate::gunbc_entry_one_path::PathProbe::There => match (*folder_probe.clone()).clone() {
+    crate::gunbc_entry_one_path::PathProbe::CouldNotRead { cause: _, .. } => facts_not_under_root(shape.clone(), folder.clone(), folder_probe.clone()),
+    _ => facts_under_root(shape.clone(), folder.clone(), twin_of_probes(root_probe.clone(), folder_probe.clone(), same)),
+},
     crate::gunbc_entry_one_path::PathProbe::NotThere => facts_not_under_root(shape.clone(), folder.clone(), folder_probe.clone()),
+}
+}
+
+pub fn reason_is_missing(reason: Rc<EntryRefusalReason>) -> bool {
+    match (*reason.clone()).clone() {
+    crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissing => true,
+    crate::gunbc_entry_one_path::EntryRefusalReason::ReasonMissingFolderHolds { folder_display: _, .. } => true,
+    _ => false,
 }
 }
 
@@ -701,6 +739,7 @@ pub fn refused(reason: Rc<EntryRefusalReason>, spelling: String, root: String, r
     refusal: Rc::new(EntryRefusal {
     phase: entry_refusal_phase(reason.clone()),
     text: entry_refusal_sentence(reason.clone(), spelling, root, read),
+    missing: reason_is_missing(reason.clone()),
 }),
 })
 }

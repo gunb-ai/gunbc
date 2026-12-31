@@ -383,32 +383,37 @@ fn folder_at(path: String) -> gunbc.entry_one_path.FolderText {
   gunbc.entry_one_path.FolderAt { path: path }
 }
 
-fn folder_unknown() -> gunbc.entry_one_path.FolderText {
-  gunbc.entry_one_path.FolderUnnameable { display: test.claim.gunbc.entry_one_path_witness.rows_folder, cause: "the reader could not read its own folder" }
+fn folder_no_text() -> gunbc.entry_one_path.FolderText {
+  gunbc.entry_one_path.FolderNoText { display: test.claim.gunbc.entry_one_path_witness.rows_folder }
+}
+
+fn folder_unobservable() -> gunbc.entry_one_path.FolderText {
+  gunbc.entry_one_path.FolderUnobservable { display: "<unknown>", failure: "permission denied" }
 }
 
 fn probe_cases() -> std.types.List<test.claim.gunbc.entry_one_path_witness.ProbeCase> {
   [
-    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-other-folder", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), expected: "probe-folder-too"),
-    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-folder-is-the-root", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_root), expected: "probe-root-only"),
-    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-folder-unknown", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_unknown(), expected: "probe-unreadable-folder"),
-    test.claim.gunbc.entry_one_path_witness.probe_case(name: "absolute-inside", spelling: "/work/checkout/dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), expected: "probe-root-only"),
+    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-other-folder", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), expected: "probe-folder-too /work/checkout/dag/x.dag /work/reader/dag/x.dag"),
+    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-folder-is-the-root", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_root), expected: "probe-root-only /work/checkout/dag/x.dag"),
+    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-folder-unknown", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_no_text(), expected: "probe-unreadable-folder /work/reader"),
+    test.claim.gunbc.entry_one_path_witness.probe_case(name: "absolute-inside", spelling: "/work/checkout/dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), expected: "probe-root-only /work/checkout/dag/x.dag"),
+    test.claim.gunbc.entry_one_path_witness.probe_case(name: "relative-folder-unobservable", spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_unobservable(), expected: "probe-unreadable-folder <unknown>"),
     test.claim.gunbc.entry_one_path_witness.probe_case(name: "refused-spelling", spelling: "dag/../x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), expected: "probe-nothing")
   ]
 }
 
-fn plan_name(plan: gunbc.entry_one_path.ProbePlan) -> String {
+fn plan_text(plan: gunbc.entry_one_path.ProbePlan) -> String {
   match plan {
-    gunbc.entry_one_path.ProbeRootOnly { shape: _, read: _ } => "probe-root-only"
-    gunbc.entry_one_path.ProbeFolderToo { shape: _, read: _, other: _, folder: _ } => "probe-folder-too"
-    gunbc.entry_one_path.ProbeUnreadableFolder { shape: _, display: _, cause: _ } => "probe-unreadable-folder"
+    gunbc.entry_one_path.ProbeRootOnly { shape: _, read: read } => concat("probe-root-only ", read)
+    gunbc.entry_one_path.ProbeFolderToo { shape: _, read: read, other: other, folder: _ } => concat("probe-folder-too ", concat(read, concat(" ", other)))
+    gunbc.entry_one_path.ProbeUnreadableFolder { shape: _, display: display, cause: _ } => concat("probe-unreadable-folder ", display)
     gunbc.entry_one_path.ProbeNothing { shape: _ } => "probe-nothing"
   }
 }
 
 fn probe_falling_names(cases: std.types.List<test.claim.gunbc.entry_one_path_witness.ProbeCase>) -> std.types.List<String> {
   std.algebra.fold_list(xs: cases, empty: [], cons: fn(acc, item) {
-    if test.claim.gunbc.entry_one_path_witness.plan_name(plan: gunbc.entry_one_path.entry_probes(shape: item.shape, folder: item.folder)) == item.expected {
+    if test.claim.gunbc.entry_one_path_witness.plan_text(plan: gunbc.entry_one_path.entry_probes(shape: item.shape, folder: item.folder)) == item.expected {
       acc
     } else {
       std.algebra.list_snoc_item(xs: acc, item: item.name)
@@ -497,11 +502,71 @@ test fn entry_one_path_witness_probe_folder_is_the_root() -> Bool {
   test.claim.gunbc.entry_one_path_witness.probe_route_agrees(one: test.claim.gunbc.entry_one_path_witness.probe_folder_is_the_root)
 }
 
-data probe_root_holds_folder_unreadable: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow = test.claim.gunbc.entry_one_path_witness.probe_route_row(name: "root-holds-folder-unreadable-is-ambiguous",
+data probe_root_holds_folder_unreadable: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow = test.claim.gunbc.entry_one_path_witness.probe_route_row(name: "root-holds-folder-unreadable-refuses",
   spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), root_probe: test.claim.gunbc.entry_one_path_witness.probe_there(), folder_probe: test.claim.gunbc.entry_one_path_witness.probe_unreadable(cause: "permission denied"), same: test.claim.gunbc.entry_one_path_witness.never_compared(),
-  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "entry-read", text: "the entry `dag/x.dag` is ambiguous. cause: the two files could not be compared, so nothing says the two are one file under that one spelling: \"/work/checkout/dag/x.dag\" under the workspace root, and \"/work/reader/dag/x.dag\" under the folder the reader runs in. remedy: give the absolute path of the file you mean."))
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "entry-read", text: "the entry `dag/x.dag` could not be examined. cause: permission denied: no answer for \"/work/reader/dag/x.dag\". remedy: make that file readable, or name the entry with a plain path from the workspace root."))
 
 test fn entry_one_path_witness_probe_root_holds_folder_unreadable() -> Bool {
   test.claim.gunbc.entry_one_path_witness.probe_route_agrees(one: test.claim.gunbc.entry_one_path_witness.probe_root_holds_folder_unreadable)
 }
 
+data probe_root_holds_folder_other_file: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow = test.claim.gunbc.entry_one_path_witness.probe_route_row(name: "root-holds-folder-holds-another-file",
+  spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), root_probe: test.claim.gunbc.entry_one_path_witness.probe_there(), folder_probe: test.claim.gunbc.entry_one_path_witness.probe_there(), same: test.claim.gunbc.entry_one_path_witness.compared(answer: false),
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "entry-read", text: "the entry `dag/x.dag` is ambiguous. cause: two different files stand under that one spelling: \"/work/checkout/dag/x.dag\" under the workspace root, and \"/work/reader/dag/x.dag\" under the folder the reader runs in. remedy: give the absolute path of the file you mean."))
+
+test fn entry_one_path_witness_probe_root_holds_folder_other_file() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.probe_route_agrees(one: test.claim.gunbc.entry_one_path_witness.probe_root_holds_folder_other_file)
+}
+
+data probe_root_holds_folder_comparison_unreadable: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow = test.claim.gunbc.entry_one_path_witness.probe_route_row(name: "root-holds-folder-cannot-be-compared",
+  spelling: "dag/x.dag", folder: test.claim.gunbc.entry_one_path_witness.folder_at(path: test.claim.gunbc.entry_one_path_witness.rows_folder), root_probe: test.claim.gunbc.entry_one_path_witness.probe_there(), folder_probe: test.claim.gunbc.entry_one_path_witness.probe_there(), same: test.claim.gunbc.entry_one_path_witness.never_compared(),
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "entry-read", text: "the entry `dag/x.dag` is ambiguous. cause: the two files could not be compared, so nothing says the two are one file under that one spelling: \"/work/checkout/dag/x.dag\" under the workspace root, and \"/work/reader/dag/x.dag\" under the folder the reader runs in. remedy: give the absolute path of the file you mean."))
+
+test fn entry_one_path_witness_probe_root_holds_folder_comparison_unreadable() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.probe_route_agrees(one: test.claim.gunbc.entry_one_path_witness.probe_root_holds_folder_comparison_unreadable)
+}
+
+type MissingRow {
+  name: String,
+  facts: gunbc.entry_one_path.EntryFacts,
+  expected: Bool
+}
+
+fn missing_row(name: String, facts: gunbc.entry_one_path.EntryFacts, expected: Bool) -> test.claim.gunbc.entry_one_path_witness.MissingRow {
+  test.claim.gunbc.entry_one_path_witness.MissingRow { name: name, facts: facts, expected: expected }
+}
+
+fn missing_row_agrees(one: test.claim.gunbc.entry_one_path_witness.MissingRow) -> Bool {
+  match gunbc.entry_one_path.entry_verdict(facts: one.facts) {
+    gunbc.entry_one_path.Refused { refusal: refusal } => refusal.missing == one.expected
+    gunbc.entry_one_path.Found { entry: _ } => false
+  }
+}
+
+data missing_absent_under_root: test.claim.gunbc.entry_one_path_witness.MissingRow = test.claim.gunbc.entry_one_path_witness.missing_row(name: "absent-under-root-is-absence",
+  facts: test.claim.gunbc.entry_one_path_witness.relative_facts_one(spelling: "dag/absent.dag", under_root: test.claim.gunbc.entry_one_path_witness.probe_not_there()), expected: true)
+
+test fn entry_one_path_witness_missing_absent_under_root() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.missing_row_agrees(one: test.claim.gunbc.entry_one_path_witness.missing_absent_under_root)
+}
+
+data missing_folder_holds_it: test.claim.gunbc.entry_one_path_witness.MissingRow = test.claim.gunbc.entry_one_path_witness.missing_row(name: "folder-holds-it-is-absence",
+  facts: test.claim.gunbc.entry_one_path_witness.relative_facts(spelling: "dag/absent.dag", folder: test.claim.gunbc.entry_one_path_witness.rows_folder, position: test.claim.gunbc.entry_one_path_witness.not_under_root(folder_probe: test.claim.gunbc.entry_one_path_witness.probe_there())), expected: true)
+
+test fn entry_one_path_witness_missing_folder_holds_it() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.missing_row_agrees(one: test.claim.gunbc.entry_one_path_witness.missing_folder_holds_it)
+}
+
+data missing_outside_is_not_absence: test.claim.gunbc.entry_one_path_witness.MissingRow = test.claim.gunbc.entry_one_path_witness.missing_row(name: "outside-is-not-absence",
+  facts: test.claim.gunbc.entry_one_path_witness.refused_facts(spelling: "/other/dag/x.dag", root: test.claim.gunbc.entry_one_path_witness.rows_root_text), expected: false)
+
+test fn entry_one_path_witness_missing_outside_is_not_absence() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.missing_row_agrees(one: test.claim.gunbc.entry_one_path_witness.missing_outside_is_not_absence)
+}
+
+data missing_unreadable_is_not_absence: test.claim.gunbc.entry_one_path_witness.MissingRow = test.claim.gunbc.entry_one_path_witness.missing_row(name: "unreadable-is-not-absence",
+  facts: test.claim.gunbc.entry_one_path_witness.relative_facts_one(spelling: "dag/absent.dag", under_root: test.claim.gunbc.entry_one_path_witness.probe_unreadable(cause: "permission denied")), expected: false)
+
+test fn entry_one_path_witness_missing_unreadable_is_not_absence() -> Bool {
+  test.claim.gunbc.entry_one_path_witness.missing_row_agrees(one: test.claim.gunbc.entry_one_path_witness.missing_unreadable_is_not_absence)
+}

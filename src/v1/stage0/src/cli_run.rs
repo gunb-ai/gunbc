@@ -510,8 +510,8 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
 };
 
 fn spawn_workspace_root_env() -> Option<String> {
-    std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
-        .ok()
+    std::env::var_os(GUNBC_WORKSPACE_ROOT_ENV)
+        .map(|named| named.to_string_lossy().into_owned())
         .filter(|v| !v.trim().is_empty())
 }
 
@@ -8075,9 +8075,13 @@ pub(crate) struct LoadedProgram {
 }
 
 fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
-    LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing {
-        message: refusal.text,
-    })
+    let message = refusal.text;
+    let kind = if refusal.missing {
+        EntryResolveRefusal::EntryMissing { message }
+    } else {
+        EntryResolveRefusal::ResolveInfrastructure { message }
+    };
+    LoadEntryRefusal::Resolve(kind)
 }
 
 /// THE ONE LOAD OF A NAMED ENTRY, for `gunbc run`, every bootstrap operation row and every entry a
