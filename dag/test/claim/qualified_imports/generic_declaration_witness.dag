@@ -12,15 +12,25 @@ test fn a_qualified_opaque_generic_needs_no_import_of_its_leaf() -> gunbc.instru
 }
 
 test fn the_callers_product_cannot_supply_a_field_through_the_qualified_generic_alias() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
-      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module other_width\ntype MachineWidth { other: Int }\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { val.other }\n")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module other_width\ntype MachineWidth { other: Int }\ntype Probe = std.machine_constraints.MachineWidth<8>\nfn check_width(val: Probe) -> Int { val.other }\n")
+      ),
+      rendered_path: "src/other_width.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'other' on type 'Probe'")
+      ]
     ),
-    rendered_path: "src/other_width.rs",
-    rows: [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'other' on type 'Probe'")
-    ]
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+        source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module other_width_ok\ntype MachineWidth { other: Int }\ntype Probe = other_width_ok.MachineWidth\nfn check_width(val: Probe) -> Int { val.other }\n")
+      ),
+      emitted_file: "src/other_width_ok.rs",
+      includes: ["\n    val.other.clone()\n"],
+      excludes: ["compile_error!"]
+    )
+  ])
 }
 
 test fn a_named_width_uses_the_kind_declared_by_the_supplier() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {

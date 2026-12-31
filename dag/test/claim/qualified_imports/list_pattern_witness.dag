@@ -62,7 +62,7 @@ test fn indexing_the_qualified_standard_list_returns_its_optional_element() -> g
       source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module list_read\nfn get(xs: std.types.List<String>, i: Int) -> String { match xs[i] { Present { value: v } => v  Absent => \"\" } }\n")
     ),
     emitted_file: "src/list_read.rs",
-    includes: ["\n    match (xs.clone()).get((i.clone()) as usize).cloned() {\n"],
+    includes: ["\n    match (xs.clone()).get((i.clone()) as usize).cloned() {\n    Some(v) => v.clone(),\n    std::option::Option::None => \"\".to_string(),\n}\n"],
     excludes: ["compile_error!"]
   )
 }
