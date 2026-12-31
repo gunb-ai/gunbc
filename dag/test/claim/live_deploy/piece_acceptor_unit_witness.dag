@@ -54,6 +54,6 @@ test fn the_real_lab_move_installs_and_removes_the_timer() -> Bool {
 test fn a_move_never_resumes_the_acceptor_timer_and_never_waits_for_a_pass() -> Bool {
   let timer = gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row().names) as String
   let service = gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: row().names) as String
-  gunbc.live_deploy.instance_release_move.instance_move_resumable(row: row(), units: ["other.timer", timer]) == ["other.timer"]
+  gunbc.live_deploy.instance_release_move.instance_move_resumable(row: row(), kept: ["other.timer", timer], units: ["other.timer", timer, "retired.timer"]) == ["other.timer"]
     && any(gunbc.live_deploy.instance_release_move.instance_move_excluded_units(row: row()), u => u == service)
 }

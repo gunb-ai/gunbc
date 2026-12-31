@@ -29,6 +29,7 @@ type WithdrawWorld {
   acts: std.types.List<String>
   trees_absent: std.types.List<String>
   stop_sticks: Bool
+  record_writes_refused: Bool
 }
 
 data withdraw_dirs: std.types.List<String> = ["/", "/var", "/var/lib", "/var/lib/gunbc", "/var/lib/gunbc/fleet-converge", "/runner-tmp"]
@@ -45,17 +46,17 @@ fn admitted_slots() -> std.types.List<SlotWorld> {
 }
 
 fn world(slots: std.types.List<SlotWorld>, mask_sticks: Bool) -> WithdrawWorld {
-  WithdrawWorld { slots: slots, fs: fresh_fs(), subject_fs: fresh_fs(), elapsed: 0, mask_sticks: mask_sticks, acts: [], trees_absent: [], stop_sticks: true }
+  WithdrawWorld { slots: slots, fs: fresh_fs(), subject_fs: fresh_fs(), elapsed: 0, mask_sticks: mask_sticks, acts: [], trees_absent: [], stop_sticks: true, record_writes_refused: false }
 }
 
 fn world_with(slots: std.types.List<SlotWorld>, mask_sticks: Bool, trees_absent: std.types.List<String>) -> WithdrawWorld {
   let w = world(slots: slots, mask_sticks: mask_sticks)
-  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: trees_absent, stop_sticks: w.stop_sticks }
+  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: w.record_writes_refused }
 }
 
 fn world_with_stop_not_sticking(slots: std.types.List<SlotWorld>, mask_sticks: Bool, trees_absent: std.types.List<String>) -> WithdrawWorld {
   let w = world_with(slots: slots, mask_sticks: mask_sticks, trees_absent: trees_absent)
-  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: false }
+  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: false, record_writes_refused: w.record_writes_refused }
 }
 
 fn withdraw_environment() -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
@@ -83,7 +84,7 @@ fn slot_of(w: WithdrawWorld, unit: String) -> SlotWorld? {
 }
 
 fn slot_put(w: WithdrawWorld, unit: String, s: SlotWorld) -> WithdrawWorld {
-  WithdrawWorld { slots: map(w.slots, x => if slot_match(s: x, unit: unit) { s } else { x }), fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
+  WithdrawWorld { slots: map(w.slots, x => if slot_match(s: x, unit: unit) { s } else { x }), fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: w.record_writes_refused }
 }
 
 fn show_block(s: SlotWorld) -> String {
@@ -150,14 +151,16 @@ fn missing_on_subject(tool: String, path: String) -> extdeps.transports.shell.Sh
 }
 
 fn with_subject_fs(w: WithdrawWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> WithdrawWorld {
-  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
+  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: w.record_writes_refused }
 }
 
 fn subject_record_answer(state: WithdrawWorld, cmd: String, stdin: String) -> SshAnswer {
   let path = subject_record_path()
   let staging = gunbc.typed_remote_file_write.typed_remote_file_staging_path_of(path: path as std.types.FilePath)
   let held = gunbc.filesystem_model.fs_file(fs: state.subject_fs, path: path)
-  if std.algebra.string_contains(s: cmd, pattern: concat("of=", staging)) {
+  if state.record_writes_refused && std.algebra.string_contains(s: cmd, pattern: concat("of=", staging)) {
+    SshAnswer { world: state, answer: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "dd: failed to open: No space left on device" } }
+  } else if std.algebra.string_contains(s: cmd, pattern: concat("of=", staging)) {
     SshAnswer { world: with_subject_fs(w: state, fs: gunbc.filesystem_model.fs_with_file(fs: state.subject_fs, path: staging, content: stdin)), answer: ok_exit() }
   } else if std.algebra.string_contains(s: cmd, pattern: join(["mv -fT ", staging, " ", path], "")) {
     match gunbc.filesystem_model.fs_file(fs: state.subject_fs, path: staging) {
@@ -186,7 +189,7 @@ fn subject_record_answer(state: WithdrawWorld, cmd: String, stdin: String) -> Ss
 }
 
 fn ssh_answer(state: WithdrawWorld, cmd: String, stdin: String) -> SshAnswer {
-  let state = WithdrawWorld { slots: state.slots, fs: state.fs, subject_fs: state.subject_fs, elapsed: state.elapsed, mask_sticks: state.mask_sticks, acts: append(state.acts, items: [cmd]), trees_absent: state.trees_absent, stop_sticks: state.stop_sticks }
+  let state = WithdrawWorld { slots: state.slots, fs: state.fs, subject_fs: state.subject_fs, elapsed: state.elapsed, mask_sticks: state.mask_sticks, acts: append(state.acts, items: [cmd]), trees_absent: state.trees_absent, stop_sticks: state.stop_sticks, record_writes_refused: state.record_writes_refused }
   if std.algebra.string_contains(s: cmd, pattern: subject_record_path()) {
     subject_record_answer(state: state, cmd: cmd, stdin: stdin)
   } else if std.algebra.string_contains(s: cmd, pattern: "ps -e") {
@@ -250,7 +253,7 @@ fn roster_answer(w: WithdrawWorld, busy_override: Bool) -> String {
 }
 
 fn with_executor_fs(w: WithdrawWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> WithdrawWorld {
-  WithdrawWorld { slots: w.slots, fs: fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
+  WithdrawWorld { slots: w.slots, fs: fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: w.acts, trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: w.record_writes_refused }
 }
 
 fn executor_fs(w: WithdrawWorld) -> gunbc.filesystem_model.ModeledFilesystem { w.fs }
@@ -563,7 +566,7 @@ fn withdrawn_from_srv4() -> WithdrawRun<gunbc.runner.runner_host_withdraw.Withdr
 }
 
 fn on_another_executor(w: WithdrawWorld) -> WithdrawWorld {
-  WithdrawWorld { slots: w.slots, fs: fresh_fs(), subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: [], trees_absent: w.trees_absent, stop_sticks: w.stop_sticks }
+  WithdrawWorld { slots: w.slots, fs: fresh_fs(), subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: [], trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: w.record_writes_refused }
 }
 
 test fn a_withdrawal_made_from_one_machine_is_held_and_restored_from_another() -> Bool {
@@ -596,4 +599,76 @@ test fn a_machine_never_withdrawn_holds_nothing_and_an_unanswered_read_holds() -
   let garbled = with_subject_fs(w: open, fs: gunbc.filesystem_model.fs_with_file(fs: open.subject_fs, path: subject_record_path(), content: "not a record"))
   (match standing_in(open) { WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw_record.HostNotWithdrawn, world: _ } => true _ => false })
     && (match standing_in(garbled) { WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw_record.HostWithdrawalUnreadable { cause: _ }, world: _ } => true _ => false })
+}
+
+fn withdraw_again(w: WithdrawWorld, slots: std.types.List<String>) -> WithdrawRun<gunbc.runner.runner_host_withdraw.WithdrawalOutcome> {
+  withdraw_run(initial: w, busy_override: false, body: fn(_target, context, subject) {
+    gunbc.runner.runner_host_withdraw.withdraw_host_over(subject: subject, context: context, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, units: map(slots, n => test.claim.runner.runner_host_cap_bracket_witness.u(n: n)), executor_runner_name: std.optional.Present { value: "actions-runner@srv4-01" })
+  })
+}
+
+fn refusing_record_writes(w: WithdrawWorld) -> WithdrawWorld {
+  WithdrawWorld { slots: w.slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: w.mask_sticks, acts: [], trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: true }
+}
+
+fn letting_masks_slip(w: WithdrawWorld, slots: std.types.List<SlotWorld>) -> WithdrawWorld {
+  WithdrawWorld { slots: slots, fs: w.fs, subject_fs: w.subject_fs, elapsed: w.elapsed, mask_sticks: false, acts: [], trees_absent: w.trees_absent, stop_sticks: w.stop_sticks, record_writes_refused: false }
+}
+
+fn record_text(w: WithdrawWorld) -> String {
+  match gunbc.filesystem_model.fs_file(fs: w.subject_fs, path: subject_record_path()) {
+    std.optional.Present { value: f } => f.content
+    std.optional.Absent => ""
+  }
+}
+
+test fn a_repeat_withdrawal_that_cannot_be_written_leaves_the_first_one_standing() -> Bool {
+  match withdrawn_from_srv4() {
+    WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
+      match withdraw_again(w: refusing_record_writes(w: w0), slots: ["01", "02"]) {
+        WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalUnrecordable { cause: _ }, left: _ }, world: w } =>
+          record_text(w: w0) != "" && record_text(w: w) == record_text(w: w0) && all(w.slots, s => s.load == "masked" && s.active == "inactive")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_first_withdrawal_that_cannot_be_written_leaves_no_record_and_an_open_host() -> Bool {
+  match withdraw_again(w: refusing_record_writes(w: world(slots: admitted_slots(), mask_sticks: true)), slots: ["01", "02"]) {
+    WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: gunbc.runner.runner_host_withdraw.WithdrawalRefusalUnrecordable { cause: _ }, left: _ }, world: w } =>
+      record_text(w: w) == "" && all(w.slots, s => s.load != "masked")
+    _ => false
+  }
+}
+
+test fn a_repeat_withdrawal_refused_after_a_slot_reopened_keeps_the_record() -> Bool {
+  match withdrawn_from_srv4() {
+    WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
+      match withdraw_again(w: letting_masks_slip(w: w0, slots: admitted_slots()), slots: ["01", "02"]) {
+        WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.WithdrawalRefused { refusal: _, left: _ }, world: w } => record_text(w: w) != ""
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_repeat_withdrawal_of_fewer_units_still_records_every_unit_withdrawn() -> Bool {
+  match withdrawn_from_srv4() {
+    WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w0 } =>
+      match withdraw_again(w: w0, slots: ["01"]) {
+        WithdrawRunReturned { value: gunbc.runner.runner_host_withdraw.Withdrawn { units: _, certified: _, record_written: true }, world: w } =>
+          all(["01", "02"], n => std.algebra.string_contains(s: record_text(w: w), pattern: join(["\"", test.claim.runner.runner_host_cap_bracket_witness.u(n: n) as String, "\""], "")))
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_repeat_withdrawal_keeps_earlier_certifications_and_takes_the_newer_of_two() -> Bool {
+  let certification = (n, registration) => gunbc.runner.runner_host_withdraw_record.WithdrawnCertification { unit: test.claim.runner.runner_host_cap_bracket_witness.u(n: n), registration: registration as std.types.NonEmptyStr }
+  let host = gunbc.fleet.fleet_host_identity.operator_host_74c35a as String
+  let first = gunbc.runner.runner_host_withdraw.withdrawn_record_after(prior: std.optional.Absent, host: host, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "01"), test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], certified: [certification("01", "a"), certification("02", "b")], at: "t1")
+  let second = gunbc.runner.runner_host_withdraw.withdrawn_record_after(prior: std.optional.Present { value: first }, host: host, units: [test.claim.runner.runner_host_cap_bracket_witness.u(n: "02")], certified: [certification("02", "c")], at: "t2")
+  length(second.units) == 2 && map(second.certified, c => c.registration as String) == ["a", "c"] && second.at == "t2"
 }

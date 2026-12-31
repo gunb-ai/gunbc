@@ -88,16 +88,8 @@ fn freeze(p: gunbc.planning.piece.Piece, main: String, backlog: Bool) -> extdeps
   ]))
 }
 
-fn freeze_at_finish(p: gunbc.planning.piece.Piece, main: String) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: concat(requirements(p: p), [
-    string_member(key: "main", value: main),
-    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: false)),
-    extdeps.languages.json.emit.json_kv(key: "fixed_at_finish", value: extdeps.languages.json.emit.json_bool(b: true)),
-  ]))
-}
-
-fn needs_the_operator(p: gunbc.planning.piece.Piece, saved: extdeps.languages.json.emit.JsonValue) -> Bool {
-  count(approvals(p: p)) != 0 || yes(doc: saved, key: "fixed_at_finish")
+fn needs_the_operator(p: gunbc.planning.piece.Piece) -> Bool {
+  count(approvals(p: p)) != 0
 }
 
 type History {

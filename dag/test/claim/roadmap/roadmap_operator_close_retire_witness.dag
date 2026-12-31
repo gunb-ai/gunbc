@@ -1075,19 +1075,19 @@ test fn an_unknown_node_is_refused_before_anything_is_written() -> Bool {
 
 test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one() -> Bool {
   let receipt = sample_receipt("node-operation")
-  let accept = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let revoke = gunbc.roadmap.roadmap_event_cli.BuildRevokeCommand {
+  let accept = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = gunbc.roadmap.acceptance_operation.BuildRevokeCommand {
     facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
       receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
       reason: "the receipt did not survive its own witness" as std.types.NonEmptyStr,
       revoked_by: "briansrls" as std.types.NonEmptyStr, revoked_on: "2026-11-04" as std.types.NonEmptyStr,
     },
   }
-  let retry = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let accept_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: accept)
-  let retry_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: retry)
-  let revoke_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: revoke)
-  let other_node_id = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation-two"), choice: accept)
+  let retry = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let accept_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: accept)
+  let retry_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: retry)
+  let revoke_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation"), choice: revoke)
+  let other_node_id = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: fixture_identity(node: "node-operation-two"), choice: accept)
   claim("the same command is the same operation, so a retry replays", accept_id == retry_id)
     && claim("an acceptance and the revocation of that receipt are distinct operations", accept_id != revoke_id)
     && claim("a receipt is never shared across nodes by an identity", accept_id != other_node_id)
@@ -1099,8 +1099,8 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
   let n = fixture_identity(node: node)
   let p = opr_principal()
   let receipt = sample_receipt(node)
-  let accept = gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
-  let revoke = gunbc.roadmap.roadmap_event_cli.BuildRevokeCommand {
+  let accept = gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = gunbc.roadmap.acceptance_operation.BuildRevokeCommand {
     facts: gunbc.roadmap.roadmap_model.RoadmapAcceptanceRevocationFacts {
       receipt: receipt, disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeReopensActiveFrontier,
       reason: "recorded before the pull request merged" as std.types.NonEmptyStr,
@@ -1123,21 +1123,21 @@ test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operatio
     kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
     recorded_at: "2026-11-05T08:00:00Z" })
   let fresh = [] as std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>
-  let first = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: fresh, identity: n, choice: accept)
-  let first_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: accept)
-  let first_revoke = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: revoke)
-  let first_revoke_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: revoke)
-  let second = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: accept)
-  let second_retried = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: accept)
-  let second_revoke = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: revoke)
+  let first = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: fresh, identity: n, choice: accept)
+  let first_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: accept)
+  let first_revoke = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept], identity: n, choice: revoke)
+  let first_revoke_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: revoke)
+  let second = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], identity: n, choice: accept)
+  let second_retried = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: accept)
+  let second_revoke = gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], identity: n, choice: revoke)
   claim("a node with no history keeps the key every operation on the branch was written under",
-      first == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: accept))
+      first == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: accept))
     && claim("the first acceptance retried after it committed is the same operation", first == first_retried)
     && claim("the first revocation keeps its key, and retried after it committed is the same operation",
-         first_revoke == gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: revoke) && first_revoke == first_revoke_retried)
+         first_revoke == gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: revoke) && first_revoke == first_revoke_retried)
     && claim("the acceptance earned again after the revocation is a NEW operation on the same criteria", second != first)
     && claim("the identity without the history is the collision: it cannot tell the second acceptance from the first",
-         gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_operation_identity(identity: n, choice: accept) == first)
+         gunbc.roadmap.acceptance_operation.roadmap_acceptance_operation_identity(identity: n, choice: accept) == first)
     && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
     && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
     && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)

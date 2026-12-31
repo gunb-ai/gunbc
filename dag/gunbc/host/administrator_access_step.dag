@@ -1,0 +1,92 @@
+module gunbc.host.administrator_access_step
+
+
+data administrator_access_converge_receipt_path: String = "target/administrator-access-converge-receipt.txt"
+
+data password_login_window: std.measure.Second = std.measure.second(count: 2592000)
+
+fn password_login_journal(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host_command_binding.HostLeg {
+  match gunbc.clock_read.observer_clock_read() {
+    gunbc.clock_read.ObserverClockUnreadable { detail: d } => gunbc.host_command_binding.LegNotDispatched { reason: d }
+    gunbc.clock_read.ObserverClockObserved { instant: i } =>
+      gunbc.host.sshd_drop_in_converge.elevated(subject: subject, context: context, argv: extdeps.systemd.journalctl.journalctl_unit_matches_argv(
+        unit: gunbc.host.sshd_drop_in_converge.openssh_server_unit,
+        since_epoch_seconds: (i.millis as Int) / 1000 - (std.measure.second_count(s: password_login_window) as Int),
+        pattern: "Accepted.password",
+      ))
+  }
+}
+
+fn session_leg(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: subject.target, context: context, argv: argv))
+}
+
+fn account_leg(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, login: std.types.NonEmptyStr) -> gunbc.host_command_binding.HostLeg {
+  session_leg(subject: subject, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_passwd_command(key: login)))
+}
+
+fn write_administrator_keys(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, change: gunbc.host.administrator_access_converge.AdministratorAccessChange) -> gunbc.fleet.host_boot_script_step.FileStanding {
+  let settled = gunbc.typed_remote_file_write.converge_typed_remote_file(
+    target: subject.target,
+    context: context,
+    admission: gunbc.typed_remote_file_write.typed_remote_file_write_seal(
+      path: change.keys_path,
+      content: change.keys_after,
+      allowed_scope: gunbc.file_access.FileTreeScope { root_path: gunbc.live_deploy.member_observe.path_parent(path: change.keys_path as String) as std.types.NonEmptyStr },
+    ),
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWrite,
+    privilege: gunbc.typed_remote_file_write.RemoteFileAsSessionPrincipal,
+    validation: gunbc.typed_remote_file_write.DestinationUnchangedUntilRename { expected: change.keys_before },
+  )
+  match settled {
+    gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } => gunbc.fleet.host_boot_script_step.FileAsWanted { written: true }
+    gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: s, reason: r } => gunbc.fleet.host_boot_script_step.FileNotSettled { cause: join([s, ": ", r], "") }
+  }
+}
+
+fn administrator_access_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host.administrator_access_converge.AdministratorAccessLegs {
+  gunbc.host.administrator_access_converge.AdministratorAccessLegs {
+    read: fn() {
+      gunbc.host.administrator_access_converge.AdministratorAccessReadings {
+        read: gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_over_ssh(host: subject.host, target: subject.target, context: context),
+        account: account_leg(subject: subject, context: context, login: subject.target.principal),
+        keys_dump: session_leg(subject: subject, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.od_hex_file_command(path: ".ssh/authorized_keys"))),
+        password_logins: password_login_journal(subject: subject, context: context),
+      }
+    },
+    operator: gunbc.host.administrator_access_converge.OperatorLoginLegs {
+      account: fn() { account_leg(subject: subject, context: context, login: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name) },
+      keys: fn(path) { gunbc.host.sshd_drop_in_converge.elevated(subject: subject, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: path as String))) },
+    },
+    approve: fn(change) { gunbc.host.administrator_access_approval.access_change_answer(change: change, run: gunbc.auth.approval_run_identity.run_identity(), route: gunbc.host.administrator_access_approval.broker_route()) },
+    write_keys: fn(change) { write_administrator_keys(subject: subject, context: context, change: change) },
+    close_password_login: fn() {
+      gunbc.host.sshd_drop_in_converge.sshd_drop_in_converge(
+        legs: gunbc.host.sshd_drop_in_converge.sshd_drop_in_legs(subject: subject, context: context, drop_in: gunbc.host.administrator_access_converge.password_login_closed_drop_in()),
+        stages: [],
+      )
+    },
+    read_again: fn() { gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_over_ssh(host: subject.host, target: subject.target, context: context) },
+  }
+}
+
+fn converge_host(host: product.host_identity.HostIdentity) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  match gunbc.fleet.host_boot_script_step.reach_host(host: host, attempt: "administrator-access-converge-ci") {
+    gunbc.fleet.host_boot_script_step.HostNotReached { stage: s, cause: c } => gunbc.fleet.host_boot_script_step.HostStepReport { holds: false, text: join(["NOT REACHED at ", s, ": ", c], "") }
+    gunbc.fleet.host_boot_script_step.HostReached { subject: subject, context: context } =>
+      gunbc.host.administrator_access_converge.converge_administrator_access(host: host, legs: administrator_access_legs(subject: subject, context: context))
+  }
+}
+
+fn administrator_access_converge_ci_wet() -> std.process.ProcessExit {
+  gunbc.fleet.host_boot_script_step.step_exit(name: "administrator_access_converge", receipt_path: administrator_access_converge_receipt_path, run: fn(host) { converge_host(host: host) })
+}
+
+data gunbc_ci_administrator_access_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.host.administrator_access_step",
+  function: "administrator_access_converge_ci_wet",
+)
+
+fn gunbc_ci_administrator_access_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.auth.approval_ci_step.gunbc_ci_submission_key_invoke(stem: "administrator-access-converge", target: gunbc_ci_administrator_access_converge_target)
+}

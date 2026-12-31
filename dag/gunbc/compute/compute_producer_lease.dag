@@ -98,6 +98,7 @@ type ComputeProducerLeaseAcquire
   = ComputeProducerLeaseAcquired { hold: ComputeProducerHold }
   | ComputeProducerLeaseReclaimed { expired_holder: String, hold: ComputeProducerHold }
   | ComputeProducerLeaseOccupied { holder: String }
+  | ComputeProducerLeaseContended { detail: String }
   | ComputeProducerLeaseRefused { detail: String }
 
 fn compute_producer_lease_acquire(leases: ComputeProducerLeases, identity: String, owner: String, now: std.types.EpochSecs) -> ComputeProducerLeaseAcquire {
@@ -117,15 +118,34 @@ type ComputeProducerLeaseFirstAttempt
   | ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseAcquire }
 
 fn compute_producer_lease_acquire_once(leases: ComputeProducerLeases, identity: String, owner: String) -> ComputeProducerLeaseFirstAttempt {
-  let location = compute_producer_lease_path(leases: leases, identity: identity)
-  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: leases.root, slot_key: identity as std.types.NonEmptyStr, requested_owner: owner as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+  compute_producer_lease_attempt_of(
+    location: compute_producer_lease_path(leases: leases, identity: identity), identity: identity, owner: owner,
+    outcome: gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: leases.root, slot_key: identity as std.types.NonEmptyStr, requested_owner: owner as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldOwnerRef),
+  )
+}
+
+fn compute_producer_lease_attempt_of(location: String, identity: String, owner: String, outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> ComputeProducerLeaseFirstAttempt {
+  match outcome {
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: g, acquisition_fence: fence } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseAcquired { hold: ComputeProducerHold { identity: identity, owner: owner, generation: g, acquisition_fence: fence } } }
     gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: g } => ComputeProducerLeaseHoldFound { holder: h as String, generation: g }
     gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: g, detail: d } =>
       ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseRefused { detail: join([location, " is not a hold at generation ", to_string(std.durable_compare_and_set.cas_generation_count(g: g)), " (a legacy plain-file lease; remove it by hand once no producer holds this identity): ", d as String], "") } }
-    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseRefused { detail: join([location, " was taken by another producer between this acquire's read and its write"], "") } }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseContended { detail: join([location, " was taken by another producer between this acquire's read and its write"], "") } }
     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseRefused { detail: join([location, " could not be read or written (if it is a legacy plain-file lease, remove it by hand once no producer holds this identity): ", std.durable_compare_and_set.cas_store_failure_detail(cause: c)], "") } }
     gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: k } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseRefused { detail: join([location, ": the identity ", k as String, " is not slot-addressable"], "") } }
+  }
+}
+
+fn compute_producer_lease_reclaim_refusal(refusal: std.durable_exclusive_hold.DurableHoldReleaseRefusal) -> ComputeProducerLeaseAcquire {
+  let detail = join(["the expired lease could not be reclaimed: ", std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "lease", refusal: refusal)], "")
+  match refusal {
+    std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: _, released_by: _ } => ComputeProducerLeaseContended { detail: detail }
+    std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: _, holder: _ } => ComputeProducerLeaseContended { detail: detail }
+    std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => ComputeProducerLeaseContended { detail: detail }
+    std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold { presented: _, current: _ } => ComputeProducerLeaseRefused { detail: detail }
+    std.durable_exclusive_hold.HoldReleaseSlotAbsent => ComputeProducerLeaseRefused { detail: detail }
+    std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: _, detail: _ } => ComputeProducerLeaseRefused { detail: detail }
+    std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: _ } => ComputeProducerLeaseRefused { detail: detail }
   }
 }
 
@@ -133,7 +153,7 @@ fn compute_producer_lease_reclaim(leases: ComputeProducerLeases, identity: Strin
   let released_by = join(["term expired (now ", to_string(value: now), ")"], "")
   match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: leases.root, slot_key: identity as std.types.NonEmptyStr, owner: expired_holder as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldOwnerRef, presented: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: leases.root, slot_key: identity as std.types.NonEmptyStr), generation: generation), released_by: released_by as std.types.NonEmptyStr as std.durable_exclusive_hold.DurableHoldReleaseRef) {
     gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
-      ComputeProducerLeaseRefused { detail: join(["the expired lease could not be reclaimed: ", std.durable_exclusive_hold.durable_hold_release_refusal_text(noun: "lease", refusal: r)], "") }
+      compute_producer_lease_reclaim_refusal(refusal: r)
     gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
       gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } =>
         match compute_producer_lease_acquire_once(leases: leases, identity: identity, owner: owner) {
@@ -141,10 +161,37 @@ fn compute_producer_lease_reclaim(leases: ComputeProducerLeases, identity: Strin
           ComputeProducerLeaseAttempted { answer: a } => a
           ComputeProducerLeaseHoldFound { holder: h, generation: _ } => ComputeProducerLeaseOccupied { holder: h }
         }
-      gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => ComputeProducerLeaseRefused { detail: "the expired lease moved while it was being reclaimed; it is not taken by this call" }
+      gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } => ComputeProducerLeaseContended { detail: "the expired lease moved while it was being reclaimed; it is not taken by this call" }
       gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: c } => ComputeProducerLeaseRefused { detail: join(["the expired lease could not be reclaimed: ", std.durable_compare_and_set.cas_store_failure_detail(cause: c)], "") }
       gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: k } => ComputeProducerLeaseRefused { detail: join(["the identity ", k as String, " is not slot-addressable"], "") }
     }
+  }
+}
+
+type ComputeProducerLeasePublish
+  = ComputeProducerLeasePublishAdmitted
+  | ComputeProducerLeasePublishRefused { detail: String }
+
+fn compute_producer_lease_publish_admission(leases: ComputeProducerLeases, hold: ComputeProducerHold, now: std.types.EpochSecs, allowance: std.measure.Second) -> ComputeProducerLeasePublish {
+  match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: leases.root, key: hold.identity as std.types.NonEmptyStr) {
+    std.durable_exclusive_hold.HoldSlotHeld { generation, owner } =>
+      if generation != hold.generation || (owner as String) != hold.owner {
+        ComputeProducerLeasePublishRefused { detail: "another producer holds the lease" }
+      } else {
+        match compute_producer_lease_owner_term(owner: hold.owner) {
+          std.optional.Absent => ComputeProducerLeasePublishRefused { detail: "the lease names no readable term" }
+          std.optional.Present { value: term } =>
+            if now + (std.measure.second_count(s: allowance) as Int) < term {
+              ComputeProducerLeasePublishAdmitted
+            } else {
+              ComputeProducerLeasePublishRefused { detail: "the lease's term leaves no time to publish" }
+            }
+        }
+      }
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => ComputeProducerLeasePublishRefused { detail: "the lease was released" }
+    std.durable_exclusive_hold.HoldSlotAbsent => ComputeProducerLeasePublishRefused { detail: "the lease is absent" }
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail } => ComputeProducerLeasePublishRefused { detail: concat("the lease does not decode: ", detail as String) }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause } => ComputeProducerLeasePublishRefused { detail: concat("the lease could not be read: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause)) }
   }
 }
 
