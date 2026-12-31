@@ -13662,26 +13662,8 @@ pub use emitted_closure_compile_host::{
     PrivateProbeRoot,
 };
 
-/// THE FIXTURE ROUTE IS TEST-FACING ONLY, AND THAT IS WHY IT HAS ITS OWN `use` RATHER THAN A LINE
-/// IN THE LIST ABOVE.
-///
-/// `pub(crate)` under `#[cfg(test)]`: the generated `compiler_tests` module is a sibling module in
-/// this crate, so it needs crate visibility to reach the route and needs nothing wider. Putting
-/// these names in the production list would place them on the emitted seed's exported surface --
-/// PublicSurfaceGrowth against a seed frozen for growth. An internal test function does not become
-/// public surface merely because Rust needs a path to it.
 #[cfg(test)]
-pub(crate) use emitted_closure_compile_host::{
-    fixture_argv_non_string_discrimination_passed, fixture_arm_diagnostic_lines,
-    fixture_closure_attributed_diagnostic, fixture_closure_attributed_line,
-    fixture_closure_compiled, fixture_closure_reached_rustc, fixture_closure_summary,
-    fixture_discrimination_passed, fixture_discrimination_report,
-    run_append_concat_form_discrimination, run_argv_word_list_splice_discrimination,
-    run_empty_map_turbofish_discrimination, run_fixture_closure_discrimination,
-    run_function_value_adapter_discrimination, run_local_true_false_coproduct_discrimination,
-    run_native_bool_variant_discrimination, run_nested_refinement_cast_discrimination,
-    run_phantom_marker_identity_discrimination, run_shell_projection_arity_discrimination,
-};
+pub(crate) use emitted_closure_compile_host::{assert_fixture_compiles, assert_fixture_refused};
 
 /// The authority's own declared module path, for consumers outside this module.
 ///
