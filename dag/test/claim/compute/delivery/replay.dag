@@ -208,6 +208,18 @@ fn w_flow(run: gunbc.compute.remote_build_client.DeliveryRun) -> ReplayFlow {
     v2.std.demand_engine.demand_engine_settle(e: e, id: id, state: v2.std.demand_engine.DemandAvailable { value: gunbc.compute.delivery_demands.SourcePrepared { payload: payload } })))
 }
 
+fn w_seven_hosts() -> std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate> {
+  map([
+    gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+    gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_c7692b, gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+  ], h => gunbc.compute.remote_build.RemoteBuildCandidate { host: h, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: h) })
+}
+
+fn w_same_hosts(a: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>, b: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>) -> Bool {
+  all(a, x => any(b, y => x.host == y.host)) && all(b, y => any(a, x => x.host == y.host))
+}
+
 fn w_two_hosts() -> std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate> {
   std.algebra.take_prefix(gunbc.compute.remote_build.remote_build_candidates(), 2)
 }
@@ -358,9 +370,35 @@ test fn time_spent_on_the_survey_comes_out_of_each_requests_own_window() -> Bool
     && w_served(played: w_replay(first: StillBuilding, caller: none)) == [slow_a, slow_b, ready_c]
 }
 
+fn w_moved_results(played: Replayed?) -> std.types.List<gunbc.compute.remote_build_client.RemoteBuildRequestResult> {
+  match played {
+    std.optional.Absent => []
+    std.optional.Present { value: p } => p.results |> filter(r => w_entry(operation: r.operation) != ready_c)
+  }
+}
+
+fn w_kept_its_moved_answer(result: gunbc.compute.remote_build_client.RemoteBuildRequestResult) -> Bool {
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_environment_retry_json(r: result.environment))
+  count(result.deliveries) == 1
+    && (match gunbc.compute.remote_build_client.remote_build_result_answer(x: result) {
+          std.optional.Present { value: a } => gunbc.compute.remote_build_client.remote_build_answer_names_a_moved_environment(a: a)
+          std.optional.Absent => false
+        })
+    && (match result.environment {
+          gunbc.compute.remote_build_client.EnvironmentMovedNotSentAgain { unsent } => count(unsent.deliveries) == 0
+          _ => false
+        })
+    && string_contains(s: receipt, pattern: "\"retries\": 0") && string_contains(s: receipt, pattern: "\"not-asked\"") && string_contains(s: receipt, pattern: "request's own window")
+}
+
 test fn a_request_sent_again_after_its_environment_moved_keeps_its_first_deadline() -> Bool {
-  w_served(played: w_replay(first: EnvironmentMoves, caller: none, spent: w_window() - w_attempt() - 100)) == [ready_c]
-    && w_served(played: w_replay(first: EnvironmentMoves, caller: none)) == [slow_a, slow_b, ready_c]
+  let late = w_replay(first: EnvironmentMoves, caller: none, spent: w_window() - w_attempt() - 100)
+  let early = w_replay(first: EnvironmentMoves, caller: none)
+  w_served(played: late) == [ready_c]
+    && w_served(played: early) == [slow_a, slow_b, ready_c]
+    && count(w_moved_results(played: late)) == 2 && all(w_moved_results(played: late), r => w_kept_its_moved_answer(result: r))
+    && count(w_moved_results(played: early)) == 2 && all(w_moved_results(played: early), r => count(r.deliveries) == 2
+      && match r.environment { gunbc.compute.remote_build_client.EnvironmentMovedSentAgain { first_host: _ } => true  _ => false })
 }
 
 type Surveyed {
@@ -402,7 +440,7 @@ test fn a_full_fleet_is_asked_again_and_then_fills_every_worker_that_came_free()
           )
           let played = w_play(run: run, first: StillBuilding, flow: opened, now: freed.at + 10, finished: [])
           let never = w_survey_from_full(hosts: w_two_hosts(), request: request, caller: std.optional.Present { value: replay_start + interval }, free_at: replay_start + 100)
-          count(whole.waited.placement.order) == count(gunbc.compute.remote_build.remote_build_candidates()) && whole.waited.capacity.waits == 1
+          w_same_hosts(a: whole.waited.placement.order, b: gunbc.compute.remote_build.remote_build_candidates()) && whole.waited.capacity.waits == 1
             && count(freed.waited.placement.order) == 2 && freed.at >= replay_start + interval
             && count(opened.running) == 2 && all(w_two_hosts(), c => any(opened.running, job => job.handle.host == c.host))
             && w_served_once_each(played: played) && all(played.results, r => r.capacity.waits == 1)
@@ -412,8 +450,18 @@ test fn a_full_fleet_is_asked_again_and_then_fills_every_worker_that_came_free()
   }
 }
 
+fn w_not_asked_within(x: gunbc.compute.remote_build_client.RemoteBuildHostExclusion, caller: Int) -> Bool {
+  match x.cause {
+    gunbc.compute.remote_build_client.ExcludedNotAsked { refusal } => match refusal {
+      gunbc.compute.remote_build.AttemptOutlastsBound { leaves, needs, bound_by } => leaves == caller && needs == w_attempt() && match bound_by { gunbc.compute.remote_build.WaitBoundByCaller => true  _ => false }
+      _ => false
+    }
+    _ => false
+  }
+}
+
 test fn a_survey_of_slow_workers_asks_no_worker_an_attempt_no_longer_fits() -> Bool {
-  let hosts = gunbc.compute.remote_build.remote_build_candidates()
+  let hosts = w_seven_hosts()
   let probe = std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.serving_probe_wall_ceiling()) as Int
   let interval = std.measure.second_count(s: gunbc.compute.remote_build_client.remote_build_reattach_interval()) as Int
   let woken = replay_start + (count(hosts) as Int) * probe + interval
@@ -422,8 +470,13 @@ test fn a_survey_of_slow_workers_asks_no_worker_an_attempt_no_longer_fits() -> B
     std.optional.Present { value: request } => {
       let tight = w_survey_from_full(hosts: hosts, request: request, caller: std.optional.Present { value: woken + w_attempt() }, free_at: replay_start + 20000, probe: probe)
       let short = w_survey_from_full(hosts: hosts, request: request, caller: std.optional.Present { value: woken + w_attempt() - 1 }, free_at: replay_start + 20000, probe: probe)
-      count(hosts) == 7 && tight.at == woken + probe && tight.waited.capacity.waits == 1 && count(tight.waited.placement.order) == 0
+      let not_asked = tight.waited.capacity.excluded |> filter(x => w_not_asked_within(x: x, caller: w_attempt() - probe))
+      let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_capacity_wait_json(c: tight.waited.capacity))
+      tight.at == woken + probe && tight.waited.capacity.waits == 1 && count(tight.waited.placement.order) == 0
         && short.at == woken - interval
+        && count(not_asked) == 6 && !any(not_asked, x => x.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+        && string_contains(s: receipt, pattern: "\"not-asked\"") && string_contains(s: receipt, pattern: "\"bound_by\": \"caller\"")
+        && !string_contains(s: receipt, pattern: "unreachable") && !string_contains(s: receipt, pattern: "not-capacity-limited")
     }
   }
 }
@@ -435,12 +488,23 @@ test fn slow_probes_before_and_after_the_wait_leave_a_request_only_what_is_left_
       match test.claim.compute.remote_build_client_witness.w_request() {
         std.optional.Absent => false
         std.optional.Present { value: request } => {
-          let after: fn(Int) -> std.types.List<String> = probe => {
-            let freed = w_survey_from_full(hosts: gunbc.compute.remote_build.remote_build_candidates(), request: request, caller: none, free_at: replay_start + 7 * probe + 1, probe: probe)
+          let hosts = w_seven_hosts()
+          let after: fn(Int) -> Replayed? = probe => {
+            let freed = w_survey_from_full(hosts: hosts, request: request, caller: none, free_at: replay_start + (count(hosts) as Int) * probe + 1, probe: probe)
             let run = w_run(request: request, context: context, caller: none, waited: freed.waited, ended: freed.at)
-            if count(freed.waited.placement.order) == 7 { w_served(played: std.optional.Present { value: w_play(run: run, first: StillBuilding, flow: w_flow(run: run), now: freed.at, finished: []) }) } else { ["not placed"] }
+            if w_same_hosts(a: freed.waited.placement.order, b: hosts) { std.optional.Present { value: w_play(run: run, first: StillBuilding, flow: w_flow(run: run), now: freed.at, finished: []) } } else { none }
           }
-          after(550) == [] && after(1) == [slow_a, slow_b, ready_c]
+          let slow = after(550)
+          w_served(played: slow) == [] && w_served(played: after(1)) == [slow_a, slow_b, ready_c]
+            && match slow {
+                 std.optional.Absent => false
+                 std.optional.Present { value: p } => all(p.results, r => match r.reattach {
+                   gunbc.compute.remote_build_client.ReattachWalkStopped { stop } =>
+                     (match gunbc.compute.remote_build_client.remote_build_attempt_refusal_bound(refusal: stop.refusal) { gunbc.compute.remote_build.WaitBoundBySeatTerm => true  _ => false })
+                       && !string_contains(s: gunbc.compute.remote_build_client.remote_build_walk_stop_text(stop: stop), pattern: "caller")
+                   _ => false
+                 })
+               }
         }
       }
   }
