@@ -8,7 +8,7 @@ fn probe_source(name: String, body: String) -> String {
 data cb_prelude: String = "fn takes_callbacks(xs: List<fn() -> ProbeAnswer>) -> Bool {\n  true\n}\n"
 
 fn probe_source_cb(name: String, body: String) -> String {
-  concat(concat(concat("module probe_unapplied_callable_", name), "\n"), concat(concat(test.claim.unapplied_callable_at_codomain_witness.probe_prelude, test.claim.unapplied_callable_at_codomain_witness.cb_prelude), body))
+  test.claim.unapplied_callable_at_codomain_witness.probe_source(name: name, body: concat(test.claim.unapplied_callable_at_codomain_witness.cb_prelude, body))
 }
 
 data probe_prelude: String = "import std.types { Bool, Int }\ntype ProbeAnswer = ProbeYes | ProbeNo\ntype ProbeOps { ask: fn() -> ProbeAnswer, ask_with: fn(Int) -> ProbeAnswer, flag: fn() -> Bool }\ntype Holder { held: ProbeAnswer }\ntype CbHolder { cb: fn() -> ProbeAnswer }\ntype ConsumeOps { consume: fn(ProbeAnswer) -> Bool, take_cb: fn(fn() -> ProbeAnswer) -> Bool }\nfn answered(a: ProbeAnswer) -> Bool {\n  match a {\n    ProbeYes => true\n    ProbeNo => false\n  }\n}\nfn pick(n: Int) -> ProbeAnswer {\n  ProbeYes\n}\nfn ident<T>(x: T) -> T {\n  x\n}\nfn takes_answers(xs: List<ProbeAnswer>) -> Bool {\n  true\n}\n"
@@ -23,7 +23,7 @@ data arrow_if_branch_source: String = probe_source(name: "arrow_if_branch", body
 
 data arrow_if_lambda_branches_source: String = probe_source(name: "arrow_if_lambda_branches", body: "fn g(b: Bool) -> fn(Int) -> Int {\n  if b { fn(x) { x } } else { fn(y) { y } }\n}\n")
 
-data arrow_lambda_list_element_source: String = test.claim.unapplied_callable_at_codomain_witness.probe_source_cb(name: "arrow_lambda_list_element", body: "fn g() -> List<fn(Int) -> Int> {\n  [fn(x) { x }]\n}\n")
+data arrow_lambda_list_element_source: String = probe_source(name: "arrow_lambda_list_element", body: "fn g() -> List<fn(Int) -> Int> {\n  [fn(x) { x }]\n}\n")
 
 data arrow_lambda_record_field_source: String = probe_source(name: "arrow_lambda_record_field", body: "fn g() -> CbHolder {\n  CbHolder { cb: fn() { ProbeYes } }\n}\n")
 
@@ -33,15 +33,13 @@ data arrow_let_annotation_source: String = probe_source(name: "arrow_let_annotat
 
 data arrow_let_if_lambda_source: String = probe_source(name: "arrow_let_if_lambda", body: "fn g(b: Bool) -> Int {\n  let f: fn(Int) -> Int = if b { fn(x) { x } } else { fn(y) { y } }\n  f(1)\n}\n")
 
-data arrow_list_element_source: String = test.claim.unapplied_callable_at_codomain_witness.probe_source_cb(name: "arrow_list_element", body: "fn g(o: ProbeOps) -> List<fn() -> ProbeAnswer> {\n  [o.ask]\n}\n")
+data arrow_list_element_source: String = probe_source(name: "arrow_list_element", body: "fn g(o: ProbeOps) -> List<fn() -> ProbeAnswer> {\n  [o.ask]\n}\n")
 
 data arrow_match_lambda_return_source: String = probe_source(name: "arrow_match_lambda_return", body: "fn g(b: Bool) -> fn(Int) -> Int {\n  match b {\n    true => fn(x) { x }\n    false => fn(y) { y }\n  }\n}\n")
 
 data arrow_method_arg_source: String = probe_source(name: "arrow_method_arg", body: "fn g(o: ProbeOps, c: ConsumeOps) -> Bool {\n  c.take_cb(o.ask)\n}\n")
 
 data arrow_record_field_source: String = probe_source(name: "arrow_record_field", body: "fn g(o: ProbeOps) -> CbHolder {\n  CbHolder { cb: o.ask }\n}\n")
-
-data baseline_source: String = probe_source(name: "baseline", body: "fn f(o: ProbeOps) -> Bool {\n  answered(a: ProbeYes)\n}\n")
 
 data ok_condition_source: String = probe_source(name: "ok_condition", body: "fn g(o: ProbeOps) -> Int {\n  if o.flag() { 1 } else { 0 }\n}\n")
 
@@ -83,7 +81,7 @@ data red_early_return_source: String = probe_source(name: "red_early_return", bo
 
 data red_fn_return_source: String = probe_source(name: "red_fn_return", body: "fn g(o: ProbeOps) -> ProbeAnswer {\n  o.ask\n}\n")
 
-data red_generic_argument_codomain_source: String = test.claim.unapplied_callable_at_codomain_witness.probe_source_cb(name: "red_generic_argument_codomain", body: "fn g(cbs: List<fn() -> ProbeAnswer>) -> Bool {\n  takes_answers(xs: cbs)\n}\n")
+data red_generic_argument_codomain_source: String = probe_source(name: "red_generic_argument_codomain", body: "fn g(cbs: List<fn() -> ProbeAnswer>) -> Bool {\n  takes_answers(xs: cbs)\n}\n")
 
 data red_generic_argument_domain_source: String = test.claim.unapplied_callable_at_codomain_witness.probe_source_cb(name: "red_generic_argument_domain", body: "fn g(cbs: List<fn(Int) -> ProbeAnswer>) -> Bool {\n  takes_callbacks(xs: cbs)\n}\n")
 
@@ -135,10 +133,10 @@ test data an_arrow_at_an_arrow_fn_return_is_admitted: gunbc.instruments.multi_mo
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_fn_return_source)), emitted_file: "src/probe_unapplied_callable_arrow_fn_return.rs", includes: ["o.ask.clone()"], excludes: [])
 
 test data an_arrow_at_an_arrow_if_branch_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_if_branch_source)), emitted_file: "src/probe_unapplied_callable_arrow_if_branch.rs", includes: ["o.ask.clone()"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_if_branch_source)), emitted_file: "src/probe_unapplied_callable_arrow_if_branch.rs", includes: ["if b.clone() {\n        o.ask.clone()\n    } else {\n        o.ask.clone()\n    }"], excludes: [])
 
 test data an_arrow_at_an_arrow_if_lambda_branches_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_if_lambda_branches_source)), emitted_file: "src/probe_unapplied_callable_arrow_if_lambda_branches.rs", includes: ["|x| x.clone()"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_if_lambda_branches_source)), emitted_file: "src/probe_unapplied_callable_arrow_if_lambda_branches.rs", includes: ["if b.clone() {\n        |x| x.clone()\n    } else {\n        |y| y.clone()\n    }"], excludes: [])
 
 test data an_arrow_at_an_arrow_lambda_list_element_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_lambda_list_element_source)), emitted_file: "src/probe_unapplied_callable_arrow_lambda_list_element.rs", includes: ["Rc::new(move |x: i64| x.clone())"], excludes: [])
@@ -153,13 +151,13 @@ test data an_arrow_at_an_arrow_let_annotation_is_admitted: gunbc.instruments.mul
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_let_annotation_source)), emitted_file: "src/probe_unapplied_callable_arrow_let_annotation.rs", includes: ["let h = o.ask.clone();"], excludes: [])
 
 test data an_arrow_at_an_arrow_let_if_lambda_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_let_if_lambda_source)), emitted_file: "src/probe_unapplied_callable_arrow_let_if_lambda.rs", includes: ["f(1)"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_let_if_lambda_source)), emitted_file: "src/probe_unapplied_callable_arrow_let_if_lambda.rs", includes: ["let f = if b.clone() {\n            |x| x.clone()\n        } else {\n            |y| y.clone()\n        };"], excludes: [])
 
 test data an_arrow_at_an_arrow_list_element_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_list_element_source)), emitted_file: "src/probe_unapplied_callable_arrow_list_element.rs", includes: ["Rc::new(vec![o.ask.clone()])"], excludes: [])
 
 test data an_arrow_at_an_arrow_match_lambda_return_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_match_lambda_return_source)), emitted_file: "src/probe_unapplied_callable_arrow_match_lambda_return.rs", includes: ["true => |x| x.clone(),"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_match_lambda_return_source)), emitted_file: "src/probe_unapplied_callable_arrow_match_lambda_return.rs", includes: ["match b.clone() {\n    true => |x| x.clone(),\n    false => |y| y.clone(),\n}"], excludes: [])
 
 test data an_arrow_at_an_arrow_method_arg_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.arrow_method_arg_source)), emitted_file: "src/probe_unapplied_callable_arrow_method_arg.rs", includes: ["(c.take_cb)(o.ask.clone())"], excludes: [])
@@ -183,7 +181,7 @@ test data the_applied_callable_generic_instantiation_is_admitted: gunbc.instrume
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_generic_instantiation_source)), emitted_file: "src/probe_unapplied_callable_ok_generic_instantiation.rs", includes: ["ident((o.ask)())"], excludes: [])
 
 test data the_applied_callable_if_branch_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_if_branch_source)), emitted_file: "src/probe_unapplied_callable_ok_if_branch.rs", includes: ["(o.ask)()"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_if_branch_source)), emitted_file: "src/probe_unapplied_callable_ok_if_branch.rs", includes: ["if b.clone() {\n        ProbeAnswer::ProbeYes\n    } else {\n        (o.ask)()\n    }"], excludes: [])
 
 test data the_applied_callable_let_annotation_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_let_annotation_source)), emitted_file: "src/probe_unapplied_callable_ok_let_annotation.rs", includes: ["let a = (o.ask)();"], excludes: [])
@@ -192,7 +190,7 @@ test data the_applied_callable_list_element_is_admitted: gunbc.instruments.multi
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_list_element_source)), emitted_file: "src/probe_unapplied_callable_ok_list_element.rs", includes: ["Rc::new(vec![(o.ask)()])"], excludes: [])
 
 test data the_applied_callable_match_arm_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_match_arm_source)), emitted_file: "src/probe_unapplied_callable_ok_match_arm.rs", includes: ["true => (o.ask)(),"], excludes: [])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_match_arm_source)), emitted_file: "src/probe_unapplied_callable_ok_match_arm.rs", includes: ["match b.clone() {\n    true => (o.ask)(),\n    false => ProbeAnswer::ProbeYes,\n}"], excludes: [])
 
 test data the_applied_callable_method_arg_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.unapplied_callable_at_codomain_witness.ok_method_arg_source)), emitted_file: "src/probe_unapplied_callable_ok_method_arg.rs", includes: ["(c.consume)((o.ask)())"], excludes: [])
