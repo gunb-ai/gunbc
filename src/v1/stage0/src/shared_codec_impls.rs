@@ -5,8 +5,8 @@
 // trait is local to, which is what coherence asks of implementations whose type arguments are
 // all foreign. Never the foundation crate (it cannot reference the layered crates the graph
 // types are declared in) and never the host shell (there the trait would be foreign too).
-// Family: the codec closure of the resolved-program roots (gunbc.design_ruling
-// resolved_program_reuse_operator_ruled_2026_12_05, hold released by
+// Family: the codec closure of the resolved-program roots (
+// gunbc.design_ruling.resolved_program_reuse_operator_ruled_2026_12_05, hold released by
 // resolved_program_store_host_wiring_hold_lifted_2026_12_09).
 
 impl crate::shared_codec::SharedCodec for crate::std_syntax::AlgebraFieldKind {
@@ -3878,6 +3878,7 @@ impl crate::shared_codec::SharedCodec for crate::std_induction::SubValueRelation
 
 impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIndex {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.qualified_projections.encode(enc);
         self.entries.encode(enc);
         self.global_bare.encode(enc);
         self.services.encode(enc);
@@ -3892,6 +3893,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
         dec: &mut crate::shared_codec::Decoder<'_>,
     ) -> Result<Self, crate::shared_codec::DecodeError> {
         Ok(crate::v1_compiler_infer_env::SymbolIndex {
+            qualified_projections: crate::shared_codec::SharedCodec::decode(dec)?,
             entries: crate::shared_codec::SharedCodec::decode(dec)?,
             global_bare: crate::shared_codec::SharedCodec::decode(dec)?,
             services: crate::shared_codec::SharedCodec::decode(dec)?,

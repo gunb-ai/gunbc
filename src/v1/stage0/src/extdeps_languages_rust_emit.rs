@@ -3,6 +3,9 @@
 
 use self::RustHostSeamBridgeDecision::*;
 use self::RustHostSeamCallShape::*;
+use self::RustListExtension::*;
+use self::RustSequenceStorage::*;
+use self::RustSequenceUse::*;
 pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
 pub use crate::extdeps_languages_rust_capabilities::RustCapability;
 use crate::extdeps_languages_rust_capabilities::RustCapability::*;
@@ -79,16 +82,60 @@ pub fn rust_keywords() -> Rc<HashMap<String, String>> {
     CACHED.with(|c: &Rc<HashMap<String, String>>| c.clone())
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustSequenceUse {
+    RustSequenceValue,
+    RustImmediateTraversal,
+    RustSortWorkspace,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum RustSequenceStorage {
+    RustTargetVector,
+    RustOwnedBuffer,
+}
+
+pub fn rust_sequence_storage(demand: RustSequenceUse) -> RustSequenceStorage {
+    match demand.clone() {
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustSequenceValue => {
+            RustSequenceStorage::RustTargetVector
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustImmediateTraversal => {
+            RustSequenceStorage::RustOwnedBuffer
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceUse::RustSortWorkspace => {
+            RustSequenceStorage::RustOwnedBuffer
+        }
+    }
+}
+
+pub fn rust_sequence_buffer(demand: RustSequenceUse) -> String {
+    match rust_sequence_storage(demand) {
+        crate::extdeps_languages_rust_emit::RustSequenceStorage::RustTargetVector => {
+            "Vec".to_string()
+        }
+        crate::extdeps_languages_rust_emit::RustSequenceStorage::RustOwnedBuffer => {
+            "std::vec::Vec".to_string()
+        }
+    }
+}
+
 pub fn rust_container_templates() -> Rc<HashMap<String, String>> {
     thread_local! {
         static CACHED: Rc<HashMap<String, String>> = {
             let mut __m = HashMap::new();
-            __m.insert("list".to_string(), "Vec<{0}>".to_string());
+            __m.insert("list".to_string(), [(rust_sequence_buffer(RustSequenceUse::RustSequenceValue)).as_str(), "<{0}>"].concat());
             __m.insert("set".to_string(), "BTreeSet<{0}>".to_string());
             __m.insert("pointwise_power".to_string(), "BTreeSet<{0}>".to_string());
             __m.insert("optional".to_string(), "Option<{0}>".to_string());
             __m.insert("map".to_string(), "HashMap<{0}, {1}>".to_string());
-            __m.insert("free_monoid".to_string(), "Vec<{0}>".to_string());
+            __m.insert("free_monoid".to_string(), [(rust_sequence_buffer(RustSequenceUse::RustSequenceValue)).as_str(), "<{0}>"].concat());
             __m.insert("boolean_algebra".to_string(), "bool".to_string());
             Rc::new(__m)
         };
@@ -180,7 +227,7 @@ pub fn rust_string_types() -> Rc<Vec<String>> {
 }
 
 pub fn rust_value_binding_candidate(prefix: String, index: i64) -> String {
-    v1_rt::concat(prefix.clone(), (index).to_string())
+    [(prefix).as_str(), ((index).to_string()).as_str()].concat()
 }
 
 pub fn rust_value_binding_name_absent() -> Option<String> {
@@ -237,12 +284,9 @@ pub fn fresh_rust_value_binding_name(blocked: Rc<Vec<String>>, prefix: String) -
             }
             __result
         });
-        let candidates = v1_rt::concat(
+        let candidates = v1_rt::rc_list_push(
             first_n.clone(),
-            Rc::new(vec![rust_value_binding_candidate(
-                prefix.clone(),
-                (blocked.clone().len() as i64),
-            )]),
+            rust_value_binding_candidate(prefix.clone(), (blocked.clone().len() as i64)),
         );
         candidates.iter().cloned().fold(
             std::option::Option::None,
@@ -339,20 +383,20 @@ pub fn rust_trait_derive_spelling(derive_trait: RustCapability) -> String {
 pub fn rust_trait_derive_attr_from_traits(
     traits: Rc<Vec<crate::extdeps_languages_rust_capabilities::RustCapability>>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "#[derive(".to_string(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for t in traits.iter().cloned() {
-                    __result.push(rust_trait_derive_spelling(t.clone()));
-                }
-                __result
-            })
-            .join(&", ".to_string()),
-        ),
-        ")]".to_string(),
-    )
+    [
+        "#[derive(",
+        (Rc::new({
+            let mut __result = Vec::new();
+            for t in traits.iter().cloned() {
+                __result.push(rust_trait_derive_spelling(t.clone()));
+            }
+            __result
+        })
+        .join(&", ".to_string()))
+        .as_str(),
+        ")]",
+    ]
+    .concat()
 }
 
 pub fn rust_serde_tag() -> String {
@@ -536,19 +580,15 @@ pub fn rust_fn_trait_name() -> String {
 }
 
 pub fn rust_fn_trait_signature(params: String, result: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(rust_fn_trait_name(), "(".to_string()),
-                    params.clone(),
-                ),
-                ")".to_string(),
-            ),
-            rust_return_arrow(),
-        ),
-        result.clone(),
-    )
+    [
+        (rust_fn_trait_name()).as_str(),
+        "(",
+        (params).as_str(),
+        ")",
+        (rust_return_arrow()).as_str(),
+        (result).as_str(),
+    ]
+    .concat()
 }
 
 pub fn rust_callable_param_type(params: String, result: String, needs_static: bool) -> String {
@@ -558,20 +598,20 @@ pub fn rust_callable_param_type(params: String, result: String, needs_static: bo
         } else {
             "".to_string()
         };
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(rust_impl_prefix(), rust_fn_trait_signature(params, result)),
-                " + Clone".to_string(),
-            ),
-            lifetime.clone(),
-        )
+        [
+            (rust_impl_prefix()).as_str(),
+            (rust_fn_trait_signature(params, result)).as_str(),
+            " + Clone",
+            (lifetime).as_str(),
+        ]
+        .concat()
     }
 }
 
 pub fn rust_callable_type_template() -> String {
     thread_local! {
         static CACHED: String = {
-            v1_rt::concat(v1_rt::concat(v1_rt::concat("Rc<".to_string(), rust_dyn_prefix()), rust_fn_trait_signature("{params}".to_string(), "{return}".to_string())), ">".to_string())
+            ["Rc<", (rust_dyn_prefix()).as_str(), (rust_fn_trait_signature("{params}".to_string(), "{return}".to_string())).as_str(), ">"].concat()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -580,7 +620,7 @@ pub fn rust_callable_type_template() -> String {
 pub fn rust_callable_value_wrap_template() -> String {
     thread_local! {
         static CACHED: String = {
-            v1_rt::concat(v1_rt::concat("Rc::new(".to_string(), rust_move_prefix()), "{0})".to_string())
+            ["Rc::new(", (rust_move_prefix()).as_str(), "{0})"].concat()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -756,6 +796,44 @@ pub fn rust_refusing_int_negation_helper() -> String {
         };
     }
     CACHED.with(|c: &String| c.clone())
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RustListExtension {
+    RustSingletonElement { element: String },
+    RustListOperand { operand: String },
+}
+
+pub fn rust_list_assembly(head: String, extensions: Rc<Vec<Rc<RustListExtension>>>) -> String {
+    {
+        let opens = Rc::new({
+            let mut __result = Vec::new();
+            for step in v1_rt::reverse(extensions.clone()).iter().cloned() {
+                __result.push(match (*step.clone()).clone() {
+    crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: _, .. } => "v1_rt::rc_list_push(".to_string(),
+    crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: _, .. } => "v1_rt::concat(".to_string(),
+});
+            }
+            __result
+        });
+        let closes = Rc::new({
+            let mut __result = Vec::new();
+            for step in extensions.iter().cloned() {
+                __result.push(match (*step.clone()).clone() {
+    crate::extdeps_languages_rust_emit::RustListExtension::RustSingletonElement { element: e, .. } => [", ", (e).as_str(), ")"].concat(),
+    crate::extdeps_languages_rust_emit::RustListExtension::RustListOperand { operand: xs, .. } => [", ", (xs).as_str(), ")"].concat(),
+});
+            }
+            __result
+        });
+        [
+            (opens.clone().join(&"".to_string())).as_str(),
+            (head).as_str(),
+            (closes.clone().join(&"".to_string())).as_str(),
+        ]
+        .concat()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1262,40 +1340,37 @@ pub fn rust_host_seam_ambiguity_refusal_message(
     row_count: i64,
     host_row_count: i64,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' in its declaring module: std.primitive_projection carries ".to_string(), crate::std_integer::int_to_decimal_string(row_count))), v1_rt::concat(" projection rows for this one declaration (".to_string(), crate::std_integer::int_to_decimal_string(host_row_count))), v1_rt::concat(v1_rt::concat(" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list ".to_string(), "order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a ".to_string()), "realization.".to_string()))
+    [([([(["ambiguous host seam '", (declaration.module_path.clone()).as_str()].concat()).as_str(), "."].concat()).as_str(), (declaration.decl_name.clone()).as_str()].concat()).as_str(), (["' in its declaring module: std.primitive_projection carries ", (crate::std_integer::int_to_decimal_string(row_count)).as_str()].concat()).as_str(), ([" projection rows for this one declaration (", (crate::std_integer::int_to_decimal_string(host_row_count)).as_str()].concat()).as_str(), (" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a realization.".to_string()).as_str()].concat()
 }
 
 pub fn rust_host_seam_missing_realization_refusal_message(
     declaration: Rc<DeclarationRef>,
     primitive: Rc<PrimitiveIdentity>,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrealizable host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' projects primitive '".to_string(), crate::std_primitive_projection::primitive_identity_runtime_name(primitive))), v1_rt::concat(v1_rt::concat(v1_rt::concat("' with fidelity HostRealizedSeam, but extdeps.languages.rust.emit rust_host_bridge_shapes carries no ".to_string(), "bridge row for that PrimitiveIdentity, so no realization can be produced. Give the identity a bridge row ".to_string()), "here and its body in src/v1/runtime_rust.dag, or lower the row's fidelity. This is a refusal, not a ".to_string()), "realization.".to_string()))
+    [([([(["unrealizable host seam '", (declaration.module_path.clone()).as_str()].concat()).as_str(), "."].concat()).as_str(), (declaration.decl_name.clone()).as_str()].concat()).as_str(), (["' projects primitive '", (crate::std_primitive_projection::primitive_identity_runtime_name(primitive)).as_str()].concat()).as_str(), ("' with fidelity HostRealizedSeam, but extdeps.languages.rust.emit rust_host_bridge_shapes carries no bridge row for that PrimitiveIdentity, so no realization can be produced. Give the identity a bridge row here and its body in src/v1/runtime_rust.dag, or lower the row's fidelity. This is a refusal, not a realization.".to_string()).as_str()].concat()
 }
 
 pub fn rust_host_seam_unrostered_self_call_refusal_message(
     declaration: Rc<DeclarationRef>,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrealized host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("' in its declaring module: this declaration's whole body is a call to itself, and std.primitive_projection ".to_string(), "carries no row with fidelity HostRealizedSeam for it, so it is not a host seam and no bridge row in ".to_string()), "extdeps.languages.rust.emit rust_host_bridge_shapes can realize it. It compiles as a refusal rather than as ".to_string()), "recursion. Give the declaration a body, or declare its std.primitive_projection row with fidelity ".to_string()), "HostRealizedSeam and give that identity a bridge row here and its body in src/v1/runtime_rust.dag. ".to_string()), "This is a refusal, not a realization.".to_string()))
+    [([([(["unrealized host seam '", (declaration.module_path.clone()).as_str()].concat()).as_str(), "."].concat()).as_str(), (declaration.decl_name.clone()).as_str()].concat()).as_str(), ("' in its declaring module: this declaration's whole body is a call to itself, and std.primitive_projection carries no row with fidelity HostRealizedSeam for it, so it is not a host seam and no bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes can realize it. It compiles as a refusal rather than as recursion. Give the declaration a body, or declare its std.primitive_projection row with fidelity HostRealizedSeam and give that identity a bridge row here and its body in src/v1/runtime_rust.dag. This is a refusal, not a realization.".to_string()).as_str()].concat()
 }
 
 pub fn rust_host_seam_definition_refusal(reason: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat("panic!(\"".to_string(), reason.clone()),
-        "\")".to_string(),
-    )
+    [(["panic!(\"", (reason).as_str()].concat()).as_str(), "\")"].concat()
 }
 
 pub fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                "compile_error!(\"EMIT REFUSED: ".to_string(),
-                scope_module.clone(),
-            ),
-            ": ".to_string(),
-        ),
-        v1_rt::concat(reason.clone(), "\")".to_string()),
-    )
+    [
+        ([
+            (["compile_error!(\"EMIT REFUSED: ", (scope_module).as_str()].concat()).as_str(),
+            ": ",
+        ]
+        .concat())
+        .as_str(),
+        ([(reason).as_str(), "\")"].concat()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn rust_host_seam_selection_refusal_reason(
@@ -1494,7 +1569,7 @@ pub struct HigherOrderMethodSpec {
 pub fn rust_higher_order_methods() -> Rc<Vec<Rc<HigherOrderMethodSpec>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<HigherOrderMethodSpec>>> = {
-            serde_json::from_str("[{\"method_name\": \"filter\", \"inline_template\": \"{ let mut __result = Vec::new(); for {param} in {iter} { if {body} { __result.push({param}); } } __result }\", \"fn_ref_template\": \"{iter}.filter(|__item| ({arg})((*__item).clone())).collect::<Vec<_>>()\", \"wraps_in_sharing\": true}, {\"method_name\": \"any\", \"inline_template\": \"{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }\", \"fn_ref_template\": \"{iter}.any({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"all\", \"inline_template\": \"{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }\", \"fn_ref_template\": \"{iter}.all({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"flat_map\", \"inline_template\": \"{ let mut __result = Vec::new(); for {param} in {iter} { __result.extend({inner_iter}); } __result }\", \"fn_ref_template\": \"{iter}.flat_map({arg}).collect::<Vec<_>>()\", \"wraps_in_sharing\": true}]")
+            serde_json::from_str("[{\"method_name\": \"filter\", \"inline_template\": \"{ let mut __result = {buffer}::new(); for {param} in {iter} { if {body} { __result.push({param}); } } __result }\", \"fn_ref_template\": \"{iter}.filter(|__item| ({arg})((*__item).clone())).collect::<{buffer}<_>>()\", \"wraps_in_sharing\": true}, {\"method_name\": \"any\", \"inline_template\": \"{ let mut __found = false; for {param} in {iter} { if {body} { __found = true; break; } } __found }\", \"fn_ref_template\": \"{iter}.any({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"all\", \"inline_template\": \"{ let mut __all = true; for {param} in {iter} { if !({body}) { __all = false; break; } } __all }\", \"fn_ref_template\": \"{iter}.all({arg})\", \"wraps_in_sharing\": false}, {\"method_name\": \"flat_map\", \"inline_template\": \"{ let mut __result = {buffer}::new(); for {param} in {iter} { __result.extend({inner_iter}); } __result }\", \"fn_ref_template\": \"{iter}.flat_map({arg}).collect::<{buffer}<_>>()\", \"wraps_in_sharing\": true}]")
                 .expect("valid data definition")
         };
     }
@@ -1513,10 +1588,11 @@ pub fn rust_qualified_module_mod_basename(qualified_module: String) -> String {
 }
 
 pub fn rust_qualified_module_mod_filename(qualified_module: String) -> String {
-    v1_rt::concat(
-        rust_qualified_module_mod_basename(qualified_module),
-        ".rs".to_string(),
-    )
+    [
+        (rust_qualified_module_mod_basename(qualified_module)).as_str(),
+        ".rs",
+    ]
+    .concat()
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1587,27 +1663,28 @@ pub fn rust_pair_completion_spelling_for(
 }
 
 pub fn rust_pair_completion_factor_source(factor: Rc<PairCompletionFactor>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            match factor.operand.clone() {
-                crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionSelf => {
-                    "self".to_string()
-                }
-                crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionRhs => {
-                    "rhs".to_string()
-                }
-            },
-            ".".to_string(),
-        ),
-        match factor.component.clone() {
+    [
+        (match factor.operand.clone() {
+            crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionSelf => {
+                "self".to_string()
+            }
+            crate::std_trait_derive_shape::PairCompletionOperand::PairCompletionRhs => {
+                "rhs".to_string()
+            }
+        })
+        .as_str(),
+        ".",
+        (match factor.component.clone() {
             crate::std_trait_derive_shape::PairCompletionComponent::PairCompletionPos => {
                 "pos".to_string()
             }
             crate::std_trait_derive_shape::PairCompletionComponent::PairCompletionNeg => {
                 "neg".to_string()
             }
-        },
-    )
+        })
+        .as_str(),
+    ]
+    .concat()
 }
 
 pub fn rust_pair_completion_arm_sources(arm: Rc<PairCompletionArm>) -> Rc<Vec<String>> {
@@ -1649,7 +1726,7 @@ pub fn rust_pair_completion_factor_render(
             }
             __found
         }) {
-            v1_rt::concat(src.clone(), ".clone()".to_string())
+            [(src).as_str(), ".clone()"].concat()
         } else {
             src.clone()
         }
@@ -1701,69 +1778,30 @@ pub fn rust_pair_completion_body_render(body: Rc<PairCompletionBody>) -> String 
             pos,
             neg,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "{\n        ".to_string(),
-                                                    rust_pair_completion_carrier(),
-                                                ),
-                                                " {\n".to_string(),
-                                            ),
-                                            "            pos: ".to_string(),
-                                        ),
-                                        rust_pair_completion_arm_render(
-                                            pos.clone(),
-                                            rust_pair_completion_arm_sources(neg.clone()),
-                                        ),
-                                    ),
-                                    ",\n".to_string(),
-                                ),
-                                "            neg: ".to_string(),
-                            ),
-                            rust_pair_completion_arm_render(
-                                neg.clone(),
-                                rust_pair_completion_no_later_sources(),
-                            ),
-                        ),
-                        ",\n".to_string(),
-                    ),
-                    "            _phantom: std::marker::PhantomData,\n".to_string(),
-                ),
-                "        }\n".to_string(),
-            ),
-            "    }\n".to_string(),
-        ),
+        } => [
+            "{\n        ",
+            (rust_pair_completion_carrier()).as_str(),
+            " {\n            pos: ",
+            (rust_pair_completion_arm_render(
+                pos.clone(),
+                rust_pair_completion_arm_sources(neg.clone()),
+            ))
+            .as_str(),
+            ",\n            neg: ",
+            (rust_pair_completion_arm_render(neg.clone(), rust_pair_completion_no_later_sources()))
+                .as_str(),
+            ",\n            _phantom: std::marker::PhantomData,\n        }\n    }\n",
+        ]
+        .concat(),
         crate::std_trait_derive_shape::PairCompletionBody::PairCompletionNegatedAddend => {
             "{ self + (-rhs) }\n".to_string()
         }
-        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionCanonicalQuotient => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "{\n".to_string(),
-                                "        let q = (self.pos - self.neg) / (rhs.pos - rhs.neg);\n"
-                                    .to_string(),
-                            ),
-                            "        ".to_string(),
-                        ),
-                        rust_pair_completion_carrier(),
-                    ),
-                    " { pos: q, neg: M::default(), _phantom: std::marker::PhantomData }\n"
-                        .to_string(),
-                ),
-                "    }\n".to_string(),
-            )
-        }
+        crate::std_trait_derive_shape::PairCompletionBody::PairCompletionCanonicalQuotient => [
+            "{\n        let q = (self.pos - self.neg) / (rhs.pos - rhs.neg);\n        ",
+            (rust_pair_completion_carrier()).as_str(),
+            " { pos: q, neg: M::default(), _phantom: std::marker::PhantomData }\n    }\n",
+        ]
+        .concat(),
     }
 }
 
@@ -1772,25 +1810,25 @@ pub fn rust_pair_completion_impl_render(
     carrier_param_needs_clone: bool,
 ) -> String {
     match rust_pair_completion_spelling_for(row.op.clone()) {
-    Some(spelling) => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(if carrier_param_needs_clone.clone() {
+    Some(spelling) => [(if carrier_param_needs_clone.clone() {
         "impl<M: Clone> ".to_string()
     } else {
         "impl<M> ".to_string()
-    }, spelling.trait_path.clone()), " for ".to_string()), rust_pair_completion_carrier()), "<M>".to_string()), if (spelling.where_bounds.clone() == "".to_string()) {
+    }).as_str(), (spelling.trait_path.clone()).as_str(), " for ", (rust_pair_completion_carrier()).as_str(), "<M>", (if (spelling.where_bounds.clone() == "".to_string()) {
         " {\n".to_string()
     } else {
-        v1_rt::concat(v1_rt::concat("\n".to_string(), spelling.where_bounds.clone()), "\n{\n".to_string())
-    }), "    type Output = Self;\n".to_string()), "    fn ".to_string()), spelling.method.clone()), if crate::std_trait_derive_shape::pair_completion_body_uses_rhs(row.body.clone()) {
+        ["\n", (spelling.where_bounds.clone()).as_str(), "\n{\n"].concat()
+    }).as_str(), "    type Output = Self;\n    fn ", (spelling.method.clone()).as_str(), (if crate::std_trait_derive_shape::pair_completion_body_uses_rhs(row.body.clone()) {
         "(self, rhs: Self) -> Self::Output ".to_string()
     } else {
         "(self) -> Self::Output ".to_string()
-    }), rust_pair_completion_body_render(row.body.clone())), "}\n".to_string()),
-    std::option::Option::None => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("compile_error!(\"gunbc: a pair-completion row carries a capability key with no ".to_string(), "rust_pair_completion_spellings entry. The spelled keys are: ".to_string()), Rc::new({ let mut __result = Vec::new(); for sp in rust_pair_completion_spellings().iter().cloned() { __result.push(sp.method.clone()); } __result }).join(&", ".to_string())), ". std.trait_derive_shape.pair_completion_op_rows ".to_string()), "and the Rust spelling table have drifted; the operator impl cannot be rendered.\");\n".to_string()),
+    }).as_str(), (rust_pair_completion_body_render(row.body.clone())).as_str(), "}\n"].concat(),
+    std::option::Option::None => ["compile_error!(\"gunbc: a pair-completion row carries a capability key with no rust_pair_completion_spellings entry. The spelled keys are: ", (Rc::new({ let mut __result = Vec::new(); for sp in rust_pair_completion_spellings().iter().cloned() { __result.push(sp.method.clone()); } __result }).join(&", ".to_string())).as_str(), ". std.trait_derive_shape.pair_completion_op_rows and the Rust spelling table have drifted; the operator impl cannot be rendered.\");\n"].concat(),
 }
 }
 
 pub fn rust_supplemental_impls_group_completion(carrier_param_needs_clone: bool) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat("\n// repr-grounding arm (b): GroupCompletion<M> carrier arithmetic, rendered from the\n".to_string(), "// pair-completion rows in std.trait_derive_shape (Add/Mul/Neg are row data; Sub/Div bodies\n".to_string()), "// remain keyed literals: only Add, Mul and Neg render from the PairCompletionSumOfProducts polynomial arms).\n".to_string()), Rc::new({ let mut __result = Vec::new(); for row in crate::std_trait_derive_shape::pair_completion_op_rows().iter().cloned() { __result.push(rust_pair_completion_impl_render(row.clone(), carrier_param_needs_clone.clone())); } __result }).join(&"".to_string()))
+    ["\n// repr-grounding arm (b): GroupCompletion<M> carrier arithmetic, rendered from the\n// pair-completion rows in std.trait_derive_shape (Add/Mul/Neg are row data; Sub/Div bodies\n// remain keyed literals: only Add, Mul and Neg render from the PairCompletionSumOfProducts polynomial arms).\n", (Rc::new({ let mut __result = Vec::new(); for row in crate::std_trait_derive_shape::pair_completion_op_rows().iter().cloned() { __result.push(rust_pair_completion_impl_render(row.clone(), carrier_param_needs_clone.clone())); } __result }).join(&"".to_string())).as_str()].concat()
 }
 
 pub fn rust_pair_completion_dissolve_on() -> Rc<DissolutionCondition> {
@@ -1810,3 +1848,14 @@ pub fn rust_pair_completion_nonpolynomial_body_dissolve_on() -> Rc<DissolutionCo
     }
     CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustSequenceValue;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustImmediateTraversal;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustSortWorkspace;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustTargetVector;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RustOwnedBuffer;

@@ -1,0 +1,145 @@
+module product.p4261.k1_input
+
+fn december_frame(locator: std.types.NonEmptyStr) -> product.electrical.continuity.EvidenceRef {
+  product.electrical.continuity.OperatorPhotograph {
+    citation: product.electrical.photograph.BytesNotInStore {
+      taken_on: "2026-12-31", locator: locator,
+      obligation: "Enroll the existing Drive frame under its SHA-256 in the photograph store.",
+    },
+  }
+}
+
+type ControllerView {
+  controller: product.electrical.connectivity.ComponentInstanceIdentity
+  frame: product.electrical.continuity.EvidenceRef
+  device_mark: std.types.NonEmptyStr
+  markings: std.types.List<std.types.NonEmptyStr>
+  disputed_readings: std.types.List<std.types.NonEmptyStr>
+}
+
+fn controller_view(controller: product.electrical.connectivity.ComponentInstanceIdentity, frame: product.electrical.continuity.EvidenceRef) -> product.p4261.k1_input.ControllerView {
+  product.p4261.k1_input.ControllerView {
+    controller: controller, frame: frame, device_mark: "LM5066I",
+    markings: ["154", "95C"], disputed_readings: ["200", "20D"],
+  }
+}
+
+data p1_view: product.p4261.k1_input.ControllerView = product.p4261.k1_input.controller_view(
+  controller: product.p4261.k1_a.k1_component(local: "U1_P1"),
+  frame: product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_02_U1_P1_LM5066I_2026-12-31.jpg, sha256 fcd4180e82b75cefc23cb2f254cb0ebed4cbf92d37764436100d09c0e6b37a2e"),
+)
+
+data p5_view: product.p4261.k1_input.ControllerView = product.p4261.k1_input.controller_view(
+  controller: product.p4261.k1_a.k1_u1_p5,
+  frame: product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_03_U1_P5_LM5066I_2026-12-31.jpg, sha256 09491d05f14d2a07ce6324e14e0140c82580dd11f4952ec391e10d305a074959"),
+)
+
+type K1Inspection {
+  asset: product.placement_supply.PhysicalAssetIdentity
+  labels: std.types.List<product.electrical.continuity.EvidenceRef>
+  connector_area: std.types.List<product.electrical.continuity.EvidenceRef>
+  ev1_sticker_visible: Bool
+  visible_socket_contact_damage: Bool
+  debris_reported: std.types.List<extdeps.electronic_component.types.Designator>
+}
+
+data december_inspection: product.p4261.k1_input.K1Inspection = product.p4261.k1_input.K1Inspection {
+  asset: gunbc.fleet.fleet_asset_identity.p4261_k1_a,
+  labels: [
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_01_label_a_2026-12-31.jpg, sha256 a73e7285e63a042b14c06f0d7304e1c2520cc96324a82831f292a7017d3da8a0"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_12_label_b_2026-12-31.jpg, sha256 904605617c5c454b66fcb7425f162bf855bcd0fc63aea9478ffb53dc12cdc717"),
+  ],
+  connector_area: [
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_04_J14_end_Q69_2026-12-31.jpg, sha256 c5c7741d6770c73304b0dd01712104e3d6999622e07557f39bbcb8be77477e51"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_05_J14_end_U38_2026-12-31.jpg, sha256 087a69d0f8cf24bf7ae3b1e07a8123a741a93c6bc083040c4311d2a13b04fe0a"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_06_J13_end_U27_2026-12-31.jpg, sha256 984e5332493f430a2c24c0ad039e1e661d6de99d0a777322e6653e585af4b417"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_07_J13_end_U22_2026-12-31.jpg, sha256 69521e56dc650ebb01087d23a174b6aa071dceb10e00c4972c1968aad412425d"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_08_J14_end_U10_U38_2026-12-31.jpg, sha256 b487d1a457c884aa1fabd21901c4b1698a3a19969f4a885b4da6fc62919e77a8"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_09_J13_end_U27_U30_2026-12-31.jpg, sha256 b57bd1e1b78d898a7bb0c01befc4fd2e0b470e9b7ff29c278c4b387f266c4505"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_10_J13_end_U41_U19_2026-12-31.jpg, sha256 27baa906f93e75a7ee5c04df60202740f48562542b2b654f8b8f257d9199490b"),
+    product.p4261.k1_input.december_frame(locator: "p4261_k1_s1582023110038_11_U44_U32_U66_area_2026-12-31.jpg, sha256 5e3de5b7c33992642aaa67d03a9ccc6b53547140728005bb658b2409b5d77cb3"),
+  ],
+  ev1_sticker_visible: false,
+  visible_socket_contact_damage: false,
+  debris_reported: [extdeps.electronic_component.types.designator_of(verbatim: "J13"), extdeps.electronic_component.types.designator_of(verbatim: "J14")],
+}
+
+fn readings_at(view: product.p4261.k1_input.ControllerView, observations: std.types.List<product.electrical.bench_session.ResistanceObservation>) -> std.types.List<product.electrical.bench_session.ResistanceObservation> {
+  filter(observations, o => product.placement_supply.physical_asset_identity_eq(a: o.asset, b: product.p4261.k1_input.december_inspection.asset)
+    && product.electrical.connectivity.component_identity_eq(a: o.first.component, b: view.controller)
+    && product.electrical.connectivity.component_identity_eq(a: o.second.component, b: view.controller)
+    && product.electrical.bench_session.seen_after(o: o.order, k: product.p4261.k1_a.k1_u10p2_lift.key))
+}
+
+type GroundComparison {
+  pin: product.electrical.connectivity.ElectricalTerminalRef
+  red_on_pin: Bool
+  displayed_ohms: std.nat.Nat
+  example_ohms: std.nat.Nat
+  difference_ohms: std.nat.Nat
+}
+
+fn compare_ground_displays(observations: std.types.List<product.electrical.bench_session.ResistanceObservation>, pin: std.types.NonEmptyStr, example_ohms: std.nat.Nat) -> std.types.List<product.p4261.k1_input.GroundComparison> {
+  let point = product.p4261.k1_a.k1_u1_pin(pin: pin)
+  let ground = product.p4261.k1_a.k1_u1_pin(pin: "pin 10")
+  let rows = product.p4261.k1_input.readings_at(view: product.p4261.k1_input.p5_view, observations: observations)
+  flat_map(filter(rows, o => product.electrical.bench_session.observation_reads_pair(o: o, a: point, b: ground)
+    && (product.electrical.bench_session.red_was_on(o: o, a: point) || product.electrical.bench_session.red_was_on(o: o, a: ground))), o => match o.display {
+      product.electrical.bench_session.DisplayValue { ohms, approximate: _ } => [product.p4261.k1_input.GroundComparison {
+        pin: point, red_on_pin: product.electrical.bench_session.red_was_on(o: o, a: point),
+        displayed_ohms: ohms, example_ohms: example_ohms,
+        difference_ohms: std.nat.nat_max(a: ohms, b: example_ohms) - std.nat.nat_min(a: ohms, b: example_ohms),
+      }],
+      _ => [],
+    })
+}
+
+fn option_b_comparisons(observations: std.types.List<product.electrical.bench_session.ResistanceObservation>) -> std.types.List<product.p4261.k1_input.GroundComparison> {
+  let example = extdeps.electronic_component.ti_lm5066i.option_b_example
+  concat(product.p4261.k1_input.compare_ground_displays(observations: observations, pin: "pin 7", example_ohms: example.r2_ohms),
+    product.p4261.k1_input.compare_ground_displays(observations: observations, pin: "pin 8", example_ohms: example.r4_ohms))
+}
+
+fn input_comparison_lines() -> std.types.List<String> {
+  let example = extdeps.electronic_component.ti_lm5066i.option_b_example
+  let rows = product.p4261.k1_input.option_b_comparisons(observations: product.p4261.k1_a.k1_measured.bench.resistances)
+  let e1 = product.p4261.k1_input.e1_pad_parts_per_million()
+  let input = extdeps.nvidia.p4261_k1_chassis.k1_standby_report.input_volts
+  let p5 = product.p4261.k1_input.p5_view
+  let marks = join(map(p5.markings, mark => mark as String), " and ")
+  concat([
+    join(["LM5066I ", example.section as String, ". Option B for ", to_string(example.nominal_input_volts), " V uses R1 and R3 of ", to_string(example.r1_ohms), " and ", to_string(example.r3_ohms), " ohms. The nearby ", marks, " markings are compatible with those values. Their connections remain unknown."], ""),
+    "K1-a U1_P5 only. The corrected 7 to 8 pair supersedes the initial open. VIN paths and direction dependence prevent extracting individual resistors or a board rating from these displays. The earlier 9 V turn-on estimate is withdrawn.",
+    join(["E1-b pad attributed to OVLO, ppm of input ", join(map(e1, n => to_string(n)), " and "), ". Pad to ground ring ", join(map(product.p4261.k1_input.e1_pad_to_ring_ohms(), n => to_string(n)), ", "), " ohms. Example divider ", to_string(product.p4261.k1_input.ideal_ovlo_parts_per_million()), " ppm. The pad attribution lacks a probe baseline."], ""),
+    join(["The other K1 reached standby at ", to_string(input), " V with external enable. At that input the ideal unloaded example gives ", to_string(product.p4261.k1_input.ideal_uvlo_millivolts(input_volts: input)), " mV on UVLO before pin bias. Neither case establishes a safe supply voltage for the other unit."], ""),
+  ], map(rows, r => join([product.electrical.continuity.terminal_text(t: r.pin), if r.red_on_pin { " red on pin" } else { " red on GND" }, ", display ", to_string(r.displayed_ohms), " ohms, example ", to_string(r.example_ohms), " ohms, absolute difference ", to_string(r.difference_ohms), " ohms"], "")))
+}
+
+fn ideal_ovlo_parts_per_million() -> std.nat.Nat {
+  let example = extdeps.electronic_component.ti_lm5066i.option_b_example
+  (example.r4_ohms * 1000000) / (example.r3_ohms + example.r4_ohms)
+}
+
+fn ideal_uvlo_millivolts(input_volts: std.nat.Nat) -> std.nat.Nat {
+  let example = extdeps.electronic_component.ti_lm5066i.option_b_example
+  (input_volts * 1000 * example.r2_ohms) / (example.r1_ohms + example.r2_ohms)
+}
+
+fn e1_pad_parts_per_million() -> std.types.List<std.nat.Nat> {
+  let pad = product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_ovlo_pad, name: "pad")
+  flat_map(filter(product.p4261.e1_b.e1_bench_record.voltages, o => product.electrical.connectivity.terminal_ref_equal(a: o.at, b: pad)
+    && std.measure.volt_count(v: o.source) > 0), o => match o.value {
+      product.electrical.bench_session.ReadAbout { value } => [(std.measure.millivolt_count(v: value) * 1000) / std.measure.volt_count(v: o.source)],
+      product.electrical.bench_session.ReadBelow { bound: _ } => [],
+    })
+}
+
+fn e1_pad_to_ring_ohms() -> std.types.List<std.nat.Nat> {
+  let pad = product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_ovlo_pad, name: "pad")
+  let ring = product.p4261.e1_b.e1_terminal(c: product.p4261.e1_b.e1_ground_ring, name: "ring")
+  flat_map(filter(product.p4261.e1_b.e1_ovlo_pad_resistances, o => product.electrical.bench_session.observation_reads_pair(o: o, a: pad, b: ring)),
+    o => match product.electrical.bench_session.valued_ohms(o: o) {
+      std.optional.Present { value } => [value],
+      std.optional.Absent => [],
+    })
+}

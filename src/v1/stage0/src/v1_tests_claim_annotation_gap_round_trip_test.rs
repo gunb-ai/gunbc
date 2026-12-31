@@ -163,7 +163,7 @@ pub fn one_step_below(scope: String, key: Option<String>) -> bool {
     match key.clone() {
         std::option::Option::None => false,
         Some(k) => {
-            (v1_rt::starts_with(k.clone(), v1_rt::concat(scope.clone(), "/".to_string()))
+            (v1_rt::starts_with(k.clone(), [(scope).as_str(), "/"].concat())
                 && !v1_rt::string_contains(
                     &v1_rt::substring(
                         &k,
@@ -223,19 +223,16 @@ pub fn identity_rows(p: Rc<GapParse>) -> Rc<Vec<String>> {
             .iter()
             .cloned()
         {
-            __result.push(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            (e.projection.occurrence.value.clone()).to_string(),
-                            ":".to_string(),
-                        ),
-                        e.projection.authored_name.clone(),
-                    ),
-                    ":".to_string(),
-                ),
-                (e.containment.ancestors.clone().len() as i64).to_string(),
-            ));
+            __result.push(
+                [
+                    ((e.projection.occurrence.value.clone()).to_string()).as_str(),
+                    ":",
+                    (e.projection.authored_name.clone()).as_str(),
+                    ":",
+                    ((e.containment.ancestors.clone().len() as i64).to_string()).as_str(),
+                ]
+                .concat(),
+            );
         }
         __result
     })
@@ -347,7 +344,7 @@ pub fn indent_from(
                     {
                         let __tco_0 = source;
                         let __tco_1 = v1_rt::int_add(at, 1);
-                        let __tco_2 = v1_rt::concat(acc, c.clone());
+                        let __tco_2 = [(acc).as_str(), (c).as_str()].concat();
                         __tco_loop_source = __tco_0;
                         __tco_loop_at = __tco_1;
                         __tco_loop_acc = __tco_2;
@@ -410,7 +407,7 @@ pub fn trailing_space_start(mut __tco_loop_source: String, mut __tco_loop_at: i6
 
 pub fn apply_edits(source: String, edits: Rc<Vec<Rc<CharEdit>>>) -> String {
     Rc::new({
-        let mut __keyed: Vec<_> = Rc::new(
+        let mut __keyed: std::vec::Vec<_> = Rc::new(
             edits
                 .clone()
                 .iter()
@@ -440,13 +437,12 @@ pub fn apply_edits(source: String, edits: Rc<Vec<Rc<CharEdit>>>) -> String {
     .iter()
     .cloned()
     .fold(source.clone(), |s: String, pair: (i64, Rc<CharEdit>)| {
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::substring(&s, 0, pair.1.clone().start.clone()),
-                pair.1.clone().text.clone(),
-            ),
-            v1_rt::substring(&s, pair.1.clone().end.clone(), v1_rt::string_length(&s)),
-        )
+        [
+            (v1_rt::substring(&s, 0, pair.1.clone().start.clone())).as_str(),
+            (pair.1.clone().text.clone()).as_str(),
+            (v1_rt::substring(&s, pair.1.clone().end.clone(), v1_rt::string_length(&s))).as_str(),
+        ]
+        .concat()
     })
 }
 
@@ -505,7 +501,7 @@ pub fn render_row(
                 Some(before) => Some(Rc::new(CharEdit {
                     start: before.end.clone(),
                     end: before.end.clone(),
-                    text: v1_rt::concat(" ".to_string(), block_lines.clone()),
+                    text: [" ", (block_lines).as_str()].concat(),
                 })),
                 std::option::Option::None => std::option::Option::None,
             }
@@ -526,10 +522,7 @@ pub fn render_row(
                         .iter()
                         .cloned()
                         {
-                            __result.push(v1_rt::concat(
-                                v1_rt::concat(indent.clone(), l.clone()),
-                                "\n".to_string(),
-                            ));
+                            __result.push([(indent).as_str(), (l).as_str(), "\n"].concat());
                         }
                         __result
                     })
@@ -538,7 +531,7 @@ pub fn render_row(
                         start: at.clone(),
                         end: at.clone(),
                         text: if separate.clone() {
-                            v1_rt::concat("\n".to_string(), lines.clone())
+                            ["\n", (lines).as_str()].concat()
                         } else {
                             lines.clone()
                         },
@@ -561,10 +554,7 @@ pub fn render_row(
                                 .iter()
                                 .cloned()
                                 {
-                                    __result.push(v1_rt::concat(
-                                        v1_rt::concat("\n".to_string(), indent.clone()),
-                                        l.clone(),
-                                    ));
+                                    __result.push(["\n", (indent).as_str(), (l).as_str()].concat());
                                 }
                                 __result
                             })
@@ -573,7 +563,7 @@ pub fn render_row(
                                 start: at.clone(),
                                 end: at.clone(),
                                 text: if separate.clone() {
-                                    v1_rt::concat("\n".to_string(), lines.clone())
+                                    ["\n", (lines).as_str()].concat()
                                 } else {
                                     lines.clone()
                                 },

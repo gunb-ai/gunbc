@@ -48,8 +48,8 @@ pub struct DagNodeIds {
 pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
     {
         let ordered_slots = Rc::new({
-            let mut __keyed: Vec<_> = Rc::new({
-                let mut __result = Vec::new();
+            let mut __keyed: std::vec::Vec<_> = {
+                let mut __result = std::vec::Vec::new();
                 for bucket in Rc::new(v1_rt::map_values(&slots.buckets.clone()))
                     .iter()
                     .cloned()
@@ -57,9 +57,8 @@ pub fn dag_collect_pack_slots(slots: Rc<DagCollectTable>) -> Rc<DagCollectAcc> {
                     __result.extend((*bucket.clone()).iter().cloned());
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .map(|__e: Rc<DagCollectSlot>| {
                 let __k = (|s: Rc<DagCollectSlot>| s.seq.clone())(__e.clone());
                 (__k, __e)
@@ -171,13 +170,12 @@ pub fn dag_node_value_eq(a: Rc<Node>, b: Rc<Node>) -> bool {
 }
 
 pub fn json_quote(s: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            "\"".to_string(),
-            crate::v1_compiler_emit_core_support::escape_json_string(s),
-        ),
-        "\"".to_string(),
-    )
+    [
+        "\"",
+        (crate::v1_compiler_emit_core_support::escape_json_string(s)).as_str(),
+        "\"",
+    ]
+    .concat()
 }
 
 pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
@@ -185,10 +183,10 @@ pub fn inferred_fingerprint(value: Option<Rc<InferredNode>>) -> String {
         std::option::Option::None => "none".to_string(),
         Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => "Resolved".to_string(),
         Some(crate::v1_std_core::InferredNode::TypeVariable { id: id, .. }) => {
-            v1_rt::concat("TypeVariable:".to_string(), id.clone())
+            ["TypeVariable:", (id).as_str()].concat()
         }
         Some(crate::v1_std_core::InferredNode::CompilerError { message: m, .. }) => {
-            v1_rt::concat("CompilerError:".to_string(), m.clone())
+            ["CompilerError:", (m).as_str()].concat()
         }
         Some(crate::v1_std_core::InferredNode::Divergent) => "Divergent".to_string(),
     }
@@ -244,7 +242,7 @@ pub fn connective_name(value: Connective) -> String {
 
 pub fn dag_node_bag_hash(digests: Rc<Vec<String>>) -> String {
     Rc::new({
-        let mut __keyed: Vec<_> = digests
+        let mut __keyed: std::vec::Vec<_> = digests
             .iter()
             .cloned()
             .map(|__e: String| {
@@ -280,42 +278,39 @@ pub fn child_subtree_hash(connective: Connective, digests: Rc<Vec<String>>) -> S
 }
 
 pub fn dag_node_surface_leaf_mix(node: Rc<Node>) -> String {
-    v1_rt::atom_identity_hash(v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(node.name.clone(), "|".to_string()),
-                        connective_name(node.connective.clone()),
-                    ),
-                    "|".to_string(),
-                ),
-                inferred_fingerprint(node.inferred.clone()),
-            ),
-            "|".to_string(),
-        ),
-        expr_data_variant(node.expr_data.clone()),
-    ))
+    v1_rt::atom_identity_hash(
+        [
+            (node.name.clone()).as_str(),
+            "|",
+            (connective_name(node.connective.clone())).as_str(),
+            "|",
+            (inferred_fingerprint(node.inferred.clone())).as_str(),
+            "|",
+            (expr_data_variant(node.expr_data.clone())).as_str(),
+        ]
+        .concat(),
+    )
 }
 
 pub fn literal_value_fingerprint(value: Rc<LiteralValue>) -> String {
     match (*value.clone()).clone() {
         crate::std_syntax::LiteralValue::LitStr { value: v, .. } => {
-            v1_rt::concat("LitStr:".to_string(), v.clone())
+            ["LitStr:", (v).as_str()].concat()
         }
         crate::std_syntax::LiteralValue::LitInt { value: v, .. } => {
-            v1_rt::concat("LitInt:".to_string(), (v.clone()).to_string())
+            ["LitInt:", ((v.clone()).to_string()).as_str()].concat()
         }
         crate::std_syntax::LiteralValue::LitFloat { value: v, .. } => {
-            v1_rt::concat("LitFloat:".to_string(), v.clone())
+            ["LitFloat:", (v).as_str()].concat()
         }
-        crate::std_syntax::LiteralValue::LitBool { value: v, .. } => v1_rt::concat(
-            "LitBool:".to_string(),
-            crate::std_types::bool_text(v.clone()),
-        ),
+        crate::std_syntax::LiteralValue::LitBool { value: v, .. } => [
+            "LitBool:",
+            (crate::std_types::bool_text(v.clone())).as_str(),
+        ]
+        .concat(),
         crate::std_syntax::LiteralValue::LitNull => "LitNull".to_string(),
         crate::std_syntax::LiteralValue::LitSymbol { value: v, .. } => {
-            v1_rt::concat("LitSymbol:".to_string(), v.clone())
+            ["LitSymbol:", (v).as_str()].concat()
         }
     }
 }
@@ -330,10 +325,13 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
             dag_node_surface_fingerprint_rec(d.clone()),
         ),
         Some(crate::v1_std_core::MatchPattern::LitPattern { value: v, .. }) => {
-            v1_rt::atom_identity_hash(v1_rt::concat(
-                "LitPattern:".to_string(),
-                literal_value_fingerprint(v.clone()),
-            ))
+            v1_rt::atom_identity_hash(
+                [
+                    "LitPattern:",
+                    (literal_value_fingerprint(v.clone())).as_str(),
+                ]
+                .concat(),
+            )
         }
         Some(crate::v1_std_core::MatchPattern::VariantPattern {
             name: n,
@@ -341,16 +339,19 @@ pub fn match_pattern_fingerprint_rec(pattern: Option<Rc<MatchPattern>>) -> Strin
             field_bindings: fbs,
             ..
         }) => {
-            let base = v1_rt::atom_identity_hash(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("VariantPattern:".to_string(), n.clone()),
-                    "|".to_string(),
-                ),
-                match pe.clone() {
-                    Some(p) => p.clone(),
-                    std::option::Option::None => "".to_string(),
-                },
-            ));
+            let base = v1_rt::atom_identity_hash(
+                [
+                    "VariantPattern:",
+                    (n).as_str(),
+                    "|",
+                    (match pe.clone() {
+                        Some(p) => p.clone(),
+                        std::option::Option::None => "".to_string(),
+                    })
+                    .as_str(),
+                ]
+                .concat(),
+            );
             let field_hashes = Rc::new({
                 let mut __result = Vec::new();
                 for f in fbs.iter().cloned() {

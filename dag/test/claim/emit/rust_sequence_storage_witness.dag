@@ -1,0 +1,58 @@
+module test.claim.emit.rust_sequence_storage_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn private_buffers_and_published_sequences_have_distinct_storage() -> Bool {
+  extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustImmediateTraversal) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSortWorkspace) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSequenceValue) == extdeps.languages.rust.emit.RustTargetVector
+}
+
+test data immediate_maps_are_eager_and_consumed_by_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.consumed\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> map(x => x + 1) |> filter(x => x > 0) |> fold(init: 0, f: (a, x) => a + x) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_consumed.rs",
+    includes: ["let mut __result = std::vec::Vec::new()", ".into_iter()", ".fold("],
+    excludes: ["let mut __result = Vec::new()", "\{buffer\}"]
+  )
+
+test data returned_maps_keep_the_target_vector: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.retained\nimport std.types { List, Int }\nfn keep(xs: List<Int>) -> List<Int> { xs |> map(x => x + 1) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_retained.rs",
+    includes: ["let mut __result = Vec::new()", "Rc::new("],
+    excludes: ["std::vec::Vec::new()", ".into_iter()"]
+  )
+
+fn uses_published_vector(spellings: std.types.Map<v2.std.node.Symbol, String>) -> Bool {
+  let surface = v2.extdeps.languages.rust.rust_free_monoid_collection_primary_choice().form.apply.surface
+  match std.algebra.map_lookup(m: spellings, key: surface) {
+    std.optional.Present { value: spelling } => spelling == "Vec"
+    std.optional.Absent => false
+  }
+}
+
+test fn both_v2_rust_targets_publish_the_same_vector() -> Bool {
+  uses_published_vector(spellings: v2.extdeps.languages.rust.rust_binding_spellings())
+    && uses_published_vector(spellings: v2.extdeps.languages.rust.rust_sg2_binding_spellings())
+}
+
+test data named_intermediate_survives_multiple_traversals: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.reused\nimport std.types { List, Int }\nfn twice(xs: List<Int>) -> Int {\n  let ys = xs |> map(x => x + 1)\n  let first_sum = ys |> fold(init: 0, f: (a, x) => a + x)\n  ys |> fold(init: first_sum, f: (a, x) => a + x)\n}\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_reused.rs",
+    includes: ["let mut __result = Vec::new()", "ys.iter().cloned()"],
+    excludes: ["ys.into_iter()", "std::vec::Vec::new()"]
+  )

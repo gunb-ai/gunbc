@@ -1421,9 +1421,9 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::concat(
+        v1_rt::rc_list_push(
             total_order_templates(),
-            Rc::new(vec![Rc::new(AlgebraFieldTemplate {
+            Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
                 param_types: Rc::new(vec![
                     Rc::new(AlgebraTypeTemplate::ReceiverSelf),
@@ -1434,7 +1434,7 @@ pub fn ordered_semiring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 size_effect: std::option::Option::None,
                 cost_shape: Some(CostShape::ShapeConstant),
                 callback_element_position: std::option::Option::None,
-            })]),
+            }),
         ),
     )
 }
@@ -1489,9 +1489,9 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 callback_element_position: std::option::Option::None,
             }),
         ]),
-        v1_rt::concat(
+        v1_rt::rc_list_push(
             total_order_templates(),
-            Rc::new(vec![Rc::new(AlgebraFieldTemplate {
+            Rc::new(AlgebraFieldTemplate {
                 name: "clamp".to_string(),
                 param_types: Rc::new(vec![
                     Rc::new(AlgebraTypeTemplate::ReceiverSelf),
@@ -1502,7 +1502,7 @@ pub fn ordered_ring_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
                 size_effect: std::option::Option::None,
                 cost_shape: Some(CostShape::ShapeConstant),
                 callback_element_position: std::option::Option::None,
-            })]),
+            }),
         ),
     )
 }

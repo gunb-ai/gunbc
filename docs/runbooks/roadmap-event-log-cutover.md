@@ -600,7 +600,7 @@ gunbc run --source-root dag --source-root src/v2 \
 row whose control reads `RedControlTreeUnrecorded`): same entry, `--arg kind=red_tree`, text
 `<arm> <red_at> <green_at>` for `on_main` or `<arm> <red_at> <green_at> <red_base> <probe_ref>` for `probe`.
 Until that event lands, the receipt is accepted but is not valid red evidence
-(`gunbc.design_ruling::executed_red_control_names_its_failing_commit`).
+(`gunbc.design_ruling.executed_red_control_names_its_failing_commit`).
 
 **No line of JSON is interpolated into a shell string anywhere in this runbook.** Each line is handed to
 the modeled route through the **environment** (`RUNE` in the preamble, `systemd-run --setenv=`), so nothing
@@ -1063,7 +1063,7 @@ decode, because it is stopped before the first append and never started again.
 
 **The decision, taken; the prerequisite; the command; and what it does to the store's unit.** The operator
 ruled on 2026-11-10, recorded in-model as
-`gunbc.design_ruling::t6_fabric_storage_excluded_from_live_deploy_2026_11_10`: the modeled deploy is the route,
+`gunbc.design_ruling.t6_fabric_storage_excluded_from_live_deploy_2026_11_10`: the modeled deploy is the route,
 and `gunbc-roadmap-fabric-storage` keeps its existing unit fragment and process untouched. Today's model does
 not honour that -- `gunbc.live_deploy.spec` names the unit as a member -- so **gunb-ai/gunbc#16256** first takes
 it out of the membership in-model (spec, emitter, apply leg, retract leg, role-singleton member), keeping what
@@ -1802,7 +1802,7 @@ exit status 1
 roadmap_cutover_precheck_cli: the cutover REFUSES to write — 22 fact(s) of this one-time migration are already
 live or the log could not be read:
   retirement is ALREADY LIVE for entry-graph-union-construction (authority:
-    gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08) — this migration is one-time; …
+    gunbc.design_ruling.plans_reset_and_audit_recommendations_2026_11_08) — this migration is one-time; …
   an acceptance is ALREADY LIVE for acceptance|{"node": "2-scm-git-upstream-model", …} — this migration is
     one-time; re-running it would record the receipt twice
 …

@@ -264,15 +264,16 @@ pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
     match (*edge.clone()).clone() {
         crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee { identity, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat(
-                    "d:".to_string(),
-                    crate::v1_std_core::callable_identity(identity.clone()),
-                ),
+                key: [
+                    "d:",
+                    (crate::v1_std_core::callable_identity(identity.clone())).as_str(),
+                ]
+                .concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::UnresolvedCallee { spelling, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat("u:".to_string(), spelling.clone()),
+                key: ["u:", (spelling).as_str()].concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::FunctionValueCallee {
@@ -282,7 +283,7 @@ pub fn callee_edge_dedup_key(edge: Rc<CalleeEdge>) -> Rc<CalleeEdgeDedup> {
         }),
         crate::v1_compiler_infer_service::CalleeEdge::LocalBindingCallee { name: n, .. } => {
             Rc::new(CalleeEdgeDedup::Tracked {
-                key: v1_rt::concat("l:".to_string(), n.clone()),
+                key: ["l:", (n).as_str()].concat(),
             })
         }
         crate::v1_compiler_infer_service::CalleeEdge::PrimitiveCallee => {
@@ -728,13 +729,12 @@ pub fn check_service_field_access_node(
         && ((base_type.children.clone().len() as i64) == 0))
     {
         {
-            let path = v1_rt::concat(
-                v1_rt::concat(
-                    crate::v1_std_core::authored_name_at(source_indices, base_type.clone()),
-                    ".".to_string(),
-                ),
-                field.clone(),
-            );
+            let path = [
+                (crate::v1_std_core::authored_name_at(source_indices, base_type.clone())).as_str(),
+                ".",
+                (field).as_str(),
+            ]
+            .concat();
             match v1_rt::map_get(&service_registry, path.clone()) {
                 Some(_) => Some(crate::v1_compiler_infer_types::nominal_type_ref(
                     path.clone(),

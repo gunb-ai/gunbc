@@ -6,9 +6,7 @@ type FanManagerReadStanding
 
 type FanGatePowerDownAttempt {
   command_success: Bool
-  command_stdout: String
   command_exit_code: Int
-  command_stderr: String
   readbacks: std.types.List<extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation>
 }
 
@@ -23,7 +21,7 @@ type FanGateSafeStopReceipt {
 
 type FanGateWrite
   = FanGateWritten { path: std.types.NonEmptyStr }
-  | FanGateWriteFailed { path: std.types.NonEmptyStr, error: String }
+  | FanGateWriteFailed { path: std.types.NonEmptyStr }
 
 type FanGateEvidence {
   observation_file: FanGateWrite
@@ -93,7 +91,7 @@ fn post_power_fan_refusal_text(cause: gunbc.machine_intake.chassis_fan_establish
     gunbc.machine_intake.chassis_fan_establishment.FittedSetUnestablished { read_obligation: o } => concat("the fitted fan set is not established: ", o as String)
     gunbc.machine_intake.chassis_fan_establishment.PostPowerChassisNotOn => "the chassis did not read on after the settle window"
     gunbc.machine_intake.chassis_fan_establishment.PostPowerChassisUnreadable => "the chassis status was unreadable after the settle window"
-    gunbc.machine_intake.chassis_fan_establishment.PostPowerChassisUndecodable { cause: c } => concat("the chassis status was undecodable after the settle window: ", c as String)
+    gunbc.machine_intake.chassis_fan_establishment.PostPowerChassisUndecodable { cause: _ } => "the chassis status was undecodable after the settle window, from the controller's answer"
     gunbc.machine_intake.chassis_fan_establishment.PostPowerThermalUnreadable => "the chassis temperature sensors were unreadable after the settle window"
     gunbc.machine_intake.chassis_fan_establishment.PostPowerThermalNotPublished { publication: p } => concat("the chassis temperature sensors published no decoded temperature after the settle window: ", gunbc.machine_intake.bmc_fan_observation.render_thermal_publication(publication: p))
     gunbc.machine_intake.chassis_fan_establishment.PostPowerThermalReadingUnrecognised { texts: t } => join(["the chassis temperature read left ", to_string(t.length()), " unrecognised reading(s) beside a published one: ", join(t, " || ")], "")
@@ -134,7 +132,7 @@ fn post_power_fan_gate_pre_stop_text(fitted: gunbc.machine_intake.chassis_fan_es
 }
 
 fn power_down_attempt_text(label: String, attempt: FanGatePowerDownAttempt) -> String {
-  join([label, ": command success=", to_string(attempt.command_success), " exit=", to_string(attempt.command_exit_code), " stdout=[", attempt.command_stdout, "] stderr=[", attempt.command_stderr, "]; readbacks ", to_string(attempt.readbacks.length()), ": ", join(map(attempt.readbacks, r => extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: r) as String), ","), "\n"], "")
+  join([label, ": command success=", to_string(attempt.command_success), " exit=", to_string(attempt.command_exit_code), "; readbacks ", to_string(attempt.readbacks.length()), ": ", join(map(attempt.readbacks, r => extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: r) as String), ","), "\n"], "")
 }
 
 fn post_power_fan_gate_stop_section(stop: FanGateSafeStopReceipt) -> String {
@@ -147,7 +145,7 @@ fn post_power_fan_gate_stop_section(stop: FanGateSafeStopReceipt) -> String {
 fn fan_gate_write_text(w: FanGateWrite) -> String {
   match w {
     FanGateWritten { path: p } => concat("written to ", p as String)
-    FanGateWriteFailed { path: p, error: e } => concat("NOT written to ", concat(p as String, concat(": ", e)))
+    gunbc.machine_intake.post_power_fan_gate_outcome.FanGateWriteFailed { path: p } => concat("NOT written to ", p as String)
   }
 }
 
