@@ -93,11 +93,45 @@ test fn a_note_holds_for_the_requirements_and_the_deliveries_that_were_judged() 
 }
 
 test fn a_change_that_overtakes_a_note_answers_as_an_outdated_page() -> Bool {
-  map(["revision-conflict", "operation-conflict", "attestation", "snapshot"], s => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_append_refusal(step: s, reason: "why") {
+  map(["operation-conflict", "attestation", "snapshot"], s => match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_append_refusal(step: s, reason: "why") {
     gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead => "outdated"
     gunbc.roadmap.roadmap_operator_acceptance.CloseAttestationRefused { reason: _ } => "refused"
     _ => "failed"
-  }) == ["outdated", "outdated", "refused", "failed"]
+  }) == ["outdated", "refused", "failed"]
+}
+
+fn event_named(id: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventId { id as gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+
+fn clash() -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend {
+  gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: event_named(id: "mine"), step: "revision-conflict", reason: "the log moved" }
+}
+
+fn written() -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend {
+  gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id: event_named(id: "mine") }
+}
+
+fn settled(seen: String?, tips: fn(String) -> String, append: fn(String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend) -> String {
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_settled(seen: seen, attempt: fn(at) {
+    let named = match at { Present { value } => value  Absent => "none" }
+    let tip = Present { value: event_named(id: tips(named)) }
+    match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_expected(tip: tip, seen: at) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseParentMoved => gunbc.roadmap.roadmap_operator_acceptance.CloseAttempted { write: gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead } }
+      gunbc.roadmap.roadmap_operator_acceptance.CloseParent { expected: _ } => gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_appended(append: append(named), tip: tip)
+    }
+  }) {
+    gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseStaleHead } => "outdated"
+    gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseLogBusy } => "busy"
+    gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => "failed"
+    _ => "recorded"
+  }
+}
+
+test fn a_clash_with_another_piece_is_tried_again_and_a_moved_piece_is_not() -> Bool {
+  [settled(seen: Present { value: "tip" }, tips: fn(_) { "tip" }, append: fn(_) { written() }),
+    settled(seen: none, tips: fn(_) { "tip" }, append: fn(named) { if named == "none" { clash() } else { written() } }),
+    settled(seen: none, tips: fn(named) { if named == "none" { "tip" } else { "moved" } }, append: fn(named) { if named == "none" { clash() } else { written() } }),
+    settled(seen: Present { value: "tip" }, tips: fn(_) { "moved" }, append: fn(_) { written() }),
+    settled(seen: Present { value: "tip" }, tips: fn(_) { "tip" }, append: fn(_) { clash() })] == ["recorded", "recorded", "outdated", "outdated", "busy"]
 }
 
 test fn only_the_operator_accepts_with_a_note() -> Bool {
@@ -191,6 +225,11 @@ test fn a_note_repeated_on_another_parent_is_another_command() -> Bool {
 
 fn page_text(nodes: std.types.List<std.markup.Fragment>) -> String {
   test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: gunbc.site.markup.el_class("div", "t", nodes)))
+}
+
+test fn every_entry_of_a_piece_shows_its_id() -> Bool {
+  let events = referred_on(digest: note_digest(), deliveries: [], judged: [])
+  count(events) > 1 && all(events, e => string_contains(s: page_text(nodes: [gunbc.roadmap.roadmap_page.issue_event_row_node(env: e, profiles: [])]), pattern: concat(e.id as String, "</span>")))
 }
 
 test fn the_operators_forms_carry_the_revision_and_are_shown_to_nobody_else() -> Bool {
