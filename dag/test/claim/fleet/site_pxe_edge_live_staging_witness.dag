@@ -1234,14 +1234,20 @@ fn staging_flushed_paths(words: std.types.List<String>) -> std.types.List<String
 }
 
 
+fn staging_exact_sync_invocation(words: std.types.List<String>) -> Bool {
+  staging_words_contain(words: words, wanted: (extdeps.sudo.elevation.sudo_program().invocation as String))
+    && staging_words_contain(words: words, wanted: extdeps.sudo.elevation.sudo_non_interactive_flag as String)
+    && staging_words_contain(words: words, wanted: extdeps.tools.gnu_coreutils.sync_program as String)
+    && staging_words_contain(words: words, wanted: extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)
+    && length(filter(xs: words, predicate: w => starts_with(s: w, prefix: "/"))) == length(staging_flushed_paths(words: words))
+}
+
 fn staging_exact_files_flush(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
   let flushes: std.types.List<std.types.List<String>> = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String), needle: "")
   length(flushes) == 2
     && any(
       xs: flushes,
-      predicate: w => staging_word_at_or_empty(words: w, wanted: 0) == (extdeps.sudo.elevation.sudo_program().invocation as String)
-        && staging_word_at_or_empty(words: w, wanted: 1) == (extdeps.tools.gnu_coreutils.sync_program as String)
-        && staging_word_at_or_empty(words: w, wanted: 2) == (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)
+      predicate: w => staging_exact_sync_invocation(words: w)
         && staging_flushed_paths(words: w) == [staging_stage_path(), staging_private_record_path(), staging_private_receipt_path(), staging_private_dir()])
     && any(
       xs: flushes,
@@ -1252,9 +1258,7 @@ fn staging_exact_dir_flush(route: std.types.List<v2.std.operation_realization.Di
   let flushes: std.types.List<std.types.List<String>> = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String), needle: "")
   any(
     xs: flushes,
-    predicate: w => staging_word_at_or_empty(words: w, wanted: 0) == (extdeps.sudo.elevation.sudo_program().invocation as String)
-      && staging_word_at_or_empty(words: w, wanted: 1) == (extdeps.tools.gnu_coreutils.sync_program as String)
-      && staging_word_at_or_empty(words: w, wanted: 2) == (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)
+    predicate: w => staging_exact_sync_invocation(words: w)
       && staging_flushed_paths(words: w) == [staging_record_dir()])
 }
 
