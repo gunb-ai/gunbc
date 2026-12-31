@@ -789,17 +789,25 @@ fn demand_engine_moved<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandId
       state: state,
       attachments: entry.attachments,
       productions: entry.productions,
-      seat_held: false
+      seat_held: demand_state_is_running(s: state)
     }),
     entry_order: e.entry_order,
     relations: e.relations,
     dependents_of: e.dependents_of,
     prerequisites_of: e.prerequisites_of,
     ready: demand_ready_sync(ready: e.ready, id: id, state: state),
-    in_flight: e.in_flight + demand_in_flight_delta(before: demand_entry_holds_seat(entry: entry), after: false),
+    in_flight: e.in_flight + demand_in_flight_delta(before: demand_entry_holds_seat(entry: entry), after: demand_state_is_running(s: state)),
     completion_order: e.completion_order,
     readiness_computations: e.readiness_computations,
     entries_visited: e.entries_visited + 1
+  }
+}
+
+fn demand_engine_start<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandEngine<V> {
+  match demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => e
+    std.optional.Present { value: entry } =>
+      if demand_state_is_ready(s: entry.state) { demand_engine_moved(e: e, id: id, entry: entry, state: DemandRunning) } else { e }
   }
 }
 
