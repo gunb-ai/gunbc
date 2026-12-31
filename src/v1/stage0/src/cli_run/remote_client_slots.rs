@@ -1210,8 +1210,8 @@ mod bootstrap_operation_launcher_tests {
 
     #[test]
     fn concurrent_threads_receive_distinct_paths_and_each_path_carries_process_identity() {
-        let root =
-            std::env::temp_dir().join(format!("gunbc-bootstrap-path-test-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
+        let root = dir.join("receipts");
         let root_text = root.to_string_lossy().into_owned();
         let left = std::thread::spawn({
             let root_text = root_text.clone();
@@ -1235,7 +1235,6 @@ mod bootstrap_operation_launcher_tests {
             left.with_extension("artifact"),
             right.with_extension("artifact")
         );
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1259,26 +1258,13 @@ mod bootstrap_operation_launcher_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli_run::{test_directory, PrivateProbeRoot};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
 
     const CHEAP: RemoteClientLoadMode = RemoteClientLoadMode::StoredProgramLoad;
     const EXPENSIVE: RemoteClientLoadMode = RemoteClientLoadMode::InProcessResolve;
 
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "gunbc-memory-admission-test-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    /// A host with plenty of memory above its headroom: only the budget can bind.
     fn roomy() -> Result<HostMemory, String> {
         Ok(HostMemory {
             installed_kib: 1 << 40,
@@ -1352,7 +1338,7 @@ mod tests {
 
     #[test]
     fn under_the_budget_n_cheap_clients_are_admitted_at_once() {
-        let d = scratch("cheap");
+        let d = test_directory();
         let n = 4;
         let budget = n * CHEAP.footprint_units();
         let waiters: Vec<Waiter> = (0..n)
@@ -1376,7 +1362,7 @@ mod tests {
 
     #[test]
     fn an_expensive_client_waits_while_the_budget_is_short_and_a_released_charge_admits_it() {
-        let d = scratch("expensive");
+        let d = test_directory();
         let budget = CHEAP.footprint_units() + EXPENSIVE.footprint_units() - 1;
         let cheap = now_charge(&d, CHEAP, budget);
         let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
@@ -1397,10 +1383,10 @@ mod tests {
 
     #[test]
     fn a_request_over_the_whole_budget_refuses_and_holds_no_waiter_behind_it() {
-        let d = scratch("over");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units() - 1;
         let (tx, rx) = mpsc::channel();
-        let dir = d.clone();
+        let dir = d.to_path_buf();
         std::thread::spawn(move || {
             let _ = tx.send(charge(
                 &dir,
@@ -1434,7 +1420,7 @@ mod tests {
 
     #[test]
     fn an_older_expensive_waiter_is_not_starved_by_younger_cheap_ones() {
-        let d = scratch("fifo");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         let first = now_charge(&d, CHEAP, budget);
         let expensive = ask(&d, EXPENSIVE, budget, Arc::new(roomy));
@@ -1455,7 +1441,7 @@ mod tests {
 
     #[test]
     fn waiters_are_admitted_in_the_order_they_arrived() {
-        let d = scratch("order");
+        let d = test_directory();
         let budget = CHEAP.footprint_units();
         let mut holder = now_charge(&d, CHEAP, budget);
         let waiters: Vec<Waiter> = (0..3)
@@ -1484,7 +1470,7 @@ mod tests {
 
     #[test]
     fn an_older_waiter_held_by_the_headroom_is_not_overtaken_by_a_younger_one() {
-        let d = scratch("headroom-order");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1566,11 +1552,11 @@ mod tests {
     /// A one-module repository whose entry reads a `data` row, so an evaluation leaves a cached row
     /// behind it.
     fn one_module_slice() -> (
-        PathBuf,
+        PrivateProbeRoot,
         super::super::resolved_program_store::BinarySourceSlice,
     ) {
         use super::super::resolved_program_store::{BinarySourceRevision, BinarySourceSlice};
-        let repo = scratch("slice-repo");
+        let repo = test_directory();
         git(&repo, &["init", "-q"]);
         std::fs::create_dir_all(repo.join("dag")).unwrap();
         std::fs::write(
@@ -1604,7 +1590,7 @@ mod tests {
         in_child_process(
             "cli_run::remote_client_slots::tests::a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state",
             || {
-                let d = scratch("batch");
+                let d = test_directory();
                 let site = scratch_site(&d);
                 let (repo, slice) = one_module_slice();
                 let targets: Vec<String> = ["first", "second", "third"]
@@ -1721,7 +1707,7 @@ mod tests {
             roots: vec![("dag".to_string(), zero)],
             closure: "fixture".to_string(),
         };
-        let repo = scratch("no-repo");
+        let repo = test_directory();
         let loaded = super::super::load_entry_from_binary_slice(
             &repo,
             &slice,
@@ -1761,7 +1747,7 @@ mod tests {
 
     #[test]
     fn a_charge_that_covers_a_later_label_is_reused_and_a_larger_one_extends_it() {
-        let d = scratch("labels");
+        let d = test_directory();
         let budget = 4 * EXPENSIVE.footprint_units();
         let first = now_charge(&d, CHEAP, budget);
         let again = charge(&d, first, CHEAP, budget, &roomy, "t", |_| {}).unwrap();
@@ -1782,7 +1768,7 @@ mod tests {
 
     #[test]
     fn clients_upgrading_a_full_budget_to_resolves_do_not_deadlock() {
-        let d = scratch("upgrade");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         assert_eq!(
             budget,
@@ -1793,7 +1779,7 @@ mod tests {
         let younger = now_charge(&d, CHEAP, budget);
         let upgrade = |held: ClientCharge| {
             let (tx, rx) = mpsc::channel();
-            let dir = d.clone();
+            let dir = d.to_path_buf();
             std::thread::spawn(move || {
                 let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
                 let _ = tx.send(grown);
@@ -1812,7 +1798,7 @@ mod tests {
 
     #[test]
     fn the_headroom_layer_holds_a_client_that_fits_the_budget() {
-        let d = scratch("headroom");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1852,7 +1838,7 @@ mod tests {
 
     #[test]
     fn a_waiting_marker_whose_holder_is_gone_is_not_counted() {
-        let d = scratch("wait");
+        let d = test_directory();
         let gone = WaitPlace { ticket: 1 };
         std::fs::write(d.join(wait_name(gone, 6)), b"").unwrap();
         let mine = WaitPlace { ticket: 9 };
@@ -1866,7 +1852,7 @@ mod tests {
 
     #[test]
     fn a_slot_count_clients_held_wait_file_is_not_a_waiter_ahead() {
-        let d = scratch("old-wait");
+        let d = test_directory();
         let old = open_lock(&d.join("wait-120-1798411698747165750.lock")).unwrap();
         old.try_lock().unwrap();
         assert_eq!(
@@ -1891,7 +1877,7 @@ mod tests {
             "ticket-0000000000000000012x-6.lock",
             "ticket-00000000000000000120.lock",
         ] {
-            let d = scratch("bad-ticket");
+            let d = test_directory();
             std::fs::write(d.join(bad), b"").unwrap();
             let refused = older_live_waiters(&d, WaitPlace { ticket: 121 })
                 .expect_err(&format!("{bad} must refuse, not be guessed"));
@@ -1956,7 +1942,7 @@ mod tests {
 
     #[test]
     fn a_younger_client_is_not_admitted_into_memory_an_older_waiter_is_waiting_for() {
-        let d = scratch("headroom-interleave");
+        let d = test_directory();
         let installed = crate::remote_client_admission_generated::REMOTE_CLIENT_BASIS_INSTALLED_KIB;
         let headroom =
             crate::remote_client_admission_generated::remote_client_headroom_kib(installed);
@@ -1965,7 +1951,7 @@ mod tests {
         let c = CHEAP.footprint_units();
         // The host's available memory falls as admitted clients take their footprint.
         let free = Arc::new(AtomicU64::new(headroom + units(e - 1)));
-        let (reading, dir) = (Arc::clone(&free), d.clone());
+        let (reading, dir) = (Arc::clone(&free), d.to_path_buf());
         let memory: Arc<dyn Fn() -> Result<HostMemory, String> + Send + Sync> =
             Arc::new(move || {
                 Ok(HostMemory {
@@ -1994,13 +1980,13 @@ mod tests {
 
     #[test]
     fn a_growing_charge_keeps_its_units_until_it_holds_the_admission_lock() {
-        let d = scratch("grow-race");
+        let d = test_directory();
         let budget = EXPENSIVE.footprint_units();
         let held = now_charge(&d, CHEAP, budget);
         let admit = open_lock(&d.join(ADMIT_LOCK)).unwrap();
         admit.lock().unwrap();
         let (tx, rx) = mpsc::channel();
-        let dir = d.clone();
+        let dir = d.to_path_buf();
         std::thread::spawn(move || {
             let grown = charge(&dir, held, EXPENSIVE, budget, &roomy, "t", |_| {}).unwrap();
             let _ = tx.send(grown);
@@ -2025,7 +2011,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_admission_directory_refuses_rather_than_counting_as_empty() {
-        let d = scratch("unreadable");
+        let d = test_directory();
         let not_a_dir = d.join("units");
         std::fs::write(&not_a_dir, b"").unwrap();
         for refused in [
@@ -2042,12 +2028,12 @@ mod tests {
 
     #[test]
     fn a_unit_or_ticket_that_cannot_be_opened_refuses_rather_than_being_skipped() {
-        let d = scratch("unopenable-unit");
+        let d = test_directory();
         let unit = unit_path(&d, 3);
         std::fs::create_dir(&unit).unwrap();
         let refused = charged_units(&d).expect_err("a unit that cannot be opened is not free");
         assert!(refused.contains(&unit.display().to_string()), "{refused}");
-        let d = scratch("unopenable-ticket");
+        let d = test_directory();
         let ticket = d.join(wait_name(WaitPlace { ticket: 2 }, 6));
         std::fs::create_dir(&ticket).unwrap();
         let refused = older_live_waiters(&d, WaitPlace { ticket: 9 })

@@ -18931,208 +18931,103 @@ mod write_file_create_new_tests {
         );
     }
 
-    // ---------------------------------------------------------------------------------------
-    // THE SAME-PROCESS STAGING COLLISION, AND WHY THE FIRST FORMULATION OF THIS CONTROL WAS
-    // NOT DISCRIMINATING.
-    //
-    // Review 58836 on gunbc#10069 found that the staging name was `{path}.gunbc-create-{pid}`:
-    // unique per TARGET, but not per THREAD. Two threads of one process creating the same target
-    // derived the SAME staging name, so the loser failed its exclusive open on the TEMPORARY and
-    // reported AlreadyExists against an internal name it never asked to write -- and if the winner
-    // then failed too, both calls could refuse with no target ever published.
-    //
-    // The obvious control -- race N threads and assert exactly one wins -- PASSES under the
-    // defective construction, because there too exactly one wins and the losers report
-    // AlreadyExists. Same verdict, same ErrorKind, no information. It would have been a decoration
-    // (gunbc.design_argument::guarantee_ladder), and #10069 already paid for one of those.
-    //
-    // THIS ONE IS DETERMINISTIC AND SEPARATES THE TWO CONSTRUCTIONS. It plants exactly the staging
-    // file the OLD naming rule would have chosen and leaves the TARGET ABSENT. The old rule
-    // collides with that leftover and refuses a create that was entirely legitimate; the sequence
-    // suffix makes each attempt's staging name its own, so the create proceeds. Red on the defect,
-    // green on the repair, with no timing dependence.
-    // THE GENERALIZED CONTROL: AN OCCUPIED CANDIDATE UNDER THE *CURRENT* RULE.
-    //
-    // External review established that the previous control, which plants the PID-only name #10069
-    // used, does not prove the class closed -- it only proves the literal suffix changed. Under the
-    // current rule that planted file is not a candidate at all, so the test passes without ever
-    // exercising an occupied candidate.
-    //
-    // The defect it failed to catch is real: a per-attempt sequence makes the name unique among LIVE
-    // calls in one process, but this function deliberately ignores removal failure after
-    // publication, so stale staging files are an admitted physical state, and a later process may
-    // reuse the pid and restart its sequence at zero. A one-shot candidate that returned its own
-    // AlreadyExists would reproduce the identical defect -- target absent, legitimate create refused
-    // because an INTERNAL name was occupied -- at a frequency low enough to be harder to observe.
-    //
-    // So this control plants the FIRST candidate the current rule derives, in a freshly spawned
-    // process so the sequence is known to start at zero, and requires the operation to SKIP it,
-    // acquire the next, and publish the requested target -- leaving the planted file untouched,
-    // because it belongs to another attempt and deleting it would turn a naming collision into data
-    // loss. It goes red against a one-shot candidate, which the previous control could not do.
+    // A fork inherits the current staging counter. Re-executing the single test
+    // resets that counter and confines changes to process-wide limits and umask.
+    fn in_fresh_process(check: fn()) {
+        const CHILD: &str = "GUNBC_CREATE_NEW_TEST_CHILD";
+        let thread = std::thread::current();
+        let name = thread.name().expect("named test");
+        if let Ok(requested) = std::env::var(CHILD) {
+            assert_eq!(requested, name);
+            check();
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", name, "--nocapture", "--test-threads=1"])
+            .env(CHILD, name)
+            .output()
+            .expect("run the isolated test");
+        assert!(
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed;"),
+            "{name} must run once in a fresh process: {out:?}"
+        );
+    }
+
+    // A prior process can leave a stale first candidate. Its bytes must survive
+    // even though the requested target is absent and a later candidate is free.
     #[test]
     fn an_occupied_staging_candidate_is_skipped_rather_than_refused() {
-        // A FRESH PROCESS, NOT A FORK. The previous version of this control forked and asserted the
-        // child's first candidate was seq 0. That was wrong, and external review caught it: fork
-        // COPIES the counter's current value, and cargo runs these tests as threads of ONE process
-        // where sibling tests have already advanced it. The planted name was then not a candidate at
-        // all, so the control passed without ever exercising an occupied candidate -- the identical
-        // vacuity this test exists to rule out. Only a new process gives the static its initializer.
-        let exe = std::env::current_exe().expect("test binary");
-        let helper = exact_helper_name(&exe, HELPER_LEAF);
-        let out = std::process::Command::new(exe)
-            .args(["--exact", &helper, "--nocapture", "--test-threads=1"])
-            .env(HELPER_ENV, "1")
-            .output()
-            .expect("re-exec the test binary");
-        let rendered = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr),
-        );
-        // The helper is inert without the variable, so prove the child actually RAN it -- otherwise a
-        // renamed test would leave this green while asserting nothing.
-        assert!(
-            rendered.contains("1 passed"),
-            "the helper child must run exactly one test; got:\n{rendered}",
-        );
-        assert!(
-            out.status.success(),
-            "an occupied staging candidate must be skipped, the next acquired, the target \
-             published, and the planted file left untouched; got:\n{rendered}",
-        );
+        in_fresh_process(|| {
+            let dir = crate::cli_run::test_directory();
+            let path = dir.join("repo.json");
+            let target = path.to_str().unwrap().to_string();
+
+            let planted = format!("{}.gunbc-create-{}-0", target, std::process::id());
+            std::fs::write(&planted, b"a stale internal candidate")
+                .expect("plant the first candidate");
+
+            super::write_file_create_new(&target, b"a fresh repository", None)
+                .expect("an occupied staging candidate must be skipped, not refused");
+            assert_eq!(
+                std::fs::read(&path).expect("target must be published"),
+                b"a fresh repository",
+            );
+            // The occupied candidate must survive: it is another attempt's file, and removing it would
+            // convert a naming collision into data loss.
+            assert_eq!(
+                std::fs::read(&planted).expect("the planted candidate must survive"),
+                b"a stale internal candidate",
+            );
+        });
     }
 
-    // THE BUDGET REFUSAL HAS TO BE REACHED, NOT ASSERTED. Nothing above this exercises the arm that
-    // ends the candidate search, so without it the limit is a number no executed path ever meets.
-    // It occupies exactly the CONFIGURED number of candidates -- read from the one authority, never
-    // retyped -- so that changing the limit changes this control rather than leaving it stale.
     #[test]
     fn the_candidate_budget_refuses_rather_than_publishing_or_looping() {
-        let exe = std::env::current_exe().expect("test binary");
-        let helper = exact_helper_name(&exe, BUDGET_HELPER_LEAF);
-        let out = std::process::Command::new(exe)
-            .args(["--exact", &helper, "--nocapture", "--test-threads=1"])
-            .env(BUDGET_HELPER_ENV, "1")
-            .output()
-            .expect("re-exec the test binary");
-        let rendered = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr),
-        );
-        assert!(
-            rendered.contains("1 passed"),
-            "the budget helper child must run exactly one test; got:\n{rendered}",
-        );
-        assert!(
-            out.status.success(),
-            "an exhausted candidate budget must refuse, leave the target absent, and leave every \
-             planted candidate untouched; got:\n{rendered}",
-        );
-    }
+        in_fresh_process(|| {
+            let limit =
+                crate::gunbc_file_transport_generated::GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT;
+            let dir = crate::cli_run::test_directory();
+            let path = dir.join("repo.json");
+            let target = path.to_str().unwrap().to_string();
 
-    const BUDGET_HELPER_ENV: &str = "GUNBC_STAGING_CANDIDATE_BUDGET_CHILD";
-    const BUDGET_HELPER_LEAF: &str = "::staging_candidate_budget_child_helper";
+            // Occupy every candidate this call is permitted to try, and no more.
+            let planted: Vec<String> = (0..limit)
+                .map(|seq| format!("{}.gunbc-create-{}-{}", target, std::process::id(), seq))
+                .collect();
+            for (seq, name) in planted.iter().enumerate() {
+                std::fs::write(name, format!("occupant {seq}")).expect("plant a candidate");
+            }
 
-    #[test]
-    fn staging_candidate_budget_child_helper() {
-        if std::env::var(BUDGET_HELPER_ENV).is_err() {
-            return;
-        }
-        let limit =
-            crate::gunbc_file_transport_generated::GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT;
-        let dir = crate::cli_run::test_directory();
-        let path = dir.join("repo.json");
-        let target = path.to_str().unwrap().to_string();
-
-        // Occupy every candidate this call is permitted to try, and no more.
-        let planted: Vec<String> = (0..limit)
-            .map(|seq| format!("{}.gunbc-create-{}-{}", target, std::process::id(), seq))
-            .collect();
-        for (seq, name) in planted.iter().enumerate() {
-            std::fs::write(name, format!("occupant {seq}")).expect("plant a candidate");
-        }
-
-        let refusal = super::write_file_create_new(&target, b"a fresh repository", None)
-            .expect_err("an exhausted candidate budget must refuse");
-        // NOT AlreadyExists: the target is absent, and conflating the two is the defect this
-        // whole module exists to remove.
-        assert_eq!(refusal.kind(), std::io::ErrorKind::Other, "{refusal}");
-        let rendered = refusal.to_string();
-        assert!(
-            rendered.contains("StagingCandidateBudgetExhausted")
-                && rendered.contains(&format!("attempted={limit}"))
-                && rendered.contains(&format!("limit={limit}")),
-            "the refusal must name the cause and the budget it reached: {rendered}",
-        );
-        assert!(
-            !path.exists(),
-            "no target may be published when the budget is exhausted"
-        );
-        for (seq, name) in planted.iter().enumerate() {
-            assert_eq!(
-                std::fs::read_to_string(name).expect("a planted candidate must survive"),
-                format!("occupant {seq}"),
-                "a refusal must not delete another attempt's file",
+            let refusal = super::write_file_create_new(&target, b"a fresh repository", None)
+                .expect_err("an exhausted candidate budget must refuse");
+            // NOT AlreadyExists: the target is absent, and conflating the two is the defect this
+            // whole module exists to remove.
+            assert_eq!(refusal.kind(), std::io::ErrorKind::Other, "{refusal}");
+            let rendered = refusal.to_string();
+            assert!(
+                rendered.contains("StagingCandidateBudgetExhausted")
+                    && rendered.contains(&format!("attempted={limit}"))
+                    && rendered.contains(&format!("limit={limit}")),
+                "the refusal must name the cause and the budget it reached: {rendered}",
             );
-        }
+            assert!(
+                !path.exists(),
+                "no target may be published when the budget is exhausted"
+            );
+            for (seq, name) in planted.iter().enumerate() {
+                assert_eq!(
+                    std::fs::read_to_string(name).expect("a planted candidate must survive"),
+                    format!("occupant {seq}"),
+                    "a refusal must not delete another attempt's file",
+                );
+            }
+        });
     }
 
-    // Ask the harness for a helper's own full path rather than spelling it here: a hardcoded module
-    // path would go stale on a rename and leave the control running nothing at all.
-    fn exact_helper_name(exe: &std::path::Path, leaf: &str) -> String {
-        let listed = std::process::Command::new(exe)
-            .args(["--list"])
-            .output()
-            .expect("list tests");
-        let listing = String::from_utf8_lossy(&listed.stdout);
-        let matches: Vec<&str> = listing
-            .lines()
-            .filter_map(|line| line.strip_suffix(": test"))
-            .filter(|name| name.ends_with(leaf))
-            .collect();
-        assert_eq!(
-            matches.len(),
-            1,
-            "expected exactly one helper named {leaf}, found {matches:?}",
-        );
-        matches[0].to_string()
-    }
-
-    const HELPER_ENV: &str = "GUNBC_OCCUPIED_STAGING_CANDIDATE_CHILD";
-    const HELPER_LEAF: &str = "::occupied_staging_candidate_child_helper";
-
-    // Runs for real ONLY in the child process the control above spawns, where this is the first and
-    // only caller and the sequence therefore starts at its initializer.
-    #[test]
-    fn occupied_staging_candidate_child_helper() {
-        if std::env::var(HELPER_ENV).is_err() {
-            return;
-        }
-        let dir = crate::cli_run::test_directory();
-        let path = dir.join("repo.json");
-        let target = path.to_str().unwrap().to_string();
-
-        let planted = format!("{}.gunbc-create-{}-0", target, std::process::id());
-        std::fs::write(&planted, b"a stale internal candidate").expect("plant the first candidate");
-
-        super::write_file_create_new(&target, b"a fresh repository", None)
-            .expect("an occupied staging candidate must be skipped, not refused");
-        assert_eq!(
-            std::fs::read(&path).expect("target must be published"),
-            b"a fresh repository",
-        );
-        // The occupied candidate must survive: it is another attempt's file, and removing it would
-        // convert a naming collision into data loss.
-        assert_eq!(
-            std::fs::read(&planted).expect("the planted candidate must survive"),
-            b"a stale internal candidate",
-        );
-    }
-
-    // Kept as the historical mutation control for #10069's PID-only naming. It is NOT sufficient on
-    // its own -- see the generalized control above -- but it still pins the specific regression.
+    // #10069 used one staging name per target and process. Racing two callers
+    // can hide a collision because either failure reports AlreadyExists.
+    // Plant the previous staging path with the target still absent instead.
     #[test]
     fn a_leftover_staging_file_does_not_refuse_a_legitimate_create() {
         let dir = crate::cli_run::test_directory();
@@ -19221,73 +19116,41 @@ mod write_file_create_new_tests {
         );
     }
 
-    // THE POST-OPEN FAILURE CONTROL, and it took two attempts to make it real.
-    //
-    // Review on gunbc#10026 found that neither existing cell observes a failure AFTER the target
-    // name would have been claimed -- exactly where the old open-then-write construction left a
-    // created-but-incomplete file while reporting that nothing was created.
-    //
-    // THE FIRST ATTEMPT WAS A DECORATION AND IS RECORDED HERE SO IT IS NOT REBUILT. It put a
-    // DIRECTORY at the target and asserted the target was untouched. Measured against the old
-    // construction, it PASSED: `create_new` fails at the OPEN when the name exists, so nothing was
-    // ever created and the assertion was satisfied by the defect. A check that cannot go red on the
-    // fault it names is worse than absent (gunbc.design_argument::guarantee_ladder) because it gets cited as coverage.
-    //
-    // THIS ONE REACHES THE FAULT. RLIMIT_FSIZE makes `write_all` fail with EFBIG on a path that is
-    // ABSENT, so the create genuinely succeeds and the write genuinely fails -- the one ordering
-    // that distinguishes the two constructions. It runs in a forked child because the limit and the
-    // SIGXFSZ disposition are process-wide and this binary runs tests concurrently; the parent only
-    // reads the filesystem afterwards.
-    #[test]
-    fn a_write_failure_after_creation_leaves_no_target_behind() {
-        let dir = crate::cli_run::test_directory();
-        let target = dir.join("repo.json");
-        let target_s = target.to_str().unwrap().to_string();
-
-        // 64 bytes allowed, 4 KiB written: the create succeeds, the write cannot.
-        let content = vec![b'x'; 4096];
-
-        let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork failed");
-        if pid == 0 {
-            unsafe {
-                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
-                let lim = libc::rlimit {
-                    rlim_cur: 64,
-                    rlim_max: 64,
-                };
-                libc::setrlimit(libc::RLIMIT_FSIZE, &lim);
-            }
-            let _ = super::write_file_create_new(&target_s, &content, None);
-            unsafe { libc::_exit(0) };
+    // Both controls must reach the write, after a successful open. An existing
+    // directory or an invalid path would fail too early to expose partial files.
+    fn short_write(target: &std::path::Path, writer: fn(&str, &[u8]) -> std::io::Result<()>) {
+        let limit = libc::rlimit {
+            rlim_cur: 64,
+            rlim_max: 64,
+        };
+        // This process runs only the selected test. A write past the limit
+        // reports EFBIG to the caller instead of terminating the process.
+        unsafe {
+            assert_ne!(libc::signal(libc::SIGXFSZ, libc::SIG_IGN), libc::SIG_ERR);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &limit), 0);
         }
-        let mut status: libc::c_int = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0) };
-
-        // THE LOAD-BEARING ASSERTION. Under the old construction the target was created by the open
-        // and survived the failed write as a zero-or-partial file -- a repository nobody wrote.
-        // Publishing only when the content is complete means there is nothing at the target at all.
-        assert!(
-            !target.exists(),
-            "a write that failed after creation must leave NO target behind"
-        );
-        let strays: Vec<String> = std::fs::read_dir(dir.path())
-            .expect("list")
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .collect();
-        assert!(
-            strays.is_empty(),
-            "no staging temporary may survive either: {strays:?}"
-        );
+        let err = writer(target.to_str().unwrap(), &[b'x'; 4096]).expect_err("write past 64 bytes");
+        assert_eq!(err.raw_os_error(), Some(libc::EFBIG), "{err}");
     }
 
-    // MUTATION CONTROL FOR DIRECT FINAL-PATH OPEN-THEN-WRITE. Production uses
-    // stage-then-hard_link. This helper IS the retired construction, kept so the
-    // partial-publication control above has a RED specimen: if production is
-    // reverted to this helper, a_write_failure_after_creation_leaves_no_target_behind
-    // turns red. This test itself must keep finding a leftover target, or the
-    // discriminating input has gone inert.
+    #[test]
+    fn a_write_failure_after_creation_leaves_no_target_behind() {
+        in_fresh_process(|| {
+            let dir = crate::cli_run::test_directory();
+            let target = dir.join("repo.json");
+            short_write(&target, |path, bytes| {
+                super::write_file_create_new(path, bytes, None)
+            });
+            assert!(!target.exists(), "a failed write published the target");
+            assert!(
+                std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+                "staging file left behind"
+            );
+        });
+    }
+
+    // The retired writer discriminates the same partial write. Its target
+    // remains visible after EFBIG, while the production writer leaves none.
     fn write_file_create_new_direct_final_path(path: &str, content: &[u8]) -> std::io::Result<()> {
         use std::fs::OpenOptions;
         use std::io::Write;
@@ -19298,33 +19161,16 @@ mod write_file_create_new_tests {
 
     #[test]
     fn direct_final_path_open_then_write_leaves_a_target_when_the_write_fails() {
-        let dir = crate::cli_run::test_directory();
-        let target = dir.join("repo.json");
-        let target_s = target.to_str().unwrap().to_string();
-        let content = vec![b'x'; 4096];
-
-        let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork failed");
-        if pid == 0 {
-            unsafe {
-                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
-                let lim = libc::rlimit {
-                    rlim_cur: 64,
-                    rlim_max: 64,
-                };
-                libc::setrlimit(libc::RLIMIT_FSIZE, &lim);
-            }
-            let _ = write_file_create_new_direct_final_path(&target_s, &content);
-            unsafe { libc::_exit(0) };
-        }
-        let mut status: libc::c_int = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0) };
-
-        assert!(
-            target.exists(),
-            "the retired open-then-write construction must leave a visible target after a failed write, \
-             or the production control that requires ABSENCE cannot go red on a revert"
-        );
+        in_fresh_process(|| {
+            let dir = crate::cli_run::test_directory();
+            let target = dir.join("repo.json");
+            short_write(&target, write_file_create_new_direct_final_path);
+            assert_eq!(
+                std::fs::read(target).unwrap(),
+                [b'x'; 64],
+                "the direct writer left a partial target"
+            );
+        });
     }
 
     #[test]
@@ -19353,23 +19199,9 @@ mod write_file_create_new_tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = crate::cli_run::test_directory();
         let target = dir.join("object");
-        let target_s = target.to_str().unwrap().to_string();
-        let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork failed");
-        if pid == 0 {
-            unsafe { libc::umask(umask) };
-            let code = match super::write_file_create_new(&target_s, b"an object", declared) {
-                Ok(()) => 0,
-                Err(_) => 1,
-            };
-            unsafe { libc::_exit(code) };
-        }
-        let mut status: libc::c_int = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0) };
-        assert!(
-            libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
-            "the create in the child must succeed"
-        );
+        unsafe { libc::umask(umask) };
+        super::write_file_create_new(target.to_str().unwrap(), b"an object", declared)
+            .expect("publish");
         std::fs::metadata(&target)
             .expect("published")
             .permissions()
@@ -19379,14 +19211,18 @@ mod write_file_create_new_tests {
 
     #[test]
     fn a_declared_mode_is_published_regardless_of_the_umask() {
-        assert_eq!(create_new_mode_under_umask(0o077, Some(0o644)), 0o644);
-        assert_eq!(create_new_mode_under_umask(0o022, Some(0o640)), 0o640);
+        in_fresh_process(|| {
+            assert_eq!(create_new_mode_under_umask(0o077, Some(0o644)), 0o644);
+            assert_eq!(create_new_mode_under_umask(0o022, Some(0o640)), 0o640);
+        });
     }
 
     #[test]
     fn an_absent_mode_keeps_the_umask_derived_mode() {
-        assert_eq!(create_new_mode_under_umask(0o077, None), 0o600);
-        assert_eq!(create_new_mode_under_umask(0o022, None), 0o644);
+        in_fresh_process(|| {
+            assert_eq!(create_new_mode_under_umask(0o077, None), 0o600);
+            assert_eq!(create_new_mode_under_umask(0o022, None), 0o644);
+        });
     }
 }
 
