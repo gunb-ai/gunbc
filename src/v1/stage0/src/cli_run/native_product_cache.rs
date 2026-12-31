@@ -566,8 +566,6 @@ pub(super) struct Manifest {
 #[derive(Debug)]
 pub(super) enum Lookup {
     Hit {
-        /// Where the verified executable lives in the store (kept for provenance / to read its mode).
-        executable: PathBuf,
         /// The executable's bytes as verified against `manifest.binary_sha256`, read and hashed ONCE in
         /// `lookup`. The restore writes these bytes and never re-reads the store, so the executed bytes
         /// are the verified bytes with a single hash over the whole path.
@@ -598,7 +596,7 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
     if !dir.is_dir() {
         return Lookup::Miss;
     }
-    let verdict = (|| -> Result<(PathBuf, Vec<u8>, Manifest), String> {
+    let verdict = (|| -> Result<(Vec<u8>, Manifest), String> {
         let path = dir.join(MANIFEST);
         if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
             return Err("manifest is missing or not a regular file".into());
@@ -631,11 +629,10 @@ pub(super) fn lookup(root: &Path, key: &ProductKey) -> Lookup {
                 manifest.binary_sha256
             ));
         }
-        Ok((executable, bytes, manifest))
+        Ok((bytes, manifest))
     })();
     match verdict {
-        Ok((executable, bytes, manifest)) => Lookup::Hit {
-            executable,
+        Ok((bytes, manifest)) => Lookup::Hit {
             verified_bytes: bytes,
             manifest: Box::new(manifest),
         },
@@ -1928,7 +1925,7 @@ mod tests {
             assert!(!held(&roster, &partial));
         }
         let mut altered = (*roster).clone();
-        altered.content.push_str("\n");
+        altered.content.push('\n');
         assert!(!held(&altered, &facts));
         assert!(!derived_entry_source_held(
             &workspace,
@@ -2119,11 +2116,13 @@ mod tests {
         commit(&store, &k, &bin, &m).unwrap();
         match lookup(&store, &k) {
             Lookup::Hit {
-                executable,
                 verified_bytes,
                 manifest,
             } => {
-                assert_eq!(std::fs::read(&executable).unwrap(), b"the-compiler-binary");
+                assert_eq!(
+                    std::fs::read(entry_dir(&store, &k).join(EXECUTABLE)).unwrap(),
+                    b"the-compiler-binary"
+                );
                 // The verified bytes travel with the hit, so the restore writes them without re-reading
                 // or re-hashing the store — the same bytes, hashed once in `lookup`.
                 assert_eq!(verified_bytes, b"the-compiler-binary");

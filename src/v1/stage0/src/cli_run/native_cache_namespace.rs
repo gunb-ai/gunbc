@@ -20,6 +20,7 @@ pub(crate) struct RunnerCacheNamespace {
     previous_binding: Option<Option<std::ffi::OsString>>,
 }
 
+#[cfg(test)]
 impl RunnerCacheNamespace {
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path

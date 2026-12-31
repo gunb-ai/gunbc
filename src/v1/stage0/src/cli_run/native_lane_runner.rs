@@ -675,7 +675,6 @@ fn prepare_native_program(
             }
             match looked {
                 super::native_product_cache::Lookup::Hit {
-                    executable: _,
                     verified_bytes,
                     manifest,
                 } => {
@@ -6460,21 +6459,6 @@ mod native_served_fixture {
 
     pub(super) static SERVE_ENV: Mutex<()> = Mutex::new(());
 
-    pub(super) fn temp_store(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "native_served_restore_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create store dir");
-        dir
-    }
-
     /// The fields one seeding control may forge; every other manifest field carries the
     /// real seed product's value.
     #[derive(Default)]
@@ -6485,7 +6469,9 @@ mod native_served_fixture {
     }
 
     pub(super) struct SeedProduct {
-        pub(super) store: PathBuf,
+        // Keep the store bound through the restore. Drop restores the prior binding
+        // and removes just this test's directory, including on unwinding.
+        _store: super::super::native_cache_namespace::RunnerCacheNamespace,
         pub(super) root: PathBuf,
         pub(super) key: super::super::native_product_cache::ProductKey,
         pub(super) expected_parse_identity: String,
@@ -6502,8 +6488,10 @@ mod native_served_fixture {
         entry: &str,
         opts: SeedOpts<'_>,
     ) -> SeedProduct {
-        let store = temp_store(entry);
-        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
+        let store = super::super::native_cache_namespace::provision_cache_namespace(
+            "native_served_restore",
+        )
+        .expect("fresh native product store");
         let root = super::super::native_product_cache::store_root().expect("bound store root");
         let workspace = super::super::process_workspace_root();
         let request = super::super::CompileRequest::entry(
@@ -6520,14 +6508,7 @@ mod native_served_fixture {
             Ok(prepared) => prepared,
             Err(_) => panic!("seed preparation"),
         };
-        let probe_base = std::env::temp_dir().join(format!(
-            "native_served_probe_{}_{}",
-            std::process::id(),
-            entry.replace('/', "_")
-        ));
-        let probe_root =
-            super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
-                .expect("seed probe root");
+        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let build_location =
             super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
         std::fs::create_dir_all(&build_location).expect("seed build location");
@@ -6553,7 +6534,6 @@ mod native_served_fixture {
         let inputs =
             super::super::native_product_cache::capture_entry_emission(inputs, &run, false)
                 .expect("seed Rust emission");
-        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let emitted =
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
                 .expect("seed crate");
@@ -6571,12 +6551,11 @@ mod native_served_fixture {
         } else {
             String::new()
         };
-        drop(probe_root);
         let rustc_identity = match opts.forged_rustc {
             Some(forged) => forged.to_string(),
             None => rustc_identity,
         };
-        let product_binary = store.join("producer-product-binary");
+        let product_binary = store.path().join("producer-product-binary");
         std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
         let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
         let seed_sha256 = match opts.forged_seed {
@@ -6610,7 +6589,7 @@ mod native_served_fixture {
         .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);
         SeedProduct {
-            store,
+            _store: store,
             root,
             key,
             expected_parse_identity,
@@ -6640,10 +6619,7 @@ mod native_served_fixture {
 mod native_served_restore_tests {
     use super::*;
 
-    use super::native_served_fixture::{
-        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
-    };
-    use std::sync::Mutex;
+    use super::native_served_fixture::{receipt_lines, seed_product_store, SeedOpts, SERVE_ENV};
 
     #[test]
     #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
@@ -6663,7 +6639,6 @@ mod native_served_restore_tests {
         );
         let root = seed.root;
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "a product recorded by a differing seed is admitted: the seed is provenance, not a \
              compatibility axis",
@@ -6702,7 +6677,6 @@ mod native_served_restore_tests {
         );
         let (root, key) = (seed.root, seed.key);
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect(
             "an incompatible entry falls through to the cold-production path, not a refusal",
         );
@@ -6747,7 +6721,7 @@ mod native_served_restore_tests {
 
     #[test]
     fn an_install_failure_counts_no_hit_and_refuses_once() {
-        let store = temp_store("install-fail");
+        let store = super::super::lane_emit_compile_probe_root().expect("private store");
         let root = store.join("native-products");
         std::fs::create_dir_all(&root).expect("create store root");
         let key = super::super::native_product_cache::ProductKey {
@@ -6807,7 +6781,7 @@ mod native_served_restore_tests {
 
     #[test]
     fn an_admitted_install_counts_exactly_one_hit() {
-        let store = temp_store("install-ok");
+        let store = super::super::lane_emit_compile_probe_root().expect("private store");
         let root = store.join("native-products");
         std::fs::create_dir_all(&root).expect("create store root");
         let key = super::super::native_product_cache::ProductKey {
@@ -6874,10 +6848,7 @@ mod native_served_restore_tests {
 mod native_served_workspace_tests {
     use super::*;
 
-    use super::native_served_fixture::{
-        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
-    };
-    use std::sync::Mutex;
+    use super::native_served_fixture::{receipt_lines, seed_product_store, SeedOpts, SERVE_ENV};
 
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
@@ -6889,7 +6860,6 @@ mod native_served_workspace_tests {
         let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
         let expected_parse_identity = seed.expected_parse_identity;
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
         assert!(
             prepared.restored,
@@ -6924,7 +6894,6 @@ mod native_served_workspace_tests {
         let roots = crate::instrument_registry_generated::self_host_source_roots();
         let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
         let outcome = prepare_emitted_compiler(&roots);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared = outcome.expect("served restore");
         assert!(
             prepared.restored,
@@ -6967,7 +6936,6 @@ mod native_served_workspace_tests {
         );
         let (root, key) = (seed.root, seed.key);
         let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
         let prepared =
             outcome.expect("an incompatible serve falls to the cold path, not a refusal");
         assert!(
