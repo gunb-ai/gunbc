@@ -117,7 +117,6 @@ pub fn every_comment_lands_in_a_gap_holds() -> bool {
                 let mut __result = Vec::new();
                 for r in crate::std_source_annotation::source_annotation_graph_rows(p.graph.clone())
                     .iter()
-                    .cloned()
                 {
                     __result.push(r.text.clone());
                 }
@@ -708,15 +707,7 @@ pub fn renamed_target_with_equal_ordinals_disagrees_holds() -> bool {
 pub fn identity_ordinals(p: Rc<GapParse>) -> Rc<Vec<i64>> {
     Rc::new({
         let mut __result = Vec::new();
-        for e in p
-            .parsed
-            .occurrence_transport
-            .index
-            .entries
-            .clone()
-            .iter()
-            .cloned()
-        {
+        for e in p.parsed.occurrence_transport.index.entries.clone().iter() {
             __result.push(e.projection.occurrence.value.clone());
         }
         __result

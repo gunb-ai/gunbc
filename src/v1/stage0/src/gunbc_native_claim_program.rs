@@ -274,7 +274,7 @@ pub fn native_claim_join_breaks(
     {
         let row_ids = Rc::new({
             let mut __result = Vec::new();
-            for r in rows.iter().cloned() {
+            for r in rows.iter() {
                 __result.push(r.identity.clone());
             }
             __result

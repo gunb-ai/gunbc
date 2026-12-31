@@ -243,20 +243,14 @@ pub fn modeled_subcommand_bound_fields(sub: Rc<CliSubcommandRow>) -> Rc<Vec<Stri
     {
         let operands = Rc::new({
             let mut __result = Vec::new();
-            for operand in cli_subcommand_generated_dispatch_operands(sub.clone())
-                .iter()
-                .cloned()
-            {
+            for operand in cli_subcommand_generated_dispatch_operands(sub.clone()).iter() {
                 __result.push(operand.field.clone());
             }
             __result
         });
         let options = Rc::new({
             let mut __result = Vec::new();
-            for option in cli_subcommand_generated_dispatch_options(sub.clone())
-                .iter()
-                .cloned()
-            {
+            for option in cli_subcommand_generated_dispatch_options(sub.clone()).iter() {
                 __result.push(option.field.clone());
             }
             __result

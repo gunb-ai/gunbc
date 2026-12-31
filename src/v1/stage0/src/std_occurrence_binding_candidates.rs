@@ -934,7 +934,7 @@ pub fn candidate_occurrence_ids_for_reference(
                 });
                 Rc::new({
                     let mut __result = Vec::new();
-                    for declaration in visible.iter().cloned() {
+                    for declaration in visible.iter() {
                         __result.push(declaration.occurrence.clone());
                     }
                     __result
@@ -1550,7 +1550,6 @@ pub fn provider_files_for_consumer_file(
                 .clone(),
         )
         .iter()
-        .cloned()
         {
             __result.push(edge.provider_file.clone());
         }
@@ -2402,7 +2401,7 @@ pub fn reference_derived_provider_files_for_assembled_closure(
     match (*reference_derived_dependency_projection_for_assembled_closure(closure)).clone() {
     crate::std_occurrence_binding_candidates::AssembledClosureDependencyProjection::AssembledClosureDependencyProjectionReady { projection: projection, .. } => match (*projection.clone()).clone() {
     crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionReady { file_dependencies: dependencies, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureReady {
-    provider_files: Rc::new({ let mut __result = Vec::new(); for edge in dependencies.iter().cloned() { __result.push(edge.provider_file.clone()); } __result }),
+    provider_files: Rc::new({ let mut __result = Vec::new(); for edge in dependencies.iter() { __result.push(edge.provider_file.clone()); } __result }),
 }),
     crate::std_occurrence_binding_candidates::ReferenceDerivedDependencyProjection::ReferenceDerivedDependencyProjectionBindingRefused { population: population, .. } => Rc::new(ReferenceDerivedProviderFilesForAssembledClosure::ReferenceDerivedProviderFilesForAssembledClosureRefused {
     refusal: Rc::new(AssembledClosureDependencyProjectionRefusal::AssembledClosureDependencyProjectionBindingRefused {
