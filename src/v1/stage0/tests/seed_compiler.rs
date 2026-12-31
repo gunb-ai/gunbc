@@ -937,7 +937,7 @@ fn import_resolution() {
     use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
         ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous, ReferenceDerivedCandidateRow,
     };
-    use v1_compiler::v1_compiler_emit_rust::{
+    use v1_compiler::v1_compiler_rust_render::{
         reference_derived_name_occurrence as occurrence,
         reference_derived_occurrence_index as index, reference_derived_row_diagnostics,
     };

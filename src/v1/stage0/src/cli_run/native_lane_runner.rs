@@ -555,7 +555,7 @@ fn prepare_native_program(
         let prepared = prepared
             .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
         let native_cli = prepared.resolved.graph.as_ref().is_some_and(|graph| {
-            crate::v1_compiler_emit_rust::native_cli_declared_at_entry(
+            crate::v1_compiler_rust_render::native_cli_declared_at_entry(
                 graph.modules.clone(),
                 entry.to_owned(),
             )
@@ -5687,7 +5687,7 @@ mod cli_emit_probe_tests {
     /// write can drift from the fold that decides the text.
     #[test]
     fn the_cli_main_writes_the_fold_text_once_before_the_status_dispatch() {
-        let main = crate::v1_compiler_emit_rust::emit_native_cli_driver_main_rs(
+        let main = crate::v1_compiler_rust_render::emit_native_cli_driver_main_rs(
             "crate_x".to_string(),
             "pipeline_x".to_string(),
             std::rc::Rc::new(im::Vector::new()),

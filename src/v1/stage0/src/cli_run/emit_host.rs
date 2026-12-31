@@ -472,12 +472,12 @@ pub(crate) fn fixture_render_selection(
     let Some(graph) = resolved.graph.as_ref() else {
         return Ok(selected(Vec::new()));
     };
-    let root = crate::v1_compiler_emit_rust::rust_source_root();
+    let root = crate::v1_compiler_rust_render::rust_source_root();
     let mut fixture: Vec<String> = Vec::new();
     let mut read: Vec<String> = Vec::new();
     for tm in graph.modules.iter() {
         let name = authored_name_at(tm.type_env.source_indices.clone(), tm.module.clone());
-        let path = crate::v1_compiler_emit_rust::rust_module_emit_path(name);
+        let path = crate::v1_compiler_rust_render::rust_module_emit_path(name);
         let basename = path
             .strip_prefix(root.as_str())
             .unwrap_or(&path)
@@ -909,9 +909,9 @@ mod fixture_closure_union_tests {
         };
         let drain = format!(
             "{}{}{}",
-            crate::v1_compiler_emit_rust::shell_capture_drain_start(),
+            crate::v1_compiler_rust_render::shell_capture_drain_start(),
             stdin_prelude,
-            crate::v1_compiler_emit_rust::shell_capture_join_project()
+            crate::v1_compiler_rust_render::shell_capture_join_project()
         );
         let program = format!(
             "fn main() -> Result<(), Box<dyn std::error::Error>> {{\n\
@@ -1045,11 +1045,10 @@ mod fixture_closure_union_tests {
 #[cfg(test)]
 mod qualified_type_reference_row_tests {
     use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition;
-    use crate::v1_compiler_emit_rust::{
-        build_module_index, qualified_type_reference_rows, reference_derived_row_diagnostics,
-    };
+    use crate::v1_compiler_emit_rust::{build_module_index, qualified_type_reference_rows};
     use crate::v1_compiler_infer_emit_info::{empty_emit_graph_info, EmitGraphInfo, ValueRefIndex};
     use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
+    use crate::v1_compiler_rust_render::reference_derived_row_diagnostics;
     use crate::v1_std_core::{diagnostic_to_message, no_span, LeafOwner};
     use im::{HashMap, Vector};
     use std::rc::Rc;

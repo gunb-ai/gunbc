@@ -21,6 +21,7 @@
 pub use v1_stage0_runtime::*;
 pub use v1_stage0_v1_emit::*;
 pub use v1_stage0_v1_emit_decls::*;
+pub use v1_stage0_v1_rust_render::*;
 
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_emit_rust.rs"]
