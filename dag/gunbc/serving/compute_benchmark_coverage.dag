@@ -180,6 +180,14 @@ fn drafting_at(setup: ServingSetup, seats: std.nat.Nat) -> DraftUse {
   match setup.engine { gunbc.serving.benchmark_engine.StrataQ4LiteEngine => q4_lite_drafting(seats: seats), _ => setup.drafting }
 }
 
+fn with_seats(s: ServingSetup, seats: std.nat.Nat) -> ServingSetup {
+  let c = s.configuration
+  ServingSetup {
+    key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: drafting_at(setup: s, seats: seats), engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
+    configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: seats, kv_cache: c.kv_cache },
+  }
+}
+
 fn qwen4_setup(named: SetupName, memory: gunbc.serving.setup_memory.SetupMemory, seats: std.nat.Nat, power_limit: std.nat.Nat, access: SetupAccess) -> ServingSetup {
   ServingSetup {
     key: named.key, name: named.name, serves: qwen4_compact, model: "Qwen4-35B-A3B-Compact" as std.types.NonEmptyStr, precision: qwen4_compact_int8, drafting: q4_lite_drafting(seats: seats),

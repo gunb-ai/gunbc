@@ -41,7 +41,7 @@ fn deployed(name: String) -> std.types.List<gunbc.serving.serving_deployment.Ser
 
 fn standings(name: String, draws: std.types.List<gunbc.serving.card_heat.RecordedDraw>) -> std.types.List<product.part_power_rule.HeatStanding> {
   let cards = gunbc.serving.card_heat.installed_cards()
-  flat_map(deployed(name: name), d => map(gunbc.serving.card_heat.heat_of(d: d, draws: draws, cards: cards), h => h.standing))
+  flat_map(deployed(name: name), d => map(gunbc.serving.card_heat.heat_of(d: d, work: gunbc.serving.card_heat.work_of(d: d), draws: draws, cards: cards), h => h.standing))
 }
 
 data kens_answer: std.types.List<product.part_power_rule.HeatStanding> = [product.part_power_rule.HoldsItsMargin, product.part_power_rule.UsesItsMargin, product.part_power_rule.HoldsItsMargin]
@@ -90,21 +90,23 @@ test fn the_router_holds_a_card_whose_draw_is_gone() -> Bool {
   any(today, n => n == "ken-0") && !any(without, n => n == "ken-0") && any(without, n => n == "srv3-0")
 }
 
-test fn johns_one_request_runs_say_that_its_32_gb_card_overheats() -> Bool {
-  let read = gunbc.serving.card_heat.recorded_draws()
-  let hot = fn(draws) { any(standings(name: "john-0", draws: draws), s => match s { product.part_power_rule.Overheats { needs: _, sheds: _ } => true, _ => false }) }
-  hot(read) && any(read, r => r.requests == 2 && r.model == "Tesla PG500-216") && all(standings(name: "john-0", draws: filter(read, r => r.requests == 2)), s => s != product.part_power_rule.UsesItsMargin)
+test fn johns_32_gb_card_uses_its_margin_as_it_runs() -> Bool {
+  standings(name: "john-0", draws: gunbc.serving.card_heat.recorded_draws()) == [product.part_power_rule.HoldsItsMargin, product.part_power_rule.HoldsItsMargin, product.part_power_rule.UsesItsMargin]
+}
+
+test fn a_draw_read_while_drafting_otherwise_does_not_count() -> Bool {
+  unread(answers: ken_with(change: r => altered(r: r, model: r.model, requests: r.requests, clock: r.memory_clock, configuration: replace(s: r.configuration, from: "one request only", to: "in batches"))))
+    && unread(answers: ken_with(change: r => altered(r: r, model: r.model, requests: r.requests, clock: r.memory_clock, configuration: replace(s: r.configuration, from: "new text 2000", to: "new text 500"))))
 }
 
 fn at_watts(name: String, watts: std.nat.Nat, seats: std.nat.Nat) -> std.types.List<product.part_power_rule.HeatStanding> {
   flat_map(deployed(name: name), d => {
-    let s = d.setup
-    let c = s.configuration
+    let work = gunbc.serving.card_heat.work_of(d: d)
+    let s = if seats == 0 { work.setup } else { gunbc.serving.compute_benchmark_coverage.with_seats(s: work.setup, seats: seats) }
     let setup = gunbc.serving.compute_benchmark_coverage.ServingSetup {
-      key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: s.drafting, engine: s.engine, power_limits: map(s.power_limits, w => if watts == 0 { w } else { watts }), memory: s.memory, access: s.access,
-      configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: if seats == 0 { c.seats } else { seats }, kv_cache: c.kv_cache },
+      key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: s.drafting, engine: s.engine, power_limits: map(s.power_limits, w => if watts == 0 { w } else { watts }), memory: s.memory, access: s.access, configuration: s.configuration,
     }
-    map(gunbc.serving.card_heat.heat_of(d: gunbc.serving.card_heat.altered(d: d, setup: setup, traffic: d.traffic), draws: gunbc.serving.card_heat.recorded_draws(), cards: gunbc.serving.card_heat.installed_cards()), h => h.standing)
+    map(gunbc.serving.card_heat.heat_of(d: d, work: gunbc.serving.card_heat.Work { setup: setup, requests: work.requests }, draws: gunbc.serving.card_heat.recorded_draws(), cards: gunbc.serving.card_heat.installed_cards()), h => h.standing)
   })
 }
 
@@ -112,9 +114,9 @@ test fn a_power_limit_other_than_the_one_read_on_the_card_is_not_cleared() -> Bo
   at_watts(name: "dan-0", watts: 0, seats: 0) == [product.part_power_rule.HoldsItsMargin] && at_watts(name: "dan-0", watts: 300, seats: 0) == [product.part_power_rule.CoolingNotRead]
 }
 
-test fn an_engine_with_another_number_of_slots_does_not_keep_the_answer() -> Bool { at_watts(name: "ken-0", watts: 0, seats: 0) == kens_answer && unread(answers: at_watts(name: "ken-0", watts: 0, seats: 3)) }
+test fn an_engine_with_another_number_of_slots_does_not_keep_the_answer() -> Bool { at_watts(name: "ken-0", watts: 0, seats: 0) == kens_answer && unread(answers: at_watts(name: "ken-0", watts: 0, seats: 3)) && unread(answers: at_watts(name: "ken-0", watts: 0, seats: 4)) }
 
-data t10_receipt: String = "model\n0.1\n229376\n4\nq4_0\nwatts 100\nworkload"
+data t10_receipt: String = "model\n0.1\n229376\n4\nq4_0\nwatts 100\nworkload new text 2000\ndrafting one request only\nevidence"
 
 fn exported(receipt: String, active: std.nat.Nat, cards: String, records: String) -> std.types.List<gunbc.serving.card_heat.RecordedDraw> {
   gunbc.serving.card_heat.draws_of_run(files: gunbc.serving.card_heat.RunFiles {
@@ -126,7 +128,8 @@ fn exported(receipt: String, active: std.nat.Nat, cards: String, records: String
 fn facts_of(rs: std.types.List<gunbc.serving.card_heat.RecordedDraw>) -> std.types.List<String> { map(rs, r => join([to_string(r.requests), r.model, r.configuration], " ")) }
 
 test fn a_draw_takes_its_facts_from_the_run_and_not_from_the_caller() -> Bool {
-  facts_of(rs: exported(receipt: t10_receipt, active: 2, cards: "Tesla T10", records: "")) == ["2 Tesla T10 model|0.1|229376|4|q4_0|watts 100"]
+  facts_of(rs: exported(receipt: t10_receipt, active: 2, cards: "Tesla T10", records: "")) == ["2 Tesla T10 model|0.1|229376|4|q4_0|watts 100|workload new text 2000|drafting one request only"]
     && count(exported(receipt: t10_receipt, active: 2, cards: "Tesla T10 + Tesla T10", records: "")) == 0
+    && count(exported(receipt: replace(s: t10_receipt, from: "drafting one request only", to: "evidence written afterwards"), active: 2, cards: "Tesla T10", records: "")) == 0
     && count(exported(receipt: "", active: 2, cards: "Tesla T10", records: "")) == 0 && count(exported(receipt: t10_receipt, active: 2, cards: "Tesla T10", records: "not a record")) == 0
 }

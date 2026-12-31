@@ -380,9 +380,9 @@ test fn a_card_with_an_objection_is_not_touched() -> Bool {
     && ending(o: gunbc.instruments.compute_benchmark_run.if_cooled(b: card(), run: b => ran(b: b))) == "ran"
 }
 
-fn router_words(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.List<String> { flat_map(gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in"), s => filter(s.argv, w => w == "in" || w == "hold" || w == "serving" || w == "resting")) }
+fn router_words(b: gunbc.instruments.compute_benchmark_run.Bench) -> std.types.List<String> { flat_map(gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: "in"), s => filter(s.argv, w => w == "in" || w == "rest" || w == "serving" || w == "resting")) }
 
-test fn a_card_refused_for_heat_is_never_put_back_in_the_router() -> Bool { router_words(b: card()) == ["in", "serving"] && router_words(b: hot()) == ["hold", "resting"] }
+test fn a_card_refused_for_heat_is_never_put_back_in_the_router() -> Bool { router_words(b: card()) == ["in", "serving"] && router_words(b: hot()) == ["rest", "resting"] }
 
 fn breaking_at(word: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   step => if any(step.argv, w => w == word) { gunbc.instruments.compute_benchmark_run.Stopped { step: word, reason: "" } } else { gunbc.instruments.compute_benchmark_run.Done { output: "" } }
@@ -392,9 +392,9 @@ fn withdrawal(breaks: String) -> String { ending(o: gunbc.instruments.compute_be
 
 test fn only_reopening_ends_a_hold() -> Bool {
   let writes = fn(b, state) { flat_map(gunbc.instruments.compute_benchmark_run.router_steps(b: b, state: state), s => if s.payload == gunbc.instruments.compute_benchmark_run.router_set { s.argv.skip(n: 3) } else { [] }) }
-  let held_row = "r[0]['in_service']=state in ('in','reopen') and not r[0].get('held')"
-  writes(card(), "reopen") == ["reopen"] && writes(hot(), "reopen") == ["hold"] && writes(card(), "in") == ["in"]
-    && string_contains(s: gunbc.instruments.compute_benchmark_run.router_set, pattern: held_row) && string_contains(s: gunbc.instruments.compute_benchmark_run.router_live, pattern: "want=='serving' and any(u['name']==name and u.get('held')")
+  let rules = ["r['in_service']=state in ('in','reopen') and not r.get('held')", "state!='reopen' or r.get('held')", "state!='reopen' or not r.get('away')", "state in ('in','out','rest'): r['away']=state=='out'"]
+  writes(card(), "reopen") == ["reopen"] && writes(hot(), "reopen") == ["rest"] && writes(card(), "in") == ["in"]
+    && all(rules, r => string_contains(s: gunbc.instruments.compute_benchmark_run.router_set, pattern: r)) && string_contains(s: gunbc.instruments.compute_benchmark_run.router_live, pattern: "want=='serving' and any(u['name']==name and u.get('held')")
 }
 
 test fn a_card_is_out_only_once_the_running_router_says_so() -> Bool { all(["close", "-t", "reload", "resting"], w => withdrawal(breaks: w) == w) && withdrawal(breaks: "nothing") != "nothing" }
@@ -414,4 +414,11 @@ test fn a_restart_is_only_for_a_card_that_drafts_as_its_own_number_of_requests_w
   let asked = fn(n, drafting) { ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: reports(facts: ["Qwen4-35B-A3B-Compact.strata", "strata-q4-lite-serve-0", "229376", n, "int8", drafting], power: "40.00 W"), b: card(), seats: seats(1, 1))) }
   asked("2", "never") == "the card could not be emptied, so its engine was left running" && asked("4", "never") == "the card could not be emptied, so its engine was left running"
     && all([asked("2", "one request only"), asked("4", "in batches"), asked("2", "in batches"), asked("2", "unreported")], e => e == "more than the number of requests differs, so nothing was changed")
+}
+
+test fn a_card_returns_only_as_the_setup_it_was_cleared_for() -> Bool {
+  let back = fn(act) { ending(o: gunbc.instruments.compute_benchmark_run.returned(act: act, b: card(), published: 1)) }
+  let asked = gunbc.instruments.compute_benchmark_run.return_steps(b: card(), published: 1)
+  back(breaking_at(word: "nothing")) == "the running setup is not the declared one"
+    && any(asked, s => any(s.argv, w => w == "reopen")) && any(asked, s => s.argv.skip(n: count(s.argv) - 2) == ["serving", "1"])
 }
