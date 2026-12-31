@@ -1,6 +1,4 @@
-//! Derived membership for the one-row-per-file ledgers: `gunbc.recurring_failure_mode.roster`,
-//! `gunbc.rung_drop.roster`, `gunbc.guarantee_stall.roster` and `gunbc.layout_namespace_row.roster`
-//! (`DERIVED_ROW_ROSTERS`).
+//! Derived membership for the ledgers named in `DERIVED_ROW_ROSTERS`.
 //!
 //! Row files under each row directory are the authority. A hand-appended roster list is a second
 //! authoring of the same membership -- the rung-drop list was one until it was cut over to this
@@ -73,82 +71,12 @@ pub use crate::source_layout_seed_projection_generated::{
     GUNBC_RECURRING_FAILURE_MODE, GUNBC_RUNG_DROP,
 };
 
-/// Which derived roster, if any, `rel` IS -- under any sweep root.
-///
-/// THE ROSTER HAS NO BASE SIDE IN A DIFF, WHICH IS THE WHOLE REASON THIS PREDICATE EXISTS.
-/// The module has no file -- it is contributed in memory on the read path -- so it never appears in
-/// `git diff --name-status` — and a baseline reconstructed by dropping only the paths the diff
-/// TOUCHED therefore inherits the HEAD's roster bytes as the BASE's. That inheritance made a
-/// row append report a binding the base already spelled (`base {} -> head {row}` on a key
-/// present both sides) and, worse, made the module's own source read as UNCHANGED, so the
-/// authorship discriminator answered false and an ordinary append classified
-/// `NewPoolCoincidenceResolution` — a pool coincidence, caused elsewhere, for a name the roster
-/// itself imports. Every future append would have blocked identically.
-fn derived_roster_at(rel: &str) -> Option<(&'static DerivedRowRoster, &str)> {
-    DERIVED_ROW_ROSTERS.iter().find_map(|roster| {
-        let suffix = format!("/{}/{ROSTER_BASENAME}", roster.row_dir_rel);
-        rel.strip_suffix(&suffix).map(|root| (*roster, root))
-    })
-}
-
+/// Derived modules have no file in a checkout. Recognize their paths under
+/// any source root while keeping sibling row paths distinct.
 pub fn is_derived_roster_path(rel: &str) -> bool {
-    derived_roster_at(rel).is_some()
-}
-
-#[cfg(test)]
-/// The sweep-root prefix of a derived roster path: `dag/gunbc/recurring_failure_mode/roster.dag`
-/// -> `dag`. `None` when `rel` is not a roster path.
-pub fn roster_root_prefix(rel: &str) -> Option<&str> {
-    derived_roster_at(rel).map(|(_, root)| root)
-}
-
-/// The roster that `roster_rel` would derive from an ARBITRARY path listing rather than from the
-/// filesystem — the base tree's answer, rendered by the SAME function the head acquisition uses, so there is
-/// one authority for the roster's bytes and not a second reconstruction beside it.
-///
-/// `paths` is a repo-relative listing (`git ls-tree -r --name-only <base>`) and `read` returns a
-/// listed file's content at that same revision, because membership is selected by declared type
-/// and a stem alone does not say whether its file declares a row. Returns `Ok(None)` when
-/// `roster_rel` is not a derived roster or the listing carries NO row files there: that is the
-/// roster module being genuinely absent at the base, which is a different state from a present
-/// empty list and must not be fabricated as one. A failed read refuses rather than shortening the
-/// list.
-pub fn roster_from_path_listing<'a>(
-    roster_rel: &str,
-    paths: impl IntoIterator<Item = &'a str>,
-    read: impl Fn(&str) -> Result<String, String>,
-) -> Result<Option<String>, String> {
-    let Some((roster, root)) = derived_roster_at(roster_rel) else {
-        return Ok(None);
-    };
-    let dir = format!("{root}/{}/", roster.row_dir_rel);
-    let mut names: Vec<String> = Vec::new();
-    for rel in paths {
-        let Some(rest) = rel.strip_prefix(&dir) else {
-            continue;
-        };
-        if rest.contains('/') {
-            continue;
-        }
-        let Some(stem) = rest.strip_suffix(".dag") else {
-            continue;
-        };
-        if stem == "roster" {
-            continue;
-        }
-        let content = read(rel)?;
-        if matches!(
-            admit_row_file(rel, &content, stem, roster)?,
-            RowAdmission::Member
-        ) {
-            names.push(stem.to_string());
-        }
-    }
-    if names.is_empty() {
-        return Ok(None);
-    }
-    names.sort();
-    Ok(Some(render_roster(roster, &names)))
+    DERIVED_ROW_ROSTERS
+        .iter()
+        .any(|roster| rel.ends_with(&format!("/{}/{ROSTER_BASENAME}", roster.row_dir_rel)))
 }
 
 /// The authored annotation head the source binds under its own stem: the `T` in
@@ -224,13 +152,6 @@ fn row_selects_ledger(
                 roster.row_module, roster.row_type
             )
         })?;
-        // Local shadowing: the file declares its OWN top-level name equal to the row type, so the
-        // bare head denotes that declaration and never the ledger's row type. The population is the
-        // module's TOP-LEVEL declarations (`module_declared`, collected from item names only), NOT
-        // `self_declared` -- the latter unions every declaration's TYPE PARAMETERS, so an unrelated
-        // `fn identity<GuaranteeStall>(..)` would wrongly shadow a legitimate ledger import used by
-        // a sibling row elsewhere in the file. A type parameter is bound only inside its own
-        // declaration's scope, so it cannot shadow a sibling row's bare head.
         if refs.module_declared.contains(roster.row_type) {
             return Ok(false);
         }
@@ -304,11 +225,8 @@ fn row_selects_ledger(
     Ok(false)
 }
 
-/// THE ONE ADMISSION DECISION. Both the head directory walk (`acquire_dir_files`) and the base-tree
-/// reconstruction (`roster_from_path_listing`) route every candidate file through this, so the two
-/// arms cannot disagree about what is a row or about when a rows-only ledger refuses an unaccounted
-/// file. `Member` enrolls the stem; `Skip` is a non-selecting file in a ledger that carries helpers;
-/// an `Err` is a rows-only ledger refusing a file that selects no row, named and located.
+/// The directory reader admits only rows of the declared type. A helper may
+/// share a directory with rows only when the ledger allows helpers.
 enum RowAdmission {
     Member,
     Skip,
@@ -481,17 +399,6 @@ pub fn render_roster(roster: &DerivedRowRoster, names: &[String]) -> String {
 mod tests {
     use super::{DERIVED_ROW_ROSTERS, GUNBC_RECURRING_FAILURE_MODE, GUNBC_RUNG_DROP};
 
-    /// A base-tree reader over an in-memory listing; an unlisted path is a read fault.
-    fn reader<'a>(files: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Result<String, String> + 'a {
-        move |rel| {
-            files
-                .iter()
-                .find(|(p, _)| *p == rel)
-                .map(|(_, c)| c.to_string())
-                .ok_or_else(|| format!("no such file {rel}"))
-        }
-    }
-
     #[test]
     fn the_roster_module_is_the_row_module_plus_the_roster_stem() {
         // THE COMPOSITION THE CONST CANNOT EXPRESS, asserted per ledger, so renaming either part
@@ -527,90 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn a_base_tree_with_no_row_files_has_no_roster_module_rather_than_an_empty_one() {
-        // The two absences are different states with different remedies: a base that never
-        // carried the row directory has NO roster module, while a present `= []` asserts the
-        // directory exists and is empty. Fabricating the second from the first would give every
-        // name in the head roster a base side to be compared against.
-        assert_eq!(
-            super::roster_from_path_listing(
-                "dag/gunbc/recurring_failure_mode/roster.dag",
-                ["dag/gunbc/other/thing.dag"],
-                reader(&[]),
-            ),
-            Ok(None)
-        );
-    }
-
-    #[test]
-    fn the_base_side_is_the_base_listing_not_the_head_directory() {
-        let files = [
-            (
-                "dag/gunbc/recurring_failure_mode/beta.dag",
-                "module x\nimport gunbc.recurring_failure_mode { RecurringFailureMode }\n\ndata beta: RecurringFailureMode = RecurringFailureMode {\n}\n",
-            ),
-            (
-                "dag/gunbc/recurring_failure_mode/alpha.dag",
-                "module x\nimport gunbc.recurring_failure_mode { RecurringFailureMode }\n\ndata alpha: RecurringFailureMode = RecurringFailureMode {\n}\n",
-            ),
-        ];
-        let body = super::roster_from_path_listing(
-            "dag/gunbc/recurring_failure_mode/roster.dag",
-            [
-                "dag/gunbc/recurring_failure_mode/beta.dag",
-                "dag/gunbc/recurring_failure_mode/alpha.dag",
-                "dag/gunbc/recurring_failure_mode/roster.dag",
-                "dag/gunbc/recurring_failure_mode/nested/deep.dag",
-                "dag/gunbc/recurring_failure_mode/notes.md",
-            ],
-            reader(&files),
-        )
-        .expect("every listed row file is readable")
-        .expect("two row files at the base are a present roster");
-        assert!(!body.contains("import "));
-        assert!(body.contains("= [\n  gunbc.recurring_failure_mode.alpha.alpha,\n  gunbc.recurring_failure_mode.beta.beta,\n]\n"));
-        // The roster never rosters itself, and membership is the directory, not its subtrees.
-        assert!(!body.contains("roster,"));
-        assert!(!body.contains("deep"));
-    }
-
-    #[test]
-    fn membership_is_selected_by_declared_row_type_not_by_directory() {
-        // THE CONTROL PAIR the rung-drop cutover exists for: a new drop file with no roster edit
-        // is a member, and a helper module in the same directory is not.
-        let files = [
-            (
-                "dag/gunbc/rung_drop/new_drop.dag",
-                "module gunbc.rung_drop.new_drop\nimport gunbc.rung_drop { RungDrop }\n\ndata new_drop: RungDrop = RungDrop {\n}\n",
-            ),
-            (
-                "dag/gunbc/rung_drop/shared_capability.dag",
-                "module gunbc.rung_drop.shared_capability\n\ndata shared_capabilities: List<SharedCapability> = []\n",
-            ),
-        ];
-        let body = super::roster_from_path_listing(
-            "dag/gunbc/rung_drop/roster.dag",
-            files.iter().map(|(p, _)| *p),
-            reader(&files),
-        )
-        .expect("readable")
-        .expect("one row file is a present roster");
-        assert!(!body.contains("import "));
-        assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.new_drop.new_drop,\n]\n"));
-        assert!(!body.contains("shared_capability"));
-    }
-
-    #[test]
-    fn an_unreadable_base_row_refuses_rather_than_shortening_the_roster() {
-        assert!(super::roster_from_path_listing(
-            "dag/gunbc/rung_drop/roster.dag",
-            ["dag/gunbc/rung_drop/a.dag"],
-            reader(&[]),
-        )
-        .is_err());
-    }
-
-    #[test]
     fn a_derived_roster_path_is_recognised_under_any_sweep_root() {
         for (roster, row) in [
             (
@@ -627,9 +450,7 @@ mod tests {
             ),
         ] {
             assert!(super::is_derived_roster_path(roster));
-            assert_eq!(super::roster_root_prefix(roster), Some("dag"));
             assert!(!super::is_derived_roster_path(row));
-            assert_eq!(super::roster_root_prefix(row), None);
         }
     }
 

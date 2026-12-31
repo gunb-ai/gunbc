@@ -41,16 +41,24 @@ fn observation_as_openbmc(o: extdeps.bmc.access_profile.BmcAccessObservation) ->
   }
 }
 
-test fn an_openbmc_bound_row_is_read_against_the_phosphor_policy() -> Bool {
+fn managed_as(host: product.host_identity.HostIdentity, row: gunbc.host.managed_host.ManagedHost, observation: extdeps.bmc.access_profile.BmcAccessObservation) -> gunbc.machine_intake.fan_observe.FanObserveAdmission {
+  let fixture = gunbc.host.managed_host.managed_host_fixture(host: host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation }, secure: row.secure, smpro: row.smpro)
+  gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.ManagedHostFound { host: fixture, control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: fixture.access, secured: fixture.secure) })
+}
+
+test fn the_board_and_not_the_controllers_family_selects_the_fan_policy() -> Bool {
   match gunbc.host.managed_host.managed_hosts().first() {
     std.optional.Absent => false
     std.optional.Present { value: h } =>
       match h.access {
         extdeps.bmc.access_profile.BmcAccessUnobserved { endpoint: _ } => false
-        extdeps.bmc.access_profile.BmcAccessObserved { observation: o } => {
-          let openbmc = gunbc.host.managed_host.managed_host_fixture(host: h.host, access: extdeps.bmc.access_profile.BmcAccessObserved { observation: observation_as_openbmc(o: o) }, secure: h.secure, smpro: h.smpro)
-          authority_names(a: gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.ManagedHostFound { host: openbmc, control: gunbc.host.bmc_control_binding.bmc_control_binding(observed: openbmc.access, secured: openbmc.secure) }), module_path: "extdeps.bmc.phosphor_fan_control", decl_name: "phosphor_fan_zone_policy_contract")
-        }
+        extdeps.bmc.access_profile.BmcAccessObserved { observation: o } =>
+          authority_names(a: managed_as(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, row: h, observation: observation_as_openbmc(o: o)), module_path: "extdeps.bmc.pid_control_program", decl_name: "BmcFanControlProgram")
+            && authority_names(a: managed_as(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, row: h, observation: o), module_path: "extdeps.linux.w83795", decl_name: "w83795_register_address")
+            && match managed_as(host: gunbc.fleet.fleet_host_identity.operator_host_183527, row: h, observation: o) {
+              gunbc.machine_intake.fan_observe.FanObserveRefused { cause: gunbc.machine_intake.fan_observe.FanHostBoardWithoutFanControl { host: _ } } => true
+              _ => false
+            }
       }
   }
 }
@@ -75,8 +83,8 @@ test fn a_row_whose_family_is_unobserved_refuses_naming_the_missing_observation(
 }
 
 test fn a_host_that_is_not_managed_refuses() -> Bool {
-  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: "mtjade1" as std.types.NonEmptyStr)) {
-    gunbc.machine_intake.fan_observe.FanObserveRefused { cause: gunbc.machine_intake.fan_observe.FanHostNotManaged { host: n } } => (n as String) == "mtjade1"
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4)) {
+    gunbc.machine_intake.fan_observe.FanObserveRefused { cause: gunbc.machine_intake.fan_observe.FanHostNotManaged { host: n } } => (n as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
     _ => false
   }
 }

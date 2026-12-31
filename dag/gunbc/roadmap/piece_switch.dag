@@ -1,4 +1,45 @@
 module gunbc.roadmap.piece_switch
 
 
-data enabled: Bool = false
+type Mode
+  = WorkspaceDecides
+  | AcceptorDecidesVerdicts
+  | AcceptorDecidesVerdictsAndStarts
+
+data mode: Mode = AcceptorDecidesVerdicts
+
+data notes_admitted: Bool = true
+
+data notes_held: String = "accepting on a note is off until every reader of the shared log knows the form"
+
+fn close_refusal(mode: Mode, notes: Bool, by_note: Bool) -> String? {
+  if by_note { if notes { none } else { Present { value: notes_held } } }
+  else if owns_verdicts(mode: mode) { Present { value: "the acceptor owns verdicts" } }
+  else { none }
+}
+
+fn owns_verdicts(mode: Mode) -> Bool {
+  match mode {
+    WorkspaceDecides => false
+    AcceptorDecidesVerdicts => true
+    AcceptorDecidesVerdictsAndStarts => true
+  }
+}
+
+fn owns_starts(mode: Mode) -> Bool {
+  match mode {
+    WorkspaceDecides => false
+    AcceptorDecidesVerdicts => false
+    AcceptorDecidesVerdictsAndStarts => true
+  }
+}
+
+fn reserved(mode: Mode, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence: _ } => owns_verdicts(mode: mode) && !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control)
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action: _, payload: _ } => owns_verdicts(mode: mode)
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee: _, return_to: _, grain: _ } => owns_starts(mode: mode)
+    gunbc.roadmap.roadmap_event_log.Released => owns_starts(mode: mode)
+    _ => false
+  }
+}

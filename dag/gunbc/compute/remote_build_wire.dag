@@ -133,6 +133,93 @@ fn remote_build_probe_seat_reading(body: String) -> RemoteBuildSeatReadingDecode
   }
 }
 
+data remote_build_setup_standing_word: std.types.NonEmptyStr = "setup-standing"
+
+type RemoteBuildSetupFinding {
+  subject: std.types.NonEmptyStr
+  detail: String
+}
+
+type RemoteBuildSetupStanding
+  = SetupStandingHolds
+  | SetupStandingFails { findings: std.types.List<RemoteBuildSetupFinding> }
+  | SetupStandingUnreported
+
+fn remote_build_setup_findings_text(findings: std.types.List<RemoteBuildSetupFinding>) -> String {
+  concat("the host's own setup check fails: ", join(findings |> map(f => join([f.subject as String, ": ", f.detail], "")), "; "))
+}
+
+data remote_build_setup_finding_subject_key: String = "subject"
+data remote_build_setup_finding_detail_key: String = "detail"
+
+fn remote_build_setup_finding_text(f: RemoteBuildSetupFinding) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: remote_build_setup_finding_subject_key, value: extdeps.languages.json.emit.json_string(s: f.subject as String)),
+    extdeps.languages.json.emit.json_kv(key: remote_build_setup_finding_detail_key, value: extdeps.languages.json.emit.json_string(s: f.detail)),
+  ]))
+}
+
+fn remote_build_setup_standing_lines(standing: RemoteBuildSetupStanding) -> std.types.List<String> {
+  match standing {
+    SetupStandingHolds => [concat(remote_build_setup_standing_word as String, " holds")]
+    SetupStandingFails { findings } => findings |> map(f => join([remote_build_setup_standing_word as String, " fails ", remote_build_setup_finding_text(f: f)], ""))
+    SetupStandingUnreported => []
+  }
+}
+
+type RemoteBuildSetupStandingDecode
+  = SetupStandingRead { standing: RemoteBuildSetupStanding }
+  | SetupStandingMalformed { detail: String }
+
+fn remote_build_setup_finding_of(rest: String) -> RemoteBuildSetupFinding? {
+  match extdeps.languages.json.parse.parse_json_document(s: rest) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value } =>
+      match value {
+        extdeps.languages.json.emit.JsonObject { members } =>
+          match extdeps.languages.json.parse.json_field_string(obj: value, key: remote_build_setup_finding_subject_key) {
+            extdeps.languages.json.parse.FieldRead { value: subject } =>
+              match extdeps.languages.json.parse.json_field_string(obj: value, key: remote_build_setup_finding_detail_key) {
+                extdeps.languages.json.parse.FieldRead { value: detail } =>
+                  if count(members) != 2 || std.algebra.trim(s: subject) == "" { none }
+                  else { std.optional.Present { value: RemoteBuildSetupFinding { subject: subject as std.types.NonEmptyStr, detail: detail } } }
+                _ => none
+              }
+            _ => none
+          }
+        _ => none
+      }
+  }
+}
+
+fn remote_build_setup_standing_line_claimed(line: String) -> Bool {
+  starts_with(s: std.algebra.trim(s: line), prefix: remote_build_setup_standing_word as String)
+}
+
+fn remote_build_probe_setup_standing(body: String) -> RemoteBuildSetupStandingDecode {
+  let holds_line = concat(remote_build_setup_standing_word as String, " holds")
+  let fails_prefix = concat(remote_build_setup_standing_word as String, " fails ")
+  let lines = split(s: body, delimiter: "\n") |> filter(line => remote_build_setup_standing_line_claimed(line: line))
+  let holds = lines |> filter(line => line == holds_line)
+  let fails = lines |> filter(line => starts_with(s: line, prefix: fails_prefix))
+  if count(lines) == 0 {
+    SetupStandingRead { standing: SetupStandingUnreported }
+  } else if count(holds) + count(fails) != count(lines) {
+    SetupStandingMalformed { detail: "a setup-standing line is neither 'setup-standing holds' nor 'setup-standing fails <finding>'" }
+  } else if count(holds) > 0 && (count(holds) != 1 || count(fails) > 0) {
+    SetupStandingMalformed { detail: "the probe says its setup standing holds and also carries another setup-standing line" }
+  } else if count(holds) == 1 {
+    SetupStandingRead { standing: SetupStandingHolds }
+  } else {
+    let decoded = fails |> map(line => remote_build_setup_finding_of(rest: join(split(s: line, delimiter: " ") |> skip(n: 2), " ")))
+    if any(decoded, d => match d { std.optional.Absent => true  std.optional.Present { value: _ } => false }) {
+      SetupStandingMalformed { detail: "a failing setup-standing line does not carry one finding as a JSON object with a named subject and a detail" }
+    } else {
+      SetupStandingRead { standing: SetupStandingFails { findings: decoded |> flat_map(d => match d { std.optional.Present { value: f } => [f]  std.optional.Absent => [] }) } }
+    }
+  }
+}
+
 fn remote_build_raw_payload_words(byte_count: Int, request_words: std.types.List<String>) -> std.types.List<String> {
   concat([remote_build_raw_payload_word as String, std.integer.int_to_decimal_string(value: byte_count)], request_words)
 }
@@ -454,9 +541,15 @@ fn remote_build_retry_hint_of_body(body: String) -> std.retry_law.RetryHint {
 
 data remote_build_claim_eval_steps_key: String = "eval_steps"
 
-fn remote_build_claim_standing_members(standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
+fn remote_build_claim_reading_members(standing: gunbc.target_invocation.ClaimRouteEvalStepStanding?, measurement: gunbc.target_invocation.ClaimMeasurement?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match standing {
-    std.optional.Absent => []
+    std.optional.Absent => match measurement {
+      std.optional.Absent => []
+      std.optional.Present { value: m } => [
+        extdeps.languages.json.emit.json_kv(key: remote_build_claim_eval_steps_key, value: extdeps.languages.json.emit.json_int(n: m.eval_steps)),
+        extdeps.languages.json.emit.json_kv(key: "cpu_ms", value: extdeps.languages.json.emit.json_int(n: m.cpu_ms)),
+      ]
+    }
     std.optional.Present { value: s } => concat(
       [extdeps.languages.json.emit.json_kv(key: gunbc.target_invocation.claim_route_eval_step_standing_key, value: extdeps.languages.json.emit.json_string(s: gunbc.target_invocation.claim_route_eval_step_standing_word(s: s)))],
       match s {
@@ -465,6 +558,17 @@ fn remote_build_claim_standing_members(standing: gunbc.target_invocation.ClaimRo
         gunbc.target_invocation.ClaimEvalStepsUnjudged => []
       },
     )
+  }
+}
+
+fn remote_build_claim_measurement(claim: extdeps.languages.json.emit.JsonValue) -> gunbc.target_invocation.ClaimMeasurement? {
+  match extdeps.languages.json.parse.json_field_int(obj: claim, key: remote_build_claim_eval_steps_key) {
+    extdeps.languages.json.parse.FieldRead { value: steps } => match extdeps.languages.json.parse.json_field_int(obj: claim, key: "cpu_ms") {
+      extdeps.languages.json.parse.FieldRead { value: cpu } =>
+        if cpu < 0 || steps < 0 { none } else { std.optional.Present { value: gunbc.target_invocation.ClaimMeasurement { eval_steps: steps, cpu_ms: cpu } } }
+      _ => none
+    }
+    _ => none
   }
 }
 

@@ -116,17 +116,75 @@ fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, pa
   }
 }
 
+type DeclarationScan {
+  quoted: Bool
+  names: std.types.List<String>
+}
+
+fn quote_escaped(prefix: String) -> Bool {
+  if prefix.ends_with("\\\\") {
+    quote_escaped(prefix: prefix.substring(start: 0, end: prefix.length() - 2))
+  } else { prefix.ends_with("\\") }
+}
+
+type DeclarationLine {
+  quoted: Bool
+  comment: Bool
+  code: String
+}
+
+fn code_before_comment(text: String) -> String {
+  join(text.split(sep: "//").take(n: 1), "")
+}
+
+fn declaration_line_part(state: DeclarationLine, part: String, closes: Bool) -> DeclarationLine {
+  if state.comment { state }
+  else if state.quoted { DeclarationLine { quoted: !closes || quote_escaped(prefix: part), comment: false, code: state.code } }
+  else if std.algebra.string_contains(s: part, pattern: "//") { DeclarationLine { quoted: false, comment: true, code: join([state.code, code_before_comment(text: part)], " ") } }
+  else { DeclarationLine { quoted: closes, comment: false, code: join([state.code, part], " ") } }
+}
+
+fn declaration_line(line: String, quoted: Bool) -> DeclarationLine {
+  let parts = line.split(sep: "\"")
+  let opened = fold(std.algebra.take_prefix(xs: parts, n: count(parts) - 1), init: DeclarationLine { quoted: quoted, comment: false, code: "" }, f: (state, part) => declaration_line_part(state: state, part: part, closes: true))
+  fold(parts.skip(n: count(parts) - 1), init: opened, f: (state, part) => declaration_line_part(state: state, part: part, closes: false))
+}
+
+fn code_words(code: String, marks: std.types.List<String> = ["\t", "\r", "\}", "\{", ";"]) -> std.types.List<String> {
+  let spaced = fold(marks, init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
+  filter(spaced.split(sep: " "), w => w != "")
+}
+
+type MarkerScan { before: String, last: String, names: std.types.List<String> }
+
+fn marker_word(word: String) -> Bool {
+  word.ends_with("test") && all(word.substring(start: 0, end: word.length() - 4) |> chars, c => (c >= 48 && c <= 57) || c == 46)
+}
+
+fn marked_names(words: std.types.List<String>) -> std.types.List<String> {
+  fold(words, init: MarkerScan { before: "", last: "", names: [] }, f: (state, word) => {
+    let found = if !marker_word(word: state.before) { [] }
+      else if state.last == "fn" { first_token_name(rest: join(word.split(sep: "<").take(n: 1), ""), stop: "(") }
+      else if state.last == "data" { first_token_name(rest: word, stop: ":") }
+      else { [] }
+    MarkerScan { before: state.last, last: word, names: concat(state.names, found) }
+  }).names
+}
+
 fn test_declaration_names(content: String) -> std.types.List<String> {
-  flat_map(content.split(sep: "\n"), line => {
-    let t = std.algebra.trim(s: line)
-    if text_has_prefix(text: t, prefix: "test fn ") {
-      first_token_name(rest: t.substring(start: 8, end: t.length()), stop: "(")
-    } else if text_has_prefix(text: t, prefix: "test data ") {
-      first_token_name(rest: t.substring(start: 10, end: t.length()), stop: ":")
-    } else {
-      []
-    }
-  })
+  fold(content.split(sep: "\n"), init: DeclarationScan { quoted: false, names: [] }, f: (state, line) => {
+    let read = declaration_line(line: line, quoted: state.quoted)
+    let names = if std.algebra.string_contains(s: read.code, pattern: "test") { concat(state.names, marked_names(words: code_words(code: read.code))) } else { state.names }
+    DeclarationScan { quoted: read.quoted, names: names }
+  }).names
+}
+
+data every_mark: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'", "`", "#", "@", "$", "^", "~"]
+
+type MarkedFile { path: String, names: std.types.List<String> }
+
+fn names_in_text(content: String) -> std.types.List<String> {
+  marked_names(words: code_words(code: content, marks: every_mark))
 }
 
 fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
@@ -179,14 +237,14 @@ type WitnessStanding
   = WitnessPlanned { function: String }
   | WitnessDeclined { function: String, policy: HomePolicyDecline }
 
-fn witness_standing(module_path: String, function: String) -> WitnessStanding {
-  match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.long_home_prefixes()) {
-    v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
-    v2.workflow.required_floor.ModulePrefixUnmatched =>
-      match v2.workflow.required_floor.first_module_prefix_match(module_path: module_path, prefixes: v2.workflow.required_floor.fixture_home_prefixes()) {
-        v2.workflow.required_floor.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
-        v2.workflow.required_floor.ModulePrefixUnmatched =>
-          if v2.workflow.floor_cost_debt.floor_cost_debt_holds(name: join([module_path, ".", function], "")) {
+fn witness_standing(module_path: String, function: String, debt: std.types.Map<String, Bool>) -> WitnessStanding {
+  match gunbc.compute.claim_homes.first_module_prefix_match(module_path: module_path, prefixes: gunbc.compute.claim_homes.long_home_prefixes()) {
+    gunbc.compute.claim_homes.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedLongHome { prefix: prefix } }
+    gunbc.compute.claim_homes.ModulePrefixUnmatched =>
+      match gunbc.compute.claim_homes.first_module_prefix_match(module_path: module_path, prefixes: gunbc.compute.claim_homes.fixture_home_prefixes()) {
+        gunbc.compute.claim_homes.ModulePrefixMatched { prefix } => WitnessDeclined { function: function, policy: DeclinedFixtureHome { prefix: prefix } }
+        gunbc.compute.claim_homes.ModulePrefixUnmatched =>
+          if std.algebra.map_contains_key(m: debt, key: join([module_path, ".", function], "")) {
             WitnessDeclined { function: function, policy: DeclinedCostDebt }
           } else {
             WitnessPlanned { function: function }
@@ -257,6 +315,52 @@ type NamespaceWalk {
   nearest: String?
 }
 
+type TestSelections { selection: TestSelection, unfound: std.types.List<String> }
+
+fn selection_unfound(s: TestSelection) -> String? {
+  match s {
+    TestSelectionMade { modules: _ } => std.optional.Absent
+    TestSelectionRefused { cause } => match cause {
+      SelectionNoModule { pattern, storage_path: _, nearest_namespace: _ } => std.optional.Present { value: pattern }
+      SelectionNoTestFunction { pattern, modules: _, paths: _, testing_modules: _ } => std.optional.Present { value: pattern }
+      SelectionAllDeclined { pattern: _, long_home: _, fixture_home: _, cost_debt: _, declined: _ } => std.optional.Absent
+      SelectionModuleOffStoragePath { path: _, module_path: _, storage_path: _ } => std.optional.Absent
+    }
+  }
+}
+
+fn standing_function(s: WitnessStanding) -> String {
+  match s { WitnessPlanned { function } => function  WitnessDeclined { function, policy: _ } => function }
+}
+
+fn merge_module_match(into: std.types.List<ClaimModuleMatch>, m: ClaimModuleMatch) -> std.types.List<ClaimModuleMatch> {
+  if any(into, x => x.path == m.path) {
+    map(into, x => if x.path == m.path {
+      ClaimModuleMatch {
+        path: x.path, module_path: x.module_path,
+        planned: concat(x.planned, filter(m.planned, f => !any(x.planned, g => g == f))),
+        declined: concat(x.declined, filter(m.declined, d => !any(x.declined, e => standing_function(s: e) == standing_function(s: d)))),
+      }
+    } else { x })
+  } else {
+    append(into, items: [m])
+  }
+}
+
+fn join_selections(selections: std.types.List<TestSelection>) -> TestSelections {
+  let unfound = flat_map(selections, s => match selection_unfound(s: s) { std.optional.Present { value } => [value]  std.optional.Absent => [] })
+  let found = filter(selections, s => selection_unfound(s: s) == std.optional.Absent)
+  let nothing: std.types.List<ClaimModuleMatch> = []
+  let joined = fold(found, init: TestSelectionMade { modules: nothing }, f: (acc, s) => match acc {
+    TestSelectionRefused { cause: _ } => acc
+    TestSelectionMade { modules: before } => match s {
+      TestSelectionRefused { cause: _ } => s
+      TestSelectionMade { modules } => TestSelectionMade { modules: fold(modules, init: before, f: (into, m) => merge_module_match(into: into, m: m)) }
+    }
+  })
+  TestSelections { unfound: unfound, selection: if count(found) > 0 { joined } else { match selections.first() { std.optional.Present { value } => value  std.optional.Absent => joined } } }
+}
+
 fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths: std.types.List<String>, candidates: std.types.List<ClaimCandidate>) -> TestSelection {
   let rendered = extdeps.bazel.target_pattern.render_target_pattern(pattern: pattern)
   let off = flat_map(candidates, c => match c {
@@ -275,13 +379,14 @@ fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths
       if count(in_scope) == 0 {
         TestSelectionRefused { cause: SelectionNoModule { pattern: rendered, storage_path: pattern_storage_path(pattern: pattern), nearest_namespace: nearest_namespace(pattern: pattern, paths: paths) } }
       } else {
+        let debt = fold(v2.workflow.floor_cost_debt.floor_cost_debt_roster(), init: std.algebra.empty_map(), f: (index, name) => std.algebra.map_insert(m: index, key: name, value: true))
         let matched = flat_map(in_scope, c => match c {
           CandidateModule { path, module_path, functions } => {
             let named = filter(functions, f => claim_label_matches(pattern: pattern, module_path: module_path, function: f))
             if count(named) == 0 {
               []
             } else {
-              let standings = map(named, f => witness_standing(module_path: module_path, function: f))
+              let standings = map(named, f => witness_standing(module_path: module_path, function: f, debt: debt))
               [ClaimModuleMatch {
                 path: path, module_path: module_path,
                 planned: flat_map(standings, s => match s { WitnessPlanned { function } => [function]  WitnessDeclined { function: _, policy: _ } => [] }),
@@ -330,7 +435,7 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
       join(["no-test-fn: ", pattern, " reaches ", to_string(value: count(modules)), " module(s) (", join(paths, ", "), ") but none declares a test fn or test data it names; their claims are ", join(map(modules, m => extdeps.bazel.target_pattern.render_target_pattern(pattern: module_pattern(module_path: m))), ", ")], "")
     SelectionAllDeclined { pattern, long_home, fixture_home, cost_debt, declined } =>
       join([
-        "all-declined: the floor's home policy (v2.workflow.required_floor, v2.workflow.floor_cost_debt) declines every claim ", pattern, " names -- ",
+        "all-declined: the remote test home policy declines every claim ", pattern, " names -- ",
         to_string(value: long_home), " by long home, ", to_string(value: fixture_home), " by fixture home, ", to_string(value: cost_debt), " by the cost-debt roster: ",
         join(declined, "; "),
       ], "")

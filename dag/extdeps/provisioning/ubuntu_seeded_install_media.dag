@@ -38,6 +38,7 @@ type SeedArtifactAdmissionRefusal
   | SeedArtifactNameReserved { name: std.types.NonEmptyStr }
   | SeedArtifactNameCollidesWithSeedFile { name: std.types.NonEmptyStr }
   | SeedArtifactNameDuplicated { name: std.types.NonEmptyStr }
+  | SeedImageStemNotABasename { stem: std.types.NonEmptyStr }
 
 type SeedArtifactAdmission
   = SeedArtifactsAdmitted { artifacts: std.types.List<AdmittedSeedArtifact> }
@@ -54,8 +55,17 @@ fn seed_artifact_name_refusals(input: UbuntuSeededInstallMediaBuildInput, artifa
   append(append(append(shape, items: reserved), items: collides), items: duplicated)
 }
 
+fn seed_file_name_refusals(input: UbuntuSeededInstallMediaBuildInput, file: NoCloudSeedFile) -> std.types.List<SeedArtifactAdmissionRefusal> {
+  let name = file.name as String
+  let shape = if std.types.path_segment_is_safe(raw: name) { [] } else { [SeedArtifactNameNotABasename { name: file.name }] }
+  let reserved = if any(nocloud_seed_reserved_names, r => r == name) { [SeedArtifactNameReserved { name: file.name }] } else { [] }
+  let duplicated = if count(filter(input.seed_files, f => (f.name as String) == name)) > 1 { [SeedArtifactNameDuplicated { name: file.name }] } else { [] }
+  append(append(shape, items: reserved), items: duplicated)
+}
+
 fn seeded_install_media_seed_artifact_admission(input: UbuntuSeededInstallMediaBuildInput) -> SeedArtifactAdmission {
-  let refusals = flat_map(input.seed_artifacts, a => seed_artifact_name_refusals(input: input, artifact: a))
+  let stem_refusals = if std.types.path_segment_is_safe(raw: input.image_stem as String) { [] } else { [SeedImageStemNotABasename { stem: input.image_stem }] }
+  let refusals = append(stem_refusals, items: append(flat_map(input.seed_artifacts, a => seed_artifact_name_refusals(input: input, artifact: a)), items: flat_map(input.seed_files, f => seed_file_name_refusals(input: input, file: f))))
   if count(refusals) == 0 {
     SeedArtifactsAdmitted {
       artifacts: map(input.seed_artifacts, a => AdmittedSeedArtifact { basename: SeedArtifactBasename { value: a.name }, source: a.source, digest: a.digest }),
@@ -67,10 +77,11 @@ fn seeded_install_media_seed_artifact_admission(input: UbuntuSeededInstallMediaB
 
 fn seed_artifact_admission_refusal_text(refusal: SeedArtifactAdmissionRefusal) -> String {
   match refusal {
-    SeedArtifactNameNotABasename { name: n } => concat("seed artifact name ", concat(n as String, " is not a single path component"))
-    SeedArtifactNameReserved { name: n } => concat("seed artifact name ", concat(n as String, " is a NoCloud datasource file"))
-    SeedArtifactNameCollidesWithSeedFile { name: n } => concat("seed artifact name ", concat(n as String, " is already a text seed file"))
-    SeedArtifactNameDuplicated { name: n } => concat("seed artifact name ", concat(n as String, " is named by more than one artifact"))
+    SeedArtifactNameNotABasename { name: n } => concat("seed name ", concat(n as String, " is not a single path component"))
+    SeedArtifactNameReserved { name: n } => concat("seed name ", concat(n as String, " is a NoCloud datasource file"))
+    SeedArtifactNameCollidesWithSeedFile { name: n } => concat("seed name ", concat(n as String, " is already a text seed file"))
+    SeedArtifactNameDuplicated { name: n } => concat("seed name ", concat(n as String, " is named by more than one seed entry"))
+    SeedImageStemNotABasename { stem: s } => concat("image stem ", concat(s as String, " is not a single path component"))
   }
 }
 
@@ -92,9 +103,57 @@ type SeededInstallMediaPinnedDates {
   file_date: std.types.NonEmptyStr
 }
 
+type MeasuredImageDigest sole_constructor {
+  hex: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
+}
+
+fn measured_image_digest_from_sha256sum_output(path: std.types.NonEmptyStr, success: Bool, line: String) -> MeasuredImageDigest?
+  admit_callers: [
+    decl_ref(module_path: "extdeps.provisioning.ubuntu_seeded_install_media_remaster", decl_name: "install_media_remaster_digest"),
+    decl_ref(module_path: "gunbc.machine_intake.boot_image_fetch", decl_name: "boot_image_measurement_of"),
+    decl_ref(module_path: "test.fixture.measured_image_digest_fixture", decl_name: "measured_image_digest"),
+    decl_ref(module_path: "test.fixture.measured_image_digest_fixture", decl_name: "measured_image_digest_line_result"),
+  ]
+{
+  if success == false {
+    std.optional.Absent
+  } else {
+    match measured_image_digest_hex_field(line: line) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: hex_field } =>
+        match std.content_hash.sha256_hex_digest(hex: hex_field) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: _ } =>
+            if measured_image_digest_named_path(line: line, hex_field: hex_field) == (path as String) {
+              std.optional.Present { value: MeasuredImageDigest { hex: hex_field as std.types.NonEmptyStr, path: path } }
+            } else {
+              std.optional.Absent
+            }
+        }
+    }
+  }
+}
+
+fn measured_image_digest_hex_field(line: String) -> String? {
+  get(xs: filter(split(s: std.algebra.trim(s: line), delimiter: " "), f => f.length() > 0), index: 0)
+}
+
+fn measured_image_digest_named_path(line: String, hex_field: String) -> String {
+  let trimmed = std.algebra.trim(s: line)
+  let tail = std.algebra.trim(s: substring(s: trimmed, start: hex_field.length(), end: trimmed.length()))
+  if tail.length() == 0 {
+    tail
+  } else if (substring(s: tail, start: 0, end: 1)) == "*" {
+    substring(s: tail, start: 1, end: tail.length())
+  } else {
+    tail
+  }
+}
+
 type UbuntuSeededInstallMediaBuilt {
   build_key: std.types.NonEmptyStr
-  output_digest: std.types.NonEmptyStr
+  output_digest: MeasuredImageDigest
   image_name: std.types.NonEmptyStr
 }
 
@@ -173,6 +232,21 @@ fn seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput) -> 
   ).digest as std.types.NonEmptyStr
 }
 
+fn seeded_install_media_build_key_without_seed_named(input: UbuntuSeededInstallMediaBuildInput, name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  seeded_install_media_build_key(input: UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: input.stock_artifact,
+    nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+    user_data_body: input.user_data_body,
+    seed_files: filter(input.seed_files, f => (f.name as String) != (name as String)),
+    seed_artifacts: input.seed_artifacts,
+    grub_kernel_cmdline: input.grub_kernel_cmdline,
+    volume_id: input.volume_id,
+    pinned_dates: input.pinned_dates,
+    image_stem: input.image_stem,
+    builder_revision: input.builder_revision,
+  })
+}
+
 data seeded_install_media_name_digest_width: Int = 16
 
 fn ubuntu_seeded_install_media_image_name(image_stem: std.types.NonEmptyStr, output_digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
@@ -219,11 +293,11 @@ fn ubuntu_seeded_install_media_name_digest_prefix(image_stem: std.types.NonEmpty
   }
 }
 
-fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: std.types.NonEmptyStr) -> UbuntuSeededInstallMediaBuilt {
+fn ubuntu_seeded_install_media_built(input: UbuntuSeededInstallMediaBuildInput, output_digest: MeasuredImageDigest) -> UbuntuSeededInstallMediaBuilt {
   UbuntuSeededInstallMediaBuilt {
     build_key: seeded_install_media_build_key(input: input),
     output_digest: output_digest,
-    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest),
+    image_name: ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: output_digest.hex),
   }
 }
 

@@ -241,7 +241,7 @@ test fn a_retained_binary_is_covered_by_the_release_plan() -> Bool {
         gunbc.live_deploy.member_identity.GitWorkerSubtree { path: _, child: _ } => gunbc.live_deploy.member_identity.RegroupGitWorkerSubtree
         gunbc.live_deploy.member_identity.RepositorySharedPosture { path: _ } => gunbc.live_deploy.member_identity.AssertRepositorySharedPosture
         gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => gunbc.live_deploy.member_identity.AssertDrainPathUnit
-        gunbc.live_deploy.member_identity.ServeRoute { route: _ } => AssertServeRoute
+        gunbc.live_deploy.member_identity.ServeRoute { route: _ } => gunbc.live_deploy.member_identity.AssertServeRoute
       }
     }
   )
@@ -250,6 +250,38 @@ test fn a_retained_binary_is_covered_by_the_release_plan() -> Bool {
     gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => !has_step(legs: legs, step: "executable-install") && has_step(legs: legs, step: "serve-unit")
     gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
   }
+}
+
+fn only_the_drain_pair_changes(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
+    mutation_for: m => match m {
+      gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => gunbc.live_deploy.member_identity.AssertDrainPathUnit
+      _ => gunbc.live_deploy.member_identity.KeepMember
+    })
+}
+
+fn snapshot_installs(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Int {
+  count(filter(legs, l => is_the_attempt_snapshot_install(leg: l)))
+}
+
+fn is_the_attempt_snapshot_install(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> Bool {
+  gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: leg) == "attempt-unit-helper-snapshot"
+}
+
+test fn a_changed_drain_pair_brings_its_snapshot_when_the_serve_unit_is_kept() -> Bool {
+  let clears = fn(spec) {
+    match plan_for(spec: spec, plan: only_the_drain_pair_changes(spec: spec)) {
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => !has_step(legs: legs, step: "serve-unit") && snapshot_installs(legs: legs) == 1
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    }
+  }
+  clears(gunbc.live_deploy.desired.deployment_spec_srv1()) && clears(lab_spec())
+}
+
+test fn a_full_apply_lays_each_helper_snapshot_once() -> Bool {
+  snapshot_installs(legs: full_legs(spec: lab_spec())) == 1
 }
 
 test fn an_artifact_neither_retained_nor_written_halts_the_deploy() -> Bool {
@@ -417,14 +449,10 @@ test fn the_owning_apply_does_write_and_restart_the_host_broker() -> Bool {
 }
 
 fn launcher_snapshot_base(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
-  match legs {
-    std.algebra.Empty => ""
-    std.algebra.Cons { head: h, tail: rest } =>
-      match h {
-        gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall } => l.base
-        _ => launcher_snapshot_base(legs: rest)
-      }
-  }
+  join(flat_map(filter(legs, l => is_the_attempt_snapshot_install(leg: l)), leg => match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: _ } => [l.base]
+    _ => []
+  }), "")
 }
 
 test fn the_lab_and_production_applies_install_their_own_launcher_snapshots() -> Bool {
@@ -864,7 +892,7 @@ test fn the_production_apply_writes_its_own_tree_sync_env_and_names_its_own_hand
   let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let legs = full_legs(spec: spec)
   has_word(words: words_at(legs: legs, step: "tree-sync-env"), w: spec.names.tree_sync_env_path as String)
-    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join([" --arg handler=", spec.service.serve_function as String, " "], ""))
+    && string_contains(s: payload_at(legs: legs, step: "serve-unit"), pattern: join(["\"handler=", spec.service.serve_function as String, "\""], ""))
 }
 
 test fn the_tree_sync_env_names_the_apply_source_root() -> Bool {
@@ -991,38 +1019,10 @@ test fn the_broker_lifecycle_restarts_the_broker_and_not_the_sidecar() -> Bool {
 }
 
 fn launcher_snapshot_owner(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
-  match legs {
-    std.algebra.Empty => ""
-    std.algebra.Cons { head: h, tail: rest } =>
-      match h {
-        gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: a } =>
-          match a {
-            gunbc.live_deploy.apply_legs.HelperSnapshotInstall => l.owner as String
-            HelperSnapshotRetireSuperseded => launcher_snapshot_owner(legs: rest)
-            HelperSnapshotVerify => launcher_snapshot_owner(legs: rest)
-          }
-        gunbc.live_deploy.apply_legs.ApplyLegCommand { step: _, command: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: _, command: _, dest: _, source: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: _, command: _, diagnosis: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegRepairDirectoryEntries { command: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegReport { step: _, line: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegBrokerStateDirectories { revision: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegObjectSource => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegDigestVerify { step: _, path: _, digest: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { step: _, command: _, dest: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegRetract { step: _, leg: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegDependency { dep: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegDigestEnvFile { step: _, binary: _, env_name: _, dest: _, owner: _ } => launcher_snapshot_owner(legs: rest)
-        ApplyLegCredstoreCopy { step: _, source: _, dest: _, file_name: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegAclGrant { step: _, grant: _ } => launcher_snapshot_owner(legs: rest)
-        gunbc.live_deploy.apply_legs.ApplyLegHostProvision { fact: _, leg: inner } => launcher_snapshot_owner(legs: std.algebra.Cons { head: inner, tail: rest })
-        gunbc.live_deploy.apply_legs.ApplyLegProvisionedReadback { step: _, fact: _ } => launcher_snapshot_owner(legs: rest)
-      }
-  }
+  join(flat_map(filter(legs, l => is_the_attempt_snapshot_install(leg: l)), leg => match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: l, spine: _, revision: _, action: _ } => [l.owner as String]
+    _ => []
+  }), "")
 }
 
 test fn the_launcher_snapshot_is_root_owned_and_outside_the_service_release() -> Bool {
@@ -1646,6 +1646,7 @@ test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> std.proce
   let asserted_plan = gunbc.live_deploy.member_identity.uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => gunbc.live_deploy.member_identity.AssertDrainPathUnit)
   let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: asserted_plan))
   let expected = [
+    "/attempt-unit-helper-snapshot",
     "/attempt-unit-drain-service-unit",
     "/attempt-unit-drain-path-unit",
     "/attempt-unit-drain-reload",
@@ -1655,7 +1656,7 @@ test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> std.proce
   if forms == expected_all {
     std.process.ExitSuccess
   } else {
-    std.process.exit_failure(reason: join(["an asserted drain pair must lay its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
+    std.process.exit_failure(reason: join(["an asserted drain pair must lay its helper snapshot, its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
   }
 }
 

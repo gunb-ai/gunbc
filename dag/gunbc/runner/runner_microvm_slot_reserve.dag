@@ -57,8 +57,6 @@ fn microvm_job_broker_decide(
           roster: roster,
           sanctions: [gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot)],
           account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account(),
-          maximum_buy_order: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_maximum_buy_order(),
-          delay_valuation: std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
           evidence: microvm_shakedown_grant_evidence(),
           issued_at: issued_at,
         ),
@@ -190,7 +188,7 @@ fn microvm_shakedown_candidate_field(slot: gunbc.build_cache.build_cache_instanc
 }
 
 fn microvm_slot_reserve_main() -> std.process.ProcessExit {
-  match gunbc.runner.runner_microvm_slot_controller.environment_value(name: gunbc.runner.runner_microvm_slot_controller.systemd_invocation_id_env_name) {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.runner.runner_microvm_slot_controller.systemd_invocation_id_env_name as std.types.NonEmptyStr) {
     std.optional.Absent => std.process.exit_failure(reason: join(["microvm_slot_reserve: ", gunbc.runner.runner_microvm_slot_controller.systemd_invocation_id_env_name, " is not set; the broker runs only as its systemd unit"], ""))
     std.optional.Present { value: invocation } => {
       let slot = gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()

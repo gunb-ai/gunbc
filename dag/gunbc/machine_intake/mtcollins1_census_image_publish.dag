@@ -27,10 +27,10 @@ fn census_regression_of(build_key: std.types.NonEmptyStr, expected: std.types.No
   match staged {
     extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageRefused { reason: r, work: w } => RegressionUnbuilt { reason: r as String, build_work: w, scratch: scratch }
     extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: path, output_digest: d, work: w } =>
-      if (d as String) == (expected as String) {
-        RegressionReproduced { build_key: build_key, digest: d, chain: chain(path), build_work: w, scratch: scratch }
+      if (d.hex as String) == (expected as String) {
+        RegressionReproduced { build_key: build_key, digest: d.hex, chain: chain(path), build_work: w, scratch: scratch }
       } else {
-        RegressionDiverged { build_key: build_key, expected: expected, observed: d, build_work: w, scratch: scratch }
+        RegressionDiverged { build_key: build_key, expected: expected, observed: d.hex, build_work: w, scratch: scratch }
       }
   }
 }
@@ -47,6 +47,7 @@ fn census_srv2_regression(host: gunbc.host_command_binding.CommandHost, pinned: 
         input: pinned,
         stock_path: stock_path,
         staging_path: concat(dir as String, "/pinned-rebuild.iso") as std.types.NonEmptyStr,
+        scratch_parent: std.optional.Absent,
       )
       let judged = census_regression_of(
         build_key: key,

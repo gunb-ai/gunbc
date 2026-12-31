@@ -101,6 +101,7 @@ fn producer_held_then_released(p: gunbc.compute.restricted_compile_serve.Restric
         std.optional.Absent => true
         std.optional.Present { value: _ } => false
       }
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerOccupied { response: _ } => false
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: _ } => false
   }
 }
@@ -108,7 +109,8 @@ fn producer_held_then_released(p: gunbc.compute.restricted_compile_serve.Restric
 fn producer_answers_an_attach(p: gunbc.compute.restricted_compile_serve.RestrictedCompileProducer, identity: String) -> Bool {
   match p {
     gunbc.compute.restricted_compile_serve.RestrictedCompileProducerHeld { leases: _, hold: _ } => false
-    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response } => response_reads_as_an_attach(response: response, identity: identity)
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerRefused { response: _ } => false
+    gunbc.compute.restricted_compile_serve.RestrictedCompileProducerOccupied { response } => response_reads_as_an_attach(response: response, identity: identity)
   }
 }
 

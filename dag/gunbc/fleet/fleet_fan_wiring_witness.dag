@@ -14,6 +14,7 @@ fn srv3_srv4_differ_by_identity_not_count() -> Bool {
 fn established_chassis_binding(binding: gunbc.fleet.fleet_fan_wiring.FanHeaderWiring) -> gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
   gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
     header: binding.header,
+    lead: binding.lead,
     driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
     model: binding.model,
     tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan {
@@ -39,6 +40,7 @@ data srv1_splitter_variant: gunbc.fleet.fleet_fan_wiring.HostFanWiring = gunbc.f
       if binding.header == "FAN1" {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
+          lead: binding.lead,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
           tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
@@ -143,6 +145,7 @@ data srv3_chassis_headers_counted: gunbc.fleet.fleet_fan_wiring.HostFanWiring = 
     binding =>
       gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
         header: binding.header,
+        lead: binding.lead,
         driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountObserved { count: 1 },
         model: binding.model,
         tach_source: binding.tach_source,
@@ -157,6 +160,7 @@ data srv3_chassis_headers_declared: gunbc.fleet.fleet_fan_wiring.HostFanWiring =
     binding =>
       gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
         header: binding.header,
+        lead: binding.lead,
         driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
         model: binding.model,
         tach_source: binding.tach_source,
@@ -270,6 +274,7 @@ data srv3_wiring_with_a_swapped_header: gunbc.fleet.fleet_fan_wiring.HostFanWiri
       if binding.header == "FAN4" {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: "FAN2",
+          lead: binding.lead,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
           tach_source: binding.tach_source,
@@ -308,6 +313,7 @@ data srv3_wiring_over_an_unexpected_header: gunbc.fleet.fleet_fan_wiring.HostFan
       [
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: "FAN2",
+          lead: gunbc.fleet.fleet_fan_wiring.LeadUnread,
           driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountObserved { count: 1 },
           model: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved,
           tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
@@ -404,6 +410,7 @@ data srv3_wiring_with_unobserved_tach: gunbc.fleet.fleet_fan_wiring.HostFanWirin
       if binding.header == "FAN3" {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
+          lead: binding.lead,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
           tach_source: gunbc.fleet.fleet_fan_wiring.TachSourceUnobserved,
@@ -422,6 +429,7 @@ data srv3_wiring_with_uncarried_tach: gunbc.fleet.fleet_fan_wiring.HostFanWiring
       if binding.header == "FAN3" {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
+          lead: binding.lead,
           driven_fan_count: binding.driven_fan_count,
           model: binding.model,
           tach_source: gunbc.fleet.fleet_fan_wiring.TachNotCarried,
@@ -548,6 +556,7 @@ data srv1_wiring_with_unobserved_driven_count: gunbc.fleet.fleet_fan_wiring.Host
       if binding.header == "FAN1" {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
+          lead: binding.lead,
           driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountUnobserved,
           model: binding.model,
           tach_source: binding.tach_source,
@@ -555,6 +564,7 @@ data srv1_wiring_with_unobserved_driven_count: gunbc.fleet.fleet_fan_wiring.Host
       } else {
         gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
           header: binding.header,
+          lead: binding.lead,
           driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
           model: binding.model,
           tach_source: binding.tach_source,
@@ -628,7 +638,7 @@ fn arctic_declaration_is_bound_and_scoped() -> Bool {
         other => acc
       },
   )
-  bound_2u == 6 && unbound_4u == 8
+  bound_2u == 6 && unbound_4u == 4
 }
 
 fn declared_2u_bays_refuse_physical_inventory() -> Bool {

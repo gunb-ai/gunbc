@@ -76,12 +76,68 @@ fn step_phase_awaits_a_real_enrollment(step: gunbc.host.host_standup.HostStandup
 type HostAssimilationProgram {
   identity: std.types.NonEmptyStr
   steps: std.types.List<gunbc.host.host_standup.HostStandupStep>
+  links: std.types.List<gunbc.host.bringup_dependency.BringupLink>
+  unmet: std.types.List<gunbc.host.bringup_dependency.UnmetBringupNeed>
+}
+
+fn backing_resources(backing: gunbc.fleet.fleet_host_backing.HostBacking) -> std.types.List<gunbc.host.bringup_dependency.BringupResource> {
+  match backing {
+    gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => []
+    gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } =>
+      if delivery_owes_install(d: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: p)) {
+        []
+      } else {
+        [gunbc.host.bringup_dependency.RunningOperatingSystem]
+      }
+  }
+}
+
+fn install_delivery_needs(delivery: gunbc.fleet.fleet_host_backing.OwnedOsDelivery) -> std.types.List<gunbc.host.bringup_dependency.BringupNeed> {
+  match delivery {
+    gunbc.fleet.fleet_host_backing.InstalledViaNetworkBoot => [gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.SiteBootEdge)]
+    gunbc.fleet.fleet_host_backing.InstalledViaVirtualMedia => []
+    gunbc.fleet.fleet_host_backing.ApplianceImage => []
+    gunbc.fleet.fleet_host_backing.RamImageBoot => []
+  }
+}
+
+fn delivery_step_needs(phase: gunbc.host.host_standup.HostStandupPhase, backing: gunbc.fleet.fleet_host_backing.HostBacking) -> std.types.List<gunbc.host.bringup_dependency.BringupNeed> {
+  match phase {
+    gunbc.host.host_standup.Prefix { phase: gunbc.host.host_standup.OsInstallActuated } => match backing {
+      gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => []
+      gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: p } => install_delivery_needs(delivery: gunbc.fleet.fleet_host_backing.owned_provisioning_delivery(provisioning: p))
+    }
+    gunbc.host.host_standup.Prefix { phase: _ } => []
+    gunbc.host.host_standup.Assimilation { phase: _ } => []
+  }
+}
+
+fn step_link(step: gunbc.host.host_standup.HostStandupStep, intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> gunbc.host.bringup_dependency.BringupLink {
+  gunbc.host.bringup_dependency.BringupLink {
+    label: step.label,
+    reach: gunbc.host.bringup_dependency.BringupReach {
+      needs: concat(step.reach.needs, delivery_step_needs(phase: step.phase, backing: intent.backing)),
+      provides: step.reach.provides,
+      standing: step.reach.standing,
+    },
+  }
 }
 
 fn assimilation_program_for(intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> HostAssimilationProgram {
+  assimilation_program_with(intent: intent, available: gunbc.host.bringup_dependency.established_fleet_resources)
+}
+
+fn assimilation_program_with(
+  intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent,
+  available: std.types.List<gunbc.host.bringup_dependency.BringupResource>,
+) -> HostAssimilationProgram {
+  let steps = filter(gunbc.host.host_standup.host_standup_spine, s => step_in_program(step: s, intent: intent))
+  let links = map(steps, s => step_link(step: s, intent: intent))
   HostAssimilationProgram {
     identity: host_enrollment_program_identity(intent: intent),
-    steps: filter(gunbc.host.host_standup.host_standup_spine, s => step_in_program(step: s, intent: intent)),
+    steps: steps,
+    links: links,
+    unmet: gunbc.host.bringup_dependency.unmet_bringup_needs(links: links, available: concat(available, backing_resources(backing: intent.backing))),
   }
 }
 

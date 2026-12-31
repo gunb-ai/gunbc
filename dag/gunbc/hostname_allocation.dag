@@ -107,9 +107,8 @@ fn hostname_allocation_admission(
         value: c => c.machine,
       ) {
         std.allocation_roster.AllocationAdmitted { roster: _ } =>
-          let retired = flat_map(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String])
-          match filter(flat_map(allocations, a => allocation_reserved_forms(allocation: a)),
-            form => any(retired, spelling => spelling == form)).first() {
+          match filter(flat_map(allocations, a => append(gunbc.hostname_allocation.allocation_reserved_forms(allocation: a), gunbc.hostname_allocation.allocation_pending_short_forms(allocation: a))),
+            form => gunbc.hostname_allocation.selector_form_is_taken(taken: gunbc.hostname_allocation.retired_name_forms(), form: form)).first() {
             std.optional.Present { value: collision } => std.allocation_roster.AllocationSecondaryKeyRepeated { key: collision }
             std.optional.Absent => std.allocation_roster.AllocationAdmitted { roster: roster }
           }
@@ -191,11 +190,38 @@ data fleet_machine_sam: HostnameAllocation = HostnameAllocation {
     next_name: std.optional.Absent,
   }
 
+data fleet_machine_john: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "john" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 862506853147 },
+    },
+    next_name: std.optional.Absent,
+  }
+
 data fleet_machine_john_tok: HostnameAllocation = HostnameAllocation {
     fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     name: DrawnHumanName {
       name: FirstLast { first: "john" as extdeps.dns.domain_name.DnsLabel, last: "tok" as extdeps.dns.domain_name.DnsLabel },
       draw: HumanNameDraw { entropy: 168644869579 },
+    },
+    next_name: std.optional.Absent,
+  }
+
+data fleet_machine_yussuf: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_2de75a,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "yussuf" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 421186803689 },
+    },
+    next_name: std.optional.Absent,
+  }
+
+data fleet_machine_lionel: HostnameAllocation = HostnameAllocation {
+    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    name: DrawnHumanName {
+      name: FirstOnly { first: "lionel" as extdeps.dns.domain_name.DnsLabel },
+      draw: HumanNameDraw { entropy: 880902797309 },
     },
     next_name: std.optional.Absent,
   }
@@ -292,17 +318,51 @@ data fleet_machine_registry: std.types.List<HostnameAllocation> = [
     next_name: std.optional.Absent,
   },
   fleet_machine_ken,
-  HostnameAllocation {
-    fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
-    name: DrawnHumanName {
-      name: FirstOnly { first: "john" as extdeps.dns.domain_name.DnsLabel },
-      draw: HumanNameDraw { entropy: 862506853147 },
-    },
-    next_name: std.optional.Absent,
-  },
+  fleet_machine_john,
   fleet_machine_sam,
   fleet_machine_john_tok,
+  fleet_machine_lionel,
+  fleet_machine_yussuf,
 ]
+
+type NamedSiteRouter {
+  router: product.placement_supply.PhysicalAssetIdentity
+  name: gunbc.hostname_allocation.HumanName
+  draw: gunbc.hostname_allocation.HumanNameDraw
+}
+
+data named_site_routers: std.types.List<gunbc.hostname_allocation.NamedSiteRouter> = [
+  gunbc.hostname_allocation.NamedSiteRouter {
+    router: gunbc.fleet.fleet_asset_identity.router_01,
+    name: gunbc.hostname_allocation.FirstOnly { first: "nick" as extdeps.dns.domain_name.DnsLabel },
+    draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 272862853514 },
+  },
+  gunbc.hostname_allocation.NamedSiteRouter {
+    router: gunbc.fleet.fleet_asset_identity.router_stanley,
+    name: gunbc.hostname_allocation.FirstOnly { first: "stanley" as extdeps.dns.domain_name.DnsLabel },
+    draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 941307315360 },
+  },
+  gunbc.hostname_allocation.NamedSiteRouter {
+    router: gunbc.fleet.fleet_asset_identity.router_brad,
+    name: gunbc.hostname_allocation.FirstOnly { first: "brad" as extdeps.dns.domain_name.DnsLabel },
+    draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 397523787352 },
+  },
+]
+
+fn human_name_forms(name: gunbc.hostname_allocation.HumanName) -> std.types.List<String> {
+  append([gunbc.hostname_allocation.human_name_canonical_hostname(name: name) as String], gunbc.hostname_allocation.human_name_short_forms(name: name))
+}
+
+fn site_router_name_forms(routers: std.types.List<gunbc.hostname_allocation.NamedSiteRouter>) -> std.types.List<String> {
+  flat_map(routers, r => gunbc.hostname_allocation.human_name_forms(name: r.name))
+}
+
+fn retired_name_forms() -> std.types.List<String> {
+  append(
+    flat_map(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, u => [u.former_slot as String, u.router_label as String]),
+    gunbc.hostname_allocation.site_router_name_forms(routers: gunbc.hostname_allocation.named_site_routers),
+  )
+}
 
 data fleet_name_admission: std.allocation_roster.AllocationAdmission<extdeps.dns.domain_name.DnsLabel> = hostname_allocation_admission(allocations: fleet_machine_registry)
 
@@ -326,6 +386,14 @@ fn allocation_pending_forms(allocation: HostnameAllocation) -> std.types.List<St
   }
 }
 
+fn allocation_pending_short_forms(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.types.List<String> {
+  match allocation.next_name {
+    std.optional.Present { value: gunbc.hostname_allocation.DrawnHumanName { name: h, draw: _ } } => gunbc.hostname_allocation.human_name_short_forms(name: h)
+    std.optional.Present { value: gunbc.hostname_allocation.LegacyHostname { label: _ } } => []
+    std.optional.Absent => []
+  }
+}
+
 fn allocation_reserved_forms(allocation: HostnameAllocation) -> std.types.List<String> {
   append(allocation_selector_forms(allocation: allocation), allocation_pending_forms(allocation: allocation))
 }
@@ -346,6 +414,22 @@ fn canonical_hostname_for_fleet_slot(fleet_slot: product.host_identity.HostIdent
   canonical_hostname_in_admission(admission: fleet_name_admission, fleet_slot: fleet_slot)
 }
 
+type HostNameVerdict
+  = HostNameMatches
+  | HostNameUnallocated { machine: product.host_identity.HostIdentity }
+  | HostNameAnsweredAsAnother { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
+
+fn host_name_verdict(machine: product.host_identity.HostIdentity, reported_name: std.types.NonEmptyStr) -> HostNameVerdict {
+  match canonical_hostname_for_fleet_slot(fleet_slot: machine) {
+    std.optional.Absent => HostNameUnallocated { machine: machine }
+    std.optional.Present { value: allocated } => if std.algebra.trim(s: reported_name as String) != (allocated as String) {
+      HostNameAnsweredAsAnother { asked: allocated as std.types.NonEmptyStr, answered_as: reported_name }
+    } else {
+      HostNameMatches
+    }
+  }
+}
+
 type HumanNameDrawOutcome
   = HumanNameDrawn { name: HumanName }
   | HumanNameDrawExhausted { entropy: Int, taken_forms: std.types.List<String> }
@@ -358,9 +442,11 @@ fn selector_form_is_taken(taken: std.types.List<String>, form: String) -> Bool {
 fn first_untaken_human_name(
   forms: std.types.List<HumanName>,
   taken: std.types.List<String>,
+  retired: std.types.List<String>,
   entropy: Int,
 ) -> HumanNameDrawOutcome {
-  match filter(forms, f => !selector_form_is_taken(taken: taken, form: human_name_canonical_hostname(name: f) as String)).first() {
+  match filter(forms, f => !gunbc.hostname_allocation.selector_form_is_taken(taken: taken, form: gunbc.hostname_allocation.human_name_canonical_hostname(name: f) as String)
+    && !any(gunbc.hostname_allocation.human_name_forms(name: f), form => gunbc.hostname_allocation.selector_form_is_taken(taken: retired, form: form))).first() {
     std.optional.Present { value: name } => HumanNameDrawn { name: name }
     std.optional.Absent => HumanNameDrawExhausted {
       entropy: entropy,
@@ -370,10 +456,13 @@ fn first_untaken_human_name(
 }
 
 fn draw_human_name(draw: HumanNameDraw, existing: std.types.List<HostnameAllocation>) -> HumanNameDrawOutcome {
+  gunbc.hostname_allocation.draw_human_name_beside(draw: draw, taken: flat_map(existing, a => gunbc.hostname_allocation.allocation_reserved_forms(allocation: a)), retired: gunbc.hostname_allocation.retired_name_forms())
+}
+
+fn draw_human_name_beside(draw: gunbc.hostname_allocation.HumanNameDraw, taken: std.types.List<String>, retired: std.types.List<String>) -> gunbc.hostname_allocation.HumanNameDrawOutcome {
   let given = gunbc.host_names.gen_z.host_name_first_parts
   let surnames = gunbc.host_names.gen_z.gen_z_last_parts
   let n = draw.entropy
-  let taken = flat_map(existing, a => allocation_reserved_forms(allocation: a))
   if n < 0 {
     HumanNameDrawRefused { reason: "a name draw needs non-negative entropy; a negative value has no index into the corpus" }
   } else {
@@ -390,6 +479,7 @@ fn draw_human_name(draw: HumanNameDraw, existing: std.types.List<HostnameAllocat
               FirstMiddleLast { first: first as extdeps.dns.domain_name.DnsLabel, middle: middle as extdeps.dns.domain_name.DnsLabel, last: last as extdeps.dns.domain_name.DnsLabel },
             ],
             taken: taken,
+            retired: retired,
             entropy: n,
           )
         }
@@ -456,8 +546,8 @@ fn host_selector_refusal_text(resolution: HostSelectorResolution) -> String? {
   match resolution {
     HostSelectorResolved { host: _ } => std.optional.Absent
     HostSelectorUnknown { selector: s } => std.optional.Present { value: concat("no machine is named ", s) }
-    HostSelectorAmbiguous { selector: s, candidates: _ } =>
-      std.optional.Present { value: join([s, " names more than one machine"], "") }
+    HostSelectorAmbiguous { selector: s, candidates: c } =>
+      std.optional.Present { value: join([s, " names more than one machine: ", join(map(c, l => l as String), ", ")], "") }
     HostSelectorRegistryRefused { key: k } =>
       std.optional.Present { value: join(["the fleet machine registry is refused (", k, " is claimed twice), so no machine is admitted"], "") }
   }

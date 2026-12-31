@@ -1,0 +1,196 @@
+module test.claim.roadmap.start_offer_follows_result_rank_witness
+
+
+
+fn row(id: String, state: String, needs: std.types.List<String>, checks: Int) -> gunbc.roadmap.piece_rules.Row {
+  gunbc.roadmap.piece_rules.Row { id: id, state: state, needs: needs, checks: checks, changed: false }
+}
+
+fn changed_row(id: String, state: String, needs: std.types.List<String>, checks: Int) -> gunbc.roadmap.piece_rules.Row {
+  gunbc.roadmap.piece_rules.Row { id: id, state: state, needs: needs, checks: checks, changed: true }
+}
+
+fn path(result: String, roots: std.types.List<String>) -> gunbc.planning.active_paths.ActivePath {
+  gunbc.planning.active_paths.ActivePath { result: result, roots: roots }
+}
+
+fn offered_is(decision: gunbc.roadmap.roadmap_start_offer.StartOfferDecision, piece: String, result: String, length: Int) -> Bool {
+  match decision {
+    gunbc.roadmap.roadmap_start_offer.Offered { piece: got_piece, result: got_result, length: got_length } =>
+      got_piece == piece && got_result == result && got_length == length
+    _ => false
+  }
+}
+
+test fn the_result_rank_beats_a_longer_chain() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "r1", state: "open", needs: ["c1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "c1", state: "open", needs: [], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "r2", state: "open", needs: ["m2"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "m2", state: "open", needs: ["c2"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "c2", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "first", roots: ["r1"]), test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "second", roots: ["r2"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "c1", result: "first", length: 2)
+}
+
+test fn the_longer_chain_beats_the_smaller_id() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["a1", "mid"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "a1", state: "open", needs: [], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "mid", state: "open", needs: ["z1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "z1", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "z1", result: "only", length: 3)
+}
+
+test fn an_equal_chain_takes_the_smaller_id() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["b1", "a1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "b1", state: "open", needs: [], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "a1", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "a1", result: "only", length: 2)
+}
+
+test fn a_piece_on_two_results_takes_the_first() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "r1", state: "open", needs: ["shared"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "r2", state: "open", needs: ["m2"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "m2", state: "open", needs: ["shared"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "shared", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "first", roots: ["r1"]), test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "second", roots: ["r2"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "shared", result: "first", length: 2)
+}
+
+test fn an_accepted_piece_on_the_path_counts_nothing_and_cuts_nothing_off() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["mid"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "mid", state: "accepted", needs: ["leaf"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "leaf", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "leaf", result: "only", length: 2)
+}
+
+test fn a_blocked_candidate_is_skipped_and_the_next_one_is_offered() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["a1", "b1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "a1", state: "open", needs: ["hold"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "b1", state: "open", needs: [], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "hold", state: "open", needs: [], checks: 0),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "b1", result: "only", length: 2)
+}
+
+test fn nothing_startable_is_a_case_of_its_own() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["c1", "c2"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "c1", state: "open", needs: ["h1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "c2", state: "open", needs: ["h2"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "h1", state: "open", needs: [], checks: 0),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "h2", state: "open", needs: [], checks: 0),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  match decision {
+    gunbc.roadmap.roadmap_start_offer.NothingStartable { blockers_asked: asked } => asked == 5
+    _ => false
+  }
+}
+
+test fn an_active_result_without_a_root_is_a_named_refusal() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "r1", state: "open", needs: ["c1"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "c1", state: "open", needs: [], checks: 0),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "first", roots: ["r1"]), test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "second", roots: [])],
+    depth_limit: 1,
+  )
+  match decision {
+    gunbc.roadmap.roadmap_start_offer.ResultWithoutRoot { result: refused } => refused == "second"
+    _ => false
+  }
+}
+
+test fn a_cycle_in_the_plan_is_refused_rather_than_reported_as_a_number() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["cycle_a"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "cycle_a", state: "open", needs: ["cycle_b"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "cycle_b", state: "open", needs: ["cycle_a"], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  match decision {
+    gunbc.roadmap.roadmap_start_offer.RelaxationUnsettled { result: refused } => refused == "only"
+    _ => false
+  }
+}
+
+test fn a_started_piece_with_a_changed_requirement_is_not_offered() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "root", state: "open", needs: ["mid", "open_later"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "mid", state: "open", needs: ["deep"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.changed_row(id: "deep", state: "started", needs: [], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "open_later", state: "open", needs: [], checks: 1),
+  ]
+  let decision = gunbc.roadmap.roadmap_start_offer.start_offered(
+    rows: rows,
+    paths: [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "only", roots: ["root"])],
+    depth_limit: 1,
+  )
+  test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: decision, piece: "open_later", result: "only", length: 2)
+}
+
+test fn a_candidate_beyond_the_depth_limit_is_not_offered() -> Bool {
+  let rows = [
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "offer-root", state: "open", needs: ["offer-deep"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "offer-deep", state: "open", needs: ["offer-mid"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "offer-mid", state: "finished", needs: ["offer-low"], checks: 1),
+    test.claim.roadmap.start_offer_follows_result_rank_witness.row(id: "offer-low", state: "finished", needs: [], checks: 1),
+  ]
+  let paths = [test.claim.roadmap.start_offer_follows_result_rank_witness.path(result: "a goal", roots: ["offer-root"])]
+  let narrow = gunbc.roadmap.roadmap_start_offer.start_offered(rows: rows, paths: paths, depth_limit: gunbc.planning.plan.max_ahead)
+  let wide = gunbc.roadmap.roadmap_start_offer.start_offered(rows: rows, paths: paths, depth_limit: 2)
+  match narrow {
+    gunbc.roadmap.roadmap_start_offer.NothingStartable { blockers_asked: asked } => asked == 2 &&
+      test.claim.roadmap.start_offer_follows_result_rank_witness.offered_is(decision: wide, piece: "offer-deep", result: "a goal", length: 2)
+    _ => false
+  }
+}

@@ -29,27 +29,40 @@ fn seeded_image_publication_refused(reason: String) -> SeededImagePublication {
   SeededImagePublicationRefused { reason: reason, work: gunbc.host_command_binding.CreationNotRequested }
 }
 
-fn resolve_seeded_image_named(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, recorded: std.types.NonEmptyStr) -> SeededImageResolution {
-  let built = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: recorded)
-  let path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: dir, image_name: built.image_name)
+fn seeded_image_resolution_of(measurement: gunbc.machine_intake.boot_image_fetch.BootImageMeasurement, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
+  match measurement {
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnread { reason: r } =>
+      SeededImageUnobservable { reason: concat(concat(concat("whether ", path as String), " yields its digest is unread: "), r) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementAnsweredFailure { exit_code: c, stderr: s } =>
+      SeededImageUnobservable { reason: concat(concat(concat("the digest of ", path as String), " answered with failure exit="), concat(to_string(c), concat(": ", std.algebra.trim(s: s)))) }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasurementUnparseable { path: p } =>
+      SeededImageUnobservable { reason: concat("the image at ", p as String, " exists but its digest could not be measured from the tool output") }
+    gunbc.machine_intake.boot_image_fetch.BootImageMeasured { digest: d } =>
+      if (d.path as String) != (path as String) {
+        SeededImageUnobservable { reason: concat(concat("the digest at hand was measured at ", d.path as String), concat(", not at ", concat(path as String, "; the image there is unobservable"))) }
+      } else if (d.hex as String) == (recorded as String) {
+        SeededImageResolved { built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: d), path: path }
+      } else {
+        SeededImageRecordDiverged { path: path, recorded: recorded, observed: d.hex }
+      }
+  }
+}
+
+fn resolve_seeded_image_named(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, recorded: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SeededImageResolution {
   match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: path as String)) {
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => SeededImageRecordedImageAbsent { path: path, recorded: recorded }
     gunbc.host_command_binding.HostCommandDone { stdout: _ } =>
-      match gunbc.machine_intake.boot_image_fetch.boot_image_digest_on(host: host, path: path) {
-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } =>
-          SeededImageUnobservable { reason: concat("the image at ", path as String, " exists but its digest could not be read: ", r) }
-        extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
-          if (d.hex as String) == (recorded as String) {
-            SeededImageResolved { built: built, path: path }
-          } else {
-            SeededImageRecordDiverged { path: path, recorded: recorded, observed: d.hex }
-          }
-      }
+      seeded_image_resolution_of(
+        measurement: gunbc.machine_intake.boot_image_fetch.boot_image_measured_digest_on(host: host, path: path),
+        input: input,
+        recorded: recorded,
+        path: path,
+      )
     other => SeededImageUnobservable { reason: concat("whether ", path as String, " exists is unread: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
   }
 }
 
-fn resolve_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr) -> SeededImageResolution {
+fn resolve_seeded_image_via_record(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, path_of_recorded: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr) -> SeededImageResolution {
   let record_path = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input)
   match gunbc.host_command_binding.host_command(host: host, command: extdeps.posix.test_utility.test_regular_file_command(path: record_path as String)) {
     gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } => SeededImageNotBuilt { record_path: record_path }
@@ -60,13 +73,21 @@ fn resolve_seeded_image(host: gunbc.host_command_binding.CommandHost, input: ext
           if recorded.length() == 0 {
             SeededImageUnobservable { reason: concat("derivation record is empty at ", record_path as String) }
           } else {
-            resolve_seeded_image_named(host: host, input: input, dir: dir, recorded: recorded as std.types.NonEmptyStr)
+            resolve_seeded_image_named(host: host, input: input, recorded: recorded as std.types.NonEmptyStr, path: path_of_recorded(recorded as std.types.NonEmptyStr))
           }
         }
         other => SeededImageUnobservable { reason: concat("derivation record unreadable at ", record_path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
       }
     other => SeededImageUnobservable { reason: concat("whether the derivation record ", record_path as String, " exists is unread: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
   }
+}
+
+fn resolve_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr) -> SeededImageResolution {
+  resolve_seeded_image_via_record(host: host, input: input, dir: dir, path_of_recorded: recorded => gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: dir, image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: recorded)))
+}
+
+fn resolve_seeded_image_at_image_path(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, image_path: std.types.NonEmptyStr) -> SeededImageResolution {
+  resolve_seeded_image_via_record(host: host, input: input, dir: dir, path_of_recorded: _ => image_path)
 }
 
 fn seeded_image_publish_refusal(outcome: gunbc.machine_intake.boot_image_fetch.BootImageFetchOutcome) -> String {
@@ -108,8 +129,12 @@ fn record_published_seeded_image(host: gunbc.host_command_binding.CommandHost, i
     path: path,
     work: work,
     staging_residue: staging_residue,
-    record: gunbc.host_command_binding.host_write_file(host: host, path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input), content: concat(built.output_digest as String, "\n"), scope_root: dir),
+    record: gunbc.host_command_binding.host_write_file(host: host, path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir, input: input), content: concat(built.output_digest.hex as String, "\n"), scope_root: dir),
   )
+}
+
+fn seeded_image_digest_path_matches_build(digest_path: std.types.NonEmptyStr, staged_path: std.types.NonEmptyStr, published_path: std.types.NonEmptyStr) -> Bool {
+  (digest_path as String) == (staged_path as String) || (digest_path as String) == (published_path as String)
 }
 
 fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, boundary: SeededImageWriteBoundary, staged: extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageOutcome) -> SeededImagePublication {
@@ -119,7 +144,10 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
     extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: s, output_digest: digest, work: w } => {
       let built = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: digest)
       let path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: dir, image_name: built.image_name)
-      match publish_staged_seeded_image(host: host, boundary: boundary, staging_path: s, published_path: path, digest: digest) {
+      if seeded_image_digest_path_matches_build(digest_path: digest.path, staged_path: s, published_path: path) == false {
+        SeededImagePublicationRefused { reason: concat("the measured digest names ", digest.path as String, ", not the staged ", s as String, " or published ", path as String), work: w }
+      } else {
+      match publish_staged_seeded_image(host: host, boundary: boundary, staging_path: s, published_path: path, digest: digest.hex) {
         gunbc.machine_intake.boot_image_fetch.BootImageAdmitted { path: _, digest: _ } => record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: none)
         gunbc.machine_intake.boot_image_fetch.BootImageAdmittedStagingRemains { path: _, digest: _, staging: st, reason: r } =>
           record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": ", r) })
@@ -127,19 +155,37 @@ fn publish_built_seeded_image(host: gunbc.host_command_binding.CommandHost, inpu
           record_published_seeded_image(host: host, input: input, dir: dir, built: built, path: path, work: w, staging_residue: std.optional.Present { value: concat(st as String, ": UNCONFIRMED ", r) })
         other => SeededImagePublicationRefused { reason: seeded_image_publish_refusal(outcome: other), work: w }
       }
+      }
     }
   }
 }
 
+fn seeded_image_publish_admission_gate(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> SeededImagePublication? {
+  match extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_seed_artifact_admission(input: input) {
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsRefused { refusals: refusals } =>
+      std.optional.Present { value: seeded_image_publication_refused(reason: join(map(refusals, r => extdeps.provisioning.ubuntu_seeded_install_media.seed_artifact_admission_refusal_text(refusal: r)), "; ")) }
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsAdmitted { artifacts: _ } => std.optional.Absent
+  }
+}
+
 fn publish_seeded_image(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary) -> SeededImagePublication {
-  let dir = seeded_image_boundary_dir(boundary: boundary)
-  match resolve_seeded_image(host: host, input: input, dir: dir) {
-    SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
-    SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
-      seeded_image_publication_refused(reason: concat("derivation record names ", r as String, " but ", p as String, " reads ", o as String))
-    SeededImageUnobservable { reason: r } => seeded_image_publication_refused(reason: r)
-    SeededImageRecordedImageAbsent { path: _, recorded: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
-    SeededImageNotBuilt { record_path: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+  publish_seeded_image_resolving(host: host, input: input, stock_path: stock_path, boundary: boundary, resolve: (h, i, d) => resolve_seeded_image(host: h, input: i, dir: d))
+}
+
+fn publish_seeded_image_resolving(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, stock_path: std.types.NonEmptyStr, boundary: SeededImageWriteBoundary, resolve: fn(gunbc.host_command_binding.CommandHost, extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, std.types.NonEmptyStr) -> SeededImageResolution) -> SeededImagePublication {
+  match seeded_image_publish_admission_gate(input: input) {
+    std.optional.Present { value: refused } => refused
+    std.optional.Absent => {
+      let dir = seeded_image_boundary_dir(boundary: boundary)
+      match resolve(host, input, dir) {
+        SeededImageResolved { built: b, path: p } => SeededImageAlreadyPublished { built: b, path: p }
+        SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
+          seeded_image_publication_refused(reason: concat("derivation record names ", r as String, " but ", p as String, " reads ", o as String))
+        SeededImageUnobservable { reason: r } => seeded_image_publication_refused(reason: r)
+        SeededImageRecordedImageAbsent { path: _, recorded: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+        SeededImageNotBuilt { record_path: _ } => build_and_publish_seeded_image(host: host, input: input, stock_path: stock_path, boundary: boundary)
+      }
+    }
   }
 }
 
@@ -154,6 +200,7 @@ fn build_and_publish_seeded_image(host: gunbc.host_command_binding.CommandHost, 
       input: input,
       stock_path: stock_path,
       staging_path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: dir, input: input),
+      scratch_parent: std.optional.Absent,
     ),
   )
 }
@@ -171,7 +218,7 @@ fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
 fn render_seeded_image_built(built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr) -> String {
   concat(
     "image_name=", built.image_name as String, "\n",
-    "output_digest=", built.output_digest as String, "\n",
+    "output_digest=", built.output_digest.hex as String, "\n",
     "build_key=", built.build_key as String, "\n",
     "published_path=", path as String, "\n",
   )

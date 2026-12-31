@@ -1,0 +1,329 @@
+module gunbc.host.host_image_manifest
+
+
+type HostImageBaseMediaRow {
+  stock_media: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArtifactRow
+}
+
+data host_image_base_media_rows: std.types.List<HostImageBaseMediaRow> = [
+  HostImageBaseMediaRow {
+    stock_media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64,
+  },
+  HostImageBaseMediaRow {
+    stock_media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
+  },
+]
+
+fn host_image_arch_of_media(arch: extdeps.provisioning.ubuntu_install_media.UbuntuInstallMediaArchitecture) -> extdeps.toolchain.types.Architecture {
+  match arch {
+    extdeps.provisioning.ubuntu_install_media.Amd64 => extdeps.toolchain.types.X86_64
+    extdeps.provisioning.ubuntu_install_media.Aarch64 => extdeps.toolchain.types.Aarch64
+  }
+}
+
+fn host_image_base_media_for_arch(architecture: extdeps.toolchain.types.Architecture) -> HostImageBaseMediaRow? {
+  first(filter(host_image_base_media_rows, row => host_image_arch_of_media(arch: row.stock_media.architecture) == architecture))
+}
+
+type HostImageManifest {
+  architecture: extdeps.toolchain.types.Architecture
+  image_stem: std.types.NonEmptyStr
+  nocloud_dir_on_iso: std.types.NonEmptyStr
+  live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands
+  console_kernel_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg
+  seed_files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>
+  seed_artifacts: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedArtifact>
+  volume_id: std.types.NonEmptyStr
+  pinned_dates: extdeps.provisioning.ubuntu_seeded_install_media.SeededInstallMediaPinnedDates
+  builder_revision: std.types.NonEmptyStr
+}
+
+type HostImageBuild
+  = HostImageBuildDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
+  | HostImageBaseMediaAbsent { architecture: extdeps.toolchain.types.Architecture }
+  | HostImageInstructionsRefused { reason: String }
+
+fn host_image_arch_of_input(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> extdeps.toolchain.types.Architecture {
+  host_image_arch_of_media(arch: input.stock_artifact.architecture)
+}
+
+fn host_image_name_code_point(cp: Int) -> Bool {
+  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45
+}
+
+fn host_image_value_code_point(cp: Int) -> Bool {
+  host_image_name_code_point(cp: cp) || cp == 44 || cp == 58 || cp == 47 || cp == 64 || cp == 43
+}
+
+fn host_image_is_value_text(s: String) -> Bool {
+  fold(std.coercion.unicode_scalar_unfold(s: s), init: true, f: (acc, c) => acc && host_image_value_code_point(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
+}
+
+fn host_image_instructions_refusal(reason: String) -> HostImageBuild {
+  HostImageInstructionsRefused { reason: reason }
+}
+
+fn host_image_console_instructions_refusal(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> HostImageBuild? {
+  let rendered = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
+  if !starts_with(s: rendered, prefix: "console=") {
+    std.optional.Present { value: host_image_instructions_refusal(reason: concat("console kernel argument ", concat(rendered, " must set console with a value; the only kernel argument a host image manifest carries is console=<value>"))) }
+  } else {
+    let parts = split(s: rendered, delimiter: "=")
+    let value_ok = count(parts) == 2 && match get(xs: parts, index: 1) {
+      std.optional.Absent => false
+      std.optional.Present { value: v } => length(v) > 0 && host_image_is_value_text(s: v)
+    }
+    if value_ok {
+      std.optional.Absent
+    } else {
+      std.optional.Present { value: host_image_instructions_refusal(reason: concat("console kernel argument ", concat(rendered, " is not a plain kernel argument"))) }
+    }
+  }
+}
+
+fn host_image_seed_directory_instructions_refusal(dir: std.types.NonEmptyStr) -> HostImageBuild? {
+  let s = dir as String
+  let segments = split(s: s, delimiter: "/")
+  let ok = count(segments) == 1 && match get(xs: segments, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: seg } => starts_with(s: seg, prefix: "gunbc-") && host_image_is_value_text(s: seg)
+  }
+  if ok {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: host_image_instructions_refusal(reason: concat("seed directory ", concat(s, " is not a plain relative path; a host image manifest's seed directory must be one path component beginning with gunbc-"))) }
+  }
+}
+
+fn host_image_image_stem_instructions_refusal(stem: std.types.NonEmptyStr) -> HostImageBuild? {
+  if std.types.path_segment_is_safe(raw: stem as String) {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: host_image_instructions_refusal(reason: concat("image stem ", concat(stem as String, " is not a single path component"))) }
+  }
+}
+
+fn host_image_manifest_instructions_refusal(manifest: HostImageManifest) -> HostImageBuild? {
+  match host_image_seed_directory_instructions_refusal(dir: manifest.nocloud_dir_on_iso) {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent =>
+      match host_image_image_stem_instructions_refusal(stem: manifest.image_stem) {
+        std.optional.Present { value: r } => std.optional.Present { value: r }
+        std.optional.Absent => host_image_console_instructions_refusal(arg: manifest.console_kernel_arg)
+      }
+  }
+}
+
+data host_image_marker_seed_file_name: std.types.NonEmptyStr = "gunbc-image-marker"
+
+data host_image_marker_path: std.types.NonEmptyStr = "/run/gunbc-image-marker"
+
+data host_image_marker_tag: std.types.NonEmptyStr = "gunbc-host-image"
+
+data host_image_marker_field_separator: std.types.NonEmptyStr = " "
+
+fn host_image_marker_line(marker: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(host_image_marker_tag as String, concat(host_image_marker_field_separator as String, marker as String)) as std.types.NonEmptyStr
+}
+
+fn host_image_marker_copy_command(nocloud_dir: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([
+    "cp /cdrom/",
+    nocloud_dir as String,
+    "/",
+    host_image_marker_seed_file_name as String,
+    " ",
+    host_image_marker_path as String,
+    " || true",
+  ], "") as std.types.NonEmptyStr
+}
+
+fn host_image_augmented_live_commands(nocloud_dir: std.types.NonEmptyStr, live_commands: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
+  extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
+    early_commands: append(items: [host_image_marker_copy_command(nocloud_dir: nocloud_dir)], items: live_commands.early_commands),
+  }
+}
+
+fn host_image_live_commands(manifest: HostImageManifest) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
+  host_image_augmented_live_commands(nocloud_dir: manifest.nocloud_dir_on_iso, live_commands: manifest.live_commands)
+}
+
+fn host_image_seed_files_with_marker(seed_files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>, marker: std.types.NonEmptyStr) -> std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile> {
+  append(items: seed_files, items: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: host_image_marker_seed_file_name, content: marker }])
+}
+
+fn host_image_marker_of_input(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr? {
+  let named = filter(input.seed_files, f => (f.name as String) == (host_image_marker_seed_file_name as String))
+  if length(named) == 1 {
+    first(map(named, f => f.content))
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn host_image_identity_of_input(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key_without_seed_named(input: input, name: host_image_marker_seed_file_name)
+}
+
+fn host_image_manifest_marker_name_taken(manifest: HostImageManifest) -> HostImageBuild? {
+  if any(manifest.seed_files, f => (f.name as String) == (host_image_marker_seed_file_name as String)) {
+    std.optional.Present { value: HostImageInstructionsRefused { reason: "the manifest supplies a seed file named gunbc-image-marker; the image marker name is reserved and must stand exactly once" } }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn host_image_build(manifest: HostImageManifest) -> HostImageBuild {
+  match host_image_base_media_for_arch(architecture: manifest.architecture) {
+    std.optional.Absent => HostImageBaseMediaAbsent { architecture: manifest.architecture }
+    std.optional.Present { value: row } =>
+      match host_image_manifest_marker_name_taken(manifest: manifest) {
+        std.optional.Present { value: refused } => refused
+        std.optional.Absent =>
+          match host_image_manifest_instructions_refusal(manifest: manifest) {
+            std.optional.Present { value: refused } => refused
+            std.optional.Absent =>
+              match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: host_image_live_commands(manifest)) {
+                gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => HostImageInstructionsRefused { reason: r }
+                gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } => {
+                  let base_input = extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+                    stock_artifact: row.stock_media,
+                    nocloud_dir_on_iso: manifest.nocloud_dir_on_iso,
+                    user_data_body: body as std.types.NonEmptyStr,
+                    seed_files: manifest.seed_files,
+                    seed_artifacts: manifest.seed_artifacts,
+                    grub_kernel_cmdline: append(
+                      extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(nocloud_dir: manifest.nocloud_dir_on_iso),
+                      items: [manifest.console_kernel_arg],
+                    ),
+                    volume_id: manifest.volume_id,
+                    pinned_dates: manifest.pinned_dates,
+                    image_stem: manifest.image_stem,
+                    builder_revision: manifest.builder_revision,
+                  }
+                  let marker = host_image_marker_line(marker: host_image_identity_of_input(input: base_input))
+                  HostImageBuildDerived {
+                    input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+                      stock_artifact: base_input.stock_artifact,
+                      nocloud_dir_on_iso: base_input.nocloud_dir_on_iso,
+                      user_data_body: base_input.user_data_body,
+                      seed_files: host_image_seed_files_with_marker(seed_files: base_input.seed_files, marker: marker),
+                      seed_artifacts: base_input.seed_artifacts,
+                      grub_kernel_cmdline: base_input.grub_kernel_cmdline,
+                      volume_id: base_input.volume_id,
+                      pinned_dates: base_input.pinned_dates,
+                      image_stem: base_input.image_stem,
+                      builder_revision: base_input.builder_revision,
+                    },
+                  }
+                }
+              }
+          }
+      }
+  }
+}
+
+type HostImageBuildReceipt sole_constructor {
+  architecture: extdeps.toolchain.types.Architecture
+  build_key: std.types.NonEmptyStr
+  digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest
+  marker: std.types.NonEmptyStr
+}
+
+fn host_image_receipt_content_hash(receipt: HostImageBuildReceipt) -> std.optional.Optional<std.content_hash.ContentHash> {
+  match std.content_hash.sha256_hex_digest(hex: receipt.digest.hex as String) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d } => std.optional.Present { value: std.content_hash.Sha256Hash(d) }
+  }
+}
+
+fn host_image_path_basename(path: std.types.NonEmptyStr) -> String {
+  let parts = split(s: path as String, delimiter: "/")
+  match get(xs: parts, index: count(parts) - 1) {
+    std.optional.Present { value: last } => last
+    std.optional.Absent => ""
+  }
+}
+
+fn host_image_path_dirname(path: std.types.NonEmptyStr) -> String {
+  let parts = split(s: path as String, delimiter: "/")
+  join(std.algebra.take_prefix(xs: parts, n: count(parts) - 1), "/")
+}
+
+fn host_image_staged_basename(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> String {
+  host_image_path_basename(path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/", input: input))
+}
+
+fn host_image_digest_path_matches_publication(digest_path: std.types.NonEmptyStr, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
+  (digest_path as String) == (publication_path as String)
+    || (host_image_path_dirname(path: digest_path) == host_image_path_dirname(path: publication_path)
+        && host_image_path_basename(path: digest_path) == host_image_staged_basename(input: input))
+}
+
+fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr) -> HostImageBuildReceipt?
+  admit_callers: [
+    decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_build_receipt"),
+  ]
+{
+  let key_measured = built.build_key == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input)
+  match host_image_marker_of_input(input: input) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: marker } =>
+      if key_measured
+        && host_image_digest_path_matches_publication(digest_path: built.output_digest.path, publication_path: publication_path, input: input)
+        && marker == host_image_marker_line(marker: host_image_identity_of_input(input: input)) {
+        std.optional.Present {
+          value: HostImageBuildReceipt {
+            architecture: host_image_arch_of_input(input: input),
+            build_key: built.build_key,
+            digest: built.output_digest,
+            marker: marker,
+          },
+        }
+      } else {
+        std.optional.Absent
+      }
+  }
+}
+
+fn host_image_build_receipt(build: HostImageBuild, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> HostImageBuildReceipt? {
+  if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
+    match build {
+      HostImageBuildDerived { input: input } => match publication {
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: pub_path, work: _, staging_residue: _ } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: pub_path } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: _, work: _ } => std.optional.Absent
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => std.optional.Absent
+      }
+      HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
+      HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+    }
+  } else {
+    std.optional.Absent
+  }
+}
+
+data host_image_receipt_header: std.types.NonEmptyStr = "host_image_build_receipt"
+data host_image_receipt_architecture_prefix: std.types.NonEmptyStr = "architecture="
+data host_image_receipt_build_key_prefix: std.types.NonEmptyStr = "build_key="
+data host_image_receipt_digest_prefix: std.types.NonEmptyStr = "digest="
+data host_image_receipt_marker_prefix: std.types.NonEmptyStr = "marker="
+
+fn render_host_image_build_receipt(receipt: HostImageBuildReceipt) -> std.types.NonEmptyStr {
+  join([
+    host_image_receipt_header as String,
+    concat(host_image_receipt_architecture_prefix as String, extdeps.toolchain.types.architecture_diagnostic_name(arch: receipt.architecture) as String),
+    concat(host_image_receipt_build_key_prefix as String, receipt.build_key as String),
+    concat(host_image_receipt_digest_prefix as String, receipt.digest.hex as String),
+    concat(host_image_receipt_marker_prefix as String, receipt.marker as String),
+  ], "\n") as std.types.NonEmptyStr
+}
+
+data host_image_receipt_absent_line: String = "host_image_receipt=absent\n"
+
+fn render_host_image_receipt_line(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, receipt: HostImageBuildReceipt?) -> String {
+  match receipt {
+    std.optional.Present { value: r } => concat(render_host_image_build_receipt(receipt: r) as String, "\n")
+    std.optional.Absent => if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) { host_image_receipt_absent_line } else { "" }
+  }
+}

@@ -33,6 +33,7 @@ fn g_state_eq(a: v2.std.demand_engine.DemandState<Int>, b: v2.std.demand_engine.
     v2.std.demand_engine.DemandWaiting => match b { v2.std.demand_engine.DemandWaiting => true  _ => false }
     v2.std.demand_engine.DemandReady => match b { v2.std.demand_engine.DemandReady => true  _ => false }
     v2.std.demand_engine.DemandRefused => match b { v2.std.demand_engine.DemandRefused => true  _ => false }
+    v2.std.demand_engine.DemandRunning => match b { v2.std.demand_engine.DemandRunning => true  _ => false }
     v2.std.demand_engine.DemandAvailable { value: av } =>
       match b { v2.std.demand_engine.DemandAvailable { value: bv } => av == bv  _ => false }
     v2.std.demand_engine.DemandBlocked { cause: ac } =>
@@ -385,7 +386,7 @@ fn g_order_resolves_in_store(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool 
 }
 
 fn g_order_counts_each_once(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool {
-  std.algebra.length(xs: e.entry_order) == std.algebra.length(xs: demand_engine_all_entries(e: e))
+  std.algebra.length(xs: e.entry_order) == std.algebra.length(xs: v2.std.demand_engine.demand_engine_all_entries(e: e))
 }
 
 test fn the_entry_order_resolves_entirely_in_the_keyed_store_holds() -> Bool {
@@ -411,7 +412,7 @@ test fn settlement_leaves_the_entry_order_unchanged_holds() -> Bool {
 }
 
 fn g_maintained_matches_rebuild(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool {
-  g_list_eq_ids(a: v2.std.demand_engine.demand_engine_ready_queue(e: e), b: demand_ready_rebuild(e: e))
+  g_list_eq_ids(a: v2.std.demand_engine.demand_engine_ready_queue(e: e), b: v2.std.demand_engine.demand_ready_rebuild(e: e))
 }
 
 test fn the_maintained_ready_order_matches_a_full_rebuild_holds() -> Bool {
@@ -428,8 +429,8 @@ test fn the_maintained_ready_order_matches_a_full_rebuild_holds() -> Bool {
 test fn the_in_flight_standing_does_not_depend_on_population_holds() -> Bool {
   let small = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
   let wide = v2.std.demand_engine.demand_engine_seal(e: g_wide_extra(e: g_lopsided_unsealed(), n: 40, tag: "w"))
-  (demand_engine_in_flight(e: small) == demand_engine_in_flight(e: wide))
-    && (demand_engine_in_flight(e: small) == 0)
+  (v2.std.demand_engine.demand_engine_in_flight(e: small) == v2.std.demand_engine.demand_engine_in_flight(e: wide))
+    && (v2.std.demand_engine.demand_engine_in_flight(e: small) == 0)
 }
 
 test fn entering_and_leaving_the_running_state_moves_the_in_flight_count_holds() -> Bool {
@@ -437,10 +438,10 @@ test fn entering_and_leaving_the_running_state_moves_the_in_flight_count_holds()
   let running = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandRunning)
   let again = v2.std.demand_engine.demand_engine_settle(e: running, id: g_a(), state: v2.std.demand_engine.DemandRunning)
   let finished = v2.std.demand_engine.demand_engine_settle(e: running, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
-  (demand_engine_in_flight(e: sealed) == 0)
-    && (demand_engine_in_flight(e: running) == 1)
-    && (demand_engine_in_flight(e: again) == 1)
-    && (demand_engine_in_flight(e: finished) == 0)
+  (v2.std.demand_engine.demand_engine_in_flight(e: sealed) == 0)
+    && (v2.std.demand_engine.demand_engine_in_flight(e: running) == 1)
+    && (v2.std.demand_engine.demand_engine_in_flight(e: again) == 1)
+    && (v2.std.demand_engine.demand_engine_in_flight(e: finished) == 0)
 }
 
 test fn a_running_demand_is_not_in_the_ready_order_holds() -> Bool {
@@ -452,7 +453,7 @@ test fn a_running_demand_is_not_in_the_ready_order_holds() -> Bool {
   !std.algebra.contains(
     xs: v2.std.demand_engine.demand_engine_ready_queue(e: running),
     item: g_a(),
-    eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
+    eq: fn(x, y) { v2.std.demand_engine.demand_identity_eq(a: x, b: y) }
   )
 }
 
@@ -470,7 +471,7 @@ fn g_first_is_same_except_removed(
   removed: std.judgment_contract.DemandIdentity
 ) -> Bool {
   g_list_eq_ids(
-    a: filter(xs: before, predicate: fn(id) { !demand_identity_eq(a: id, b: removed) }),
+    a: filter(xs: before, predicate: fn(id) { !v2.std.demand_engine.demand_identity_eq(a: id, b: removed) }),
     b: after
   )
 }
@@ -481,7 +482,7 @@ fn g_list_eq_ids(a: std.types.List<std.judgment_contract.DemandIdentity>, b: std
          xs: a,
          empty: true,
          cons: fn(acc, id) {
-           acc && std.algebra.contains(xs: b, item: id, eq: fn(x, y) { demand_identity_eq(a: x, b: y) })
+           acc && std.algebra.contains(xs: b, item: id, eq: fn(x, y) { v2.std.demand_engine.demand_identity_eq(a: x, b: y) })
          }
        )
 }
@@ -492,7 +493,7 @@ test fn a_settled_demand_is_no_longer_ready_holds() -> Bool {
   !std.algebra.contains(
     xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
     item: g_a(),
-    eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
+    eq: fn(x, y) { v2.std.demand_engine.demand_identity_eq(a: x, b: y) }
   )
 }
 
@@ -502,7 +503,7 @@ test fn a_refused_prerequisite_does_not_admit_its_dependent_holds() -> Bool {
   !std.algebra.contains(
     xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
     item: g_b(),
-    eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
+    eq: fn(x, y) { v2.std.demand_engine.demand_identity_eq(a: x, b: y) }
   )
 }
 
@@ -519,7 +520,7 @@ test fn a_duplicated_dependency_does_not_duplicate_a_ready_identity_holds() -> B
   std.algebra.length(
     xs: filter(
       xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
-      predicate: fn(id) { demand_identity_eq(a: id, b: g_b()) }
+      predicate: fn(id) { v2.std.demand_engine.demand_identity_eq(a: id, b: g_b()) }
     )
   ) == 1
 }
@@ -642,9 +643,9 @@ test fn a_conflict_on_a_running_demand_keeps_its_seat_until_it_reports_holds() -
   let running = v2.std.demand_engine.demand_engine_settle(e: g_chain(), id: g_a(), state: v2.std.demand_engine.DemandRunning)
   let conflicted = v2.std.demand_engine.demand_engine_request(e: running, id: g_a(), nature: std.materialization_ladder.FreshEffect)
   let reported = v2.std.demand_engine.demand_engine_settle(e: conflicted, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
-  demand_engine_in_flight(e: running) == 1
-    && demand_engine_in_flight(e: conflicted) == 1
-    && demand_engine_in_flight(e: reported) == 0
+  v2.std.demand_engine.demand_engine_in_flight(e: running) == 1
+    && v2.std.demand_engine.demand_engine_in_flight(e: conflicted) == 1
+    && v2.std.demand_engine.demand_engine_in_flight(e: reported) == 0
     && g_state_is(e: reported, id: g_a(), want: g_conflict(stored: std.materialization_ladder.PureComputation, requested: std.materialization_ladder.FreshEffect))
     && g_state_is(e: reported, id: g_b(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: g_a() } })
 }
@@ -655,10 +656,60 @@ test fn a_running_dependent_keeps_its_seat_and_refusal_when_a_prerequisite_confl
   let b_running = v2.std.demand_engine.demand_engine_settle(e: available, id: g_b(), state: v2.std.demand_engine.DemandRunning)
   let conflicted = v2.std.demand_engine.demand_engine_request(e: b_running, id: g_a(), nature: std.materialization_ladder.FreshEffect)
   let reported = v2.std.demand_engine.demand_engine_settle(e: conflicted, id: g_b(), state: v2.std.demand_engine.DemandAvailable { value: 2 })
-  demand_engine_in_flight(e: b_running) == 1
-    && demand_engine_in_flight(e: conflicted) == 1
+  v2.std.demand_engine.demand_engine_in_flight(e: b_running) == 1
+    && v2.std.demand_engine.demand_engine_in_flight(e: conflicted) == 1
     && g_state_is(e: conflicted, id: g_b(), want: want_b)
-    && demand_engine_in_flight(e: reported) == 0
+    && v2.std.demand_engine.demand_engine_in_flight(e: reported) == 0
     && g_state_is(e: reported, id: g_b(), want: want_b)
     && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: reported)) == 0
+}
+
+fn g_suspended_is(e: v2.std.demand_engine.DemandEngine<Int>, id: std.judgment_contract.DemandIdentity) -> Bool {
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => match entry.state { v2.std.demand_engine.DemandSuspended => true  _ => false }
+  }
+}
+
+test fn a_suspended_demand_gives_its_seat_to_a_peer_and_returns_only_when_resumed_holds() -> Bool {
+  let running = v2.std.demand_engine.demand_engine_settle(e: g_independent_peer(), id: g_a(), state: v2.std.demand_engine.DemandRunning)
+  let held = v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  let paused = v2.std.demand_engine.demand_engine_suspend(e: running, id: g_a())
+  let peer = v2.std.demand_engine.demand_engine_next(e: paused, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  let peer_done = v2.std.demand_engine.demand_engine_settle(
+    e: v2.std.demand_engine.demand_engine_settle(e: paused, id: g_e(), state: v2.std.demand_engine.DemandRunning),
+    id: g_e(), state: v2.std.demand_engine.DemandAvailable { value: 5 }
+  )
+  let resumed = v2.std.demand_engine.demand_engine_resume(e: peer_done, id: g_a())
+  (match held { v2.std.demand_engine.DemandAdmitted { identity: _ } => false  v2.std.demand_engine.DemandNotAdmitted { cause: _ } => true })
+    && (match peer { v2.std.demand_engine.DemandAdmitted { identity: id } => v2.std.demand_engine.demand_identity_eq(a: id, b: g_e())  v2.std.demand_engine.DemandNotAdmitted { cause: _ } => false })
+    && v2.std.demand_engine.demand_engine_in_flight(e: paused) == 0
+    && g_suspended_is(e: peer_done, id: g_a())
+    && g_state_is(e: peer_done, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && g_state_is(e: resumed, id: g_a(), want: v2.std.demand_engine.DemandReady)
+}
+
+test fn only_a_running_demand_suspends_and_only_a_suspended_one_resumes_holds() -> Bool {
+  let e = g_independent_peer()
+  let settled = v2.std.demand_engine.demand_engine_settle(e: e, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: e, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandReady)
+    && g_state_is(e: v2.std.demand_engine.demand_engine_suspend(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
+    && g_state_is(e: v2.std.demand_engine.demand_engine_resume(e: settled, id: g_a()), id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
+}
+
+test fn starting_takes_the_seat_of_a_ready_demand_only_and_completes_nothing_holds() -> Bool {
+  let e = g_independent_peer()
+  let started = v2.std.demand_engine.demand_engine_start(e: e, id: g_a())
+  let twice = v2.std.demand_engine.demand_engine_start(e: started, id: g_a())
+  let waiting = v2.std.demand_engine.demand_engine_start(e: e, id: g_b())
+  let finished = v2.std.demand_engine.demand_engine_settle(e: started, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  v2.std.demand_engine.demand_engine_in_flight(e: started) == 1
+    && v2.std.demand_engine.demand_engine_in_flight(e: twice) == 1
+    && g_state_is(e: started, id: g_a(), want: v2.std.demand_engine.DemandRunning)
+    && g_state_is(e: started, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && std.algebra.length(xs: started.completion_order) == std.algebra.length(xs: e.completion_order)
+    && v2.std.demand_engine.demand_engine_in_flight(e: waiting) == 0 && g_state_is(e: waiting, id: g_b(), want: v2.std.demand_engine.DemandWaiting)
+    && v2.std.demand_engine.demand_engine_in_flight(e: finished) == 0
+    && std.algebra.length(xs: finished.completion_order) == std.algebra.length(xs: e.completion_order) + 1
+    && g_state_is(e: finished, id: g_b(), want: v2.std.demand_engine.DemandReady)
 }

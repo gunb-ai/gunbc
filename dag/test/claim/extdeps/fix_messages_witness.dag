@@ -1,0 +1,52 @@
+module test.claim.extdeps.fix_messages_witness
+
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn nos_missing_side_source() -> String {
+  "module probe_nos_missing_side\n\nfn bad() -> extdeps.fix.fix_messages.NewOrderSingle { extdeps.fix.fix_messages.NewOrderSingle { cl_ord_id: \"cl-1\", transact_time: \"2026-12-27T00:00:00Z\", order_qty: 3, time_in_force: std.optional.Absent, expire_time: std.optional.Absent } }\n"
+}
+
+fn nos_with_side_source() -> String {
+  "module probe_nos_with_side\n\nfn good() -> extdeps.fix.fix_messages.NewOrderSingle { extdeps.fix.fix_messages.NewOrderSingle { side: extdeps.fix.fix_messages.Buy, cl_ord_id: \"cl-1\", transact_time: \"2026-12-27T00:00:00Z\", order_qty: 3, time_in_force: std.optional.Absent, expire_time: std.optional.Absent } }\n"
+}
+
+fn nos_fixture_missing_side() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps.fix_messages_witness.nos_missing_side_source()))
+}
+
+fn nos_fixture_with_side() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.extdeps.fix_messages_witness.nos_with_side_source()))
+}
+
+test fn a_new_order_single_without_a_side_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_missing_side(), rendered_path: "src/probe_nos_missing_side.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "side")])
+}
+
+test fn the_same_new_order_single_with_a_side_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_with_side(), emitted_file: "src/probe_nos_with_side.rs", includes: ["Rc::new(crate::extdeps_fix_fix_messages::NewOrderSingle {", "side: Side::Buy,"], excludes: [])
+}
+
+test fn the_new_order_single_scope_names_its_record_at_the_pinned_commit() -> Bool {
+  extdeps.fix.fix_messages.new_order_single_scope.subject.declaration.module_path == "extdeps.fix.fix_messages"
+    && extdeps.fix.fix_messages.new_order_single_scope.subject.declaration.decl_name == "NewOrderSingle"
+    && extdeps.fix.fix_messages.new_order_single_scope.first_citation.uri.locator == "github.com/FIXTradingCommunity/orchestrations/blob/76ea2b3bdc2e062900a13b661a4eea69a977bdd1/FIX%20Standard/OrchestraFIXLatest.xml"
+    && extdeps.fix.fix_messages.new_order_single_scope.further_citations.length() == 1
+    && match std.algebra.list_head(xs: extdeps.fix.fix_messages.new_order_single_scope.further_citations) {
+      std.optional.Absent => false
+      std.optional.Present { value: citation } => citation.uri.locator == "github.com/FIXTradingCommunity/orchestrations/blob/76ea2b3bdc2e062900a13b661a4eea69a977bdd1/LICENSE"
+    }
+}
+
+test fn the_execution_report_scope_names_its_record_at_the_pinned_commit() -> Bool {
+  extdeps.fix.fix_messages.execution_report_scope.subject.declaration.module_path == "extdeps.fix.fix_messages"
+    && extdeps.fix.fix_messages.execution_report_scope.subject.declaration.decl_name == "ExecutionReport"
+    && extdeps.fix.fix_messages.execution_report_scope.first_citation.uri.locator == "github.com/FIXTradingCommunity/orchestrations/blob/76ea2b3bdc2e062900a13b661a4eea69a977bdd1/FIX%20Standard/OrchestraFIXLatest.xml"
+}
+
+test fn the_order_cancel_reject_scope_names_its_record_at_the_pinned_commit() -> Bool {
+  extdeps.fix.fix_messages.order_cancel_reject_scope.subject.declaration.module_path == "extdeps.fix.fix_messages"
+    && extdeps.fix.fix_messages.order_cancel_reject_scope.subject.declaration.decl_name == "OrderCancelReject"
+    && extdeps.fix.fix_messages.order_cancel_reject_scope.first_citation.uri.locator == "github.com/FIXTradingCommunity/orchestrations/blob/76ea2b3bdc2e062900a13b661a4eea69a977bdd1/FIX%20Standard/OrchestraFIXLatest.xml"
+}

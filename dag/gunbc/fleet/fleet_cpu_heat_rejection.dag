@@ -85,7 +85,11 @@ fn partial_load_readings_on(host: product.host_identity.HostIdentity, readings: 
   filter(readings, r => product.host_identity.host_identity_eq(a: r.host, b: host))
 }
 
-data cpu_rated_usage_powers: std.types.List<extdeps.cpu.types.CpuUsagePower> = [extdeps.cpu.ampere.altra_max_m12830_usage_power]
+data cpu_rated_usage_powers: std.types.List<extdeps.cpu.types.CpuUsagePower> = [
+  extdeps.cpu.ampere.altra_max_m12830_usage_power,
+  extdeps.cpu.ampere.altra_q8030_usage_power,
+  extdeps.cpu.ampere.altra_q6430_usage_power,
+]
 
 fn rated_usage_power_for(cpu: extdeps.cpu.types.CpuModelCatalogRow) -> extdeps.cpu.types.CpuUsagePower? {
   filter(cpu_rated_usage_powers, u => extdeps.cpu.types.cpu_model_catalog_row_eq(a: u.subject, b: cpu)).first()
@@ -128,6 +132,7 @@ type HostHeatRejectionGap
 type HostCpuHeatRejection
   = HostHeatRejectionDerived {
       host: product.host_identity.HostIdentity
+      cooler: gunbc.fleet.fleet_cpu_cooling_subject.CoolerIdentityStanding
       heat: HostCpuHeat
       bound_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
       expected_requirement: product.cooler_heat_rejection.RequiredCoolerFanSpeed
@@ -170,7 +175,7 @@ type CandidateLaw
 
 fn law_for_source(source: gunbc.fleet.fleet_cpu_cooling_subject.CoolerLawSource) -> CandidateLaw {
   match source {
-    gunbc.fleet.fleet_cpu_cooling_subject.CoolerRatingUnpublished { cooler_model: m, fan: _, fan_count: _, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
+    gunbc.fleet.fleet_cpu_cooling_subject.CoolerResistanceEstimated { cooler_model: m, fan: _, fan_count: _, estimate: _, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
     gunbc.fleet.fleet_cpu_cooling_subject.FromPublishedCurve { curve: c, fan_count: _ } => candidate_from_result(result: product.cooler_heat_rejection.law_from_curve(curve: c))
     gunbc.fleet.fleet_cpu_cooling_subject.FromRatedPowerOnly { cooler: c, fan: f, fan_count: _ } => candidate_from_result(result: product.cooler_heat_rejection.law_from_rated_power(cooler: c, fan: f))
   }
@@ -244,6 +249,7 @@ fn requirements_for(subject: gunbc.fleet.fleet_cpu_cooling_subject.HostCpuCoolin
         FoldRequirement { requirement: expected_requirement } =>
           HostHeatRejectionDerived {
             host: subject.host,
+            cooler: gunbc.fleet.fleet_cpu_cooling_subject.cooler_identity_standing(cooler: subject.cooler),
             heat: heat,
             bound_requirement: bound_requirement,
             expected_requirement: expected_requirement,
@@ -260,7 +266,7 @@ fn fleet_cpu_heat_rejection() -> std.types.List<HostCpuHeatRejection> {
 fn host_heat_rejection_on(host: product.host_identity.HostIdentity) -> HostCpuHeatRejection? {
   filter(fleet_cpu_heat_rejection(), r =>
     match r {
-      HostHeatRejectionDerived { host: h, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => product.host_identity.host_identity_eq(a: h, b: host)
+      HostHeatRejectionDerived { host: h, cooler: _, heat: _, bound_requirement: _, expected_requirement: _, candidate_count: _ } => product.host_identity.host_identity_eq(a: h, b: host)
       HostHeatRejectionUnresolved { host: h, gap: _ } => product.host_identity.host_identity_eq(a: h, b: host)
     }
   ).first()

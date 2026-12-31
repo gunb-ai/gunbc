@@ -136,14 +136,12 @@ fn broker_grant_for_demand(
   roster: std.types.List<gunbc.fabric.fabric_control_plane.FabricCellCandidate>,
   sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
   account: product.fabric.budget.MoneyAccount,
-  maximum_buy_order: std.measure.MoneyAmountMicro,
-  delay_valuation: std.measure.MoneyPerSecond,
   evidence: product.fabric.execution.FabricGrantEvidence,
   issued_at: std.types.Timestamp,
 ) -> CellGrantDecision {
   match gunbc.fabric.fabric_control_plane.broker_select_for_requirements(demand: demand, requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
     duration: gunbc.fabric.fabric_witness_run.floor_grant_duration(), currency: extdeps.currency.currency.Usd, roster: roster, sanctions: sanctions,
-    maximum_buy_order: maximum_buy_order, delay_valuation: delay_valuation) {
+    maximum_buy_order: demand.admission.buy.maximum_buy_order, delay_valuation: product.fabric.demand.demand_delay_valuation(terms: demand.admission)) {
     gunbc.fabric.fabric_control_plane.CellSelectionRefused { refusal: r } => CellGrantNotSelected { refusal: r }
     gunbc.fabric.fabric_control_plane.CellSelectedForDemand { offer: offer, selected: selected, cost: cost } =>
       CellGrantDecided { outcome: grant_selected_cell(

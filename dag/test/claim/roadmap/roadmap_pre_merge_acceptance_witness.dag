@@ -41,7 +41,7 @@ fn recorder_author() -> gunbc.principal_projection.PrincipalRef {
   gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "116084671989231734979" as std.types.NonEmptyStr }
 }
 
-fn acceptance_choice() -> std.optional.Optional<gunbc.roadmap.roadmap_event_cli.AcceptanceCommandChoice> {
+fn acceptance_choice() -> std.optional.Optional<gunbc.roadmap.acceptance_operation.AcceptanceCommandChoice> {
   match gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_line_of(text: accepted_line()) {
     gunbc.roadmap.roadmap_operator_acceptance.AcceptanceLineRefused { reason } => {
       let _lost = claim("the ruling's own line was refused by the readers: " + reason, false)
@@ -51,7 +51,7 @@ fn acceptance_choice() -> std.optional.Optional<gunbc.roadmap.roadmap_event_cli.
       std.optional.Absent => none
       std.optional.Present { value: receipt } => match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_from_args(url: test.claim.roadmap.roadmap_red_control_tree_witness.pair_url(), sha: test.claim.roadmap.roadmap_red_control_tree_witness.pair_head()) {
         std.optional.Absent => none
-        std.optional.Present { value: evidence } => std.optional.Present { value: gunbc.roadmap.roadmap_event_cli.BuildAcceptCommand { receipt: receipt, evidence: evidence } }
+        std.optional.Present { value: evidence } => std.optional.Present { value: gunbc.roadmap.acceptance_operation.BuildAcceptCommand { receipt: receipt, evidence: evidence } }
       }
     }
   }
@@ -72,7 +72,7 @@ fn pre_merge_witness(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCar
     std.optional.Absent => claim("the fixture line or its pull-request pair was refused", false)
     std.optional.Present { value: choice } => {
       let appended = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(
-        layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
+        layout: layout, author_ref: author, identity: ledger_identity(), choice: choice, mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
       match appended {
         gunbc.roadmap.roadmap_event_cli.AcceptanceCommandRefused { step, reason, closes: _ } =>
           claim("the acceptance was refused at " + step + ": " + reason, false)
@@ -145,8 +145,8 @@ fn replay_witness(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrie
   match acceptance_choice() {
       std.optional.Absent => claim("the fixture line or its pull-request pair was refused", false)
       std.optional.Present { value: choice } => {
-        let first = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
-        let second = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice)
+        let first = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice, mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
+        let second = gunbc.roadmap.roadmap_event_cli.roadmap_acceptance_command_over(layout: layout, author_ref: author, identity: ledger_identity(), choice: choice, mode: gunbc.roadmap.piece_switch.WorkspaceDecides)
         match first {
           gunbc.roadmap.roadmap_event_cli.AcceptanceCommandRefused { step, reason, closes: _ } =>
             claim("the first acceptance was refused at " + step + ": " + reason, false)

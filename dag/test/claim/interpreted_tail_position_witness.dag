@@ -1,0 +1,480 @@
+module test.claim.interpreted_tail_position_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn marked(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    let seen = if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.marked(n: n - 1) }
+    match seen {
+      12345 => 1
+      _ => 5
+    }
+  }
+}
+
+fn let_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    let seen = if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.let_needs(n: n - 1) }
+    seen + 1
+  }
+}
+
+fn match_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    let seen = match n {
+      100 => 7
+      _ => test.claim.interpreted_tail_position_witness.match_needs(n: n - 1)
+    }
+    seen + 1
+  }
+}
+
+fn block_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    let seen = if n > 100 {
+      7
+    } else {
+      let m = n - 1
+      test.claim.interpreted_tail_position_witness.block_needs(n: m)
+    }
+    seen + 1
+  }
+}
+
+fn operand_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    1 + (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.operand_needs(n: n - 1) })
+  }
+}
+
+fn plus_one(n: Int) -> Int {
+  n + 1
+}
+
+fn argument_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    test.claim.interpreted_tail_position_witness.plus_one(n: if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.argument_needs(n: n - 1) })
+  }
+}
+
+type Walked { left: Int, right: Int }
+
+fn record_needs(n: Int) -> test.claim.interpreted_tail_position_witness.Walked {
+  if n == 0 {
+    test.claim.interpreted_tail_position_witness.Walked { left: 0, right: 0 }
+  } else {
+    test.claim.interpreted_tail_position_witness.Walked { left: (if n > 100 { test.claim.interpreted_tail_position_witness.Walked { left: 7, right: 7 } } else { test.claim.interpreted_tail_position_witness.record_needs(n: n - 1) }).left + 1, right: n }
+  }
+}
+
+fn condition_needs(n: Int) -> Int {
+  if n == 0 {
+    3
+  } else {
+    if (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.condition_needs(n: n - 1) }) == 3 { 4 } else { 9 }
+  }
+}
+
+fn nested_two(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    let seen = if n < 100 {
+      if n > 50 { 7 } else { test.claim.interpreted_tail_position_witness.nested_two(n: n - 1) }
+    } else {
+      8
+    }
+    seen + 1
+  }
+}
+
+fn list_down(from: Int) -> std.types.List<Int> {
+  if from == 0 {
+    []
+  } else {
+    let tail = if from > 100 { [7] } else { test.claim.interpreted_tail_position_witness.list_down(from: from - 1) }
+    concat([from], tail)
+  }
+}
+
+fn fold_walk(n: Int) -> Int {
+  if n == 0 {
+    1
+  } else {
+    fold([1, 2], init: 0, f: (acc, x) => match x {
+      9 => acc
+      _ => acc + test.claim.interpreted_tail_position_witness.fold_walk(n: n - 1)
+    })
+  }
+}
+
+fn or_right(depth: Int) -> Bool {
+  (depth == 0) || match depth {
+    100 => false
+    _ => test.claim.interpreted_tail_position_witness.or_right(depth: depth - 1)
+  }
+}
+
+fn deep(n: Int, acc: Int) -> Int {
+  if n == 0 {
+    acc
+  } else {
+    let m = n - 1
+    match m {
+      1000000 => 0
+      _ => test.claim.interpreted_tail_position_witness.deep(n: m, acc: acc + 1)
+    }
+  }
+}
+
+fn and_rest(n: Int) -> Bool {
+  if n == 0 {
+    true
+  } else {
+    (if n > 100 { true } else { test.claim.interpreted_tail_position_witness.and_rest(n: n - 1) }) && n != 2
+  }
+}
+
+fn or_inverted(n: Int) -> Bool {
+  if n == 0 {
+    true
+  } else {
+    match ((if n > 100 { true } else { test.claim.interpreted_tail_position_witness.or_inverted(n: n - 1) }) || false) {
+      true => false
+      false => true
+    }
+  }
+}
+
+fn return_count(n: Int, acc: Int) -> Int {
+  return if n == 0 { acc } else { test.claim.interpreted_tail_position_witness.return_count(n: n - 1, acc: acc + 1) }
+}
+
+fn leaves_the_function(n: Int) -> Int {
+  1 + (if n == 0 { 0 } else { return test.claim.interpreted_tail_position_witness.leaves_the_function(n: n - 1) })
+}
+
+fn scrut_needs(k: Int, depth: Int) -> Bool {
+  match (match (std.optional.Present { value: depth }) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => if d == 0 { false } else { test.claim.interpreted_tail_position_witness.scrut_needs(k: k, depth: d - 1) }
+  }) {
+    true => true
+    false => k > 100
+  }
+}
+
+fn scrut_or_needs(k: Int, depth: Int) -> Bool {
+  match ((k > 5) || match (std.optional.Present { value: depth }) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => if d == 0 { true } else { test.claim.interpreted_tail_position_witness.scrut_or_needs(k: k, depth: d - 1) }
+  }) {
+    true => false
+    false => true
+  }
+}
+
+fn two_loops_g(n: Int, acc: Int) -> Int {
+  if n == 0 {
+    acc
+  } else {
+    test.claim.interpreted_tail_position_witness.two_loops_g(n: n - 1, acc: acc + 1)
+  }
+}
+
+fn two_loops_f(n: Int, acc: Int) -> Int {
+  if n == 0 {
+    test.claim.interpreted_tail_position_witness.two_loops_g(n: 60000, acc: acc)
+  } else {
+    test.claim.interpreted_tail_position_witness.two_loops_f(n: n - 1, acc: acc + 1)
+  }
+}
+
+fn return_g(n: Int, acc: Int) -> Int {
+  return if n == 0 { acc } else { test.claim.interpreted_tail_position_witness.return_g(n: n - 1, acc: acc + 1) }
+}
+
+fn return_f(n: Int, acc: Int) -> Int {
+  return if n == 0 { test.claim.interpreted_tail_position_witness.return_g(n: 60000, acc: acc) } else { test.claim.interpreted_tail_position_witness.return_f(n: n - 1, acc: acc + 1) }
+}
+
+fn pick(x: Int = { return test.claim.interpreted_tail_position_witness.pick(x: 7) }) -> Int {
+  x + 100
+}
+
+fn p_int(x: Int = { return 7 }) -> Int {
+  x + 1
+}
+
+fn p_str(x: Int = { return 7 }) -> String {
+  "body"
+}
+
+fn after() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.pick()
+  a + 1
+}
+
+fn p_int_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.p_int()
+  a
+}
+
+fn p_str_asked() -> String {
+  let a = test.claim.interpreted_tail_position_witness.p_str()
+  a
+}
+
+fn r(n: Int, x: Int = { return test.claim.interpreted_tail_position_witness.r(n: 0, x: 7) }) -> Int {
+  if n == 0 { x } else { test.claim.interpreted_tail_position_witness.r(n: 0) + 100 }
+}
+
+fn r_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.r(n: 1)
+  a
+}
+
+fn s(n: Int, x: Int = { return test.claim.interpreted_tail_position_witness.s(n: 0, x: 7) }) -> Int {
+  if n == 0 { x + 1 } else { test.claim.interpreted_tail_position_witness.s(n: n - 1) }
+}
+
+fn s_asked() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.s(n: 2)
+  a
+}
+
+data d_ret: Int = if true { return 5 } else { 6 }
+
+fn takes_fixed(x: Int = test.claim.interpreted_tail_position_witness.d_ret + 100) -> Int {
+  x
+}
+
+fn asks_fixed_value() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.d_ret + 100
+  a + 1000
+}
+
+fn asks_fixed_value_through_a_default() -> Int {
+  let a = test.claim.interpreted_tail_position_witness.takes_fixed()
+  a + 1000
+}
+
+fn asks_fixed_value_twice() -> std.types.List<Int> {
+  let a = test.claim.interpreted_tail_position_witness.d_ret
+  let b = test.claim.interpreted_tail_position_witness.d_ret
+  [a, b]
+}
+
+service ReturnInDefault {
+  operation WithDefault {
+    input { n: Int = { return 7 } }
+    output { ok: String from "stdout" }
+    readonly
+    transport shell { argv: ["true"] }
+    exit {
+      0 => Unit
+      nonzero => String "unreachable: hermetic never dispatches wet"
+    }
+  }
+}
+
+data received_input_identity: std.types.NonEmptyStr = "received-input" as std.types.NonEmptyStr
+
+fn asks_service_default() -> String {
+  let rv = test.claim.interpreted_tail_position_witness.ReturnInDefault.WithDefault()
+  concat("received ", rv.ok)
+}
+
+fn answers_the_input_it_received(state: Int, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<Int> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "n") {
+    std.optional.Absent => v2.std.operation_realization.OperationHarnessFault { reason: "the operation was called without n" as std.types.NonEmptyStr }
+    std.optional.Present { value: n } => v2.std.operation_realization.OperationObserved {
+      observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: n, stderr: "" } },
+      state: state,
+      elapsed: std.measure.second(count: 0),
+    }
+  }
+}
+
+fn received_input_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "received-input", kind: std.materialization_ladder.SharedStateFrame }
+      grants: [std.effect_grant.Grant {
+        verb: std.effect_grant.Read
+        root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "ReturnInDefault" }, path: [] }
+        binding: std.effect_grant.ModeledRealization { realization: test.claim.interpreted_tail_position_witness.received_input_identity as String }
+        lifecycle: std.effect_grant.LifecycleByConstruction
+      }]
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
+      identity: test.claim.interpreted_tail_position_witness.received_input_identity
+      initial: 0
+      epoch: v2.std.operation_realization.virtual_clock_origin()
+      bindings: [v2.std.operation_realization.OperationBinding {
+        at: std.operation_argv.OperationRef { path: "dag/test/claim/interpreted_tail_position_witness.dag", service: "ReturnInDefault", operation: "WithDefault" }
+        handler: test.claim.interpreted_tail_position_witness.answers_the_input_it_received
+      }]
+      advance: fn(state, _) { state }
+    } }
+  }
+}
+
+data coalesce_absent: std.optional.Optional<Int> = none
+
+fn coalesce_needs(n: Int) -> Int {
+  if n == 0 {
+    0
+  } else {
+    match (test.claim.interpreted_tail_position_witness.coalesce_absent ?? (if n > 100 { 7 } else { test.claim.interpreted_tail_position_witness.coalesce_needs(n: n - 1) })) {
+      0 => 9
+      v => 1
+    }
+  }
+}
+
+fn two_loops_probe() -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["TWOLOOPS<<", to_string(test.claim.interpreted_tail_position_witness.two_loops_f(n: 60000, acc: 0)), ">>"], "") }
+}
+
+fn return_loops_probe() -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: join(["RETURNLOOPS<<", to_string(test.claim.interpreted_tail_position_witness.return_f(n: 60000, acc: 0)), ">>"], "") }
+}
+
+test fn w_self_call_in_an_if_whose_value_is_needed() -> Bool {
+  test.claim.interpreted_tail_position_witness.marked(n: 3) == 5
+}
+
+test fn w_self_call_in_a_let_value_whose_body_needs_it() -> Bool {
+  test.claim.interpreted_tail_position_witness.let_needs(n: 3) == 3
+}
+
+test fn w_self_call_in_a_match_arm_whose_value_is_needed() -> Bool {
+  test.claim.interpreted_tail_position_witness.match_needs(n: 3) == 3
+}
+
+test fn w_self_call_in_a_block_that_is_not_the_final_statement() -> Bool {
+  test.claim.interpreted_tail_position_witness.block_needs(n: 3) == 3
+}
+
+test fn w_self_call_in_an_operand() -> Bool {
+  test.claim.interpreted_tail_position_witness.operand_needs(n: 3) == 3
+}
+
+test fn w_self_call_as_an_argument_of_another_call() -> Bool {
+  test.claim.interpreted_tail_position_witness.argument_needs(n: 3) == 3
+}
+
+test fn w_self_call_in_a_record_field() -> Bool {
+  test.claim.interpreted_tail_position_witness.record_needs(n: 3).left == 3
+}
+
+test fn w_self_call_in_a_condition() -> Bool {
+  test.claim.interpreted_tail_position_witness.condition_needs(n: 1) == 4
+}
+
+test fn w_self_call_two_levels_deep_if_inside_if_inside_a_let() -> Bool {
+  test.claim.interpreted_tail_position_witness.nested_two(n: 3) == 3
+}
+
+test fn w_list_built_through_a_needed_if_keeps_every_item() -> Bool {
+  let xs = test.claim.interpreted_tail_position_witness.list_down(from: 3)
+  [3, 2, 1] == xs
+}
+
+test fn w_self_call_in_a_match_inside_the_function_given_to_fold() -> Bool {
+  test.claim.interpreted_tail_position_witness.fold_walk(n: 3) == 8
+}
+
+test fn w_self_call_in_a_match_on_the_right_of_or() -> Bool {
+  test.claim.interpreted_tail_position_witness.or_right(depth: 3)
+}
+
+test fn w_self_call_in_a_match_scrutinee() -> Bool {
+  !test.claim.interpreted_tail_position_witness.scrut_needs(k: 7, depth: 1)
+}
+
+test fn w_self_call_in_a_match_scrutinee_on_the_right_of_or() -> Bool {
+  test.claim.interpreted_tail_position_witness.scrut_or_needs(k: 1, depth: 1)
+}
+
+test fn w_self_call_on_the_left_of_and_whose_result_is_needed() -> Bool {
+  !test.claim.interpreted_tail_position_witness.and_rest(n: 2)
+}
+
+test fn w_self_call_on_the_left_of_or_inside_a_match_scrutinee() -> Bool {
+  !test.claim.interpreted_tail_position_witness.or_inverted(n: 1)
+}
+
+test fn w_ordinary_tail_recursion_still_answers() -> Bool {
+  test.claim.interpreted_tail_position_witness.deep(n: 2000, acc: 0) == 2000
+}
+
+test fn w_return_if_tail_call_answers() -> Bool {
+  test.claim.interpreted_tail_position_witness.return_count(n: 7, acc: 0) == 7
+}
+
+test fn w_return_in_a_branch_leaves_the_function() -> Bool {
+  test.claim.interpreted_tail_position_witness.leaves_the_function(n: 3) == 1
+}
+
+test fn w_return_in_a_parameter_default_becomes_the_argument() -> Bool {
+  test.claim.interpreted_tail_position_witness.after() == 208
+}
+
+test fn w_a_given_parameter_goes_through_the_body() -> Bool {
+  test.claim.interpreted_tail_position_witness.pick(x: 3) == 103
+}
+
+test fn w_a_return_in_a_default_becomes_the_argument_and_the_body_runs() -> Bool {
+  test.claim.interpreted_tail_position_witness.p_int_asked() == 8
+}
+
+test fn w_a_return_in_a_default_of_another_type_answers_the_body_not_the_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.p_str_asked() == "body"
+}
+
+test fn w_self_call_on_the_right_of_coalesce_is_an_ordinary_call() -> Bool {
+  test.claim.interpreted_tail_position_witness.coalesce_needs(n: 3) == 1 && test.claim.interpreted_tail_position_witness.coalesce_needs(n: 1) == 9
+}
+
+test fn w_a_self_call_in_a_default_asks_its_own_call_and_the_body_runs() -> Bool {
+  test.claim.interpreted_tail_position_witness.r_asked() == 107
+}
+
+test fn w_a_self_call_in_a_default_that_loops_down_still_answers_by_the_body() -> Bool {
+  test.claim.interpreted_tail_position_witness.s_asked() == 9
+}
+
+test fn w_a_return_in_a_fixed_value_is_that_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value() == 1105
+}
+
+test fn w_a_return_in_a_fixed_value_read_from_a_default_is_that_value() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value_through_a_default() == 1105
+}
+
+test fn w_a_return_in_a_service_parameter_default_is_that_parameter_s_value() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: test.claim.interpreted_tail_position_witness.received_input_frame(), subject: fn(_scope) { test.claim.interpreted_tail_position_witness.asks_service_default() }) {
+    v2.std.witness_evaluation.WitnessReturned { value, route: _ } => value == "received 7"
+    _ => false
+  }
+}
+
+test fn w_the_same_fixed_value_read_twice_in_one_function_answers_it_twice() -> Bool {
+  test.claim.interpreted_tail_position_witness.asks_fixed_value_twice() == [5, 5]
+}

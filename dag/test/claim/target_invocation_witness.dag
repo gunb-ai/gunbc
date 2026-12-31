@@ -171,45 +171,6 @@ fn registry_and_bindings_are_one_population() -> Bool {
     && fold(bound, init: true, f: fn(acc, l) { acc && label_in(labels: gunbc.instrument_targets.instrument_targets(), wanted: l) })
 }
 
-fn census_fixture_sites() -> List<gunbc.discovery_census.DiscoveredSite> {
-  [
-    gunbc.discovery_census.DiscoveredSite {
-      module_path: "test.claim.infer_some_witness",
-      function: "a_planned_site",
-      reads_live_tree: std.live_tree.SubstrateInputsOnly {}
-    },
-    gunbc.discovery_census.DiscoveredSite {
-      module_path: "gunbc.instruments",
-      function: "heads_reading_differential",
-      reads_live_tree: std.live_tree.SubstrateInputsOnly {}
-    }
-  ]
-}
-
-fn planned_site_label() -> extdeps.bazel.label.Label {
-  extdeps.bazel.label.Label {
-    package: extdeps.bazel.label.PackagePath { segments: ["test", "claim", "infer_some_witness"] }
-    target: extdeps.bazel.label.TargetName { name: "a_planned_site" }
-  }
-}
-
-test fn the_instrument_label_is_absent_from_the_derived_required_aggregate() -> Bool {
-  match gunbc.discovery_census.required_aggregate_from_census(census: gunbc.discovery_census.discovery_census(sites: census_fixture_sites())) {
-    gunbc.discovery_census.RequiredAggregateUnderivable { cause: _ } => false
-    gunbc.discovery_census.RequiredAggregateDerived { aggregate: a } =>
-      !label_in(labels: a.dependencies, wanted: gunbc.instrument_targets.heads_reading_differential_label())
-        && label_in(labels: a.dependencies, wanted: planned_site_label())
-  }
-}
-
-test fn the_nearest_discoverable_site_label_is_still_not_the_instrument_label() -> Bool {
-  match gunbc.discovery_census.discovery_census(sites: census_fixture_sites()) {
-    gunbc.discovery_census.CensusRefused { cause: _ } => false
-    gunbc.discovery_census.CensusAccepted { rows: rows } =>
-      !label_in(labels: gunbc.discovery_census.census_planned_labels(rows: rows), wanted: gunbc.instrument_targets.heads_reading_differential_label())
-  }
-}
-
 fn unbound_label() -> extdeps.bazel.label.Label {
   extdeps.bazel.label.Label {
     package: extdeps.bazel.label.PackagePath { segments: ["gunbc", "instruments"] }
@@ -590,6 +551,16 @@ test fn the_cardinality_realization_operand_routes_to_its_own_producer() -> Bool
       extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.cardinality_realization_label())
         && (b.producer == gunbc.target_binding.CardinalityRealizationProducer {})
         && !(b.producer == gunbc.target_binding.SelfHostFrontierProducer {})
+    gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
+  }
+}
+
+test fn the_anonymous_record_literal_census_operand_routes_to_its_own_producer() -> Bool {
+  match gunbc.instrument_targets.invoke_target(operand: "//gunbc/instruments:anonymous-record-literal-census") {
+    gunbc.target_invocation.TargetInvocationRouted { binding: b } =>
+      extdeps.bazel.label.label_eq(a: b.target, b: gunbc.instrument_targets.anonymous_record_literal_census_label())
+        && (b.producer == gunbc.target_binding.AnonymousRecordLiteralCensusProducer {})
+        && !(b.producer == gunbc.target_binding.CardinalityRealizationProducer {})
     gunbc.target_invocation.TargetInvocationRouteRefused { cause: _ } => false
   }
 }

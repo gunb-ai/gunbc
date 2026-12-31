@@ -5,11 +5,19 @@ type ComponentAcquisition
   = ComponentAcquiredFromLot { lot: product.inventory.InventoryLotIdentity }
   | ComponentAcquisitionUnrecorded { read_obligation: std.types.NonEmptyStr }
 
+type PartEvidence
+  = ReadFromMachineOrLabel { read_on: std.types.NonEmptyStr, reading: std.types.NonEmptyStr }
+  | StatedByOperator { stated_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, still_to_read: std.optional.Optional<std.types.NonEmptyStr> }
+  | InferredFrom { evidence: std.types.NonEmptyStr, settled_by: std.types.NonEmptyStr }
+  | DecidedByAccounting { delegated_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, reasons: std.types.List<std.types.NonEmptyStr>, other_candidate: std.types.NonEmptyStr, settled_by: std.types.NonEmptyStr }
+  | EvidenceNotOnFile { read_obligation: std.types.NonEmptyStr }
+
 type AssembledComponent {
   host: product.host_identity.HostIdentity
   component: product.placement_supply.PhysicalAssetIdentity
   catalog: product.inventory.LotCatalogIdentity
   acquisition: ComponentAcquisition
+  identified_by: PartEvidence
 }
 
 data board_srv1: product.placement_supply.PhysicalAssetIdentity = "board-srv1" as product.placement_supply.PhysicalAssetIdentity
@@ -27,12 +35,36 @@ data psu_srv2: product.placement_supply.PhysicalAssetIdentity = "psu-srv2" as pr
 data psu_srv3: product.placement_supply.PhysicalAssetIdentity = "psu-srv3" as product.placement_supply.PhysicalAssetIdentity
 data psu_srv4: product.placement_supply.PhysicalAssetIdentity = "psu-srv4" as product.placement_supply.PhysicalAssetIdentity
 
+data psu_lionel: product.placement_supply.PhysicalAssetIdentity = "psu-lionel" as product.placement_supply.PhysicalAssetIdentity
+data psu_dan: product.placement_supply.PhysicalAssetIdentity = "psu-dan" as product.placement_supply.PhysicalAssetIdentity
+data psu_ken: product.placement_supply.PhysicalAssetIdentity = "psu-ken" as product.placement_supply.PhysicalAssetIdentity
+data psu_john: product.placement_supply.PhysicalAssetIdentity = "psu-john" as product.placement_supply.PhysicalAssetIdentity
 data psu_srv1_b: product.placement_supply.PhysicalAssetIdentity = "psu-srv1-b" as product.placement_supply.PhysicalAssetIdentity
+
+data cooler_srv1: product.placement_supply.PhysicalAssetIdentity = "cooler-srv1" as product.placement_supply.PhysicalAssetIdentity
+data cooler_srv2: product.placement_supply.PhysicalAssetIdentity = "cooler-srv2" as product.placement_supply.PhysicalAssetIdentity
+data cooler_dan: product.placement_supply.PhysicalAssetIdentity = "cooler-dan" as product.placement_supply.PhysicalAssetIdentity
+data cooler_ken: product.placement_supply.PhysicalAssetIdentity = "cooler-ken" as product.placement_supply.PhysicalAssetIdentity
+data cooler_john: product.placement_supply.PhysicalAssetIdentity = "cooler-john" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_srv1: product.placement_supply.PhysicalAssetIdentity = "case-fans-srv1" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_dan: product.placement_supply.PhysicalAssetIdentity = "case-fans-dan" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_ken: product.placement_supply.PhysicalAssetIdentity = "case-fans-ken" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_john: product.placement_supply.PhysicalAssetIdentity = "case-fans-john" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_butch: product.placement_supply.PhysicalAssetIdentity = "case-fans-butch" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_bobo: product.placement_supply.PhysicalAssetIdentity = "case-fans-bobo" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_sam: product.placement_supply.PhysicalAssetIdentity = "case-fans-sam" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_john_tok: product.placement_supply.PhysicalAssetIdentity = "case-fans-john-tok" as product.placement_supply.PhysicalAssetIdentity
+data cooler_lionel_cpu1: product.placement_supply.PhysicalAssetIdentity = "cooler-lionel-cpu1" as product.placement_supply.PhysicalAssetIdentity
+data cooler_lionel_cpu2: product.placement_supply.PhysicalAssetIdentity = "cooler-lionel-cpu2" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_lionel_80mm: product.placement_supply.PhysicalAssetIdentity = "case-fans-lionel-80mm" as product.placement_supply.PhysicalAssetIdentity
+data case_fans_lionel_120mm: product.placement_supply.PhysicalAssetIdentity = "case-fans-lionel-120mm" as product.placement_supply.PhysicalAssetIdentity
 
 data drive_srv1: product.placement_supply.PhysicalAssetIdentity = "drive-srv1" as product.placement_supply.PhysicalAssetIdentity
 data drive_srv2: product.placement_supply.PhysicalAssetIdentity = "drive-srv2" as product.placement_supply.PhysicalAssetIdentity
 data drive_srv3: product.placement_supply.PhysicalAssetIdentity = "drive-srv3" as product.placement_supply.PhysicalAssetIdentity
 data drive_srv4: product.placement_supply.PhysicalAssetIdentity = "drive-srv4" as product.placement_supply.PhysicalAssetIdentity
+data drive_lionel: product.placement_supply.PhysicalAssetIdentity = "drive-lionel" as product.placement_supply.PhysicalAssetIdentity
+data drive_adapter_lionel: product.placement_supply.PhysicalAssetIdentity = "drive-adapter-lionel" as product.placement_supply.PhysicalAssetIdentity
 
 data memory_population_srv1: product.placement_supply.PhysicalAssetIdentity = "memory-population-srv1" as product.placement_supply.PhysicalAssetIdentity
 data memory_population_srv2: product.placement_supply.PhysicalAssetIdentity = "memory-population-srv2" as product.placement_supply.PhysicalAssetIdentity
@@ -53,6 +85,12 @@ data psu_srv2_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.Declaratio
   field: std.decl_ref.WholeDeclaration,
 }
 
+data psu_lionel_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
+  module_path: "extdeps.power.rosewill_vmg",
+  decl_name: "rosewill_vmg1000_catalog",
+  field: std.decl_ref.WholeDeclaration,
+}
+
 data rosewill_r4000u_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.chassis.rosewill",
   decl_name: "rosewill_rsv_r4000u_catalog",
@@ -65,6 +103,52 @@ data rosewill_z2600u_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.Dec
   field: std.decl_ref.WholeDeclaration,
 }
 
+data sliger_cx3150a_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.chassis.sliger", decl_name: "sliger_cx3150a_catalog")
+data psu_sf1000_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.power.corsair_sf", decl_name: "corsair_sf1000_2024_catalog")
+data psu_ken_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.power.lian_li_sp_v2", decl_name: "lian_li_sp750_v2_catalog")
+
+data source_of_model_not_on_file: std.types.NonEmptyStr = "the row names the part but not how the model was established: read the model on the part and record the reading" as std.types.NonEmptyStr
+
+fn stated(on: std.types.NonEmptyStr, said: std.types.NonEmptyStr) -> PartEvidence {
+  StatedByOperator { stated_on: on, said: said, still_to_read: std.optional.Absent }
+}
+
+fn stated_with_question(on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, still_to_read: std.types.NonEmptyStr) -> PartEvidence {
+  StatedByOperator { stated_on: on, said: said, still_to_read: std.optional.Present { value: still_to_read } }
+}
+
+fn rosewill_2u_case(said: std.types.NonEmptyStr) -> PartEvidence {
+  InferredFrom {
+    evidence: join(["operator, 2026-12-27: \"", said as String, "\"; the RSV-Z2600U of srv3 and srv4 is the only Rosewill 2U case on file, and no model was named"], "") as std.types.NonEmptyStr,
+    settled_by: "the model on the case: is it the RSV-Z2600U, the same as srv3 and srv4?" as std.types.NonEmptyStr,
+  }
+}
+
+data three_hosts_in_a_2u_case: std.types.NonEmptyStr = "bobo, john-tok, and sam are all in the rosewill 2u" as std.types.NonEmptyStr
+
+data rackchoice_3u_case: product.inventory.LotCatalogIdentity = product.inventory.CatalogRowUnread {
+  observed_family: "RackChoice 3U rackmount chassis" as std.types.NonEmptyStr,
+  read_obligation: "the model number on the case; the listing it was bought from names none" as std.types.NonEmptyStr,
+}
+
+data dan_case_evidence: PartEvidence = DecidedByAccounting {
+  delegated_on: "2026-12-27" as std.types.NonEmptyStr,
+  said: "dan might be as well - i'd just pick one or do the accounting for me" as std.types.NonEmptyStr,
+  reasons: [
+    "on 2026-10-30 the operator named this case by its listing" as std.types.NonEmptyStr,
+    "two of these cases were bought in October 2026, and john has the other one" as std.types.NonEmptyStr,
+    "dan has three 120 mm fans in the front wall, while listings of the RSV-Z3100U show two 80 mm fans" as std.types.NonEmptyStr,
+  ],
+  other_candidate: "Rosewill RSV-Z3100U" as std.types.NonEmptyStr,
+  settled_by: "a look at the case" as std.types.NonEmptyStr,
+}
+
+data rm750e_evidence: PartEvidence = stated_with_question(
+  on: "2026-12-27" as std.types.NonEmptyStr,
+  said: "srv3 and srv4, both have the corsair 750rme or whatever" as std.types.NonEmptyStr,
+  still_to_read: "What does the label on the power supplies of srv3 and srv4 say? RM750e is a session's reading of \"750rme or whatever\"" as std.types.NonEmptyStr,
+)
+
 fn lot_component(
   host: product.host_identity.HostIdentity,
   component: product.placement_supply.PhysicalAssetIdentity,
@@ -76,6 +160,7 @@ fn lot_component(
     component: component,
     catalog: catalog,
     acquisition: ComponentAcquiredFromLot { lot: lot },
+    identified_by: EvidenceNotOnFile { read_obligation: source_of_model_not_on_file },
   }
 }
 
@@ -89,18 +174,82 @@ fn unrecorded_component(
     component: component,
     catalog: catalog,
     acquisition: ComponentAcquisitionUnrecorded { read_obligation: receipts_must_be_dredged },
+    identified_by: EvidenceNotOnFile { read_obligation: source_of_model_not_on_file },
   }
+}
+
+fn identified_component(
+  host: product.host_identity.HostIdentity,
+  component: product.placement_supply.PhysicalAssetIdentity,
+  catalog: product.inventory.LotCatalogIdentity,
+  identified_by: PartEvidence,
+) -> AssembledComponent {
+  AssembledComponent {
+    host: host,
+    component: component,
+    catalog: catalog,
+    acquisition: ComponentAcquisitionUnrecorded { read_obligation: receipts_must_be_dredged },
+    identified_by: identified_by,
+  }
+}
+
+fn bought_component(
+  host: product.host_identity.HostIdentity,
+  component: product.placement_supply.PhysicalAssetIdentity,
+  catalog: product.inventory.LotCatalogIdentity,
+  acquisition: ComponentAcquisition,
+  identified_by: PartEvidence,
+) -> AssembledComponent {
+  AssembledComponent { host: host, component: component, catalog: catalog, acquisition: acquisition, identified_by: identified_by }
+}
+
+data one_of_the_two_a50_lots: ComponentAcquisition = ComponentAcquisitionUnrecorded {
+  read_obligation: "one of the two A50 lots, gunbc.fleet.fleet_acquisition_census a50_oct_lot or a50_nov_lot: which of the two went into john and which into dan was not said" as std.types.NonEmptyStr,
 }
 
 fn unread_family(family: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr) -> product.inventory.LotCatalogIdentity {
   product.inventory.CatalogRowUnread { observed_family: family, read_obligation: obligation }
 }
 
+data nh_d9_statement: PartEvidence = stated(on: "2026-12-06" as std.types.NonEmptyStr, said: "relayed, words not kept: srv1 and srv2 carry the Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr)
+
+data srv2_only_fan_statement: PartEvidence = stated(on: "2026-12-28" as std.types.NonEmptyStr, said: "the only fan in srv2 is the cpu heatsink right now" as std.types.NonEmptyStr)
+
+data a50_statement: PartEvidence = stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether john and dan have the Dynatron A50s that were bought: \"yes\"" as std.types.NonEmptyStr)
+
+data lionel_cooler_statement: PartEvidence = stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "of lionel's two processor coolers: \"its 2x dynatron a13\"" as std.types.NonEmptyStr)
+
+data lionel_case_fan_statement: PartEvidence = stated_with_question(on: "2026-12-27" as std.types.NonEmptyStr, said: "\"the chassis fans are Noctua NF-A8 PWM ... in the back, and Noctua NF-A12x25 PWM ...\"" as std.types.NonEmptyStr, still_to_read: "how many of each are fitted in lionel, which header each is plugged into, and which way each blows since they were turned round" as std.types.NonEmptyStr)
+
+data three_unit_fan_statement: PartEvidence = stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "case fans are arctic 120mm ARCTIC P12 Pro PST - thats true for all of these that are 3u" as std.types.NonEmptyStr)
+
+data two_unit_fan_statement: PartEvidence = stated_with_question(on: "2026-12-30" as std.types.NonEmptyStr, said: "anything 2u is arctic 80mm that we might already have in the repo, anything 3u is arctic 120mm" as std.types.NonEmptyStr, still_to_read: "the label on one of the fans: is it the P8 PWM PST, the only ARCTIC 80 mm fan on file?" as std.types.NonEmptyStr)
+
+data nh_d9_amp_4926_unread: product.inventory.LotCatalogIdentity = unread_family(family: "Noctua NH-D9 AMP-4926 4U" as std.types.NonEmptyStr, obligation: "this cooler has no catalogue row: read its page at Noctua and add one" as std.types.NonEmptyStr)
+
+fn part_row(module_path: std.types.NonEmptyStr, decl_name: std.types.NonEmptyStr) -> product.inventory.LotCatalogIdentity {
+  product.inventory.CatalogRowExact { row: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) }
+}
+
 data srv_assembly_components: std.types.List<AssembledComponent> = [
   unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.chassis_01, catalog: product.inventory.CatalogRowExact { row: rosewill_r4000u_catalog_ref }),
-  unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: gunbc.fleet.fleet_asset_identity.chassis_02, catalog: product.inventory.CatalogRowExact { row: rosewill_r4000u_catalog_ref }),
+  AssembledComponent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    component: gunbc.fleet.fleet_asset_identity.cassette_01,
+    catalog: unread_family(family: "printed compute cassette, revision 10" as std.types.NonEmptyStr, obligation: "product.printed_chassis.cassette declares only its current revision, so a printed cassette has no row of its own to point at; read the revision marked on the installed parts" as std.types.NonEmptyStr),
+    acquisition: ComponentAcquisitionUnrecorded { read_obligation: "printed in-house: record which printer, which material and when" },
+    identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "srv2 itself is on a casette in case you need to move it - we printed it recently" as std.types.NonEmptyStr),
+  },
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: gunbc.fleet.fleet_asset_identity.chassis_02, catalog: product.inventory.CatalogRowExact { row: rosewill_r4000u_catalog_ref }, identified_by: InferredFrom { evidence: "the operator says of lionel's case: \"its srv2's old case if that helps\" (2026-12-27); that srv2's old case is the RSV-R4000U is on file with no source" as std.types.NonEmptyStr, settled_by: "the model on lionel's case: is it the RSV-R4000U?" as std.types.NonEmptyStr }),
   unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.chassis_03, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }),
   unrecorded_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.chassis_04, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.chassis_05, catalog: rackchoice_3u_case, acquisition: ComponentAcquiredFromLot { lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity }, identified_by: dan_case_evidence),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.chassis_10, catalog: rackchoice_3u_case, acquisition: ComponentAcquiredFromLot { lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "john is also in a rackchoice 3u" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.chassis_11, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: "butch is in a 2u rosewill" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: gunbc.fleet.fleet_asset_identity.chassis_06, catalog: product.inventory.CatalogRowExact { row: sliger_cx3150a_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "ken is in CX3150a, Obsidian Black, with lian li sfx" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_021171, component: gunbc.fleet.fleet_asset_identity.chassis_07, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, component: gunbc.fleet.fleet_asset_identity.chassis_08, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, component: gunbc.fleet.fleet_asset_identity.chassis_09, catalog: product.inventory.CatalogRowExact { row: rosewill_z2600u_catalog_ref }, identified_by: rosewill_2u_case(said: three_hosts_in_a_2u_case)),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: board_srv1, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: board_srv2, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: board_srv3, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.altrad8ud_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.altrad8ud_board_lot_identity),
@@ -129,22 +278,20 @@ data srv_assembly_components: std.types.List<AssembledComponent> = [
     component: memory_population_srv4,
     catalog: unread_family(family: "installed DIMM population" as std.types.NonEmptyStr, obligation: "dredge the original memory purchase; eight Samsung 64 GiB sticks are an expectation, not a source-lot binding" as std.types.NonEmptyStr),
   ),
-  lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: psu_srv1_b, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.psu_srv1_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.psu_srv1_lot_identity),
-  unrecorded_component(
-    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
-    component: psu_srv2,
-    catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref },
-  ),
-  unrecorded_component(
-    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-    component: psu_srv3,
-    catalog: unread_family(family: "host power supply" as std.types.NonEmptyStr, obligation: receipts_must_be_dredged),
-  ),
-  unrecorded_component(
-    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-    component: psu_srv4,
-    catalog: unread_family(family: "host power supply" as std.types.NonEmptyStr, obligation: receipts_must_be_dredged),
-  ),
+  AssembledComponent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    component: psu_srv1_b,
+    catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.psu_srv1_catalog_ref },
+    acquisition: ComponentAcquiredFromLot { lot: gunbc.fleet.fleet_acquisition_census.psu_srv1_lot_identity },
+    identified_by: stated(on: "2026-11-07" as std.types.NonEmptyStr, said: "relayed, words not kept: the PG-1600G replaced an earlier unit" as std.types.NonEmptyStr),
+  },
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: psu_srv2, catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref }, identified_by: stated(on: "2026-12-20" as std.types.NonEmptyStr, said: "relayed, words not kept: the CORSAIR RM750e, ATX 3.1, 750 W" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: psu_lionel, catalog: product.inventory.CatalogRowExact { row: psu_lionel_catalog_ref }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "it has this rosewill one / Rosewill VMG 1000W 80+ Gold, ATX 3.0 & 3.1 Compatible, Full Modular Low-Noise Power Supply, PCIe 5.1 12V-2x6 Connector, 100% Japanese Electrolytic Capacitor, 120mm FDB Silent Fan - 5 Year Warranty" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: psu_srv3, catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref }, identified_by: rm750e_evidence),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: psu_srv4, catalog: product.inventory.CatalogRowExact { row: psu_srv2_catalog_ref }, identified_by: rm750e_evidence),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: psu_dan, catalog: product.inventory.CatalogRowExact { row: psu_sf1000_catalog_ref }, acquisition: ComponentAcquisitionUnrecorded { read_obligation: "the operator says the first SF1000 bought is dan's; the order list on hand was partial and does not show it, so find that order" as std.types.NonEmptyStr }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "asked whether dan has a Corsair SF1000: \"yes it does\"" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: psu_ken, catalog: product.inventory.CatalogRowExact { row: psu_ken_catalog_ref }, identified_by: InferredFrom { evidence: "the operator says that ken is in the case that requires the Lian Li, and earlier the same day calls it a Lian Li SFX (2026-12-27), and names no watts; Lian Li sells this supply at 750 W and at 850 W, and the one on the purchase list is the 750 W" as std.types.NonEmptyStr, settled_by: "What does the label on ken's power supply say?" as std.types.NonEmptyStr }),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: psu_john, catalog: product.inventory.CatalogRowExact { row: psu_sf1000_catalog_ref }, acquisition: ComponentAcquiredFromLot { lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot_identity }, identified_by: stated(on: "2026-12-27" as std.types.NonEmptyStr, said: "john - corsair sf 1000" as std.types.NonEmptyStr)),
   unrecorded_component(
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     component: drive_srv1,
@@ -165,15 +312,55 @@ data srv_assembly_components: std.types.List<AssembledComponent> = [
     component: drive_srv4,
     catalog: unread_family(family: "host NVMe" as std.types.NonEmptyStr, obligation: "Samsung 970 EVO 500 GB is fleet intent, not a source-lot; dredge the purchase" as std.types.NonEmptyStr),
   ),
+  identified_component(
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    component: drive_lionel,
+    catalog: unread_family(family: "SK hynix BC711 NVMe drive, 512 GB, HFM512GD3JX013N" as std.types.NonEmptyStr, obligation: "this drive has no catalogue row: read SK hynix's page for the BC711 and add one" as std.types.NonEmptyStr),
+    identified_by: ReadFromMachineOrLabel {
+      read_on: "2026-12-27T21:45:46Z, lsblk and lspci on lionel (artifacts/host-observations/lionel-cards-and-drive-2026-12-27/readings-ssd-system-2026-12-27.txt)" as std.types.NonEmptyStr,
+      reading: "SK hynix BC711 HFM512GD3JX013N, 476.9G (GiB), nvme, at 42:00.0; lionel's root filesystem is on it. Relayed, not in this file: its kernel and initrd still come over the network" as std.types.NonEmptyStr,
+    },
+  ),
+  identified_component(
+    host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+    component: drive_adapter_lionel,
+    catalog: unread_family(family: "PCIe card that holds one NVMe drive" as std.types.NonEmptyStr, obligation: "its maker and model are unknown: read them on the card" as std.types.NonEmptyStr),
+    identified_by: EvidenceNotOnFile { read_obligation: "that lionel's drive sits in such a card was relayed, not read: look at the card" as std.types.NonEmptyStr },
+  ),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.cooler_01, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.cooler_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.cooler_srv3_lot_identity),
   lot_component(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.cooler_02, catalog: product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_acquisition_census.cooler_catalog_ref }, lot: gunbc.fleet.fleet_acquisition_census.cooler_srv4_lot_identity),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: cooler_srv1, catalog: nh_d9_amp_4926_unread, identified_by: nh_d9_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: cooler_srv2, catalog: nh_d9_amp_4926_unread, identified_by: nh_d9_statement),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: cooler_dan, catalog: part_row(module_path: "extdeps.cooling.dynatron" as std.types.NonEmptyStr, decl_name: "dynatron_a50_catalog" as std.types.NonEmptyStr), acquisition: one_of_the_two_a50_lots, identified_by: a50_statement),
+  bought_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: cooler_john, catalog: part_row(module_path: "extdeps.cooling.dynatron" as std.types.NonEmptyStr, decl_name: "dynatron_a50_catalog" as std.types.NonEmptyStr), acquisition: one_of_the_two_a50_lots, identified_by: a50_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: cooler_ken, catalog: part_row(module_path: "extdeps.cooling.dynatron" as std.types.NonEmptyStr, decl_name: "dynatron_a38_catalog" as std.types.NonEmptyStr), identified_by: InferredFrom { evidence: "its fan speeds, kept in gunbc.fleet.fleet_cpu_cooling_subject ken_a38_by_fan_speed" as std.types.NonEmptyStr, settled_by: "the label on the cooler in ken" as std.types.NonEmptyStr }),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: case_fans_srv1, catalog: unread_family(family: "the fans the RSV-R4000U came with, two of 120 mm and two of 80 mm" as std.types.NonEmptyStr, obligation: "Which fans are in srv1: the ones the case came with?" as std.types.NonEmptyStr), identified_by: EvidenceNotOnFile { read_obligation: "the four case fans were taken for the ones the case came with, without saying who said so; two of them turn faster than was assumed for its 80 mm fans (gunbc.fleet.fleet_fan_tier_policy srv1_case_fans)" as std.types.NonEmptyStr }),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: case_fans_ken, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p12_pro_pst_catalog" as std.types.NonEmptyStr), identified_by: three_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: case_fans_dan, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p12_pro_reverse_catalog" as std.types.NonEmptyStr), identified_by: stated_with_question(on: "2026-10-30" as std.types.NonEmptyStr, said: "relayed, words not kept: three P12 Pro Reverse on FANB, on the splitter from the pack" as std.types.NonEmptyStr, still_to_read: "the label on one of dan's three front fans: P12 Pro Reverse, or P12 Pro PST as the statement of 2026-12-27 about all 3U machines says?" as std.types.NonEmptyStr)),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: case_fans_john, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p12_pro_pst_catalog" as std.types.NonEmptyStr), identified_by: three_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: case_fans_butch, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p8_pwm_pst_catalog" as std.types.NonEmptyStr), identified_by: two_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_021171, component: case_fans_bobo, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p8_pwm_pst_catalog" as std.types.NonEmptyStr), identified_by: two_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, component: case_fans_sam, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p8_pwm_pst_catalog" as std.types.NonEmptyStr), identified_by: two_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, component: case_fans_john_tok, catalog: part_row(module_path: "extdeps.fans.arctic" as std.types.NonEmptyStr, decl_name: "arctic_p8_pwm_pst_catalog" as std.types.NonEmptyStr), identified_by: two_unit_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: cooler_lionel_cpu1, catalog: part_row(module_path: "extdeps.cooling.dynatron" as std.types.NonEmptyStr, decl_name: "dynatron_a13_catalog" as std.types.NonEmptyStr), identified_by: lionel_cooler_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: cooler_lionel_cpu2, catalog: part_row(module_path: "extdeps.cooling.dynatron" as std.types.NonEmptyStr, decl_name: "dynatron_a13_catalog" as std.types.NonEmptyStr), identified_by: lionel_cooler_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: case_fans_lionel_80mm, catalog: part_row(module_path: "extdeps.fans.noctua" as std.types.NonEmptyStr, decl_name: "noctua_nf_a8_pwm_catalog" as std.types.NonEmptyStr), identified_by: lionel_case_fan_statement),
+  identified_component(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: case_fans_lionel_120mm, catalog: part_row(module_path: "extdeps.fans.noctua" as std.types.NonEmptyStr, decl_name: "noctua_nf_a12x25_pwm_catalog" as std.types.NonEmptyStr), identified_by: lionel_case_fan_statement),
 ]
 
 data srv_assembly_containments: std.types.List<product.placement_supply.PhysicalContainment> = concat([
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_01, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 },
-  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.cassette_01, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_03, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a },
   product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_04, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_05, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_06, host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_07, host: gunbc.fleet.fleet_host_identity.operator_host_021171 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_08, host: gunbc.fleet.fleet_host_identity.operator_host_33d28b },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_09, host: gunbc.fleet.fleet_host_identity.operator_host_c7692b },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_10, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9 },
+  product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_11, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: board_srv1 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: board_srv2 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: board_srv3 },
@@ -188,12 +375,35 @@ data srv_assembly_containments: std.types.List<product.placement_supply.Physical
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: memory_population_srv4 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: psu_srv1_b },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: psu_srv2 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: psu_lionel },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: psu_srv3 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: psu_srv4 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: psu_dan },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: psu_ken },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: psu_john },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: drive_srv1 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: drive_srv2 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: drive_srv3 },
   product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: drive_srv4 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: drive_lionel },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: drive_adapter_lionel },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: cooler_srv1 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: cooler_srv2 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: cooler_dan },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: cooler_john },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: cooler_ken },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: case_fans_srv1 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: case_fans_ken },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: case_fans_dan },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: case_fans_john },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: case_fans_butch },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_021171, component: case_fans_bobo },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, component: case_fans_sam },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, component: case_fans_john_tok },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: cooler_lionel_cpu1 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: cooler_lionel_cpu2 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: case_fans_lionel_80mm },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: case_fans_lionel_120mm },
 ], gunbc.fleet.fleet_physical_inventory.installed_cooler_containments)
 
 fn recorded_component_lot_is_admitted(lot: product.inventory.InventoryLotIdentity) -> Bool {
@@ -233,15 +443,23 @@ fn assembly_covers_component_roster(rows: std.types.List<AssembledComponent>) ->
   std.list.list_cover(held: map(rows, r => r.component), expected: srv_assembly_component_roster, eq: product.placement_supply.physical_asset_identity_eq)
 }
 
-data srv_assembly_component_roster: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
-  gunbc.fleet.fleet_asset_identity.chassis_01, gunbc.fleet.fleet_asset_identity.chassis_02, gunbc.fleet.fleet_asset_identity.chassis_03, gunbc.fleet.fleet_asset_identity.chassis_04,
+data assembly_chassis: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
+  gunbc.fleet.fleet_asset_identity.chassis_01, gunbc.fleet.fleet_asset_identity.chassis_02, gunbc.fleet.fleet_asset_identity.chassis_03, gunbc.fleet.fleet_asset_identity.chassis_04, gunbc.fleet.fleet_asset_identity.cassette_01,
+  gunbc.fleet.fleet_asset_identity.chassis_05, gunbc.fleet.fleet_asset_identity.chassis_06, gunbc.fleet.fleet_asset_identity.chassis_07, gunbc.fleet.fleet_asset_identity.chassis_08, gunbc.fleet.fleet_asset_identity.chassis_09, gunbc.fleet.fleet_asset_identity.chassis_10, gunbc.fleet.fleet_asset_identity.chassis_11,
+]
+
+data assembly_power_supplies: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [psu_srv1_b, psu_srv2, psu_srv3, psu_srv4, psu_lionel, psu_dan, psu_ken, psu_john]
+
+data assembly_case_fans: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [case_fans_srv1, case_fans_dan, case_fans_ken, case_fans_john, case_fans_butch, case_fans_bobo, case_fans_sam, case_fans_john_tok, case_fans_lionel_80mm, case_fans_lionel_120mm]
+
+data srv_assembly_component_roster: std.types.List<product.placement_supply.PhysicalAssetIdentity> = concat(concat(concat(assembly_chassis, assembly_power_supplies), assembly_case_fans), [
+  cooler_srv1, cooler_srv2, cooler_dan, cooler_ken, cooler_john, cooler_lionel_cpu1, cooler_lionel_cpu2,
   board_srv1, board_srv2, board_srv3, board_srv4,
   processor_srv1, processor_srv2, processor_srv3, processor_srv4,
   memory_population_srv1, memory_population_srv2, memory_population_srv3, memory_population_srv4,
-  psu_srv1_b, psu_srv2, psu_srv3, psu_srv4,
-  drive_srv1, drive_srv2, drive_srv3, drive_srv4,
+  drive_srv1, drive_srv2, drive_srv3, drive_srv4, drive_lionel, drive_adapter_lionel,
   gunbc.fleet.fleet_asset_identity.cooler_01, gunbc.fleet.fleet_asset_identity.cooler_02,
-]
+])
 
 type RemovedAssemblyComponent {
   host: product.host_identity.HostIdentity
@@ -253,6 +471,7 @@ type RemovedAssemblyComponent {
 
 type RemovedComponentDisposition
   = DispositionUntrackedByOperator { decided_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr }
+  | DispositionMovedToHost { host: product.host_identity.HostIdentity, stated_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr }
 
 data srv_removed_assembly_components: std.types.List<RemovedAssemblyComponent> = [
   RemovedAssemblyComponent {
@@ -265,7 +484,22 @@ data srv_removed_assembly_components: std.types.List<RemovedAssemblyComponent> =
       said: "operator (relayed by cool-badger-99): the PG-1600G replaced an earlier unit; the old unit's whereabouts are not relevant" as std.types.NonEmptyStr,
     },
   },
+  RemovedAssemblyComponent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    component: gunbc.fleet.fleet_asset_identity.chassis_02,
+    replaced_by: gunbc.fleet.fleet_asset_identity.cassette_01,
+    catalog: product.inventory.CatalogRowExact { row: rosewill_r4000u_catalog_ref },
+    disposition: DispositionMovedToHost {
+      host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+      stated_on: "2026-12-27" as std.types.NonEmptyStr,
+      said: "operator (relayed by the session bringing up the H8DG6-F), of that machine's case: \"its srv2's old case if that helps\"; and of srv2: \"srv2 itself is on a casette in case you need to move it - we printed it recently\"" as std.types.NonEmptyStr,
+    },
+  },
 ]
+
+fn component_is_on(rows: std.types.List<AssembledComponent>, component: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity) -> Bool {
+  rows.any(row => product.host_identity.host_identity_eq(a: row.host, b: host) && product.placement_supply.physical_asset_identity_eq(a: row.component, b: component))
+}
 
 fn removals_are_reflected(
   removed: std.types.List<RemovedAssemblyComponent>,
@@ -273,8 +507,13 @@ fn removals_are_reflected(
   containments: std.types.List<product.placement_supply.PhysicalContainment>,
 ) -> Bool {
   removed.all(r =>
-    !rows.any(row => product.host_identity.host_identity_eq(a: row.host, b: r.host) && product.placement_supply.physical_asset_identity_eq(a: row.component, b: r.component))
-      && rows.any(row => product.host_identity.host_identity_eq(a: row.host, b: r.host) && product.placement_supply.physical_asset_identity_eq(a: row.component, b: r.replaced_by))
+    !component_is_on(rows: rows, component: r.component, host: r.host)
+      && component_is_on(rows: rows, component: r.replaced_by, host: r.host)
+      && (match r.disposition {
+        DispositionUntrackedByOperator { decided_on: _, said: _ } => true
+        DispositionMovedToHost { host: h, stated_on: _, said: _ } => component_is_on(rows: rows, component: r.component, host: h)
+      })
+      && !containment_has_chassis(containments: containments, chassis: r.component, host: r.host)
       && !containments.any(c => match c {
         product.placement_supply.HostContainsComponent { host: h, component: k } => product.host_identity.host_identity_eq(a: h, b: r.host) && product.placement_supply.physical_asset_identity_eq(a: k, b: r.component)
         _ => false
@@ -338,31 +577,23 @@ fn containment_has_component(containments: std.types.List<product.placement_supp
 }
 
 fn assembly_containments_join(rows: std.types.List<AssembledComponent>, containments: std.types.List<product.placement_supply.PhysicalContainment>) -> Bool {
-  containment_has_chassis(containments: containments, chassis: gunbc.fleet.fleet_asset_identity.chassis_01, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
-    && containment_has_chassis(containments: containments, chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
-    && containment_has_chassis(containments: containments, chassis: gunbc.fleet.fleet_asset_identity.chassis_03, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
-    && containment_has_chassis(containments: containments, chassis: gunbc.fleet.fleet_asset_identity.chassis_04, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
-    && fold(rows, init: true, f: fn(acc, row) {
-      acc && (
-        containment_has_component(containments: containments, host: row.host, component: row.component)
-          || containment_has_chassis(containments: containments, chassis: row.component, host: row.host)
-      )
-    })
-    && fold(containments, init: true, f: fn(acc, c) {
-      acc && match c {
-        product.placement_supply.ChassisContainsHost { chassis: ch, host: h } =>
-          (product.placement_supply.physical_asset_identity_eq(a: ch, b: gunbc.fleet.fleet_asset_identity.chassis_01) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
-            || (product.placement_supply.physical_asset_identity_eq(a: ch, b: gunbc.fleet.fleet_asset_identity.chassis_02) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
-            || (product.placement_supply.physical_asset_identity_eq(a: ch, b: gunbc.fleet.fleet_asset_identity.chassis_03) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
-            || (product.placement_supply.physical_asset_identity_eq(a: ch, b: gunbc.fleet.fleet_asset_identity.chassis_04) && product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
-        product.placement_supply.HostContainsComponent { host: h, component: comp } =>
-          rows.any(row =>
-            product.host_identity.host_identity_eq(a: row.host, b: h)
-              && product.placement_supply.physical_asset_identity_eq(a: row.component, b: comp)
-          )
-        product.placement_supply.SiteContainsRoom { site: _, room: _ } => false
-        product.placement_supply.RoomContainsRack { room: _, rack: _ } => false
-        product.placement_supply.RackContainsPlacement { rack: _, asset: _ } => false
-      }
+  rows.all(row =>
+    if std.list.list_member(xs: assembly_chassis, x: row.component, eq: product.placement_supply.physical_asset_identity_eq) {
+      containment_has_chassis(containments: containments, chassis: row.component, host: row.host)
+    } else {
+      containment_has_component(containments: containments, host: row.host, component: row.component)
+    }
+  )
+    && containments.all(c => match c {
+      product.placement_supply.ChassisContainsHost { chassis: ch, host: h } =>
+        std.list.list_member(xs: assembly_chassis, x: ch, eq: product.placement_supply.physical_asset_identity_eq) && component_is_on(rows: rows, component: ch, host: h)
+      product.placement_supply.HostContainsComponent { host: h, component: comp } => component_is_on(rows: rows, component: comp, host: h)
+      product.placement_supply.SiteContainsRoom { site: _, room: _ } => false
+      product.placement_supply.RoomContainsRack { room: _, rack: _ } => false
+      product.placement_supply.RackContainsPlacement { rack: _, asset: _ } => false
     })
 }
+
+data fleet_host_assembly_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: host_installed_components is read today by gunbc.fleet.fleet_work_energy_cost, and the supplies' identities by gunbc.fleet.host_power_constraints. The case rows, and identified_by, which says how each part is known, have no production reader yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands: its onboarding run records the case, the cooler and the case fans it reads, and identified_by tells it which answers on file are a statement, an inference or an accounting result that a reading replaces. SUFFICIENT FOR: identified_by and every case row have a production reader." as std.types.NonEmptyStr
+)

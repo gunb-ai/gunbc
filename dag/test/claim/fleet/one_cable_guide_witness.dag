@@ -1,0 +1,537 @@
+module test.claim.fleet.one_cable_guide_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn text_for(catalog: extdeps.boards.types.BaseboardCatalogRow) -> String {
+  let board = gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: catalog, source: catalog.model.subject }
+  gunbc.fleet.one_cable_guide.one_cable_text(jacks: gunbc.fleet.one_cable_guide.machine_one_cable_jacks(board: board))
+}
+
+fn unknown(j: gunbc.fleet.one_cable_guide.OneCableJacks) -> Bool {
+  match j {
+    gunbc.fleet.one_cable_guide.OneCableJacksUnknown { cause: _ } => true
+    gunbc.fleet.one_cable_guide.OneCableJacksNamed { candidate: _, dedicated: _, shared: _ } => false
+  }
+}
+
+fn panel_shows_each_stated_port_once(catalog: extdeps.boards.types.BaseboardCatalogRow) -> Bool {
+  match catalog.onboard_ethernet_ports {
+    extdeps.boards.types.PortRowsNotRead { obligation: _ } => false
+    extdeps.boards.types.PortRowsStated { rows } => match extdeps.boards.types.layout_rear_panel(layout: catalog.layout) {
+      extdeps.boards.types.RearPanelNotRead { obligation: _ } => false
+      extdeps.boards.types.RearPanelRead { left_to_right, citation: _ } =>
+        all(rows, r => length(filter(extdeps.boards.types.rear_positions(columns: left_to_right), p => extdeps.boards.types.rear_connector_is_host_lan(c: p.connector, designator: r.designator))) == 1)
+    }
+  }
+}
+
+test fn the_altra_board_keeps_the_right_hand_10g_jack() -> Bool {
+  text_for(catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog) == "candidate LAN1: column 3 of 6 from the left; dedicated BMC jack IPMI: column 5 of 6 from the left, 1 of 3 from the top"
+}
+
+test fn the_h11ssl_keeps_the_left_hand_lan_jack() -> Bool {
+  text_for(catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog) == "candidate LAN1: column 4 of 7 from the left; dedicated BMC jack IPMI_LAN: column 2 of 7 from the left, 1 of 3 from the top"
+}
+
+test fn every_stated_port_is_on_its_panel_once() -> Bool {
+  panel_shows_each_stated_port_once(catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog)
+    && panel_shows_each_stated_port_once(catalog: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog)
+}
+
+test fn an_unread_board_names_no_jack() -> Bool {
+  let altra = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let unshared = extdeps.boards.types.PortRowsStated { rows: [extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan3] }
+  let twice = extdeps.boards.types.PortRowsStated { rows: [extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1] }
+  let no_bmc_jack = extdeps.boards.types.RearPanelRead { left_to_right: [extdeps.boards.types.RearConnectorColumn { top_to_bottom: [extdeps.boards.types.RearHostLan { designator: "LAN1" }] }], citation: "designed" }
+  unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: altra.onboard_ethernet_ports, panel: extdeps.boards.types.RearPanelNotRead { obligation: "designed" }))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: extdeps.boards.types.PortRowsNotRead { obligation: "designed" }, panel: extdeps.boards.types.layout_rear_panel(layout: altra.layout)))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: unshared, panel: extdeps.boards.types.layout_rear_panel(layout: altra.layout)))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: twice, panel: extdeps.boards.types.layout_rear_panel(layout: altra.layout)))
+    && unknown(j: gunbc.fleet.one_cable_guide.one_cable_jacks(ports: altra.onboard_ethernet_ports, panel: no_bmc_jack))
+}
+
+test fn the_guide_covers_every_machine() -> Bool {
+  length(split(gunbc.fleet.one_cable_guide.one_cable_guide(), "\n")) == length(gunbc.hostname_allocation.operator_hosts)
+}
+
+fn shared_on(port: extdeps.boards.types.OnboardEthernetPortRow) -> gunbc.fleet.bmc_network_attachment.BmcNetworkAttachment? {
+  std.optional.Present { value: gunbc.fleet.bmc_network_attachment.BmcOnSharedPort { port: port, grounds: "supplied" } }
+}
+
+fn supplied_binding(mac: extdeps.network.mac.Eui48Address, port: extdeps.boards.types.OnboardEthernetPortRow) -> gunbc.host.host_primary_network_observed.OnboardPortBinding {
+  gunbc.host.host_primary_network_observed.OnboardPortBinding { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, mac: mac, port: port, grounds: "supplied" }
+}
+
+fn supplied_standing(bmc: extdeps.boards.types.OnboardEthernetPortRow, carrying: std.types.List<extdeps.network.mac.Eui48Address>, unread: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.fleet.one_cable_guide.CableStanding {
+  gunbc.fleet.one_cable_guide.cable_standing_of(
+    attachment: shared_on(port: bmc),
+    readings: [gunbc.host.host_primary_network_observed.BoardCarrierReading { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, observed_at: "supplied", carrying: carrying, unread: unread }],
+    bindings: [supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno1_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1), supplied_binding(mac: gunbc.host.host_primary_network_observed.dan_eno2_mac, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)],
+  )
+}
+
+test fn one_cable_needs_the_carrying_nic_and_the_bmc_on_one_connector() -> Bool {
+  let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
+  let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
+  let eno2 = gunbc.host.host_primary_network_observed.dan_eno2_mac
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && (match supplied_standing(bmc: lan1, carrying: [eno2], unread: []) { gunbc.fleet.one_cable_guide.HostAndBmcOnDifferentJacks { host: h, bmc: b } => h != b  _ => false })
+    && supplied_standing(bmc: lan1, carrying: [], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, eno2], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1, gunbc.host.host_primary_network_observed.ken_eno1_mac], unread: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: shared_on(port: lan1), readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && gunbc.fleet.one_cable_guide.cable_standing_of(attachment: std.optional.Absent, readings: [], bindings: []) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+}
+
+fn reads_one_cable(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.fleet.one_cable_guide.cable_standing(host: host) { gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: _ } => true  _ => false }
+}
+
+test fn a_port_left_unread_never_reads_as_one_cable() -> Bool {
+  let lan1 = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1
+  let eno1 = gunbc.host.host_primary_network_observed.dan_eno1_mac
+  let receipt = gunbc.host.host_primary_network_observed.receipt_carrier_reading(receipt: gunbc.host.host_primary_network_observed.dan_primary_network_receipt_2026_12_19)
+  supplied_standing(bmc: lan1, carrying: [eno1], unread: [gunbc.host.host_primary_network_observed.dan_eno2_mac]) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+    && supplied_standing(bmc: lan1, carrying: [eno1], unread: []) == gunbc.fleet.one_cable_guide.OneCableObserved { observed_at: "supplied" }
+    && receipt.carrying == [gunbc.host.host_primary_network_observed.dan_eno2_mac]
+    && receipt.unread == [eno1]
+}
+
+test fn the_read_machines_are_on_one_cable_and_srv2_and_dan_are_not() -> Bool {
+  all([gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_3598aa, gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, gunbc.fleet.fleet_host_identity.operator_host_021171, gunbc.fleet.fleet_host_identity.operator_host_33d28b, gunbc.fleet.fleet_host_identity.operator_host_c7692b, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_ba61f9], h => reads_one_cable(host: h))
+    && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) == gunbc.fleet.one_cable_guide.BmcOnItsOwnJack
+    && gunbc.fleet.one_cable_guide.cable_standing(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) == gunbc.fleet.one_cable_guide.CablingNotEstablished
+}
+
+fn boot_delivery_target(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> String {
+  match solution {
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: e } } } => e.host as String
+    _ => ""
+  }
+}
+
+test fn a_moved_bmc_is_reached_at_one_address_by_every_live_target() -> Bool {
+  gunbc.fleet.fleet_intent_network.srv3_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.os_install_actuator_selection.srv3_install_target_bmc_address == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.fleet.fleet_intent_network.srv4_bmc_endpoint.address == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.srv3.srv3_nbd_proxy_serve_intent.srv3_nbd_proxy_serve_transport_intent(iso_path: "/tmp/a.iso" as std.types.NonEmptyStr).bmc_host == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host
+    && gunbc.bmc.bmc_virtual_media.srv4_virtual_media_intent.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && gunbc.uefi_shell_over_sol.srv4_uefi_boot_config_sol_send_intent.bmc_host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+    && boot_delivery_target(solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution) == gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host as String
+    && boot_delivery_target(solution: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution) == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host as String
+    && gunbc.fleet.fleet_intent.srv3_baseboard.bmc.host != gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
+}
+
+test fn a_past_bmc_reading_keeps_the_address_it_was_taken_at() -> Bool {
+  gunbc.fleet.fleet_bmc_observation.srv3_bmc_firmware_observation.endpoint.host == "192.168.1.192"
+    && gunbc.fleet.fleet_bmc_observation.srv4_bmc_firmware_observation.endpoint.host == "192.168.1.195"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv1_bmc_firmware_attestation.endpoint.host == "192.168.1.183"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv2_bmc_firmware_attestation.endpoint.host == "192.168.1.184"
+    && gunbc.fleet.fleet_bmc_firmware_evidence.srv1_bmc_firmware_attestation.endpoint.host != gunbc.fleet.fleet_intent.srv1_baseboard.bmc.host
+}
+
+test fn install_reach_read_at_another_address_is_refused() -> Bool {
+  let current = gunbc.os_install_actuator_selection.live_srv3_actuator_reach_facts
+  let moved = gunbc.os_install_actuator_selection.OsInstallActuatorReachFacts { observed_bmc_address: "192.168.0.23", srv1_reaches_target_bmc: true, srv2_reaches_target_bmc: true }
+  gunbc.os_install_actuator_selection.os_install_actuator_requirement_bmc_network_reach(candidate: gunbc.fleet.fleet_intent.srv1_host, facts: current)
+    && !gunbc.os_install_actuator_selection.os_install_actuator_requirement_bmc_network_reach(candidate: gunbc.fleet.fleet_intent.srv1_host, facts: moved)
+}
+
+fn boot_nic_carries_the_cable(boot: gunbc.host.host_network_diagnosis.BootNicAssignment, readings: std.types.List<gunbc.host.host_primary_network_observed.BoardCarrierReading>) -> Bool {
+  any(readings, r => product.host_identity.host_identity_eq(a: r.host, b: boot.host) && any(r.carrying, m => extdeps.network.mac.render_mac_address(addr: m) == boot.boot_nic.mac))
+}
+
+test fn a_machine_boots_from_the_nic_that_carries_its_cable() -> Bool {
+  let readings = gunbc.host.host_primary_network_observed.board_carrier_readings
+  let empty_port = gunbc.host.host_network_diagnosis.BootNicAssignment { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, boot_nic: gunbc.host.host_network_diagnosis.srv4_lan_interface }
+  all(gunbc.host.host_network_diagnosis.boot_nic_inventory, b => boot_nic_carries_the_cable(boot: b, readings: readings))
+    && !boot_nic_carries_the_cable(boot: empty_port, readings: readings)
+}
+
+test fn the_two_records_of_butch_s_bmc_address_agree() -> Bool {
+  (gunbc.fleet.fleet_intent.srv14_baseboard.bmc.host as String) == (gunbc.fleet.fleet_intent_network.srv14_bmc_endpoint.address as String)
+}
+
+test fn a_hold_covers_resets_and_never_a_power_off() -> Bool {
+  all([extdeps.network.intel_i210.intel_i210_keep_phy_link_up, extdeps.network.intel_x550.intel_x550_mng_veto], h =>
+    extdeps.network.management_link.management_link_across(hold: h, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkHeldWhileHoldIsSet
+      && extdeps.network.management_link.management_link_across(hold: h, event: extdeps.network.management_link.MainPowerLoss) == extdeps.network.management_link.LinkMayDrop)
+    && extdeps.network.management_link.management_link_across(hold: extdeps.network.management_link.ManagementLinkHold { register: "designed", enabled_by: "designed", holds_through: [], does_not_hold_through: [], citation: "designed" }, event: extdeps.network.management_link.HostPcieReset) == extdeps.network.management_link.LinkOutcomeNotStated
+}
+
+test fn every_machine_accounts_for_its_physical_board() -> Bool {
+  length(gunbc.fleet.machine_board.machine_board_rows) > 0
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => gunbc.fleet.machine_board.machine_board_accounted_for(board: r.board))
+}
+
+test fn a_machine_on_an_unregistered_or_altered_board_is_not_accounted_for() -> Bool {
+  let c = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let source = std.decl_ref.decl_ref(module_path: "designed", decl_name: "designed")
+  let altered = extdeps.boards.types.BaseboardCatalogRow {
+    model: c.model, model_label: c.model_label, vendor: c.vendor, bmc_firmware: c.bmc_firmware, onboard_ethernet_ports: c.onboard_ethernet_ports,
+    layout: map_with_paths(layout: c.layout, paths: []),
+  }
+  gunbc.fleet.machine_board.machine_board_accounted_for(board: gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: c, source: source })
+    && !gunbc.fleet.machine_board.machine_board_accounted_for(board: gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: altered, source: source })
+}
+
+fn map_with_paths(layout: extdeps.boards.types.BoardLayout, paths: std.types.List<extdeps.boards.types.BoardPath>) -> extdeps.boards.types.BoardLayout {
+  extdeps.boards.types.BoardLayout { coverage: layout.coverage, subject: layout.subject, source: layout.source, frame: layout.frame, rear_order: layout.rear_order, parts: layout.parts, paths: paths, read_obligation: layout.read_obligation }
+}
+
+test fn missing_or_ambiguous_paths_never_name_a_controller() -> Bool {
+  let layout = extdeps.boards.asrock_rack.altra_physical_layout
+  let lan = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
+  let copper = filter(layout.paths, e => e.target == lan.designator && e.signal == extdeps.boards.types.PathCopper)
+  let dangling = extdeps.boards.types.BoardPath { origin: "missing", target: "LAN1", signal: extdeps.boards.types.PathCopper, standing: extdeps.boards.types.DiagramStated, basis: "negative control" }
+  let doubled = map_with_paths(layout: layout, paths: concat(layout.paths, copper))
+  let no_sideband = map_with_paths(layout: layout, paths: filter(layout.paths, e => e.signal != extdeps.boards.types.PathSideband))
+  length(copper) == 1
+    && (match extdeps.boards.types.board_nic_instance(layout: doubled, port: lan) { std.optional.Absent => true  _ => false })
+    && !extdeps.boards.types.board_sideband_matches(layout: no_sideband, instance: "X550", sharing: lan.bmc_sharing)
+    && !extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: layout, paths: concat(layout.paths, [dangling])))
+    && !extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: layout, paths: []))
+}
+
+test fn a_controller_model_is_not_an_instance() -> Bool {
+  let a = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let s = extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog
+  extdeps.boards.types.catalog_ports_mapped(catalog: a) && extdeps.boards.types.catalog_ports_mapped(catalog: s)
+    && extdeps.boards.types.board_port_route_identified(catalog: a, port: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1)
+    && !extdeps.boards.types.board_port_route_identified(catalog: s, port: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1)
+    && !extdeps.boards.types.catalog_ports_mapped(catalog: extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog)
+    && !extdeps.boards.types.catalog_ports_mapped(catalog: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog)
+    && same_nic_instance(layout: a.layout, left: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1, right: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan2)
+    && !same_nic_instance(layout: s.layout, left: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan1, right: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_lan2)
+}
+
+fn same_nic_instance(layout: extdeps.boards.types.BoardLayout, left: extdeps.boards.types.OnboardEthernetPortRow, right: extdeps.boards.types.OnboardEthernetPortRow) -> Bool {
+  match extdeps.boards.types.board_nic_instance(layout: layout, port: left) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match extdeps.boards.types.board_nic_instance(layout: layout, port: right) {
+      std.optional.Absent => false
+      std.optional.Present { value: b } => a == b
+    }
+  }
+}
+
+test fn altra_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.asrock_rack.altra_physical_layout)
+}
+
+test fn h11_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.supermicro_h11ssl.h11_physical_layout)
+}
+
+test fn mp72_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.gigabyte.mp72_physical_layout)
+}
+
+test fn jwipc_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.jwipc_p10dre_n4i.jwipc_physical_layout)
+}
+
+test fn collins_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout)
+}
+
+test fn jade_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.ocp.mt_jade.platform.jade_physical_layout)
+}
+
+test fn h8_layout_uses_unique_sites_and_resolved_ends() -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: extdeps.boards.h8dg6_layout.h8_physical_layout)
+}
+
+data fixture_unread: extdeps.boards.types.PartInventory = extdeps.boards.types.PartsUnread { read_obligation: "Survey this fixture against the assembly list." }
+
+fn fixture_coverage(manager: extdeps.boards.types.PartInventory, rear: extdeps.boards.types.PartInventory, headers: extdeps.boards.types.PartInventory) -> extdeps.boards.types.BoardCoverage {
+  extdeps.boards.types.BoardCoverage {
+    network_controllers: fixture_unread, bmc: manager, storage: fixture_unread, memory: fixture_unread,
+    slots: fixture_unread, power: fixture_unread, fan_headers: fixture_unread, sensors: fixture_unread,
+    jumpers_and_switches: fixture_unread, rear_ports: rear, indicators: fixture_unread, service_headers: headers,
+  }
+}
+
+fn isolation_fixture(connection: extdeps.boards.types.BoardConnection) -> extdeps.boards.types.BoardLayout {
+  let place = extdeps.boards.types.BoardPlaceUnread { read_obligation: "Survey fixture coordinates." }
+  extdeps.boards.types.BoardLayout {
+    coverage: fixture_coverage(manager: extdeps.boards.types.PartsListed, rear: fixture_unread, headers: extdeps.boards.types.PartsListed),
+    subject: "designed", source: "designed", frame: "designed",
+    rear_order: extdeps.boards.types.RearOrderUnread { read_obligation: "Read the fixture panel." },
+    parts: [
+      extdeps.boards.types.BoardPart { key: "A", label: "A", kind: extdeps.boards.types.LayoutManager, place: place, connection: extdeps.boards.types.PathRequired },
+      extdeps.boards.types.BoardPart { key: "B", label: "B", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+      extdeps.boards.types.BoardPart { key: "C", label: "C", kind: extdeps.boards.types.LayoutHeader, place: place, connection: connection },
+    ],
+    paths: [
+      extdeps.boards.types.BoardPath { origin: "A", target: "B", signal: extdeps.boards.types.PathSpi, standing: extdeps.boards.types.DiagramStated, basis: "designed" },
+    ],
+    read_obligation: "A board-wide survey cannot discharge C.",
+  }
+}
+
+test fn a_part_without_a_path_needs_its_own_connection_reading() -> Bool {
+  let missing = isolation_fixture(connection: extdeps.boards.types.PathRequired)
+  let unread = isolation_fixture(connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace C on the schematic." })
+  let candidate = extdeps.boards.types.BoardPath { origin: "B", target: "C", signal: extdeps.boards.types.PathControl, standing: extdeps.boards.types.CandidatePath, basis: "designed" }
+  let stated = extdeps.boards.types.BoardPath { origin: "B", target: "C", signal: extdeps.boards.types.PathControl, standing: extdeps.boards.types.DiagramStated, basis: "designed" }
+  extdeps.boards.types.board_layout_well_formed(layout: unread)
+    && !extdeps.boards.types.board_layout_well_formed(layout: missing)
+    && !extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: missing, paths: concat(missing.paths, [candidate])))
+    && extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: unread, paths: concat(unread.paths, [candidate])))
+    && extdeps.boards.types.board_layout_well_formed(layout: map_with_paths(layout: missing, paths: concat(missing.paths, [stated])))
+}
+
+fn thermal_interfaces(layout: extdeps.boards.types.BoardLayout, headers: std.types.List<std.types.NonEmptyStr>, channels: Int) -> Bool {
+  let fans = filter(layout.parts, p => p.kind == extdeps.boards.types.LayoutFan)
+  let sensors = filter(layout.parts, p => p.kind == extdeps.boards.types.LayoutSensor)
+  let drives = filter(layout.paths, e => e.signal == extdeps.boards.types.PathPwm && e.origin == "BMC" && e.standing == extdeps.boards.types.BmcFunctionStated)
+  let tachs = filter(layout.paths, e => e.signal == extdeps.boards.types.PathTach && e.target == "BMC" && e.standing == extdeps.boards.types.BmcFunctionStated)
+  let monitors = filter(layout.paths, e => e.signal == extdeps.boards.types.PathMonitor && e.target == "BMC" && e.standing == extdeps.boards.types.FirmwareChannelObserved)
+  length(fans) == length(headers) && length(sensors) == channels
+    && length(drives) == length(headers) && length(tachs) == length(headers)
+    && all(headers, h => any(fans, p => p.key == h) && any(drives, e => e.target == h) && any(tachs, e => e.origin == h))
+    && length(monitors) == channels
+    && all(sensors, p => p.key == p.label && any(monitors, e => e.origin == p.key)
+      && (match p.place { extdeps.boards.types.BoardPlaceUnread { read_obligation: _ } => true  _ => false }))
+}
+
+test fn the_altra_bmc_drives_five_headers_and_reports_twenty_temperature_channels() -> Bool {
+  let layout = extdeps.boards.asrock_rack.altra_physical_layout
+  thermal_interfaces(layout: layout, headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5"], channels: 20)
+    && any(layout.parts, p => p.kind == extdeps.boards.types.LayoutSensor && p.key == extdeps.boards.asrock_rack.asrock_altrad8ud_factory_temp_soc_fan_curve.control_sensor)
+    && any(layout.parts, p => p.kind == extdeps.boards.types.LayoutSensor && p.key == "TEMP_X550")
+}
+
+test fn the_h11_bmc_drives_seven_headers_and_reports_sixteen_board_temperature_channels() -> Bool {
+  let layout = extdeps.boards.supermicro_h11ssl.h11_physical_layout
+  thermal_interfaces(layout: layout, headers: ["FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "FANA", "FANB"], channels: 16)
+    && any(layout.parts, p => p.kind == extdeps.boards.types.LayoutSensor && p.key == "VRMABCD Temp")
+    && any(layout.parts, p => p.kind == extdeps.boards.types.LayoutSensor && p.key == "M2NVMeSSD Temp1")
+}
+
+test fn a_stacked_host_column_is_projected_in_panel_order() -> Bool {
+  match extdeps.boards.types.layout_rear_panel(layout: extdeps.boards.jwipc_p10dre_n4i.jwipc_physical_layout) {
+    extdeps.boards.types.RearPanelNotRead { obligation: _ } => false
+    extdeps.boards.types.RearPanelRead { left_to_right, citation: _ } => {
+      let positions = extdeps.boards.types.rear_positions(columns: left_to_right)
+      length(left_to_right) == 7
+        && any(positions, p => p.column == 3 && p.row == 1 && p.rows == 2 && extdeps.boards.types.rear_connector_is_host_lan(c: p.connector, designator: "LAN2"))
+        && any(positions, p => p.column == 3 && p.row == 2 && p.rows == 2 && extdeps.boards.types.rear_connector_is_host_lan(c: p.connector, designator: "LAN1"))
+        && any(positions, p => p.column == 7 && p.connector == extdeps.boards.types.RearButton { label: "UID" })
+    }
+  }
+}
+
+fn panel_with_last_jack(kind: extdeps.boards.types.BoardPartKind) -> extdeps.boards.types.BoardLayout {
+  let base = isolation_fixture(connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace C." })
+  let last = extdeps.boards.types.BoardPart {
+    key: "LAN", label: "LAN", kind: kind,
+    place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Measure LAN." },
+    connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace LAN." },
+  }
+  extdeps.boards.types.BoardLayout {
+    coverage: fixture_coverage(manager: extdeps.boards.types.PartsListed, rear: extdeps.boards.types.PartsListed, headers: extdeps.boards.types.PartsListed),
+    subject: base.subject, source: base.source, frame: base.frame,
+    rear_order: extdeps.boards.types.RearOrderStated { citation: "designed" },
+    parts: concat(base.parts, [last]), paths: base.paths, read_obligation: base.read_obligation,
+  }
+}
+
+test fn an_unfinished_stack_or_a_second_source_for_a_host_jack_is_refused() -> Bool {
+  let whole = panel_with_last_jack(kind: extdeps.boards.types.LayoutJack { below: [], stacked_over_next: false })
+  let open_stack = panel_with_last_jack(kind: extdeps.boards.types.LayoutJack { below: [], stacked_over_next: true })
+  let hidden = panel_with_last_jack(kind: extdeps.boards.types.LayoutRear { outlets: [extdeps.boards.types.RearHostLan { designator: "LAN" }] })
+  extdeps.boards.types.board_layout_well_formed(layout: whole)
+    && !extdeps.boards.types.board_layout_well_formed(layout: open_stack)
+    && !extdeps.boards.types.board_layout_well_formed(layout: hidden)
+}
+
+fn altra_catalog_with_map(layout: extdeps.boards.types.BoardLayout) -> extdeps.boards.types.BaseboardCatalogRow {
+  let a = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  extdeps.boards.types.BaseboardCatalogRow {
+    layout: layout, model: a.model, model_label: a.model_label, vendor: a.vendor,
+    bmc_firmware: a.bmc_firmware, onboard_ethernet_ports: a.onboard_ethernet_ports,
+  }
+}
+
+test fn a_sysfs_route_needs_one_stated_upstream_path_to_this_controller() -> Bool {
+  let a = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog
+  let lan = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_lan1
+  let paths = a.layout.paths
+  let keep = filter(paths, e => e.target != "X550" || e.signal != extdeps.boards.types.PathPciExpress)
+  let upstream = filter(paths, e => e.target == "X550" && e.signal == extdeps.boards.types.PathPciExpress)
+  let without = altra_catalog_with_map(layout: map_with_paths(layout: a.layout, paths: keep))
+  let ambiguous = altra_catalog_with_map(layout: map_with_paths(layout: a.layout, paths: concat(paths, upstream)))
+  length(upstream) == 1 && extdeps.boards.types.catalog_ports_mapped(catalog: without)
+    && (match gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: a, port: lan) {
+      std.optional.Present { value: r } => r == gunbc.fleet.board_function_topology.asrock_altrad8ud_1l2t_x550_route
+      _ => false
+    })
+    && (match gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: without, port: lan) { std.optional.Absent => true  _ => false })
+    && (match gunbc.fleet.board_function_topology.ethernet_controller_detach_route(catalog: ambiguous, port: lan) { std.optional.Absent => true  _ => false })
+}
+
+test fn boards_without_an_enrolled_machine_are_checked_too() -> Bool {
+  let catalogs = gunbc.fleet.machine_board.board_catalogs
+  any(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.model))
+    && any(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: extdeps.boards.gigabyte.gigabyte_mp72_hb0_catalog.model))
+    && all(catalogs, c => extdeps.boards.types.board_catalog_well_formed(catalog: c))
+    && all(gunbc.fleet.machine_board.machine_board_rows, r => match r.board {
+      gunbc.fleet.machine_board.MachineBoardCatalogued { catalog, source: _ } =>
+        length(filter(catalogs, c => extdeps.board_authority.board_authority_ref_eq(a: c.model, b: catalog.model))) == 1
+      _ => true
+    })
+}
+
+test fn two_connected_chips_do_not_cover_a_board() -> Bool {
+  let base = isolation_fixture(connection: extdeps.boards.types.PathRequired)
+  let place = extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate on the fixture." }
+  let layout = extdeps.boards.types.BoardLayout {
+    subject: base.subject, source: base.source, frame: base.frame, rear_order: base.rear_order,
+    coverage: fixture_coverage(manager: fixture_unread, rear: fixture_unread, headers: fixture_unread),
+    parts: [
+      extdeps.boards.types.BoardPart { key: "A", label: "A", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+      extdeps.boards.types.BoardPart { key: "B", label: "B", kind: extdeps.boards.types.LayoutChip, place: place, connection: extdeps.boards.types.PathRequired },
+    ],
+    paths: base.paths, read_obligation: base.read_obligation,
+  }
+  let row = gunbc.fleet.machine_board.uncatalogued(
+    physical: gunbc.fleet.machine_board.SurveyInProgress { layout: layout },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: layout.subject,
+  )
+  extdeps.boards.types.board_graph_well_formed(layout: layout)
+    && !extdeps.boards.types.board_layout_well_formed(layout: layout)
+    && !gunbc.fleet.machine_board.machine_board_map_named(board: row.board)
+}
+
+fn altra_with_headers(parts: std.types.List<extdeps.boards.types.BoardPart>) -> extdeps.boards.types.BoardLayout {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  extdeps.boards.types.BoardLayout {
+    subject: a.subject, source: a.source, frame: a.frame, rear_order: a.rear_order, coverage: a.coverage,
+    parts: parts, paths: a.paths, read_obligation: a.read_obligation,
+  }
+}
+
+test fn a_known_header_cannot_disappear_or_be_replaced_by_another_name() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let keep = filter(a.parts, p => p.key != "PSU_SMB1")
+  let missing = altra_with_headers(parts: keep)
+  let other = extdeps.boards.types.BoardPart {
+    key: "SPARE", label: "SPARE", kind: extdeps.boards.types.LayoutHeader,
+    place: extdeps.boards.types.BoardPlaceUnread { read_obligation: "Locate on the fixture." },
+    connection: extdeps.boards.types.ConnectionUnread { read_obligation: "Trace on the fixture." },
+  }
+  let replaced = altra_with_headers(parts: concat(keep, [other]))
+  let catalog = altra_catalog_with_map(layout: missing)
+  let board = gunbc.fleet.machine_board.MachineBoardCatalogued { catalog: catalog, source: catalog.model.subject }
+  length(keep) + 1 == length(a.parts)
+    && extdeps.boards.types.board_graph_well_formed(layout: missing)
+    && extdeps.boards.types.catalog_ports_mapped(catalog: catalog)
+    && !gunbc.fleet.machine_board.machine_board_map_named(board: board)
+    && extdeps.boards.types.board_graph_well_formed(layout: replaced)
+    && !extdeps.boards.types.board_layout_well_formed(layout: replaced)
+}
+
+test fn a_category_absent_or_unread_cannot_hide_a_listed_part() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_managed_fans
+  let absent = extdeps.boards.types.PartsAbsent { citation: "Fixture parts list states no fans." }
+  extdeps.boards.types.inventory_matches(inventory: absent, sites: [])
+    && !extdeps.boards.types.inventory_matches(inventory: absent, sites: a)
+    && !extdeps.boards.types.inventory_matches(inventory: fixture_unread, sites: a)
+    && !extdeps.boards.types.inventory_matches(inventory: extdeps.boards.types.PartsListed, sites: [])
+}
+
+fn guide_line_for_altra(layout: extdeps.boards.types.BoardLayout) -> String {
+  let row = gunbc.fleet.machine_board.fleet_intent_board(
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, decl_name: "srv1_baseboard",
+    catalog: altra_catalog_with_map(layout: layout),
+  )
+  gunbc.fleet.one_cable_guide.machine_line(r: row)
+}
+
+test fn an_unmapped_sideband_names_neither_a_jack_nor_its_interruptions() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let without = map_with_paths(layout: a, paths: filter(a.paths, e => e.signal != extdeps.boards.types.PathSideband))
+  let yes = guide_line_for_altra(layout: a)
+  let no = guide_line_for_altra(layout: without)
+  let host = gunbc.fleet.fleet_host_identity.operator_host_dc8318
+  length(split(yes, "candidate LAN1")) == 2 && length(split(yes, "on LAN1 a host PCIe reset")) == 2
+    && no == join([
+      gunbc.fleet.one_cable_guide.machine_name_text(host: host), ": ",
+      gunbc.fleet.one_cable_guide.cable_standing_text(s: gunbc.fleet.one_cable_guide.cable_standing(host: host)),
+      "; not known: reconcile the controller instance, BMC connection and rear port with the board map",
+    ], "")
+}
+
+fn h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.H11sslVariant) -> extdeps.boards.types.BoardLayout {
+  extdeps.boards.supermicro_h11ssl.h11_layout_for_population(variant: std.optional.Present { value: variant })
+}
+
+fn h11_population_matches(layout: extdeps.boards.types.BoardLayout, sas: Bool, sata: Bool, nvme: Bool) -> Bool {
+  extdeps.boards.types.board_layout_well_formed(layout: layout)
+    && all(["JPS1", "LEDSAS", "LSI3008", "L-SAS0~3", "L-SAS4~7"], k => any(layout.parts, p => (p.key as String) == k) == sas)
+    && all(["SATA8~SATA11", "SATA12~SATA15"], k => any(layout.parts, p => (p.key as String) == k) == sata)
+    && all(["JNVME0", "JNVME1"], k => any(layout.parts, p => (p.key as String) == k) == nvme)
+    && !any(layout.parts, p => p.key == "JNVME2")
+}
+
+test fn the_h11_family_does_not_choose_a_storage_population() -> Bool {
+  h11_population_matches(layout: extdeps.boards.supermicro_h11ssl.h11_physical_layout, sas: false, sata: false, nvme: false)
+}
+
+test fn the_h11_i_uses_the_two_sata_groups() -> Bool {
+  h11_population_matches(layout: h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantI), sas: false, sata: true, nvme: false)
+}
+
+test fn the_h11_c_has_sas_without_the_extra_pair() -> Bool {
+  h11_population_matches(layout: h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantC), sas: true, sata: false, nvme: false)
+}
+
+test fn the_h11_nc_uses_both_nvme_connectors_and_sas() -> Bool {
+  let layout = h11_variant_sites(variant: extdeps.boards.supermicro_h11ssl.VariantNc)
+  h11_population_matches(layout: layout, sas: true, sata: false, nvme: true)
+    && any(layout.parts, p => p.key == "JNVME0" && (match p.place {
+      extdeps.boards.types.EstimatedBoardCentre { u, depth: _ } => u == std.measure.micrometer(count: 226000)
+      _ => false
+    }))
+    && any(layout.parts, p => p.key == "JNVME1" && (match p.place {
+      extdeps.boards.types.EstimatedBoardCentre { u, depth: _ } => u == std.measure.micrometer(count: 241000)
+      _ => false
+    }))
+}
+
+fn jade_tach(origin: std.types.NonEmptyStr, target: std.types.NonEmptyStr) -> Bool {
+  any(extdeps.ocp.mt_jade.platform.jade_physical_layout.paths, e =>
+    e.signal == extdeps.boards.types.PathTach && e.standing == extdeps.boards.types.NamedDesignNet && e.origin == origin && e.target == target)
+}
+
+test fn jade_tach_returns_to_the_bmc_and_the_rear_conflict_withholds_order() -> Bool {
+  let layout = extdeps.ocp.mt_jade.platform.jade_physical_layout
+  length(filter(layout.paths, e => e.signal == extdeps.boards.types.PathTach)) == 3
+    && jade_tach(origin: "FAN1", target: "R1846")
+    && jade_tach(origin: "R1846", target: "R1845")
+    && jade_tach(origin: "R1845", target: "SU1")
+    && (match layout.rear_order { extdeps.boards.types.RearOrderConflicting { citation: _, read_obligation: _ } => true  _ => false })
+    && (match extdeps.boards.types.layout_rear_panel(layout: layout) {
+      extdeps.boards.types.RearPanelNotRead { obligation: _ } => true
+      _ => false
+    })
+}
+
+test fn the_h11_pcie_labels_follow_the_designated_devices_in_figure_1_3() -> Bool {
+  let paths = extdeps.boards.supermicro_h11ssl.h11_physical_layout.paths
+  let pcie = filter(paths, e => e.origin == "CPU" && e.signal == extdeps.boards.types.PathPciExpress && e.standing == extdeps.boards.types.DiagramStated)
+  any(pcie, e => e.target == "NIC1" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 LAN1 i210 P0 [8]")
+    && any(pcie, e => e.target == "NIC2" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 LAN2 i210 P0 [12]")
+    && any(pcie, e => e.target == "BMC" && e.basis == "MNL-2085 rev 1.1a p.17 Fig 1-3 BMC AST2500 P0 [0]")
+}
+
+test fn the_altra_service_sites_in_section_1_4_are_present_by_designator() -> Bool {
+  let a = extdeps.boards.asrock_rack.altra_physical_layout
+  let service = ["ATX4PIN1", "ATX12V1", "PSU_SMB1", "ATX12V2", "ATX12V3",
+    "FAN1", "FAN2", "FAN3", "FAN4", "FAN5", "PANEL1", "AUX_PANEL1"]
+  all(service, k => length(filter(a.parts, p => (p.key as String) == k)) == 1)
+}

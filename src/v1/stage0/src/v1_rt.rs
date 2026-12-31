@@ -69,7 +69,7 @@ pub fn record_source_chars_index_lookup() {}
 // since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline
 // index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of
 // converting the text again here. A route that converts a file it already converted raises
-// this above the file count, which is how `parse_witness source_chars` reads one conversion per
+// this above the file count, which is how the `source_chars` test reads one conversion per
 // file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks
 // a lex performs are the same either way and would only blur the number.
 
@@ -237,32 +237,6 @@ pub fn name_resolution_policy_set_namespace_only(enabled: bool) {
 
 pub fn name_resolution_policy_is_namespace_only() -> bool {
     NAME_RESOLUTION_POLICY_NAMESPACE_ONLY.with(|e| e.get())
-}
-
-// N1a measurement arm (type-ref hit≠bind discriminator): default false = production
-// fail-open path. Host-side setter only — compile_dag_diagnostic_census arms for the
-// nested synthetic compile; no .dag surface can flip it (same shape as
-// name_resolution_policy — no escape hatch).
-thread_local! {
-    static TYPE_REF_HIT_NE_BIND_MEASURE: Cell<bool> = const { Cell::new(false) };
-}
-
-pub fn type_ref_hit_ne_bind_measure_set(enabled: bool) {
-    TYPE_REF_HIT_NE_BIND_MEASURE.with(|e| e.set(enabled));
-}
-
-pub fn type_ref_hit_ne_bind_measure_active() -> bool {
-    TYPE_REF_HIT_NE_BIND_MEASURE.with(|e| e.get())
-}
-
-pub fn with_type_ref_hit_ne_bind_measure<T>(f: impl FnOnce() -> T) -> T {
-    TYPE_REF_HIT_NE_BIND_MEASURE.with(|c| {
-        let prev = c.get();
-        c.set(true);
-        let out = f();
-        c.set(prev);
-        out
-    })
 }
 
 pub fn resolution_silent_pick_record_fn_parent_first_hit(

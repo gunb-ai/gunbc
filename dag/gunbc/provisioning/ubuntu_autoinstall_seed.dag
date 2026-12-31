@@ -745,9 +745,7 @@ fn known_prompting_packages() -> std.types.List<KnownPromptingPackage> {
   ]
 }
 
-type ArchiveMirrorAuthority = | NamedMirrorAuthority { host: std.types.NonEmptyStr }
-
-type ArchiveMirror = std.optional.Optional<ArchiveMirrorAuthority>
+type ArchiveMirrorAuthority { host: std.types.NonEmptyStr }
 
 type SeedLocale = EnUsUtf8 | CUtf8
 
@@ -839,7 +837,7 @@ fn ceremonial_keyboard_layout_wire(layout: CeremonialKeyboardLayout) -> std.type
 type SeedNetworkPosture {
   addressing: SeedAddressing
   family: SeedAddressFamily
-  mirror: ArchiveMirror
+  mirror: ArchiveMirrorAuthority?
 }
 
 type SeedAddressing = InstallerManaged | SeededNetplan { source: std.types.NonEmptyStr }
@@ -1365,7 +1363,7 @@ fn build_seed_for_control(
 ) -> std.optional.Optional<UbuntuAutoinstallSeed> admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "build_ubuntu_autoinstall_seed"),
   std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_with_modules"),
-  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_witness", decl_name: "build_seed_fixture_under_rule"),
+  std.decl_ref.decl_ref(module_path: "test.claim.ubuntu_autoinstall_seed_fixtures", decl_name: "build_seed_fixture_under_rule"),
 ] {
   match target {
     TargetRefused { reason: _ } => std.optional.Absent
@@ -1923,46 +1921,50 @@ fn autoinstall_payload(seed: UbuntuAutoinstallSeed) -> std.optional.Optional<ext
       match password_field_from(seed: seed) {
         std.optional.Present { value: hashed } =>
           std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
-            autoinstall_version: 1,
             delivery: payload_delivery_for(delivery: seed.delivery),
-            fully_automated: true,
-            target_distribution: std.os.types.NobleNumbat2404Lts,
-            identity_posture: extdeps.os.ubuntu_autoinstall.WithIdentity {
-              identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity {
-                hostname: "altra-installer" as std.types.NonEmptyStr,
-                username: "gunbc-admin" as std.types.NonEmptyStr,
-                realname: "gunbc provisioning" as std.types.NonEmptyStr,
-                hashed_password: hashed,
+            document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument {
+              autoinstall_version: 1,
+              fully_automated: true,
+              target_distribution: std.os.types.NobleNumbat2404Lts,
+              identity_posture: extdeps.os.ubuntu_autoinstall.WithIdentity {
+                identity: extdeps.os.ubuntu_autoinstall.AutoinstallIdentity {
+                  hostname: "altra-installer" as std.types.NonEmptyStr,
+                  username: "gunbc-admin" as std.types.NonEmptyStr,
+                  realname: "gunbc provisioning" as std.types.NonEmptyStr,
+                  hashed_password: hashed,
+                },
+                user_data: std.optional.Absent,
               },
-              user_data: std.optional.Absent,
+              locale: seed_locale_wire(locale: seed.locale),
+              keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
+              ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
+              storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
             },
-            locale: seed_locale_wire(locale: seed.locale),
-            keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
-            ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-            storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
           } }
         std.optional.Absent => std.optional.Absent
       }
     PasswordUnset =>
       std.optional.Present { value: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload {
-        autoinstall_version: 1,
         delivery: payload_delivery_for(delivery: seed.delivery),
-        fully_automated: true,
-        target_distribution: std.os.types.NobleNumbat2404Lts,
-        identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly {
-          users: [
-          extdeps.os.ubuntu_autoinstall.CloudInitUserEntry {
-            name: "gunbcadmin" as std.types.NonEmptyStr,
-            ssh_authorized_keys: seed.entry.authorised_keys,
-            lock_passwd: true,
-            shell: extdeps.os.ubuntu_autoinstall.BashLoginShell,
+        document: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallDocument {
+          autoinstall_version: 1,
+          fully_automated: true,
+          target_distribution: std.os.types.NobleNumbat2404Lts,
+          identity_posture: extdeps.os.ubuntu_autoinstall.UserDataOnly {
+            users: [
+            extdeps.os.ubuntu_autoinstall.CloudInitUserEntry {
+              name: "gunbcadmin" as std.types.NonEmptyStr,
+              ssh_authorized_keys: seed.entry.authorised_keys,
+              lock_passwd: true,
+              shell: extdeps.os.ubuntu_autoinstall.BashLoginShell,
+            },
+            ],
           },
-          ],
+          locale: seed_locale_wire(locale: seed.locale),
+          keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
+          ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
+          storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
         },
-        locale: seed_locale_wire(locale: seed.locale),
-        keyboard_layout: ceremonial_keyboard_layout_wire(layout: seed.keyboard),
-        ssh: openssh_server_section(intents: seed.install_packages, authorised_keys: seed.entry.authorised_keys),
-        storage_policy: extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk },
       } }
   }
 }
@@ -2171,9 +2173,9 @@ fn address_family_diagnostic(family: SeedAddressFamily) -> std.types.NonEmptyStr
   }
 }
 
-fn mirror_diagnostic(mirror: ArchiveMirror) -> std.types.NonEmptyStr {
+fn mirror_diagnostic(mirror: ArchiveMirrorAuthority?) -> std.types.NonEmptyStr {
   match mirror {
-    std.optional.Present { value: NamedMirrorAuthority { host: h } } => framed_field(label: "host", value: h)
+    std.optional.Present { value: authority } => framed_field(label: "host", value: authority.host)
     std.optional.Absent => "absent"
   }
 }

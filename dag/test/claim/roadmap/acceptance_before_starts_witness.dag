@@ -1,0 +1,67 @@
+module test.claim.roadmap.acceptance_before_starts_witness
+
+
+fn identity() -> gunbc.planning.piece.MintedIdentity { gunbc.planning.piece.minted(s: "rn_EQ541PUU87YG6UNNKICF57IXK4") }
+
+fn claimed() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_claim_balance_witness.cb_claim(identity: identity(), parent: none, at: "2026-12-11T09:00:00Z")
+}
+
+fn accepted() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_claim_balance_witness.cb_acceptance(identity: identity(), parent: none, at: "2026-12-11T09:00:00Z")
+}
+
+fn after(previous: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope, kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind, at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.roadmap_claim_balance_witness.cb_ev(identity: identity(), kind: kind, parent: Present { value: previous.id }, at: at)
+}
+
+fn transition(action: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.PieceTransition { action: action as std.types.NonEmptyStr, payload: "\{\"sequence\":4\}" as std.types.NonEmptyStr }
+}
+
+fn starts_reserved(mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<Bool> {
+  [gunbc.roadmap.piece_switch.reserved(mode: mode, kind: claimed().event.kind), gunbc.roadmap.piece_switch.reserved(mode: mode, kind: gunbc.roadmap.roadmap_event_log.Released)]
+}
+
+fn verdicts_reserved(mode: gunbc.roadmap.piece_switch.Mode) -> std.types.List<Bool> {
+  [gunbc.roadmap.piece_switch.reserved(mode: mode, kind: accepted().event.kind), gunbc.roadmap.piece_switch.reserved(mode: mode, kind: transition(action: "piece_finished"))]
+}
+
+fn state_after_release(action: String) -> String {
+  let start = claimed()
+  let moved = after(previous: start, kind: transition(action: action), at: "2026-12-11T09:01:00Z")
+  let released = after(previous: moved, kind: gunbc.roadmap.roadmap_event_log.Released, at: "2026-12-11T09:02:00Z")
+  gunbc.roadmap.piece_history.history(events: [released, moved, start]).state
+}
+
+test fn acceptance_alone_reserves_verdicts_and_leaves_starts_open() -> Bool {
+  verdicts_reserved(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) == [true, true]
+    && starts_reserved(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts) == [false, false]
+}
+
+test fn owning_starts_reserves_both() -> Bool {
+  verdicts_reserved(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdictsAndStarts) == [true, true]
+    && starts_reserved(mode: gunbc.roadmap.piece_switch.AcceptorDecidesVerdictsAndStarts) == [true, true]
+}
+
+test fn the_workspace_reserves_nothing() -> Bool {
+  verdicts_reserved(mode: gunbc.roadmap.piece_switch.WorkspaceDecides) == [false, false]
+    && starts_reserved(mode: gunbc.roadmap.piece_switch.WorkspaceDecides) == [false, false]
+}
+
+test fn a_release_leaves_finished_work_with_the_acceptor() -> Bool {
+  map(["piece_finished", "piece_judging", "piece_cannot_tell"], a => state_after_release(action: a)) == ["finished", "judging", "cannot_tell"]
+}
+
+test fn a_release_still_reopens_unfinished_work() -> Bool {
+  state_after_release(action: "piece_started") == "open"
+}
+
+test fn the_page_offers_the_tested_close_only_while_people_decide() -> Bool {
+  map([gunbc.roadmap.piece_switch.WorkspaceDecides, gunbc.roadmap.piece_switch.AcceptorDecidesVerdicts, gunbc.roadmap.piece_switch.AcceptorDecidesVerdictsAndStarts],
+    m => count(gunbc.roadmap.roadmap_page.issue_close_forms(mode: m, node_id: "a", command_context: gunbc.roadmap.roadmap_issue_command.IssueFormContext { operation: "", csrf: "" }))) == [1, 0, 0]
+}
+
+test fn a_verdict_the_acceptor_owns_is_refused_as_not_allowed() -> Bool {
+  map(["piece-authority", "attestation", "operation-conflict", "snapshot"], step => gunbc.roadmap.roadmap_serve.issue_command_refusal_response(step: step, reason: "r").status) == [403, 403, 409, 503]
+}

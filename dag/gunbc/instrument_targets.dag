@@ -323,6 +323,14 @@ fn native_serve_probe_for_entry(entry: String) -> gunbc.native_serve_probe_plan.
   )
 }
 
+fn native_serve_binding_for_entry(entry: String) -> gunbc.native_serve_probe_plan.NativeServeProbeReading? {
+  match native_serve_probe_for_entry(entry: entry) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: p } =>
+      std.optional.optional_present(value: gunbc.native_serve_probe_plan.native_serve_probe_reading(probe: p))
+  }
+}
+
 fn interpreted_serve_probe_for_entry(entry: String) -> gunbc.interpreted_serve_parity_probe_plan.InterpretedServeProbe? {
   fold(instrument_bindings(), init: std.optional.optional_absent(), f: (acc, b) =>
     match acc {
@@ -332,17 +340,19 @@ fn interpreted_serve_probe_for_entry(entry: String) -> gunbc.interpreted_serve_p
   )
 }
 
-fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
-  match interpreted_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
-  }
+type InterpretedServeBindingReading {
+  reader: String
+  admit_deadline_ms: Int
 }
 
-fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
+fn interpreted_serve_binding_for_entry(entry: String) -> InterpretedServeBindingReading? {
   match interpreted_serve_probe_for_entry(entry: entry) {
     std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: std.integer.nat_to_int(n: std.measure.millisecond_count(m: p.admit_deadline)))
+    std.optional.Present { value: p } =>
+      std.optional.optional_present(value: InterpretedServeBindingReading {
+        reader: p.reader,
+        admit_deadline_ms: std.integer.nat_to_int(n: std.measure.millisecond_count(m: p.admit_deadline))
+      })
   }
 }
 
@@ -426,6 +436,22 @@ fn self_host_behavioral_equivalence_binding() -> gunbc.target_binding.TargetBind
 
 fn cardinality_realization_binding() -> gunbc.target_binding.TargetBinding {
   gunbc.target_binding.TargetBinding { target: cardinality_realization_label() producer: gunbc.target_binding.CardinalityRealizationProducer {} }
+}
+
+fn anonymous_record_literal_census_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label { package: instruments_package() target: extdeps.bazel.label.TargetName { name: "anonymous-record-literal-census" } }
+}
+
+fn anonymous_record_literal_census_entries() -> List<String> {
+  [
+    "dag/gunbc/tools/review.dag",
+    "src/v2/compiler/source_root_eval.dag",
+    "src/v2/cli/compile_cli.dag",
+  ]
+}
+
+fn anonymous_record_literal_census_binding() -> gunbc.target_binding.TargetBinding {
+  gunbc.target_binding.TargetBinding { target: anonymous_record_literal_census_label() producer: gunbc.target_binding.AnonymousRecordLiteralCensusProducer {} }
 }
 
 fn credential_acquisition_systemd_rows_label() -> extdeps.bazel.label.Label {
@@ -816,6 +842,7 @@ fn instrument_bindings() -> List<gunbc.target_binding.TargetBinding> {
     typed_graph_exclusive_bytes_binding(),
     self_host_behavioral_equivalence_binding(), self_host_frontier_binding(),
     cardinality_realization_binding(),
+    anonymous_record_literal_census_binding(),
     credential_acquisition_systemd_rows_binding(),
     known_red_derivation_binding(), append_chain_ladder_binding(), last_use_move_binding(), exit_return_ownership_binding(), cons_tail_recursion_binding(), pattern_binder_capture_binding(), member_home_cost_binding(), roster_import_sweep_controls_binding(), roster_import_sweep_real_route_binding(), roster_rehome_controls_binding(), compute_run_unit_cold_binding(), compute_run_unit_sccache_probe_binding(), compute_run_unit_cold_same_path_binding(), compute_wrong_capture_binding(), derived_equality_routes_binding(), constructor_tag_demand_binding(), roster_kind_index_key_realization_binding(),
     compute_dependency_wrong_capture_binding(),
@@ -934,48 +961,5 @@ fn heads_reading_differential_standing_rendered(
         "heads-reading-differential: refused: ",
         differential_refusal_cause_rendered(c: c)
       )
-  }
-}
-
-
-fn native_serve_probe_reader_for_entry(entry: String) -> String? {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: p } => std.optional.optional_present(value: p.reader)
-  }
-}
-
-fn native_serve_probe_declared_names_for_entry(entry: String) -> List<String> {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => []
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_phase_names(phases: p.phases)
-  }
-}
-
-fn native_serve_probe_runs_peer(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_peer(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_refused_launch(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_refused_launch(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_deadline_exit(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_deadline_exit(probe: p)
-  }
-}
-
-fn native_serve_probe_runs_unix_socket(entry: String) -> Bool {
-  match native_serve_probe_for_entry(entry: entry) {
-    std.optional.Absent => false
-    std.optional.Present { value: p } => gunbc.native_serve_probe_plan.native_serve_declares_unix_socket(probe: p)
   }
 }

@@ -55,7 +55,7 @@ fn approval_gate_from_poll<Subject>(poll: gunbc.auth.approval_request_client.App
     ApprovalDerived { authorization: auth } =>
       match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: observed_at) {
         std.scoped_authorization.AuthorizationPermitted { grant: _ } => GateAdmitted { authorization: auth }
-        std.scoped_authorization.AuthorizationRefused { cause: c } => GateRefused { cause: ApprovalAuthorizeRefused { detail: join(["scoped authorization refused the approved grant for this request: ", std.scoped_authorization.authorization_refusal_reason(cause: c)], "") as std.types.NonEmptyStr } }
+        std.scoped_authorization.AuthorizationRefused { cause: c } => GateRefused { cause: ApprovalAuthorizeRefused { detail: approval_authorize_refused_text(cause: c) } }
       }
   }
 }
@@ -77,9 +77,27 @@ fn approval_refusal_text(cause: ApprovalGateRefusal) -> String {
     ApprovalNotFiled { escalation_id: e } => join(["escalation ", e as String, " is not filed with the approval broker"], "")
     ApprovalDenied { reason: r } => join(["the operator denied the request: ", r as String], "")
     ApprovalExpired => "the approval window expired before a decision"
-    ApprovalIntentMismatch { requested_revision: a, decided_revision: b } => join(["the decision is over another intent (requested ", a as String, ", decided ", b as String, ")"], "")
+    ApprovalIntentMismatch { requested_revision: _, decided_revision: _ } => "the decision is over another intent"
     ApprovalStoreUnreadable { detail: d } => join(["the approval store could not be read: ", d as String], "")
     ApprovalAuthorizeRefused { detail: d } => d as String
+  }
+}
+
+fn approval_authorize_refused_text(cause: std.scoped_authorization.AuthorizationRefusalCause) -> std.types.NonEmptyStr {
+  match cause {
+    std.scoped_authorization.AuthorizationNotGranted { escalation_id: _ } => "the approved grant does not cover this request: it is not granted"
+    std.scoped_authorization.AuthorizationExpired { expires_at: _, observed_at: _ } => "the approved grant does not cover this request: it has expired"
+    std.scoped_authorization.AuthorizationObservedBeforeGrant { granted_at: _, observed_at: _ } => "the approved grant does not cover this request: it was observed before it was granted"
+    std.scoped_authorization.AuthorizationAlreadyCompleted { completed_by: _, completed_at: _ } => "the approved grant does not cover this request: it is already completed"
+    std.scoped_authorization.AuthorizationClaimedByOtherAttempt { requested: _, holder: _ } => "the approved grant does not cover this request: it is claimed by another attempt"
+    std.scoped_authorization.AuthorizationAborted { aborted_by: _, cause: _ } => "the approved grant does not cover this request: it was aborted"
+    std.scoped_authorization.AuthorizationEscalationMismatch { requested: _, granted: _ } => "the approved grant does not cover this request: it belongs to another escalation"
+    std.scoped_authorization.AuthorizationScopeNotGranted { required: _, granted: _ } => "the approved grant does not cover this request: it does not carry the scope the request needs"
+    std.scoped_authorization.AuthorizationScopesUnstated { escalation_id: _ } => "the approved grant does not cover this request: the request states no scopes"
+    std.scoped_authorization.AuthorizationAttemptMismatch { requested: _, granted: _ } => "the approved grant does not cover this request: it was granted to another attempt"
+    std.scoped_authorization.AuthorizationIntentMismatch { requested: _, granted: _ } => "the approved grant does not cover this request: it was granted for another intent"
+    std.scoped_authorization.AuthorizationIntentIncomparable { requested: _, granted: _ } => "the approved grant does not cover this request: its intent cannot be compared with the request's"
+    std.scoped_authorization.AuthorizationDeniedByOperator { escalation_id: _, denied_by: _, denied_at: _, reason: _ } => "the approved grant does not cover this request: the operator denied it"
   }
 }
 
@@ -218,12 +236,18 @@ fn approval_filing_from_post(success: Bool, body: String) -> ApprovalFiling {
     if body == "" {
       ApprovalFilingRefused { reason: "POST /approvals returned no answer at all, so nothing is polled" }
     } else {
-      ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", body], "") }
+      match gunbc.auth.approval_request_submission.submission_answer_entry(answer: body) {
+        std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals did not answer 2xx, so nothing is polled: ", ours], "") }
+        std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals did not answer 2xx, so nothing is polled; its answer is not shown" }
+      }
     }
   } else if gunbc.auth.approval_status_wire.submission_body_admits_poll(body: body) {
     ApprovalFiled
   } else {
-    ApprovalFilingRefused { reason: join(["POST /approvals refused: ", body], "") }
+    match gunbc.auth.approval_request_submission.submission_answer_entry(answer: body) {
+      std.optional.Present { value: ours } => ApprovalFilingRefused { reason: join(["POST /approvals refused: ", ours], "") }
+      std.optional.Absent => ApprovalFilingRefused { reason: "POST /approvals refused; its answer is not shown" }
+    }
   }
 }
 
@@ -239,33 +263,145 @@ fn approval_file_stored_request_at(dial: gunbc.auth.approval_request_client.Dial
   std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request"),
 ] {
   let sub_path = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env)
+  let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
   if sub_path == "" {
     ApprovalFilingRefused { reason: join([gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset; the request cannot be filed"], "") }
+  } else if tmp == "" {
+    ApprovalFilingRefused { reason: "RUNNER_TEMP is unset; cannot write the submit body" }
   } else {
-    let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sub_path)
-    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
-      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
-        ApprovalFilingRefused { reason: join(["submission MAC key unreadable: ", error], "") }
-      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+    approval_file_signed_request(dial: dial, stored: stored, key_path: sub_path, body_path: join([tmp, "/", body_file_name], ""), submit_timeout: submit_timeout)
+  }
+}
+
+fn approval_file_stored_request_on_host(stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, body_path: String, submit_timeout: std.measure.Second) -> ApprovalFiling
+{
+  match gunbc.auth.approval_request_client.approval_origin_admission_here() {
+    gunbc.auth.approval_request_client.ApprovalOriginDialable { dial } => approval_file_signed_request(dial: dial, stored: stored, key_path: gunbc.auth.approval_request_submission.approval_submission_mac_key_path as String, body_path: body_path, submit_timeout: submit_timeout)
+    gunbc.auth.approval_request_client.ApprovalOriginNotAdmitted { standing } => ApprovalFilingRefused { reason: gunbc.auth.approval_request_client.approval_origin_standing_detail(standing: standing) as String }
+  }
+}
+
+fn approval_file_signed_request(dial: gunbc.auth.approval_request_client.DialableApprovalOrigin, stored: gunbc.auth.approval_decision_store.StoredApprovalRequest, key_path: String, body_path: String, submit_timeout: std.measure.Second) -> ApprovalFiling admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request_at"),
+  std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_gate", decl_name: "approval_file_stored_request_on_host"),
+] {
+  let key_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: key_path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: key_read.content, success: key_read.success, error: key_read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+      ApprovalFilingRefused { reason: "submission MAC key unreadable" }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
       match gunbc.auth.approval_request_client.sign_stored_request(key_material: std.algebra.trim(s: content), request: stored) {
         gunbc.auth.approval_request_client.SubmissionMacKeyNotHex { key_id: k } => ApprovalFilingRefused { reason: join(["submission MAC key is not hex: ", k as String], "") }
         gunbc.auth.approval_request_client.SubmissionMacReady { tag_hex: tag } => {
-          let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
-          if tmp == "" {
-            ApprovalFilingRefused { reason: "RUNNER_TEMP is unset; cannot write the submit body" }
+          let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
+          if !written.success {
+            ApprovalFilingRefused { reason: "could not write the submit body" }
           } else {
-            let body_path = join([tmp, "/", body_file_name], "")
-            let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: body_path, content: gunbc.auth.approval_request_submission.submission_envelope_json(request: stored, tag_hex: tag))
-            if !written.success {
-              ApprovalFilingRefused { reason: join(["could not write the submit body: ", written.error], "") }
-            } else {
-              let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
-              let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
-              approval_filing_from_post(success: posted.success, body: posted.body)
-            }
+            let posted = extdeps.http.client.http.Client.PostJsonFromFile(url: gunbc.auth.approval_request_client.approval_submit_url(dial: dial), request_body_file: body_path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: submit_timeout)) as std.types.NonEmptyStr)
+            let _wiped = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: body_path)
+            approval_filing_from_post(success: posted.success, body: posted.body)
           }
         }
       }
+  }
+}
+
+data approval_dispatch_wait: std.measure.Second = std.measure.second(count: 900)
+data approval_dispatch_poll_cadence: std.measure.Second = std.measure.second(count: 15)
+
+type ApprovalWait { wait: std.measure.Second, cadence: std.measure.Second }
+
+data approval_dispatch_pace: ApprovalWait = ApprovalWait { wait: approval_dispatch_wait, cadence: approval_dispatch_poll_cadence }
+
+type ApprovalAnswerRefusal
+  = SubmissionKeyUnset
+  | WindowNotMinted
+  | RequestNotFiled { reason: String }
+  | RequestNotApproved { cause: ApprovalGateRefusal }
+  | ClockUnreadAfterApproval
+  | WriteNotAuthorized { cause: std.scoped_authorization.AuthorizationRefusalCause }
+
+type ApprovalAnswer<Subject>
+  = ApprovalAnswered { grant: std.scoped_authorization.OperatorGrant<Subject> }
+  | ApprovalNotAnswered { cause: ApprovalAnswerRefusal }
+
+fn approval_answer_of_gate<Subject>(gate: ApprovalGate<Subject>, request: std.scoped_authorization.AuthorizationRequest<Subject>) -> ApprovalAnswer<Subject> {
+  match gate {
+    GateRefused { cause: c } => ApprovalNotAnswered { cause: RequestNotApproved { cause: c } }
+    GateAdmitted { authorization: auth } => match approval_instant_now() {
+      std.optional.Absent => ApprovalNotAnswered { cause: ClockUnreadAfterApproval }
+      std.optional.Present { value: at } => match std.scoped_authorization.authorize(authorization: auth, request: request, observed_at: at) {
+        std.scoped_authorization.AuthorizationRefused { cause: c } => ApprovalNotAnswered { cause: WriteNotAuthorized { cause: c } }
+        std.scoped_authorization.AuthorizationPermitted { grant: g } => ApprovalAnswered { grant: g }
       }
     }
   }
+}
+
+fn approval_file_and_wait<Subject>(request: std.scoped_authorization.AuthorizationRequest<Subject>, body_file_name: String, pace: ApprovalWait) -> ApprovalAnswer<Subject> {
+  if gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env) == "" {
+    return ApprovalNotAnswered { cause: SubmissionKeyUnset }
+  }
+  match approval_instant_now() {
+    std.optional.Absent => ApprovalNotAnswered { cause: WindowNotMinted }
+    std.optional.Present { value: issued } => {
+      let expires = approval_expires_at(issued: issued, window: approval_request_window)
+      match approval_file_stored_request(
+        stored: gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires),
+        body_file_name: body_file_name,
+        submit_timeout: approval_submit_timeout,
+      ) {
+        ApprovalFilingRefused { reason: r } => ApprovalNotAnswered { cause: RequestNotFiled { reason: r } }
+        ApprovalFiled => approval_answer_of_gate(
+          gate: approval_gate_from_outcome(
+            outcome: approval_poll_ticks(
+              remaining: approval_poll_tick_budget(window: pace.wait, cadence: pace.cadence, overrun_ticks: 0),
+              cadence: pace.cadence,
+              escalation_id: request.escalation_id,
+              expires_at: expires,
+            ),
+            request: request,
+          ),
+          request: request,
+        )
+      }
+    }
+  }
+}
+
+fn approval_gate_refusal_public_text(cause: ApprovalGateRefusal) -> String {
+  match cause {
+    ApprovalPending { escalation_id: _ } => approval_refusal_text(cause: cause)
+    ApprovalNotFiled { escalation_id: _ } => approval_refusal_text(cause: cause)
+    ApprovalExpired => approval_refusal_text(cause: cause)
+    ApprovalDenied { reason: _ } => "the operator denied the request; the reason is not shown"
+    ApprovalIntentMismatch { requested_revision: _, decided_revision: _ } => "the approval was not admitted; its cause is not shown"
+    ApprovalStoreUnreadable { detail: _ } => "the approval was not admitted; its cause is not shown"
+    ApprovalAuthorizeRefused { detail: _ } => "the approval was not admitted; its cause is not shown"
+  }
+}
+
+fn approval_authorization_refusal_public_text(cause: std.scoped_authorization.AuthorizationRefusalCause) -> String {
+  "the authorization does not permit this write; its cause is not shown"
+}
+
+fn approval_filing_refusal_public_text(reason: String) -> String {
+  "the approval request was not filed; the approval route's message is not shown"
+}
+
+fn approval_answer_refusal_public_text(cause: ApprovalAnswerRefusal) -> String {
+  match cause {
+    SubmissionKeyUnset => concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, " is unset, so no approval can be filed")
+    WindowNotMinted => "the clock is unreadable; no approval window can be minted; nothing filed"
+    RequestNotFiled { reason: r } => approval_filing_refusal_public_text(reason: r)
+    RequestNotApproved { cause: c } => approval_gate_refusal_public_text(cause: c)
+    ClockUnreadAfterApproval => "the clock is unreadable after admission"
+    WriteNotAuthorized { cause: c } => approval_authorization_refusal_public_text(cause: c)
+  }
+}
+
+fn approval_dispatch_step_minutes(other_work: std.measure.Second) -> std.measure.Minute {
+  let ticks = approval_poll_tick_budget(window: approval_dispatch_wait, cadence: approval_dispatch_poll_cadence, overrun_ticks: 0)
+  let secs = ticks * (std.measure.second_count(s: approval_dispatch_poll_cadence) as Int) + (std.measure.second_count(s: other_work) as Int)
+  std.measure.minute(count: (secs + 59) / 60)
+}

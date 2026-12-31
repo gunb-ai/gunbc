@@ -45,10 +45,17 @@ fn mountinfo_mount_points(content: String) -> MountinfoMountPoints {
 type MountinfoEntry {
   mount_id: Int
   parent_id: Int
+  device_major: Int
+  device_minor: Int
   mount_point: String
+  mount_source: String
   fs_type: String
   super_options: std.types.List<String>
 }
+
+type MountinfoDeviceNumber
+  = DeviceNumberParsed { major: Int, minor: Int }
+  | DeviceNumberRefused { cause: std.types.NonEmptyStr }
 
 type MountinfoEntries
   = MountEntriesRead { entries: std.types.List<MountinfoEntry> }
@@ -59,6 +66,7 @@ type MountinfoEntryReading
   | MountinfoEntryRefused { cause: std.types.NonEmptyStr }
 
 data mountinfo_super_options_field_index: Int = 2
+data mountinfo_mount_source_field_index: Int = 1
 data mountinfo_mount_id_field_index: Int = 0
 data mountinfo_parent_id_field_index: Int = 1
 
@@ -81,20 +89,67 @@ fn mountinfo_entry_of_fields(before: std.types.List<String>, after: std.types.Li
   }
 }
 
+data mountinfo_device_number_field_index: Int = 2
+
+data mountinfo_device_number_separator: String = ":"
+
+fn mountinfo_device_number_of_text(text: String) -> MountinfoDeviceNumber {
+  let parts = split(s: text, delimiter: mountinfo_device_number_separator)
+  match parts[0] {
+    std.optional.Absent => DeviceNumberRefused { cause: "the device major:minor field names no major" as std.types.NonEmptyStr }
+    std.optional.Present { value: major_text } =>
+      match parts[1] {
+        std.optional.Absent => DeviceNumberRefused { cause: "the device major:minor field has no minor after its colon" as std.types.NonEmptyStr }
+        std.optional.Present { value: minor_text } =>
+          match parts[2] {
+            std.optional.Present { value: _ } => DeviceNumberRefused { cause: "the device major:minor field has more than one colon" as std.types.NonEmptyStr }
+            std.optional.Absent =>
+              match parse_int(s: major_text) {
+                std.optional.Absent => DeviceNumberRefused { cause: "the device major is not an integer" as std.types.NonEmptyStr }
+                std.optional.Present { value: major } =>
+                  match parse_int(s: minor_text) {
+                    std.optional.Absent => DeviceNumberRefused { cause: "the device minor is not an integer" as std.types.NonEmptyStr }
+                    std.optional.Present { value: minor } => DeviceNumberParsed { major: major, minor: minor }
+                  }
+              }
+          }
+      }
+  }
+}
+
 fn mountinfo_entry_over_ids(id: Int, parent: Int, before: std.types.List<String>, after: std.types.List<String>) -> MountinfoEntryReading {
+  match before[mountinfo_device_number_field_index] {
+    std.optional.Absent => MountinfoEntryRefused { cause: "the line has no device major:minor field" as std.types.NonEmptyStr }
+    std.optional.Present { value: number_text } =>
+      match mountinfo_device_number_of_text(text: number_text) {
+        DeviceNumberRefused { cause: c } => MountinfoEntryRefused { cause: c }
+        DeviceNumberParsed { major: major, minor: minor } => mountinfo_entry_over_device_number(id: id, parent: parent, major: major, minor: minor, before: before, after: after)
+      }
+  }
+}
+
+fn mountinfo_entry_over_device_number(id: Int, parent: Int, major: Int, minor: Int, before: std.types.List<String>, after: std.types.List<String>) -> MountinfoEntryReading {
   match before[mountinfo_mount_point_field_index] {
     std.optional.Absent => MountinfoEntryRefused { cause: "the line has fewer than five fields before its separator, so it names no mount point" as std.types.NonEmptyStr }
     std.optional.Present { value: point } =>
       match after[0] {
         std.optional.Absent => MountinfoEntryRefused { cause: "the line has no filesystem type after its separator" as std.types.NonEmptyStr }
         std.optional.Present { value: fs } =>
-          match after[mountinfo_super_options_field_index] {
-            std.optional.Absent => MountinfoEntryRefused { cause: "the line has no super-options field after its separator" as std.types.NonEmptyStr }
-            std.optional.Present { value: options } =>
-              if string_contains(s: point, pattern: "\\") {
-                MountinfoEntryRefused { cause: "the mount point carries a kernel octal escape, which this model does not decode" as std.types.NonEmptyStr }
+          match after[mountinfo_mount_source_field_index] {
+            std.optional.Absent => MountinfoEntryRefused { cause: "the line has no mount source between its filesystem type and its super-options" as std.types.NonEmptyStr }
+            std.optional.Present { value: source } =>
+              if source == "" {
+                MountinfoEntryRefused { cause: "the line names an empty mount source between its filesystem type and its super-options" as std.types.NonEmptyStr }
               } else {
-                MountinfoEntryParsed { entry: MountinfoEntry { mount_id: id, parent_id: parent, mount_point: point, fs_type: fs, super_options: split(s: options, delimiter: ",") } }
+                match after[mountinfo_super_options_field_index] {
+                  std.optional.Absent => MountinfoEntryRefused { cause: "the line has no super-options field after its separator" as std.types.NonEmptyStr }
+                  std.optional.Present { value: options } =>
+                    if string_contains(s: point, pattern: "\\") {
+                      MountinfoEntryRefused { cause: "the mount point carries a kernel octal escape, which this model does not decode" as std.types.NonEmptyStr }
+                    } else {
+                      MountinfoEntryParsed { entry: MountinfoEntry { mount_id: id, parent_id: parent, device_major: major, device_minor: minor, mount_point: point, mount_source: source, fs_type: fs, super_options: split(s: options, delimiter: ",") } }
+                    }
+                }
               }
           }
       }
@@ -125,7 +180,12 @@ fn mountinfo_entries(content: String) -> MountinfoEntries {
       std.optional.Absent =>
         match mountinfo_entry_of_line(line: line) {
           MountinfoEntryRefused { cause: c } => MountinfoEntriesFold { entries: acc.entries, refusal: std.optional.Present { value: MountEntriesUndecodable { line: line, cause: c } } }
-          MountinfoEntryParsed { entry: e } => MountinfoEntriesFold { entries: list_push(acc.entries, e), refusal: none }
+          MountinfoEntryParsed { entry: e } =>
+            if any(acc.entries, x => x.mount_id == e.mount_id) {
+              MountinfoEntriesFold { entries: acc.entries, refusal: std.optional.Present { value: MountEntriesUndecodable { line: line, cause: "a mount id is repeated in the table" as std.types.NonEmptyStr } } }
+            } else {
+              MountinfoEntriesFold { entries: list_push(acc.entries, e), refusal: none }
+            }
         }
     },
   )
@@ -201,7 +261,27 @@ fn mountinfo_is_root(e: MountinfoEntry, entries: std.types.List<MountinfoEntry>)
   !any(entries, o => o.mount_id == e.parent_id)
 }
 
+data mountinfo_dot_component: String = "."
+
+data mountinfo_dot_dot_component: String = ".."
+
+fn mountinfo_after_root_prefix(path: String) -> String {
+  substring(s: path, start: 1, end: string_length(s: path))
+}
+
+fn mountinfo_path_is_not_lookupable(path: String) -> Bool {
+  if path == "/" {
+    false
+  } else {
+    !starts_with(s: path, prefix: "/")
+      || any(split(s: mountinfo_after_root_prefix(path: path), delimiter: "/"), c => c == "" || c == mountinfo_dot_component || c == mountinfo_dot_dot_component)
+  }
+}
+
 fn mountinfo_mount_holding(entries: std.types.List<MountinfoEntry>, path: String) -> MountinfoHolding {
+  if mountinfo_path_is_not_lookupable(path: path) {
+    MountVisibilityUnresolved { cause: "the path is absolute and free of dot, dot-dot or empty components is not established, so the mount tree is not looked up for it" as std.types.NonEmptyStr }
+  } else {
   let roots = filter(entries, e => mountinfo_is_root(e: e, entries: entries))
   match roots[0] {
     std.optional.Absent => MountVisibilityUnresolved { cause: "no mount in the table is a root, so the mount tree is not decided" as std.types.NonEmptyStr }
@@ -217,5 +297,6 @@ fn mountinfo_mount_holding(entries: std.types.List<MountinfoEntry>, path: String
           DescentOn { entry: _ } => MountVisibilityUnresolved { cause: "the descent through the mount tree did not settle within one step per mount" as std.types.NonEmptyStr }
         }
       }
+  }
   }
 }

@@ -1,0 +1,24 @@
+module gunbc.planning.piece.build_seats_ask_the_room_check
+
+
+data build_seats_ask_the_room_check_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.build_seat_room_witness")
+
+data interim_build_watts_retired_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.interim_build_watts_retired_witness")
+
+data build_seats_ask_the_room_check: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "build-seats-ask-the-room-check"),
+  identity: gunbc.planning.piece.minted(s: "rn_A1H8HV1R8CR8Y21V45NS3331AX"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "A build is admitted when it takes its seat, whatever an earlier probe said",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.build_seats_ask_the_room_check_witness_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.interim_build_watts_retired_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.compute.restricted_request_attempt", decl_name: "restricted_request_attempt_open"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.one_check_answers_whether_a_machine_has_room.one_check_answers_whether_a_machine_has_room.id, gunbc.planning.piece.machines_on_one_circuit_or_cooler_share_one_budget.machines_on_one_circuit_or_cooler_share_one_budget.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.build_seats_ask_the_room_check_witness_module),
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.build_seats_ask_the_room_check.interim_build_watts_retired_module),
+  ],
+}

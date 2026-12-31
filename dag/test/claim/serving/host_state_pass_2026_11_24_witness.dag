@@ -2,57 +2,24 @@ module test.claim.serving.host_state_pass_2026_11_24_witness
 
 
 
-fn live_row_is(name: std.types.NonEmptyStr) -> Bool {
-  gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_11_25.any(r => (r.name as String) == (name as String))
+test fn the_live_router_config_compares_as_recorded() -> Bool {
+  gunbc.serving.router_dev_policy.router_nginx_comparison_holds()
 }
 
-fn rendered_row_is_not_live(name: std.types.NonEmptyStr) -> Bool {
-  gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.any(n => (n as String) == (name as String))
+test fn every_live_row_is_the_rendered_row() -> Bool {
+  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows)
 }
 
-test fn the_router_nginx_divergence_is_declared_and_actually_a_divergence() -> Bool {
-  gunbc.serving.router_dev_policy.router_nginx_divergence_is_declared_and_real()
+test fn a_live_row_the_render_lacks_or_changes_is_not_accepted() -> Bool {
+  let live = gunbc.serving.router_dev_policy.srv1_router_live_rows
+  let changed = map(live, r => gunbc.serving.router_dev_policy.RouterLiveRow { name: r.name, host: r.host, port: r.port, cap: r.cap + 1, retain: r.retain, in_service: r.in_service, retiring: r.retiring })
+  !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: changed)
+    && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: std.algebra.skip(live, 1))
 }
 
-test fn the_upstream_rows_have_a_render_to_diverge_from_and_it_is_not_the_live_file() -> Bool {
-  let rendered_rows = gunbc.serving.router_dev_policy.router_first_party_rows_render_sha256()
-  let rendered_nginx = gunbc.serving.router_dev_policy.router_nginx_render_sha256()
-  !std.algebra.string_contains(s: rendered_rows, pattern: "refused")
-    && !std.algebra.string_contains(s: rendered_nginx, pattern: "refused")
-    && (rendered_rows != gunbc.serving.router_dev_policy.srv1_router_upstreams_json_observation.sha256_computed_on_host as String)
-    && (rendered_nginx != gunbc.serving.router_dev_policy.srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
-}
-
-test fn every_live_upstream_row_is_accounted_for() -> Bool {
-  gunbc.serving.router_dev_policy.every_live_row_is_accounted_for() && gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_11_25.length() == 8
-}
-
-test fn the_rows_no_render_produces_each_name_an_owner() -> Bool {
-  let unrendered = gunbc.serving.router_dev_policy.live_rows_no_render_produces()
-  unrendered.length() == 6
-    && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv3_strata_names.deployment as String))
-    && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv4_strata_names.deployment as String))
-    && unrendered.all(r => match r.standing {
-      gunbc.serving.router_dev_policy.RowNoRenderProduces { why: w, owner: o } => (w as String) != "" && (o as String) != ""
-      _ => false
-    })
-    && unrendered.all(r => live_row_is(name: r.name))
-}
-
-test fn every_diverging_live_row_agrees_with_what_the_render_produces() -> Bool {
-  gunbc.serving.router_dev_policy.every_diverging_live_row_agrees_with_the_projection()
-}
-
-test fn the_render_produces_rows_that_are_not_live_and_removals_are_a_separate_account() -> Bool {
-  gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.length() == 8
-    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
-    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r =>
-      !live_row_is(name: r.name) && !rendered_row_is_not_live(name: r.name))
-}
-
-test fn every_hand_edit_to_the_router_has_a_backup() -> Bool {
-  gunbc.serving.router_dev_policy.srv1_router_nginx_hand_edits_2026_11_24_25.length() == 5
-    && gunbc.serving.router_dev_policy.srv1_router_nginx_hand_edits_2026_11_24_25.all(e => (e.backup as String) != "")
+test fn the_row_removed_at_the_2026_11_24_pass_is_not_live() -> Bool {
+  gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
+    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r => !any(gunbc.serving.router_dev_policy.srv1_router_live_rows, l => l.name == (r.name as String)))
 }
 
 test fn the_router_boot_unit_is_recorded_by_digest_with_the_gap_named() -> Bool {

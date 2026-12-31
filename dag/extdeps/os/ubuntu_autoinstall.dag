@@ -4,7 +4,7 @@ module extdeps.os.ubuntu_autoinstall
 data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
-    locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html"
+    locator: "ubuntu.com/server/docs/install/autoinstall-reference"
   }
 }
 
@@ -86,15 +86,19 @@ type AutoinstallIdentityPosture
   | UserDataOnly { users: std.types.List<CloudInitUserEntry> }
 
 fn autoinstall_identity_of(payload: UbuntuAutoinstallPayload) -> std.optional.Optional<AutoinstallIdentity> {
-  match payload.identity_posture {
+  match payload.document.identity_posture {
     WithIdentity { identity: id, user_data: _ } => std.optional.Present { value: id }
     UserDataOnly { users: _ } => std.optional.Absent
   }
 }
 
 type UbuntuAutoinstallPayload {
-  autoinstall_version: Int
   delivery: AutoinstallDeliveryMethod
+  document: UbuntuAutoinstallDocument
+}
+
+type UbuntuAutoinstallDocument {
+  autoinstall_version: Int
   fully_automated: Bool
   target_distribution: std.os.types.UbuntuDistribution
   identity_posture: AutoinstallIdentityPosture
@@ -105,9 +109,10 @@ type UbuntuAutoinstallPayload {
 }
 
 type UbuntuAutoinstallLiveCommands {
-  autoinstall_version: Int
   early_commands: std.types.List<std.types.NonEmptyStr>
 }
+
+data ubuntu_autoinstall_live_commands_version: Int = 1
 
 data subiquity_installed_record_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {

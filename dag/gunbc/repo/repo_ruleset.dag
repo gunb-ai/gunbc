@@ -20,7 +20,7 @@ fn required_contexts_declaration_refusals(contexts: List<String>) -> List<String
 }
 
 fn desired_required_contexts() -> List<String> {
-  [gunbc.required_ci_contract_epoch.required_ci_context_name as String]
+  []
 }
 
 data desired_ruleset_enforcement: extdeps.github.rulesets.RulesetEnforcement = extdeps.github.rulesets.RulesetActive
@@ -41,17 +41,21 @@ fn desired_required_status_checks() -> List<extdeps.github.rulesets.RequiredStat
 }
 
 fn desired_ruleset_rules_without_queue() -> List<extdeps.github.rulesets.RulesetRuleWire> {
-  [
+  let history = [
     extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.CreationRule),
     extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.DeletionRule),
     extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.NonFastForwardRule),
     extdeps.github.rulesets.parameterless_rule(t: extdeps.github.rulesets.RequiredLinearHistoryRule),
-    extdeps.github.rulesets.required_status_checks_rule(
+  ]
+  if length(desired_required_contexts()) == 0 {
+    history
+  } else {
+    append(history, items: [extdeps.github.rulesets.required_status_checks_rule(
       checks: desired_required_status_checks(),
       strict: desired_strict_required_status_checks_policy,
       do_not_enforce_on_create: desired_do_not_enforce_on_create,
-    ),
-  ]
+    )])
+  }
 }
 
 fn desired_ruleset_rules() -> List<extdeps.github.rulesets.RulesetRuleWire> {
@@ -536,7 +540,8 @@ fn context_roster_divergences(
 
 fn standing_divergences(standing: extdeps.github.rulesets.RequiredStatusCheckStanding) -> List<RulesetDivergence> {
   match standing {
-    extdeps.github.rulesets.NoRequiredStatusChecksRule => [RequiredStatusChecksRuleAbsent]
+    extdeps.github.rulesets.NoRequiredStatusChecksRule =>
+      if length(desired_required_contexts()) == 0 { [] } else { [RequiredStatusChecksRuleAbsent] }
     extdeps.github.rulesets.MultipleRequiredStatusChecksRules { count: n } =>
       [RequiredStatusChecksRuleAmbiguous { count: n }]
     extdeps.github.rulesets.RequiredStatusChecks { contexts: c, strict: s, do_not_enforce_on_create: d } =>

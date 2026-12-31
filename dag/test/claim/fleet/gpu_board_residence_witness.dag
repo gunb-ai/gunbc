@@ -31,16 +31,6 @@ test fn witness_srv1_holds_the_pro_6000s_srv4_the_ada_pair_and_h11_both_r9700s()
     })
     && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_02 as String)
     && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_03 as String)
-    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments.filter(c => match c {
-      product.placement_supply.HostContainsComponent { host: _, component: k } => (k as String) == (a.identity as String)
-      _ => false
-    }).length() <= 1)
-    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_01 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_02
-      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_03 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_04 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_05
-      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_06 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_08
-      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_09 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_10
-      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_11 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_12 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_13
-      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_14 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_15)
     && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_14 as String)
     && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_15 as String)
     && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_16 as String)
@@ -49,11 +39,70 @@ test fn witness_srv1_holds_the_pro_6000s_srv4_the_ada_pair_and_h11_both_r9700s()
     && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_16 as String)) == 1
 }
 
-test fn witness_the_sold_a2s_remain_assets_though_seated_nowhere() -> Bool {
-  gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07)
-    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_08)
-    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_09)
-    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_10)
+fn installed_boards(cs: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  flat_map(cs, c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: k } => [k]
+    _ => [] as std.types.List<product.placement_supply.PhysicalAssetIdentity>
+  })
+}
+
+fn installed_boards_without_one_asset_row(assets: std.types.List<product.placement_supply.PhysicalAsset>, cs: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  installed_boards(cs: cs).filter(b => assets.filter(a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: b)).length() != 1)
+}
+
+fn assets_not_in_one_host(assets: std.types.List<product.placement_supply.PhysicalAsset>, cs: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  let seated = installed_boards(cs: cs)
+  map(assets, a => a.identity).filter(b => seated.filter(s => product.placement_supply.physical_asset_identity_eq(a: s, b: b)).length() != 1)
+}
+
+fn only_board(xs: std.types.List<product.placement_supply.PhysicalAssetIdentity>, board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  xs.length() == 1 && xs.all(x => product.placement_supply.physical_asset_identity_eq(a: x, b: board))
+}
+
+fn assets_without(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<product.placement_supply.PhysicalAsset> {
+  gunbc.fleet.fleet_physical_inventory.gpu_board_assets.filter(a => !product.placement_supply.physical_asset_identity_eq(a: a.identity, b: board))
+}
+
+fn containments_without(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<product.placement_supply.PhysicalContainment> {
+  gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments.filter(c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: k } => !product.placement_supply.physical_asset_identity_eq(a: k, b: board)
+    _ => true
+  })
+}
+
+test fn witness_every_installed_board_has_one_asset_row_and_a_missing_row_is_named() -> Bool {
+  installed_boards_without_one_asset_row(assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets, cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments).length() == 0
+    && only_board(xs: installed_boards_without_one_asset_row(assets: assets_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_16), cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments), board: gunbc.fleet.fleet_asset_identity.gpu_board_16)
+}
+
+test fn witness_every_asset_is_in_one_host_and_a_lost_one_is_named() -> Bool {
+  assets_not_in_one_host(assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets, cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments).length() == 0
+    && only_board(xs: assets_not_in_one_host(assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets, cs: containments_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_17)), board: gunbc.fleet.fleet_asset_identity.gpu_board_17)
+}
+
+fn sold_boards_still_on_record(sold: std.types.List<product.placement_supply.PhysicalAsset>, assets: std.types.List<product.placement_supply.PhysicalAsset>, cs: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<product.placement_supply.PhysicalAssetIdentity> {
+  let owned = map(assets, a => a.identity)
+  let seated = installed_boards(cs: cs)
+  map(sold, a => a.identity).filter(b => std.list.list_member(xs: owned, x: b, eq: product.placement_supply.physical_asset_identity_eq)
+    || std.list.list_member(xs: seated, x: b, eq: product.placement_supply.physical_asset_identity_eq)
+    || current_row_for(board: b as String) != 0)
+}
+
+test fn witness_the_four_a2s_are_sold_and_one_put_back_in_a_host_or_the_assets_is_named() -> Bool {
+  let sold = gunbc.fleet.fleet_physical_inventory.sold_gpu_board_assets(sales: gunbc.fleet.fleet_physical_inventory.gpu_board_sales)
+  let back_in_butch = concat(gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, [product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.gpu_board_07 }])
+  let back_in_the_assets = concat(gunbc.fleet.fleet_physical_inventory.gpu_board_assets, sold.filter(a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: gunbc.fleet.fleet_asset_identity.gpu_board_08)))
+  map(sold, a => a.identity as String) == ["gpu-board-07", "gpu-board-08", "gpu-board-09", "gpu-board-10"]
+    && sold_boards_still_on_record(sold: sold, assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets, cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments).length() == 0
+    && only_board(xs: sold_boards_still_on_record(sold: sold, assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets, cs: back_in_butch), board: gunbc.fleet.fleet_asset_identity.gpu_board_07)
+    && only_board(xs: sold_boards_still_on_record(sold: sold, assets: back_in_the_assets, cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments), board: gunbc.fleet.fleet_asset_identity.gpu_board_08)
+}
+
+test fn witness_johns_third_card_is_the_one_nvidia_lists_under_its_device_id() -> Bool {
+  let listed = extdeps.nvidia.linux_driver_supported_chips.nvidia_tesla_pg500_216_listing
+  listed.length() == 1
+    && listed.all(r => (r.name as String) == "Tesla PG500-216")
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_16 && a.catalog.decl_name == "nvidia_tesla_pg500_216_listing")
 }
 
 fn retired_butch_row_for(board: String) -> Int {
@@ -85,10 +134,43 @@ test fn witness_the_retired_butch_a2_readings_survive_typed_in_no_current_state_
     && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_10 as String)) == 0
 }
 
-test fn witness_the_butch_a2_sale_pendings_is_typed_and_cannot_fire_early() -> Bool {
-  !std.dissolution.dissolution_is_bound(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale)
-    && std.algebra.string_contains(s: std.dissolution.dissolution_description(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale), pattern: "2026-11-17")
-    && std.algebra.string_contains(s: std.dissolution.dissolution_description(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale), pattern: "gpu_board_07")
+test fn witness_the_sale_of_the_a2s_names_its_day_of_removal_and_leaves_date_and_price_to_read() -> Bool {
+  gunbc.fleet.fleet_physical_inventory.gpu_board_sales.length() == 1 && gunbc.fleet.fleet_physical_inventory.gpu_board_sales.all(s =>
+    s.last_host == gunbc.fleet.fleet_host_identity.operator_host_3598aa
+      && (s.taken_out_on as String) == "2026-11-17"
+      && (s.stated_on as String) == "2026-12-28"
+      && std.algebra.string_contains(s: s.still_to_read as String, pattern: "the date and the price of the sale")
+      && s.boards.all(a => a.catalog.decl_name == "nvidia_a2_board_catalog"))
+}
+
+fn t10_is_on_record(board: product.placement_supply.PhysicalAssetIdentity, host: product.host_identity.HostIdentity, serial: String) -> Bool {
+  hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host, component: board as String)
+    && current_row_for(board: board as String) == 1
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: board)
+      && a.catalog.decl_name == "nvidia_tesla_t10_board_catalog"
+      && match a.physical_serial { std.optional.Present { value: v } => (v as String) == serial  std.optional.Absent => false })
+}
+
+test fn witness_the_t10_of_dan_and_the_three_of_lionel_are_on_record_by_serial() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, serial: "1323120054129")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_20, host: lionel, serial: "1323319030845")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_21, host: lionel, serial: "1323120036170")
+    && t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_22, host: lionel, serial: "1323119049812")
+    && !t10_is_on_record(board: gunbc.fleet.fleet_asset_identity.gpu_board_19, host: lionel, serial: "1323120054129")
+}
+
+fn read_at(board: product.placement_supply.PhysicalAssetIdentity, address: String) -> Bool {
+  any(gunbc.fleet.gpu_device_observation.current_gpu_device_observations_of(board: board), o => match o {
+    gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: p, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _ } => (p as String) == address
+    gunbc.fleet.gpu_device_observation.GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => false
+  })
+}
+
+test fn witness_lionels_third_t10_is_read_where_the_new_drive_moved_it() -> Bool {
+  let third = gunbc.fleet.fleet_asset_identity.gpu_board_22
+  read_at(board: third, address: "0000:43:00.0") && !read_at(board: third, address: "0000:42:00.0")
+    && read_at(board: gunbc.fleet.fleet_asset_identity.gpu_board_20, address: "0000:05:00.0") && read_at(board: gunbc.fleet.fleet_asset_identity.gpu_board_21, address: "0000:41:00.0")
 }
 
 test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
@@ -98,11 +180,11 @@ test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
     && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => a.catalog.decl_name == "nvidia_rtx_pro_6000_workstation_board_catalog"
       || a.catalog.decl_name == "nvidia_rtx_pro_6000_max_q_board_catalog"
       || a.catalog.decl_name == "nvidia_rtx_2000_ada_board_catalog"
-      || a.catalog.decl_name == "nvidia_a2_board_catalog"
       || a.catalog.decl_name == "gigabyte_r9700_ai_top_32g_board_catalog"
       || a.catalog.decl_name == "nvidia_tesla_t10_board_catalog"
       || a.catalog.decl_name == "nvidia_tesla_v100_sxm2_16gb_board_catalog"
-      || a.catalog.decl_name == "nvidia_tesla_p100_pcie_16gb_board_catalog")
+      || a.catalog.decl_name == "nvidia_tesla_p100_pcie_16gb_board_catalog"
+      || a.catalog.decl_name == "nvidia_tesla_pg500_216_listing")
 }
 
 test fn witness_h11_host_is_on_the_roster_opaquely() -> Bool {

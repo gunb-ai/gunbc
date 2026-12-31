@@ -1,0 +1,24 @@
+module gunbc.planning.piece.one_command_measures_the_compute_of_any_declared_setup
+
+
+data compute_benchmark_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.compute_benchmark")
+
+data compute_benchmark_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.compute_benchmark_witness")
+
+data one_command_measures_the_compute_of_any_declared_setup: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "one-command-measures-the-compute-of-any-declared-setup"),
+  identity: gunbc.planning.piece.minted(s: "rn_M6NED2J2ANA1D1DKD2YN3853RV"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "One command measures reads, decode and power on any declared setup",
+  produces: [
+    gunbc.planning.piece.creates(module_path: compute_benchmark_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.serving_benchmark_run_receipt", decl_name: "ServingEngineCell"),
+    gunbc.planning.piece.changes(module_path: "gunbc.instruments.serving_benchmark_run", decl_name: "serving_benchmark_run_plan"),
+    gunbc.planning.piece.creates(module_path: compute_benchmark_witness_module),
+  ],
+  delivers: [],
+  needs: [],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: compute_benchmark_witness_module),
+  ],
+}

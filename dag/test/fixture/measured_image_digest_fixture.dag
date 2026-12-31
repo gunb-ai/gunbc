@@ -1,0 +1,12 @@
+module test.fixture.measured_image_digest_fixture
+
+fn measured_image_digest(hex: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest {
+  match extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: true, line: concat(hex as String, "  ", path as String)) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+  }
+}
+
+fn measured_image_digest_line_result(path: std.types.NonEmptyStr, success: Bool, line: String) -> extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest? {
+  extdeps.provisioning.ubuntu_seeded_install_media.measured_image_digest_from_sha256sum_output(path: path, success: success, line: line)
+}

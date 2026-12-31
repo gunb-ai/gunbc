@@ -239,53 +239,56 @@ type HostCaptureMarker {
 
 type HostCaptureMarkerRead
   = NotAMarker
-  | MalformedMarker { machine: std.types.NonEmptyStr, kind: HostCaptureEnvelopeMarker }
+  | UnreadableMarker { line: String }
   | ReadMarker { marker: HostCaptureMarker }
 
-fn host_capture_marker_of(line: String) -> HostCaptureMarkerRead {
-  if string_contains(s: line, pattern: concat(host_capture_envelope_rule, host_capture_envelope_tag as String, " ")) == false {
-    NotAMarker
+fn host_capture_marker_read(after: String, line: String) -> HostCaptureMarkerRead {
+  if starts_with(s: after, prefix: " ") == false {
+    UnreadableMarker { line: line }
   } else {
-    match get(xs: split(s: line, delimiter: concat(host_capture_envelope_tag as String, " ")), index: 1) {
-      std.optional.Absent => NotAMarker
-      std.optional.Present { value: after_tag } => {
-        let fields = split(s: after_tag, delimiter: " ")
-        match get(xs: fields, index: 0) {
-          std.optional.Absent => NotAMarker
-          std.optional.Present { value: machine } =>
-            match get(xs: fields, index: 1) {
-              std.optional.Absent => NotAMarker
-              std.optional.Present { value: run_field } =>
-                match get(xs: fields, index: 2) {
-                  std.optional.Absent => NotAMarker
-                  std.optional.Present { value: word } =>
-                    match host_capture_run_identity_of(field: run_field) {
-                      std.optional.Absent =>
-                        if machine.length() == 0 {
-                          NotAMarker
-                        } else if word == host_capture_marker_word(marker: HostCaptureBegin) {
-                          MalformedMarker { machine: machine as std.types.NonEmptyStr, kind: HostCaptureBegin }
-                        } else if word == host_capture_marker_word(marker: HostCaptureEnd) {
-                          MalformedMarker { machine: machine as std.types.NonEmptyStr, kind: HostCaptureEnd }
-                        } else {
-                          NotAMarker
-                        }
-                      std.optional.Present { value: run } =>
-                        if machine.length() == 0 {
-                          NotAMarker
-                        } else if word == host_capture_marker_word(marker: HostCaptureBegin) {
-                          ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureBegin } }
-                        } else if word == host_capture_marker_word(marker: HostCaptureEnd) {
-                          ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureEnd } }
-                        } else {
-                          NotAMarker
-                        }
-                    }
-                }
-            }
+    let fields = split(s: substring(s: after, start: 1, end: after.length()), delimiter: " ")
+    match get(xs: fields, index: 0) {
+      std.optional.Absent => UnreadableMarker { line: line }
+      std.optional.Present { value: machine } =>
+        if machine.length() == 0 {
+          UnreadableMarker { line: line }
+        } else {
+          match get(xs: fields, index: 1) {
+            std.optional.Absent => UnreadableMarker { line: line }
+            std.optional.Present { value: run_field } =>
+              match get(xs: fields, index: 2) {
+                std.optional.Absent => UnreadableMarker { line: line }
+                std.optional.Present { value: word } =>
+                  match host_capture_run_identity_of(field: run_field) {
+                    std.optional.Absent => UnreadableMarker { line: line }
+                    std.optional.Present { value: run } =>
+                      if word == host_capture_marker_word(marker: HostCaptureBegin) {
+                        ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureBegin } }
+                      } else if word == host_capture_marker_word(marker: HostCaptureEnd) {
+                        ReadMarker { marker: HostCaptureMarker { machine: machine as std.types.NonEmptyStr, run: run, kind: HostCaptureEnd } }
+                      } else {
+                        UnreadableMarker { line: line }
+                      }
+                  }
+              }
+          }
         }
-      }
     }
+  }
+}
+
+fn host_capture_marker_of(line: String) -> HostCaptureMarkerRead {
+  let parts = split(s: line, delimiter: concat(host_capture_envelope_rule, host_capture_envelope_tag as String))
+  let count = length(parts)
+  if count < 2 {
+    NotAMarker
+  } else if count == 2 {
+    match get(xs: parts, index: 1) {
+      std.optional.Absent => UnreadableMarker { line: line }
+      std.optional.Present { value: after } => host_capture_marker_read(after: after, line: line)
+    }
+  } else {
+    UnreadableMarker { line: line }
   }
 }
 
@@ -326,40 +329,44 @@ fn host_capture_marker_matches(a: HostCaptureMarker, machine: std.types.NonEmpty
     && host_capture_run_identity_same(a: a.run, b: run)
 }
 
+type HostCaptureIntrusion
+  = IntrusionNamed { machine: std.types.NonEmptyStr, run: HostCaptureRunIdentity }
+  | IntrusionUnreadable { line: String }
+
 type HostCaptureScan {
   begun: Bool
   closed: Bool
   restarted: Bool
+  restart_run: HostCaptureRunIdentity?
+  intrusion: HostCaptureIntrusion?
   machine: std.types.NonEmptyStr
   run: HostCaptureRunIdentity?
   body: std.types.List<String>
 }
 
 fn host_capture_scan_line(acc: HostCaptureScan, line: String, machine: std.types.NonEmptyStr) -> HostCaptureScan {
-  if acc.closed || acc.restarted {
+  if acc.closed || acc.restarted || (match acc.intrusion { std.optional.Present { value: _ } => true std.optional.Absent => false }) {
     acc
   } else {
     match host_capture_marker_of(line: line) {
-      NotAMarker => if acc.begun { HostCaptureScan { begun: true, closed: false, restarted: false, machine: acc.machine, run: acc.run, body: append(acc.body, items: [line]) } } else { acc }
-      MalformedMarker { machine: mm, kind: k } =>
-        match k {
-          HostCaptureBegin =>
-            if (mm as String) != (machine as String) || acc.begun == false { acc } else { HostCaptureScan { begun: true, closed: false, restarted: true, machine: acc.machine, run: acc.run, body: acc.body } }
-          HostCaptureEnd => acc
-        }
+      NotAMarker => if acc.begun { HostCaptureScan { begun: true, closed: false, restarted: false, restart_run: acc.restart_run, intrusion: acc.intrusion, machine: acc.machine, run: acc.run, body: append(acc.body, items: [line]) } } else { acc }
+      UnreadableMarker { line: raw } =>
+        if acc.begun { HostCaptureScan { begun: true, closed: false, restarted: false, restart_run: acc.restart_run, intrusion: std.optional.Present { value: IntrusionUnreadable { line: raw } }, machine: acc.machine, run: acc.run, body: acc.body } } else { acc }
       ReadMarker { marker: m } =>
         match m.kind {
           HostCaptureBegin =>
             if (m.machine as String) != (machine as String) {
-              acc
+              if acc.begun { HostCaptureScan { begun: true, closed: false, restarted: false, restart_run: acc.restart_run, intrusion: std.optional.Present { value: IntrusionNamed { machine: m.machine, run: m.run } }, machine: acc.machine, run: acc.run, body: acc.body } } else { acc }
             } else if acc.begun == false {
-              HostCaptureScan { begun: true, closed: false, restarted: false, machine: m.machine, run: std.optional.Present { value: m.run }, body: [] }
+              HostCaptureScan { begun: true, closed: false, restarted: false, restart_run: acc.restart_run, intrusion: acc.intrusion, machine: m.machine, run: std.optional.Present { value: m.run }, body: [] }
             } else {
-              HostCaptureScan { begun: true, closed: false, restarted: true, machine: acc.machine, run: acc.run, body: acc.body }
+              HostCaptureScan { begun: true, closed: false, restarted: true, restart_run: std.optional.Present { value: m.run }, intrusion: acc.intrusion, machine: acc.machine, run: acc.run, body: acc.body }
             }
           HostCaptureEnd =>
             if acc.begun && (match acc.run { std.optional.Present { value: r } => host_capture_marker_matches(a: m, machine: acc.machine, run: r), std.optional.Absent => false }) {
-              HostCaptureScan { begun: true, closed: true, restarted: false, machine: acc.machine, run: acc.run, body: acc.body }
+              HostCaptureScan { begun: true, closed: true, restarted: false, restart_run: acc.restart_run, intrusion: acc.intrusion, machine: acc.machine, run: acc.run, body: acc.body }
+            } else if acc.begun {
+              HostCaptureScan { begun: true, closed: false, restarted: false, restart_run: acc.restart_run, intrusion: std.optional.Present { value: IntrusionNamed { machine: m.machine, run: m.run } }, machine: acc.machine, run: acc.run, body: acc.body }
             } else {
               acc
             }
@@ -474,7 +481,7 @@ type HostCaptureFollowingScan {
 fn host_capture_bind_text(capture: HostCaptureText, machine: std.types.NonEmptyStr) -> HostCaptureBinding {
   let scan = fold(
     host_capture_lines(capture: capture),
-    init: HostCaptureScan { begun: false, closed: false, restarted: false, machine: machine, run: none, body: [] },
+    init: HostCaptureScan { begun: false, closed: false, restarted: false, restart_run: none, intrusion: none, machine: machine, run: none, body: [] },
     f: (acc, line) => host_capture_scan_line(acc: acc, line: line, machine: machine),
   )
   match scan.run {
@@ -485,9 +492,33 @@ fn host_capture_bind_text(capture: HostCaptureText, machine: std.types.NonEmptyS
   } else if scan.restarted {
     HostCaptureUnbound {
       reason: concat(
-        "a second begin marker for ", machine as String, " opened while the envelope for run ",
-        host_capture_run_identity_value(run: scan_run), " was still open; which run the sections belong to is not a fact",
+        "a second begin marker for ", machine as String, " under run ",
+        (match scan.restart_run {
+          std.optional.Present { value: rr } => host_capture_run_identity_field(run: rr)
+          std.optional.Absent => "an unreadable run"
+        }),
+        " opened while the envelope for run ", host_capture_run_identity_field(run: scan_run),
+        " was still open; which run the sections belong to is not a fact",
       )
+    }
+  } else if match scan.intrusion { std.optional.Present { value: _ } => true std.optional.Absent => false } {
+    match scan.intrusion {
+      std.optional.Present { value: intrusion } => match intrusion {
+        IntrusionNamed { machine: im, run: ir } => HostCaptureUnbound {
+          reason: concat(
+            "an envelope marker for ", im as String, " ", host_capture_run_identity_field(run: ir),
+            " appeared inside the open envelope for ", machine as String, " ", host_capture_run_identity_field(run: scan_run),
+            "; the sections around it may belong to that other report, so the capture is refused",
+          )
+        }
+        IntrusionUnreadable { line: raw } => HostCaptureUnbound {
+          reason: concat(
+            "an unreadable envelope marker appeared inside the open envelope for ", machine as String, " ", host_capture_run_identity_field(run: scan_run),
+            "; it reads: ", raw, "; the sections around it may belong to another report, so the capture is refused",
+          )
+        }
+      }
+      std.optional.Absent => HostCaptureNotBegun
     }
   } else {
     let sections = fold(

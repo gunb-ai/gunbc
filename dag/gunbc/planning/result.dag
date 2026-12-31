@@ -82,3 +82,16 @@ fn result_refusals(plan: gunbc.planning.piece.Plan, results: std.types.List<Resu
 }
 
 fn results_are_admitted(plan: gunbc.planning.piece.Plan, results: std.types.List<Result>) -> Bool { count(result_refusals(plan: plan, results: results)) == 0 }
+
+fn pieces_leading_to_a_result(plan: gunbc.planning.piece.Plan) -> std.types.Set<gunbc.planning.piece.PieceId> {
+  let tops = map(filter(plan.pieces, p => count(p.delivers) > 0), p => p.id)
+  gunbc.planning.piece.need_closure(
+    index: gunbc.planning.piece.plan_index(given: plan),
+    walk: gunbc.planning.piece.NeedWalk { reached: gunbc.planning.piece.id_set(ids: tops), pending: tops },
+  )
+}
+
+fn pieces_leading_nowhere(plan: gunbc.planning.piece.Plan) -> std.types.List<gunbc.planning.piece.PieceId> {
+  let leading = gunbc.planning.result.pieces_leading_to_a_result(plan: plan)
+  map(filter(plan.pieces, p => !set_contains(leading, p.id)), p => p.id)
+}

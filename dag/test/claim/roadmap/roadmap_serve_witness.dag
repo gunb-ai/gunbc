@@ -31,7 +31,6 @@ test fn witness_serve_table_selection() -> Bool {
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/attempts.json", want: gunbc.roadmap.roadmap_serve.AttemptsJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/workflow.json", want: gunbc.roadmap.roadmap_serve.WorkflowJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/pieces.json", want: gunbc.roadmap.roadmap_serve.PiecesJsonHandler)
-    && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/fabric/pieces", want: gunbc.roadmap.roadmap_serve.FabricPiecesHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: "/standings.json", want: gunbc.roadmap.roadmap_serve.StandingsJsonHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.GET, path: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, want: gunbc.roadmap.roadmap_serve.DispatchAssetHandler)
     && selects_from(table: table, method: extdeps.ietf.http_semantics.POST, path: "/dispatch/some-node", want: gunbc.roadmap.roadmap_serve.BeltDispatchHandler)
@@ -301,7 +300,7 @@ test fn witness_preview_dispatch_refuses_before_effects() -> Bool {
   let request = extdeps.http.server.ServeHttpRequest {
     method: extdeps.ietf.http_semantics.POST,
     path: "/dispatch/emitter-produces-main-rs",
-    body: "csrf=csrf-1",
+    body: "csrf=csrf-1&leaf_stage=0&leaf_piece=0&leaf_member=0",
     security: extdeps.http.server.RequestSecurityContext {
       access_path: gunbc.auth.request_authentication.AccessPathLocalDev,
       authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: fixture_live_session() },
@@ -785,26 +784,10 @@ fn witness_auth_session_without_picture() -> gunbc.auth.session.AuthenticatedSes
 }
 
 test fn the_session_and_login_routes_select_their_handlers() -> Bool {
-  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
-    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
-    extdeps.http.server.ServedRouteTableBuilt { table: t } =>
-      match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/session") {
-        extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthSessionHandler, params: _ } => true
-        _ => false
-      }
-        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/login") {
-          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthLoginHandler, params: _ } => true
-          _ => false
-        }
-        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/auth/google/callback") {
-          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthGoogleCallbackHandler, params: _ } => true
-          _ => false
-        }
-        && match extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/auth/logout") {
-          extdeps.http.server.SelectedDynamic { handler: gunbc.roadmap.roadmap_serve.AuthLogoutHandler, params: _ } => true
-          _ => false
-        }
-  }
+  selects(method: extdeps.ietf.http_semantics.GET, path: "/auth/session", want: gunbc.roadmap.roadmap_serve.AuthSessionHandler)
+    && selects(method: extdeps.ietf.http_semantics.GET, path: "/auth/login", want: gunbc.roadmap.roadmap_serve.AuthLoginHandler)
+    && selects(method: extdeps.ietf.http_semantics.GET, path: "/auth/google/callback", want: gunbc.roadmap.roadmap_serve.AuthGoogleCallbackHandler)
+    && selects(method: extdeps.ietf.http_semantics.POST, path: "/auth/logout", want: gunbc.roadmap.roadmap_serve.AuthLogoutHandler)
 }
 
 test fn the_session_route_renders_anonymous_and_authenticated_standings() -> Bool {
@@ -859,12 +842,16 @@ test fn roadmap_approval_rows_are_projected_from_the_broker() -> Bool {
        == count(gunbc.roadmap.roadmap_serve.roadmap_serve_own_route_specs()) + count(projected)
 }
 
+fn lands_on_the_broker(handler: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
+  match handler {
+    gunbc.roadmap.roadmap_serve.ApprovalBrokerCutoverHandler { route: _ } => true
+    _ => false
+  }
+}
+
 fn roadmap_approval_request_lands_on_the_broker_arm(method: extdeps.ietf.http_semantics.HttpMethod, path: String) -> Bool {
   match extdeps.http.server.serve_select_route(table: live_table_or_empty(), method: method, path: path) {
-    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => match h {
-      gunbc.roadmap.roadmap_serve.ApprovalBrokerCutoverHandler { route: _ } => true
-      _ => false
-    }
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => lands_on_the_broker(handler: h)
     extdeps.http.server.SelectedStatic { route: _ } => false
     extdeps.http.server.MethodNotAllowed { allowed: _ } => false
     extdeps.http.server.NoRouteMatched => false
