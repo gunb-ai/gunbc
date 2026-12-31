@@ -542,3 +542,33 @@ test fn the_session_lines_say_which_host_port_is_the_control_interface() -> Bool
     && count(filter(product.e4833.unit_b.session_lines(session: at_j20), line => line.contains("is the control interface"))) == 0
     && count(filter(product.e4833.unit_b.session_lines(session: at_j20), line => line.contains("No published layout is named for the connected port."))) == 1
 }
+
+test fn the_external_slot_and_jack_results_stay_with_the_other_pair() -> Bool {
+  let other = extdeps.nvidia.e4833.other_p2312_report
+  let slot = other.powered_pcie
+  (other.module_label as String) == "HGX Hopper 8 GPU HMC card"
+    && other.dark_in_baseboard_riser && other.riser_power_via_front_io_reported && !other.dc_jack_alone_started_card
+    && slot.slot_volts == 12 && slot.approximate_milliamps == 180 && slot.heartbeat_blinked
+    && slot.network_link_seen && !slot.network_address_obtained && !slot.communication_to_baseboard_seen
+    && !other.p4261_start_seen && !other.ranger_slot_pinout_matches
+    && match other.working_controller_slot { extdeps.zt_systems.ranger_front_io_board.FioJ18 => true, _ => false }
+    && match other.standing { extdeps.external_authority.CitedToAuthority { authority: _ } => true, _ => false }
+    && any(product.e4833.unit_b.session_lines(session: product.e4833.unit_b.unit_b_session), line => line.contains("pinout differs") && line.contains("J18 DC-SCM"))
+}
+
+test fn the_other_unidentified_usb_position_cannot_overrule_local_j19_or_name_j20() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let c = product.e4833.unit_b.compare_p2312(session: s, report: extdeps.nvidia.e4833.other_p2312_report)
+  let j19 = extdeps.nvidia.e4833.e4833_pm342_usb.designator
+  let j20 = extdeps.nvidia.e4833.e4833_ft4222_usb.designator
+  c.both_network_links_seen && !c.local_carrier_attached && !c.local_hmc_output_identified
+    && !c.other.powered_pcie.usb_enumerated
+    && test.claim.product.e4833_interfaces_witness.layout_is_named(layout: c.local_layout, owed: 2)
+    && match c.usb_positions { product.e4833.unit_b.OtherPositionUnreported => true, _ => false }
+    && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Present { value: j19 }) {
+      product.e4833.unit_b.SamePosition => true, _ => false,
+    }
+    && match product.e4833.unit_b.compare_usb_position(local_port: s.usb.connected_at, other_port: std.optional.Present { value: j20 }) {
+      product.e4833.unit_b.DifferentPositions => true, _ => false,
+    }
+}

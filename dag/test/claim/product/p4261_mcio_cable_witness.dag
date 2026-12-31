@@ -139,3 +139,43 @@ test fn the_words_follow_a_read_table() -> Bool {
     && whole.contains("it reaches every contact on its own conductor") && !whole.contains("part of the socket")
     && other_size.contains("the riser's sockets J4 and J5 each define 37 contacts, not the count reported for this socket")
 }
+
+test fn the_other_k1_readings_belong_to_the_free_plug_in_standby_only() -> Bool {
+  let r = extdeps.nvidia.p4261_k1_chassis.k1_free_plug_reading
+  (extdeps.electronic_component.types.designator_text(designator: r.socket.designator) as String) == "J13"
+    && (r.sold_as as String) == "LetLinkSo" && match r.part_number { std.optional.Absent => true, _ => false }
+    && extdeps.snia.sff_ta_1016.row_eq(a: r.latch_row, b: extdeps.snia.sff_ta_1016.RowB) && r.one_at_right_nose_on_latch_up
+    && r.input_millivolts == 12000 && r.standby_only && !r.fpga_domain_on
+    && r.latch_high_pads == 2 && r.high_millivolts == 3300 && r.approximate_path_ohms == 400000
+    && r.adjacent_millivolts == 130 && r.remaining_latch_millivolts == 0
+    && r.open_face_pads == 8 && r.open_face_millivolts == 0 && !r.change_seen_with_forced_levels
+    && !r.lanes_read && !r.j14_read
+}
+
+test fn row_mapping_and_pair_order_are_independent_unknowns() -> Bool {
+  let r = extdeps.nvidia.p4261_k1_chassis.k1_free_plug_reading
+  let known_rows = std.optional.Present { value: extdeps.snia.sff_9402.RowsCross }
+  let known_count = std.optional.Present { value: extdeps.nvidia.p4261_k1_chassis.CountedFromContactOne }
+  count(product.p4261.mcio_cable.missing_orientation(mapping: r.rows_end_to_end, counted_from: r.counted_from)) == 2
+    && any(product.p4261.mcio_cable.missing_orientation(mapping: known_rows, counted_from: r.counted_from), m => match m {
+      product.p4261.mcio_cable.PairCountDirection => true, _ => false,
+    })
+    && any(product.p4261.mcio_cable.missing_orientation(mapping: r.rows_end_to_end, counted_from: known_count), m => match m {
+      product.p4261.mcio_cable.CableRowMapping => true, _ => false,
+    })
+    && count(product.p4261.mcio_cable.missing_orientation(mapping: known_rows, counted_from: known_count)) == 0
+}
+
+test fn four_grounded_reference_positions_do_not_establish_the_kit_cables_wiring() -> Bool {
+  let r = extdeps.nvidia.p4261_k1_chassis.k1_free_plug_reading
+  let grounds = product.p4261.mcio_cable.free_plug_grounds_at_reference_sidebands(indices: r.grounded_indices_both_rows, spec: spec())
+  let riser = product.p4261.mcio_cable.riser_grounds_where_the_standard_puts_sidebands(cable: held(), spec: spec())
+  r.long_ground_stride == 3 && count(grounds) == 4
+    && r.open_face_pads == product.p4261.mcio_cable.remaining_reference_sidebands_per_face(indices: r.grounded_indices_both_rows, spec: spec())
+    && product.p4261.mcio_cable.remaining_reference_sidebands_per_face(indices: [10], spec: spec()) == 9
+    && join(map(grounds, c => extdeps.snia.sff_ta_1016.contact_text(c: c)), ", ") == "A10, A28, B10, B28"
+    && all(grounds, c => any(riser, b => extdeps.snia.sff_ta_1016.contact_eq(a: c, b: b)))
+    && count(product.p4261.mcio_cable.free_plug_grounds_at_reference_sidebands(indices: [1, 4, 7], spec: spec())) == 0
+    && product.p4261.mcio_cable.free_plug_words(reading: r, spec: spec()).contains("Unknown cable row mapping and pair count direction")
+    && owes_before_its_table(use: product.p4261.mcio_cable.breakout_use(cable: held()), want: product.p4261.mcio_cable.riser_kit_cable_wiring_owed)
+}

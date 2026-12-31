@@ -51,13 +51,36 @@ fn held_cable_at_a_reported_socket() -> String {
   )
 }
 
+fn management_candidate_words(d: extdeps.electronic_component.types.Designator, guess: extdeps.nvidia.p4261_k1_chassis.ManagementLayoutGuess) -> String {
+  let signals = if extdeps.electronic_component.types.designator_eq(a: d, b: guess.control_candidate) {
+    join([
+      join(map(guess.control_lines, s => extdeps.nvidia.gracebmc_ranger.signal_name(s: s)), ", "),
+      if guess.resets_shutdown_and_thermal { ", resets, shutdown and thermal lines" } else { "" },
+      if guess.console_uart { ", console UART" } else { "" },
+      if guess.spi_to_root_of_trust { ", SPI to the root of trust" } else { "" },
+    ], "")
+  } else {
+    if extdeps.electronic_component.types.designator_eq(a: d, b: guess.bus_candidate) {
+      join([if guess.i2c_links { "I2C links and " } else { "" }, "PCIe x", to_string(guess.pcie_lanes_to_fpga), " to the FPGA"], "")
+    } else { "" }
+  }
+  if signals == "" { "" } else {
+    join(["Layout and controller files suggest ", signals, " (owner estimate about ", to_string(guess.reported_confidence_percent),
+      "%). Still unplaced on either socket are ", join(map(guess.unplaced, s => extdeps.nvidia.gracebmc_ranger.signal_name(s: s)), ", "), ". "], "")
+  }
+}
+
 fn next_contact_words(cable: extdeps.nvidia.ranger_tray.RangerCable) -> String {
-  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  let reading = extdeps.nvidia.p4261_k1_chassis.k1_free_plug_reading
   if is_reported_mcio_socket(cable: cable) {
-    if extdeps.electronic_component.types.designator_eq(a: report.latch_observed_at.designator, b: cable.baseboard.designator) {
-      join(["J13 has November atlas views and a candidate parts list. A generic MCIO cable latched on another K1. ", held_cable_at_a_reported_socket(), " Then map first landings for standby."], "")
+    let candidate = product.p4261.interface_registry.management_candidate_words(d: cable.baseboard.designator, guess: extdeps.nvidia.p4261_k1_chassis.management_layout_guess)
+    if extdeps.electronic_component.types.designator_eq(a: reading.socket.designator, b: cable.baseboard.designator) {
+      join(["J13 has November atlas views and a candidate parts list. ", candidate,
+        product.p4261.mcio_cable.free_plug_words(reading: reading, spec: extdeps.snia.sff_ta_1016.sff_ta_1016), " ",
+        held_cable_at_a_reported_socket(), " Establish which contacts remain isolated before using any breakout."], "")
     } else {
-      join(["J14 has atlas views and a candidate parts list. The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings. ", held_cable_at_a_reported_socket()], "")
+      join(["J14 has atlas views and a candidate parts list. ", candidate,
+        "The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings. ", held_cable_at_a_reported_socket()], "")
     }
   } else {
     "where each non-ground contact first lands on an unpowered bare board, the standby lines first"

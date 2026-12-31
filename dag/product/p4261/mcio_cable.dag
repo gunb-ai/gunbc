@@ -182,3 +182,47 @@ fn held_cable_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_
     riser_end_words(cable: cable, spec: spec, guide: guide),
   ], "")
 }
+
+type MissingOrientation
+  = CableRowMapping
+  | PairCountDirection
+
+fn missing_orientation(mapping: extdeps.snia.sff_9402.RowMapping?, counted_from: extdeps.nvidia.p4261_k1_chassis.PairCountEnd?) -> std.types.List<product.p4261.mcio_cable.MissingOrientation> {
+  let rows = match mapping {
+    std.optional.Absent => [product.p4261.mcio_cable.CableRowMapping],
+    std.optional.Present { value: _ } => [],
+  }
+  let pairs = match counted_from {
+    std.optional.Absent => [product.p4261.mcio_cable.PairCountDirection],
+    std.optional.Present { value: _ } => [],
+  }
+  concat(rows, pairs)
+}
+
+fn free_plug_grounds_at_reference_sidebands(indices: std.types.List<std.nat.Nat>, spec: extdeps.snia.sff_ta_1016.Specification) -> std.types.List<extdeps.snia.sff_ta_1016.Contact> {
+  let grounded = filter(spec.with_sidebands_74.sideband_type, index => extdeps.snia.sff_ta_1016.index_listed(indices: indices, index: index))
+  flat_map([extdeps.snia.sff_ta_1016.RowA, extdeps.snia.sff_ta_1016.RowB], row =>
+    map(grounded, index => extdeps.snia.sff_ta_1016.contact(row: row, index: index)))
+}
+
+fn remaining_reference_sidebands_per_face(indices: std.types.List<std.nat.Nat>, spec: extdeps.snia.sff_ta_1016.Specification) -> std.nat.Nat {
+  count(filter(spec.with_sidebands_74.sideband_type, n => !extdeps.snia.sff_ta_1016.index_listed(indices: indices, index: n)))
+}
+
+fn free_plug_words(reading: extdeps.nvidia.p4261_k1_chassis.FreePlugReading, spec: extdeps.snia.sff_ta_1016.Specification) -> String {
+  let grounds = product.p4261.mcio_cable.free_plug_grounds_at_reference_sidebands(indices: reading.grounded_indices_both_rows, spec: spec)
+  let missing = product.p4261.mcio_cable.missing_orientation(mapping: reading.rows_end_to_end, counted_from: reading.counted_from)
+  join([
+    "A ", reading.sold_as as String, " cable latched on another K1. Its free plug grounds ",
+    join(map(grounds, c => extdeps.snia.sff_ta_1016.contact_text(c: c)), ", "), " at reference sideband positions. ",
+    "This leaves ", to_string(product.p4261.mcio_cable.remaining_reference_sidebands_per_face(indices: reading.grounded_indices_both_rows, spec: spec)), " other reference sideband positions per face. ",
+    "The ", reading.observed_on as String, " readings describe the free plug only. ",
+    if count(missing) > 0 {
+      join(["Unknown ", join(map(missing, m => match m {
+        product.p4261.mcio_cable.CableRowMapping => "cable row mapping",
+        product.p4261.mcio_cable.PairCountDirection => "pair count direction",
+      }), " and "), ". "], "")
+    } else { "" },
+    "No baseboard contact was identified. This report supplies no table for the held cables.",
+  ], "")
+}

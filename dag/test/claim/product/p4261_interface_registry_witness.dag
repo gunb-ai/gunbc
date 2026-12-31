@@ -75,9 +75,27 @@ test fn the_reported_mcio_sockets_ask_for_the_held_cables_wiring_table_and_not_i
       && product.p4261.interface_registry.interface_line(i: i).contains("whether each row lands on the same row at the far plug")
       && product.p4261.interface_registry.interface_line(i: i).contains("that the contacts a cable ties to one ground are ground at this socket")
       && !product.p4261.interface_registry.interface_line(i: i).contains("label")))
-    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("Then map first landings for standby."))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("Establish which contacts remain isolated before using any breakout."))
     && all(["J13", "J14"], n => count(test.claim.product.p4261_interface_registry_witness.rows_for(name: n)) == 1)
     && all(["J7", "J8"], n => all(test.claim.product.p4261_interface_registry_witness.rows_for(name: n), i =>
       !product.p4261.interface_registry.interface_line(i: i).contains("ties to one ground")
         && !product.p4261.interface_registry.interface_line(i: i).contains("wiring table")))
+}
+
+test fn the_layout_suggestion_leaves_standby_unplaced_and_never_identifies_a_contact() -> Bool {
+  let guess = extdeps.nvidia.p4261_k1_chassis.management_layout_guess
+  let j13 = product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J13"), guess: guess)
+  let j14 = product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J14"), guess: guess)
+  j13.contains("RUN_POWER_EN, RUN_POWER_PG, FPGA_READY, BMC_READY, resets, shutdown and thermal lines, console UART, SPI to the root of trust")
+    && j14.contains("I2C links and PCIe x1 to the FPGA")
+    && !j13.contains("I2C links") && !j14.contains("console UART")
+    && all([j13, j14], line => line.contains("owner estimate about 70%") && line.contains("unplaced on either socket are BB_PRSNT_L, STBY_POWER_EN, STBY_POWER_PG"))
+    && product.p4261.interface_registry.management_candidate_words(d: extdeps.electronic_component.types.designator_of(verbatim: "J7"), guess: guess) == ""
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i =>
+      product.p4261.interface_registry.interface_line(i: i).contains(j13)
+        && product.p4261.interface_registry.interface_line(i: i).contains("LetLinkSo")
+        && product.p4261.interface_registry.interface_line(i: i).contains("No baseboard contact was identified."))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J14"), i =>
+      product.p4261.interface_registry.interface_line(i: i).contains(j14)
+        && !product.p4261.interface_registry.interface_line(i: i).contains("LetLinkSo"))
 }
