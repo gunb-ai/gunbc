@@ -661,6 +661,7 @@ mod unwind_boundary_tests {
         is_compile_fixture_row, run_fixture_row_claim, run_row_checks,
         set_fixture_compile_panic_probe,
     };
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::SourceFile;
     use crate::v1_interpreter::{list_value, ExecutionMode, InterpContext, Value};
     use crate::v1_rt::RcStr;
