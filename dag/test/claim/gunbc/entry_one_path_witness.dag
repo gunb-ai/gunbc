@@ -115,7 +115,7 @@ fn verdict_matches(verdict: gunbc.entry_one_path.EntryVerdict, expected: test.cl
   match expected {
     test.claim.gunbc.entry_one_path_witness.ExpectFound { read: read, identity: identity } => match verdict {
       gunbc.entry_one_path.Found { entry: entry } => (entry.read == read) && (entry.identity == identity)
-      gunbc.entry_one_path.Refused { spelling: _, root: _, read: _, reason: _ } => false
+      gunbc.entry_one_path.Refused { refusal: _ } => false
     }
     test.claim.gunbc.entry_one_path_witness.ExpectRefused { phase: phase, text: text } =>
       (gunbc.entry_one_path.entry_verdict_phase(verdict: verdict) == phase)
@@ -205,11 +205,11 @@ data row_folder_unknown_missing: test.claim.gunbc.entry_one_path_witness.EntryRo
 
 data row_root_not_text: test.claim.gunbc.entry_one_path_witness.EntryRow = test.claim.gunbc.entry_one_path_witness.row(name: "root-not-text",
   facts: test.claim.gunbc.entry_one_path_witness.refused_facts(spelling: "dag/x.dag", root: test.claim.gunbc.entry_one_path_witness.rows_root_no_text),
-  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: "the entry `dag/x.dag` cannot be read under the workspace root \"/work/che\u{FFFD}kout\". cause: the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one admitted here: nothing is admitted, so no file stands anywhere; the candidate for this spelling would be \"/work/che\u{FFFD}kout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: "the entry `dag/x.dag` cannot be read under the workspace root \"/work/che\u{FFFD}kout\". cause: the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one admitted here: the candidate for this spelling would be \"/work/che\u{FFFD}kout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))
 
 data row_root_backslash: test.claim.gunbc.entry_one_path_witness.EntryRow = test.claim.gunbc.entry_one_path_witness.row(name: "root-backslash",
   facts: test.claim.gunbc.entry_one_path_witness.refused_facts(spelling: "dag/x.dag", root: test.claim.gunbc.entry_one_path_witness.rows_root_backslash),
-  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: "the entry `dag/x.dag` cannot be read under the workspace root \"/work\\checkout\". cause: the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one admitted here: nothing is admitted, so no file stands anywhere; the candidate for this spelling would be \"/work\\checkout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: "the entry `dag/x.dag` cannot be read under the workspace root \"/work\\checkout\". cause: the workspace root holds a `\\`, which the keying rewrites to `/`, so a route would follow another file than the one admitted here: the candidate for this spelling would be \"/work\\checkout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))
 
 data row_root_candidate_unreadable: test.claim.gunbc.entry_one_path_witness.EntryRow = test.claim.gunbc.entry_one_path_witness.row(name: "root-candidate-unreadable-refuses-not-absent",
   facts: test.claim.gunbc.entry_one_path_witness.relative_facts_one(spelling: "dag/absent.dag", under_root: test.claim.gunbc.entry_one_path_witness.probe_unreadable(cause: "permission denied")),
@@ -233,7 +233,7 @@ data row_unplain_beats_unnameable_root: test.claim.gunbc.entry_one_path_witness.
 
 data row_absolute_under_unnameable_root: test.claim.gunbc.entry_one_path_witness.EntryRow = test.claim.gunbc.entry_one_path_witness.row(name: "absolute-under-unnameable-root",
   facts: test.claim.gunbc.entry_one_path_witness.refused_facts(spelling: "/work/che\u{FFFD}kout/dag/x.dag", root: test.claim.gunbc.entry_one_path_witness.rows_root_no_text),
-  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: concat("the entry `/work/che\u{FFFD}kout/dag/x.dag` cannot be read under the workspace root \"/work/che\u{FFFD}kout\". cause: ", concat(gunbc.entry_one_path.root_not_text_cause, concat(": nothing is admitted, so no file stands anywhere; the candidate for this spelling would be \"/work/che\u{FFFD}kout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it.")))))
+  expected: test.claim.gunbc.entry_one_path_witness.expect_refused(phase: "root-admission", text: concat("the entry `/work/che\u{FFFD}kout/dag/x.dag` cannot be read under the workspace root \"/work/che\u{FFFD}kout\". cause: ", concat(gunbc.entry_one_path.root_not_text_cause, concat(": the candidate for this spelling would be \"/work/che\u{FFFD}kout/dag/x.dag\". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it.")))))
 
 test fn entry_one_path_witness_row_ordinary_relative() -> Bool {
   test.claim.gunbc.entry_one_path_witness.row_agrees(one: test.claim.gunbc.entry_one_path_witness.row_ordinary_relative)

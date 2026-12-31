@@ -38,10 +38,15 @@ fn probe(path: &str) -> Rc<rule::PathProbe> {
     match std::fs::metadata(path) {
         Ok(meta) if meta.is_file() => Rc::new(rule::PathProbe::There),
         Ok(_) => Rc::new(rule::PathProbe::NotThere),
+        Err(failure) if is_absent(failure.kind()) => Rc::new(rule::PathProbe::NotThere),
         Err(failure) => Rc::new(rule::PathProbe::CouldNotRead {
             cause: format!("{path}: {failure}"),
         }),
     }
+}
+
+fn is_absent(kind: std::io::ErrorKind) -> bool {
+    kind == std::io::ErrorKind::NotFound || kind == std::io::ErrorKind::NotADirectory
 }
 
 fn same_file(one: &str, other: &str) -> Option<bool> {
@@ -78,10 +83,9 @@ pub fn admit_entry(entry_spelling: &str, root: &Path) -> Result<AdmittedEntry, E
             same_file(read, other),
         ),
     };
-    let verdict = rule::entry_verdict(facts);
-    match &*verdict {
+    match rule::entry_verdict(facts).as_ref() {
         rule::EntryVerdict::Found { entry } => Ok(entry.as_ref().clone()),
-        rule::EntryVerdict::Refused { .. } => Err(rule::refusal_of(verdict).as_ref().clone()),
+        rule::EntryVerdict::Refused { refusal } => Err(refusal.as_ref().clone()),
     }
 }
 

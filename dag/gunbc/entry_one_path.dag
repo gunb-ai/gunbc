@@ -89,7 +89,7 @@ type EntryRefusalReason
 
 type EntryVerdict
   = Found { entry: gunbc.entry_one_path.AdmittedEntry }
-  | Refused { spelling: String, root: String, read: String, reason: gunbc.entry_one_path.EntryRefusalReason }
+  | Refused { refusal: gunbc.entry_one_path.EntryRefusal }
 
 type ProbePlan
   = ProbeRootOnly { shape: gunbc.entry_one_path.EntryShape, read: String }
@@ -370,36 +370,24 @@ fn probe_is_there(probe: gunbc.entry_one_path.PathProbe) -> Bool {
   }
 }
 
-fn probe_could_not_read(probe: gunbc.entry_one_path.PathProbe) -> Bool {
-  match probe {
-    gunbc.entry_one_path.CouldNotRead { cause: _ } => true
-    gunbc.entry_one_path.There {} => false
-    gunbc.entry_one_path.NotThere {} => false
-  }
-}
-
-fn probe_cause(probe: gunbc.entry_one_path.PathProbe) -> String {
-  match probe {
-    gunbc.entry_one_path.CouldNotRead { cause: cause } => cause
-    gunbc.entry_one_path.There {} => ""
-    gunbc.entry_one_path.NotThere {} => ""
-  }
-}
-
 fn comparison_asked(root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe) -> Bool {
   gunbc.entry_one_path.probe_is_there(probe: root_probe) && gunbc.entry_one_path.probe_is_there(probe: folder_probe)
 }
 
 fn twin_of_probes(root_probe: gunbc.entry_one_path.PathProbe, folder_probe: gunbc.entry_one_path.PathProbe, same: std.optional.Optional<Bool>) -> gunbc.entry_one_path.FolderTwin {
-  if gunbc.entry_one_path.probe_could_not_read(probe: root_probe) || gunbc.entry_one_path.probe_could_not_read(probe: folder_probe) {
-    gunbc.entry_one_path.Unreadable {}
-  } else if gunbc.entry_one_path.comparison_asked(root_probe: root_probe, folder_probe: folder_probe) {
-    match same {
-      std.optional.Present { value: value } => if value { gunbc.entry_one_path.SameFile {} } else { gunbc.entry_one_path.DifferentFile {} }
-      std.optional.Absent => gunbc.entry_one_path.Unreadable {}
+  match root_probe {
+    gunbc.entry_one_path.CouldNotRead { cause: _ } => gunbc.entry_one_path.Unreadable {}
+    _ => match folder_probe {
+      gunbc.entry_one_path.CouldNotRead { cause: _ } => gunbc.entry_one_path.Unreadable {}
+      _ => if gunbc.entry_one_path.comparison_asked(root_probe: root_probe, folder_probe: folder_probe) {
+        match same {
+          std.optional.Present { value: value } => if value { gunbc.entry_one_path.SameFile {} } else { gunbc.entry_one_path.DifferentFile {} }
+          std.optional.Absent => gunbc.entry_one_path.Unreadable {}
+        }
+      } else {
+        gunbc.entry_one_path.NoTwin {}
+      }
     }
-  } else {
-    gunbc.entry_one_path.NoTwin {}
   }
 }
 
@@ -414,20 +402,22 @@ fn facts_after_probes(shape: gunbc.entry_one_path.ShapeRelative, folder: String,
   }
 }
 
+fn refused(reason: gunbc.entry_one_path.EntryRefusalReason, spelling: String, root: String, read: String) -> gunbc.entry_one_path.EntryVerdict {
+  gunbc.entry_one_path.Refused { refusal: gunbc.entry_one_path.EntryRefusal { phase: gunbc.entry_one_path.entry_refusal_phase(reason: reason), text: gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: root, read: read) } }
+}
+
 fn entry_verdict(facts: gunbc.entry_one_path.EntryFacts) -> gunbc.entry_one_path.EntryVerdict {
   match facts {
     gunbc.entry_one_path.FactsRefused { shape: r } =>
-      gunbc.entry_one_path.Refused { spelling: r.spelling, root: r.root, read: "", reason: r.reason }
+      gunbc.entry_one_path.refused(reason: r.reason, spelling: r.spelling, root: r.root, read: "")
     gunbc.entry_one_path.FactsAbsolute { shape: s, under_root: under_root } =>
-      if gunbc.entry_one_path.probe_could_not_read(probe: under_root) {
-        gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), cause: gunbc.entry_one_path.probe_cause(probe: under_root) } }
-      } else if gunbc.entry_one_path.probe_is_there(probe: under_root) {
-        gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), identity: s.identity } }
-      } else {
-        gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), reason: gunbc.entry_one_path.ReasonMissing {} }
+      match under_root {
+        gunbc.entry_one_path.CouldNotRead { cause: cause } => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), cause: cause }, spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity))
+        gunbc.entry_one_path.There {} => gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity), identity: s.identity } }
+        gunbc.entry_one_path.NotThere {} => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonMissing {}, spelling: s.spelling, root: s.root, read: gunbc.entry_one_path.path_under(base: s.root, identity: s.identity))
       }
     gunbc.entry_one_path.FactsFolderUnreadable { shape: s, display: display, cause: cause } =>
-      gunbc.entry_one_path.Refused { spelling: s.spelling, root: s.root, read: "", reason: gunbc.entry_one_path.ReasonFolderUnreadable { display: display, cause: cause } }
+      gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonFolderUnreadable { display: display, cause: cause }, spelling: s.spelling, root: s.root, read: "")
     gunbc.entry_one_path.FactsRelative { shape: s, facts: facts } =>
       gunbc.entry_one_path.verdict_relative(shape: s, facts: facts)
   }
@@ -437,12 +427,10 @@ fn verdict_relative(shape: gunbc.entry_one_path.ShapeRelative, facts: gunbc.entr
   let read = gunbc.entry_one_path.path_under(base: shape.root, identity: shape.identity)
   match facts {
     gunbc.entry_one_path.OneCandidate { under_root: under_root } =>
-      if gunbc.entry_one_path.probe_could_not_read(probe: under_root) {
-        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: read, cause: gunbc.entry_one_path.probe_cause(probe: under_root) } }
-      } else if gunbc.entry_one_path.probe_is_there(probe: under_root) {
-        gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
-      } else {
-        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissing {} }
+      match under_root {
+        gunbc.entry_one_path.CouldNotRead { cause: cause } => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: read, cause: cause }, spelling: shape.spelling, root: shape.root, read: read)
+        gunbc.entry_one_path.There {} => gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
+        gunbc.entry_one_path.NotThere {} => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonMissing {}, spelling: shape.spelling, root: shape.root, read: read)
       }
     gunbc.entry_one_path.TwoCandidates { folder: folder, position: position } =>
       gunbc.entry_one_path.verdict_two_candidates(shape: shape, read: read, folder: folder, position: position)
@@ -453,21 +441,19 @@ fn verdict_two_candidates(shape: gunbc.entry_one_path.ShapeRelative, read: Strin
   let folder_read = gunbc.entry_one_path.path_under(base: folder, identity: shape.identity)
   match position {
     gunbc.entry_one_path.NotUnderRoot { folder_probe: folder_probe } =>
-      if gunbc.entry_one_path.probe_could_not_read(probe: folder_probe) {
-        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: folder_read, cause: gunbc.entry_one_path.probe_cause(probe: folder_probe) } }
-      } else if gunbc.entry_one_path.probe_is_there(probe: folder_probe) {
-        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissingFolderHolds { folder_display: folder_read } }
-      } else {
-        gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonMissing {} }
+      match folder_probe {
+        gunbc.entry_one_path.CouldNotRead { cause: cause } => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonProbeUnreadable { read: folder_read, cause: cause }, spelling: shape.spelling, root: shape.root, read: read)
+        gunbc.entry_one_path.There {} => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonMissingFolderHolds { folder_display: folder_read }, spelling: shape.spelling, root: shape.root, read: read)
+        gunbc.entry_one_path.NotThere {} => gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonMissing {}, spelling: shape.spelling, root: shape.root, read: read)
       }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.NoTwin {} } =>
       gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.SameFile {} } =>
       gunbc.entry_one_path.Found { entry: gunbc.entry_one_path.AdmittedEntry { read: read, identity: shape.identity } }
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.DifferentFile {} } =>
-      gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonAmbiguous { folder_display: folder_read, cause: gunbc.entry_one_path.TwinDifferentFiles {} } }
+      gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonAmbiguous { folder_display: folder_read, cause: gunbc.entry_one_path.TwinDifferentFiles {} }, spelling: shape.spelling, root: shape.root, read: read)
     gunbc.entry_one_path.UnderRoot { twin: gunbc.entry_one_path.Unreadable {} } =>
-      gunbc.entry_one_path.Refused { spelling: shape.spelling, root: shape.root, read: read, reason: gunbc.entry_one_path.ReasonAmbiguous { folder_display: folder_read, cause: gunbc.entry_one_path.TwinCouldNotBeRead {} } }
+      gunbc.entry_one_path.refused(reason: gunbc.entry_one_path.ReasonAmbiguous { folder_display: folder_read, cause: gunbc.entry_one_path.TwinCouldNotBeRead {} }, spelling: shape.spelling, root: shape.root, read: read)
   }
 }
 
@@ -513,29 +499,20 @@ fn missing_sentence(spelling: String, root: String, read: String, seen: String) 
 }
 
 fn root_unnameable_sentence(spelling: String, root: String, read: String, cause: String) -> String {
-  concat("the entry `", concat(spelling, concat("` cannot be read under the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), concat(". cause: ", concat(cause, concat(": nothing is admitted, so no file stands anywhere; the candidate for this spelling would be ", concat(gunbc.entry_one_path.quoted(text: read), ". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))))))))
+  concat("the entry `", concat(spelling, concat("` cannot be read under the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), concat(". cause: ", concat(cause, concat(": the candidate for this spelling would be ", concat(gunbc.entry_one_path.quoted(text: read), ". remedy: run from a checkout whose path is UTF-8 text with no `\\` in it."))))))))
 }
 
 fn entry_verdict_phase(verdict: gunbc.entry_one_path.EntryVerdict) -> String {
   match verdict {
     gunbc.entry_one_path.Found { entry: _ } => "entry-read"
-    gunbc.entry_one_path.Refused { spelling: _, root: _, read: _, reason: reason } => gunbc.entry_one_path.entry_refusal_phase(reason: reason)
+    gunbc.entry_one_path.Refused { refusal: refusal } => refusal.phase
   }
 }
 
 fn entry_verdict_text(verdict: gunbc.entry_one_path.EntryVerdict) -> String {
   match verdict {
     gunbc.entry_one_path.Found { entry: entry } => concat("found ", concat(entry.read, concat(" key ", entry.identity)))
-    gunbc.entry_one_path.Refused { spelling: spelling, root: root, read: read, reason: reason } =>
-      gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: root, read: read)
-  }
-}
-
-fn refusal_of(verdict: gunbc.entry_one_path.EntryVerdict) -> gunbc.entry_one_path.EntryRefusal {
-  match verdict {
-    gunbc.entry_one_path.Found { entry: _ } => gunbc.entry_one_path.EntryRefusal { phase: "", text: "" }
-    gunbc.entry_one_path.Refused { spelling: spelling, root: root, read: read, reason: reason } =>
-      gunbc.entry_one_path.EntryRefusal { phase: gunbc.entry_one_path.entry_refusal_phase(reason: reason), text: gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: root, read: read) }
+    gunbc.entry_one_path.Refused { refusal: refusal } => refusal.text
   }
 }
 

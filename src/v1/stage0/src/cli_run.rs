@@ -510,19 +510,9 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
 };
 
 fn spawn_workspace_root_env() -> Option<String> {
-    let named = std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
+    std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
         .ok()
-        .filter(|v| !v.trim().is_empty())?;
-    if Path::new(&named).is_absolute() {
-        return Some(named);
-    }
-    Some(
-        std::env::current_dir()
-            .ok()?
-            .join(named)
-            .to_string_lossy()
-            .into_owned(),
-    )
+        .filter(|v| !v.trim().is_empty())
 }
 
 /// The resolver over supplied values, so a test can drive the env arm without touching the
@@ -554,6 +544,13 @@ fn spawn_workspace_root_admitted(named: &Path) -> PathBuf {
 /// own exit contract; `spawn_workspace_root_admitted` is the same check for the readers that
 /// still answer an absent root with a panic.
 fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
+    let named = std::path::absolute(named).map_err(|failure| {
+        format!(
+            "workspace_root: {}={} could not be bound to an absolute path: {failure}",
+            GUNBC_WORKSPACE_ROOT_ENV,
+            named.display()
+        )
+    })?;
     if !named.join("dag").is_dir() {
         return Err(format!(
             "workspace_root: {}={} names no release locus: missing member dag/ (the walk is not \
@@ -571,7 +568,7 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
             RELEASE_LOCUS_TREE_RECEIPT_NAME
         ));
     }
-    Ok(named.to_path_buf())
+    Ok(named)
 }
 
 #[cfg(test)]
