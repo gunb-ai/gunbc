@@ -1,0 +1,123 @@
+module extdeps.census.geocoder
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "geocoding.geo.census.gov/geocoder/Geocoding_Services_API.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.census.geocoder",
+      decl_name: "CensusPlace",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+type CensusPlace {
+  address: String
+  region_code: std.types.NonEmptyStr
+  county: std.types.NonEmptyStr
+  town: std.types.NonEmptyStr
+  geoid: std.types.NonEmptyStr
+  place: std.types.NonEmptyStr?
+  point: extdeps.esri.arcgis_rest.MapPoint
+}
+
+type CensusRead
+  = CensusFound { place: CensusPlace }
+  | CensusSeveral { addresses: std.types.List<String> }
+  | CensusNoMatch
+  | CensusUnreadable { cause: String }
+
+fn census_url(encoded_address: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?benchmark=Public_AR_Current&vintage=Current_Current&layers=States,Counties,County%20Subdivisions,Incorporated%20Places&format=json&address=", encoded_address as String], "") as std.types.NonEmptyStr
+}
+
+fn member(obj: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: obj, key: key))
+}
+
+fn head(value: extdeps.languages.json.emit.JsonValue?) -> extdeps.languages.json.emit.JsonValue? {
+  match value {
+    std.optional.Present { value: v } => match v {
+      extdeps.languages.json.emit.JsonArray { elements: xs } => first(xs)
+      _ => none
+    }
+    std.optional.Absent => none
+  }
+}
+
+fn name_of(geographies: extdeps.languages.json.emit.JsonValue, layer: String, key: String) -> std.types.NonEmptyStr? {
+  match head(value: member(obj: geographies, key: layer)) {
+    std.optional.Present { value: g } => match extdeps.languages.json.parse.json_field_string(obj: g, key: key) {
+      extdeps.languages.json.parse.FieldRead { value: s } => if s == "" { none } else { std.optional.Present { value: s as std.types.NonEmptyStr } }
+      _ => none
+    }
+    std.optional.Absent => none
+  }
+}
+
+fn matched_address(found: extdeps.languages.json.emit.JsonValue) -> String {
+  match extdeps.languages.json.parse.json_field_string(obj: found, key: "matchedAddress") {
+    extdeps.languages.json.parse.FieldRead { value: a } => a
+    _ => ""
+  }
+}
+
+fn matched_places(matches: std.types.List<extdeps.languages.json.emit.JsonValue>) -> CensusRead {
+  match std.list.sole_where(xs: matches, keep: m => true) {
+    std.list.SoleMatchOne { value: m } => matched_place(found: m)
+    _ => if (matches |> count) == 0 { CensusNoMatch } else { CensusSeveral { addresses: map(matches, m => matched_address(found: m)) } }
+  }
+}
+
+fn matched_place(found: extdeps.languages.json.emit.JsonValue) -> CensusRead {
+  match member(obj: found, key: "geographies") {
+    std.optional.Present { value: g } => match name_of(geographies: g, layer: "States", key: "STUSAB") {
+      std.optional.Present { value: region } => match name_of(geographies: g, layer: "Counties", key: "BASENAME") {
+        std.optional.Present { value: county } => match name_of(geographies: g, layer: "County Subdivisions", key: "NAME") {
+          std.optional.Present { value: town } => match name_of(geographies: g, layer: "County Subdivisions", key: "GEOID") {
+           std.optional.Absent => CensusUnreadable { cause: "the match has no town code" }
+           std.optional.Present { value: geoid } => match member(obj: found, key: "coordinates") {
+            std.optional.Present { value: at } => match extdeps.esri.arcgis_rest.map_point(obj: at) {
+              std.optional.Present { value: p } => {
+                let address = matched_address(found: found)
+                CensusFound { place: CensusPlace { address: address, region_code: region, county: county, town: town, geoid: geoid, place: name_of(geographies: g, layer: "Incorporated Places", key: "NAME"), point: p } }
+              }
+              std.optional.Absent => CensusUnreadable { cause: "the match has no usable coordinates" }
+            }
+            std.optional.Absent => CensusUnreadable { cause: "the match has no coordinates" }
+           }
+          }
+          std.optional.Absent => CensusUnreadable { cause: "the match names no town" }
+        }
+        std.optional.Absent => CensusUnreadable { cause: "the match names no county" }
+      }
+      std.optional.Absent => CensusUnreadable { cause: "the match names no state" }
+    }
+    std.optional.Absent => CensusUnreadable { cause: "the match has no geographies" }
+  }
+}
+
+fn read_census(body: String) -> CensusRead {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => CensusUnreadable { cause: extdeps.languages.json.parse.json_document_gap_text(gap: g) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => match member(obj: v, key: "result") {
+      std.optional.Present { value: r } => match member(obj: r, key: "addressMatches") {
+        std.optional.Present { value: ms } => match ms {
+          extdeps.languages.json.emit.JsonArray { elements: xs } => matched_places(matches: xs)
+          _ => CensusUnreadable { cause: "addressMatches is not a list" }
+        }
+        std.optional.Absent => CensusUnreadable { cause: "no addressMatches in the answer" }
+      }
+      std.optional.Absent => CensusUnreadable { cause: "no result in the answer" }
+    }
+  }
+}

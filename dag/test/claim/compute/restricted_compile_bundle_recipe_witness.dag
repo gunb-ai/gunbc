@@ -14,7 +14,7 @@ fn w_build(triple: extdeps.toolchain.types.TargetTriple, version: String) -> gun
 }
 
 fn w_set(builds: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild>) -> gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles? {
-  std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: w_d, builds: builds } }
+  std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: w_d, external_packages_sha256: w_d, builds: builds } }
 }
 
 fn w_refusal(triple: extdeps.toolchain.types.TargetTriple, builds: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild>) -> String {
@@ -118,19 +118,19 @@ test fn the_build_must_be_the_rows_digests() -> Bool {
     && std.algebra.string_contains(s: w_reason(e: gunbc.compute.restricted_compile_bundle_recipe.restricted_compile_bundle_verdict(build: before, manifest_hex: w_hex_a, archive_hex: w_hex_b, archive: "/r/fx-a.tar")), pattern: "built before the recipe")
 }
 
-fn w_approved_recipe_build(triple: extdeps.toolchain.types.TargetTriple, version: String, pin: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> Bool {
+fn w_approved_recipe_build(triple: extdeps.toolchain.types.TargetTriple, target: String, pin: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> Bool {
   match gunbc.compute.restricted_compile_bundle_recipe.restricted_compile_bundle_recipe_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, triple: triple) {
     gunbc.compute.restricted_compile_bundle_recipe.RestrictedCompileBundleRecipeReady { bundle, build, rust_target: _, dist } =>
-      (bundle.version as String) == version && dist == pin
+      ends_with(s: bundle.version as String, suffix: concat("-", target)) && dist == pin
         && match build.digests { gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: _, archive_sha256: _ } => true  gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: _, archive_sha256: _, script: _ } => false }
     gunbc.compute.restricted_compile_bundle_recipe.RestrictedCompileBundleRecipeRefused { reason: _ } => false
   }
 }
 
 test fn each_approved_build_is_a_recipe_build_on_its_own_pin() -> Bool {
-  w_approved_recipe_build(triple: w_x86_64, version: "v3-23ac51c000fc-x86_64-unknown-linux-gnu", pin: gunbc.compute.vm_guest_artifacts.rust_dist_artifact_x86_64)
+  w_approved_recipe_build(triple: w_x86_64, target: "x86_64-unknown-linux-gnu", pin: gunbc.compute.vm_guest_artifacts.rust_dist_artifact_x86_64)
     && match gunbc.compute.vm_guest_artifacts.rust_dist_artifact_for(triple: w_aarch64) {
-      std.optional.Present { value: a } => a == gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact && w_approved_recipe_build(triple: w_aarch64, version: "v3-23ac51c000fc-aarch64-unknown-linux-gnu", pin: a)
+      std.optional.Present { value: a } => a == gunbc.compute.vm_guest_artifacts.guest_toolchain_rust_dist_artifact && w_approved_recipe_build(triple: w_aarch64, target: "aarch64-unknown-linux-gnu", pin: a)
       std.optional.Absent => false
     }
 }

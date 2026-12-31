@@ -38,19 +38,15 @@ pub fn type_param_kind_diagnostics(
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new(
-            decl.params
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+        for pair in decl
+            .params
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
-            __result.extend((*match crate::v1_std_core::find_property(pair.1.clone().properties.clone(), crate::v1_std_core::type_param_kind_property_name(), env.source_indices.clone()) {
+            for __item in (*match crate::v1_std_core::find_property(pair.1.clone().properties.clone(), crate::v1_std_core::type_param_kind_property_name(), env.source_indices.clone()) {
     std::option::Option::None => Rc::new(vec![]),
     Some(kind_node) => match carrier.children.clone().get((pair.0.clone()) as usize).cloned() {
     std::option::Option::None => Rc::new(vec![]),
@@ -77,7 +73,7 @@ match type_arg_kind_inhabitance(arg.clone(), kind_node.clone(), env.clone(), mod
 }
 },
 },
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -96,18 +92,15 @@ pub fn forwarded_type_parameter_inhabits_kind(
     env: Rc<TypeEnv>,
     binders: Rc<Vec<Rc<Node>>>,
 ) -> bool {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for b in binders.iter().cloned() {
             if (node_authored_or_own_name(b.clone(), env.clone()) == name.clone()) {
-                __result.push(b);
+                __result = __result.or(std::option::Option::Some(b));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(binder) => match crate::v1_std_core::find_property(
             binder.properties.clone(),
             crate::v1_std_core::type_param_kind_property_name(),
@@ -414,17 +407,13 @@ pub fn applied_arg_is_width_resolution_position(
                         std::option::Option::None => false,
                         Some(declaring_module) => {
                             let mut __found = false;
-                            for pair in Rc::new(
-                                decl.params
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for pair in decl
+                                .params
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 if match applied.children.clone().get((pair.0.clone()) as usize).cloned() {
     std::option::Option::None => false,
@@ -915,21 +904,18 @@ pub fn resolve_paramless_generic_use_decl_with_children(
     decl: Rc<Node>,
     brand: String,
 ) -> Rc<Node> {
-    match Rc::new({
-        let mut __result = Vec::new();
+    match {
+        let mut __result = std::option::Option::None;
         for parent in env.parents.clone().iter().cloned() {
             if match v1_rt::map_get(&parent.str_bindings.clone(), brand.clone()) {
                 Some(b) => ((b.resolved.params.clone().len() as i64) > 0),
                 std::option::Option::None => false,
             } {
-                __result.push(parent);
+                __result = __result.or(std::option::Option::Some(parent));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
-    {
+    } {
         Some(parent) => match v1_rt::map_get(&parent.str_bindings.clone(), brand.clone()) {
             Some(b) => b.resolved.clone(),
             std::option::Option::None => decl,
@@ -1141,7 +1127,9 @@ pub fn resolve_nominal_alias_rhs(
                 let arg_diags = Rc::new({
                     let mut __result = Vec::new();
                     for ar in arg_results.iter().cloned() {
-                        __result.extend((*ar.diagnostics.clone()).iter().cloned());
+                        for __item in (*ar.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -1327,7 +1315,9 @@ pub fn resolve_node_bounded(
                 let param_diags = Rc::new({
                     let mut __result = Vec::new();
                     for pr in param_results.iter().cloned() {
-                        __result.extend((*pr.diagnostics.clone()).iter().cloned());
+                        for __item in (*pr.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -1504,7 +1494,9 @@ Rc::new(NodeResolveResult {
                                 let all_diags = Rc::new({
                                     let mut __result = Vec::new();
                                     for cr in child_results.iter().cloned() {
-                                        __result.extend((*cr.diagnostics.clone()).iter().cloned());
+                                        for __item in (*cr.diagnostics.clone()).iter().cloned() {
+                                            __result.push(__item);
+                                        }
                                     }
                                     __result
                                 });
@@ -1619,7 +1611,7 @@ Rc::new(NodeResolveResult {
 }
                                             }); } __result });
 let resolved_fields = Rc::new({ let mut __result = Vec::new(); for fr in field_results.iter().cloned() { __result.push(fr.resolved.clone()); } __result });
-let field_diags = Rc::new({ let mut __result = Vec::new(); for fr in field_results.iter().cloned() { __result.extend((*fr.diagnostics.clone()).iter().cloned()); } __result });
+let field_diags = Rc::new({ let mut __result = Vec::new(); for fr in field_results.iter().cloned() { for __item in (*fr.diagnostics.clone()).iter().cloned() { __result.push(__item); } } __result });
 Rc::new(NodeResolveResult {
     resolved: Rc::new(crate::v1_std_core::Node {
     ident: std::option::Option::None,
@@ -1661,8 +1653,10 @@ Rc::new(NodeResolveResult {
                                     let all_diags = Rc::new({
                                         let mut __result = Vec::new();
                                         for vr in variant_results.iter().cloned() {
-                                            __result
-                                                .extend((*vr.diagnostics.clone()).iter().cloned());
+                                            for __item in (*vr.diagnostics.clone()).iter().cloned()
+                                            {
+                                                __result.push(__item);
+                                            }
                                         }
                                         __result
                                     });
@@ -1745,17 +1739,13 @@ Rc::new(NodeResolveResult {
                         });
                         let resolved_args = Rc::new({
                             let mut __result = Vec::new();
-                            for pair in Rc::new(
-                                n.children
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
+                            for pair in n
+                                .children
+                                .clone()
+                                .iter()
+                                .cloned()
+                                .enumerate()
+                                .map(|(i, v)| (i as i64, v))
                             {
                                 __result.push(
                                     match arg_results
@@ -1776,39 +1766,38 @@ Rc::new(NodeResolveResult {
                         let arg_diags = Rc::new({
                             let mut __result = Vec::new();
                             for ar in arg_results.iter().cloned() {
-                                __result.extend((*ar.diagnostics.clone()).iter().cloned());
+                                for __item in (*ar.diagnostics.clone()).iter().cloned() {
+                                    __result.push(__item);
+                                }
                             }
                             __result
                         });
-                        let slot_bindings = Rc::new(
-                            decl.params
-                                .clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                                .collect::<Vec<_>>(),
-                        )
-                        .iter()
-                        .cloned()
-                        .fold(
-                            v1_rt::rc_empty_map::<String, Rc<Node>>(),
-                            |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
-                                let idx = pair.0.clone();
-                                let slot_name = crate::v1_std_core::authored_name_at(
-                                    env.source_indices.clone(),
-                                    pair.1.clone(),
-                                );
-                                match resolved_args.clone().get((idx.clone()) as usize).cloned() {
-                                    Some(arg) => v1_rt::rc_map_insert(
-                                        acc.clone(),
-                                        slot_name.clone(),
-                                        arg.clone(),
-                                    ),
-                                    std::option::Option::None => acc.clone(),
-                                }
-                            },
-                        );
+                        let slot_bindings = decl
+                            .params
+                            .clone()
+                            .iter()
+                            .cloned()
+                            .enumerate()
+                            .map(|(i, v)| (i as i64, v))
+                            .fold(
+                                v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                                |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
+                                    let idx = pair.0.clone();
+                                    let slot_name = crate::v1_std_core::authored_name_at(
+                                        env.source_indices.clone(),
+                                        pair.1.clone(),
+                                    );
+                                    match resolved_args.clone().get((idx.clone()) as usize).cloned()
+                                    {
+                                        Some(arg) => v1_rt::rc_map_insert(
+                                            acc.clone(),
+                                            slot_name.clone(),
+                                            arg.clone(),
+                                        ),
+                                        std::option::Option::None => acc.clone(),
+                                    }
+                                },
+                            );
                         let is_parameterized_alias = ((((decl.inferred.clone() != std::option::Option::None) && ((decl.children.clone().len() as i64) == 0)) && (decl.connective.clone() == Connective::NoConnective)) && !crate::v1_compiler_infer_env::type_declaration_has_implicit_self_leaf(decl.clone()));
                         if is_parameterized_alias.clone() {
                             {
@@ -2822,7 +2811,9 @@ pub fn resolve_transport_binding(
             let prop_diags = Rc::new({
                 let mut __result = Vec::new();
                 for pr in prop_results.iter().cloned() {
-                    __result.extend((*pr.diagnostics.clone()).iter().cloned());
+                    for __item in (*pr.diagnostics.clone()).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -2848,7 +2839,9 @@ pub fn resolve_transport_binding(
             let child_diags = Rc::new({
                 let mut __result = Vec::new();
                 for cr in child_results.iter().cloned() {
-                    __result.extend((*cr.diagnostics.clone()).iter().cloned());
+                    for __item in (*cr.diagnostics.clone()).iter().cloned() {
+                        __result.push(__item);
+                    }
                 }
                 __result
             });
@@ -2998,7 +2991,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in arg_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3027,18 +3022,13 @@ pub fn resolve_expr_types(
             } => {
                 let mc_results = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        texpr
-                            .children
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in texpr
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push({
                             let idx = pair.0.clone();
@@ -3103,7 +3093,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in mc_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3128,18 +3120,13 @@ pub fn resolve_expr_types(
             crate::v1_std_core::ExprData::ExprMatch => {
                 let match_results = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        texpr
-                            .children
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in texpr
+                        .children
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push({
                             let idx = pair.0.clone();
@@ -3260,7 +3247,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in match_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3484,7 +3473,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in fi_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3529,7 +3520,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in el_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3686,7 +3679,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in part_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3724,7 +3719,9 @@ pub fn resolve_expr_types(
                 let all_diags = Rc::new({
                     let mut __result = Vec::new();
                     for r in stmt_results.iter().cloned() {
-                        __result.extend((*r.diagnostics.clone()).iter().cloned());
+                        for __item in (*r.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -3980,21 +3977,16 @@ pub fn fn_type_param_names(
 }
 
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for pair in {
             let mut __result = std::vec::Vec::new();
-            for pair in Rc::new(
-                names
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in names
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 if {
                     let mut __found = false;
@@ -4019,12 +4011,10 @@ pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String>
         }
         .into_iter()
         {
-            __result.push(pair.1.clone());
+            __result = __result.or(std::option::Option::Some(pair.1.clone()));
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn field_inferred_with_declaration(
@@ -4437,17 +4427,15 @@ pub fn expanded_type_reference(
                 if (module_path.clone() == env.module_path.clone()) {
                     Some(env.clone())
                 } else {
-                    Rc::new({
-                        let mut __result = Vec::new();
+                    {
+                        let mut __result = std::option::Option::None;
                         for p in env.parents.clone().iter().cloned() {
                             if (p.module_path.clone() == module_path.clone()) {
-                                __result.push(p);
+                                __result = __result.or(std::option::Option::Some(p));
                             }
                         }
                         __result
-                    })
-                    .first()
-                    .cloned()
+                    }
                 }
             }
             std::option::Option::None => std::option::Option::None,
@@ -5004,7 +4992,9 @@ pub fn resolve_item_types(
         let param_diags = Rc::new({
             let mut __result = Vec::new();
             for pr in param_results.iter().cloned() {
-                __result.extend((*pr.diagnostics.clone()).iter().cloned());
+                for __item in (*pr.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -5076,7 +5066,9 @@ pub fn resolve_item_types(
         let use_diags = Rc::new({
             let mut __result = Vec::new();
             for ur in use_results.iter().cloned() {
-                __result.extend((*ur.diagnostics.clone()).iter().cloned());
+                for __item in (*ur.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -5166,7 +5158,9 @@ pub fn resolve_item_types(
         let prop_diags = Rc::new({
             let mut __result = Vec::new();
             for pr in prop_results.iter().cloned() {
-                __result.extend((*pr.diagnostics.clone()).iter().cloned());
+                for __item in (*pr.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -5318,7 +5312,9 @@ pub fn resolve_item_types(
                             let field_diags = Rc::new({
                                 let mut __result = Vec::new();
                                 for fr in field_results.iter().cloned() {
-                                    __result.extend((*fr.diagnostics.clone()).iter().cloned());
+                                    for __item in (*fr.diagnostics.clone()).iter().cloned() {
+                                        __result.push(__item);
+                                    }
                                 }
                                 __result
                             });
@@ -5371,7 +5367,9 @@ pub fn resolve_item_types(
         let child_diags = Rc::new({
             let mut __result = Vec::new();
             for cr in child_results.iter().cloned() {
-                __result.extend((*cr.diagnostics.clone()).iter().cloned());
+                for __item in (*cr.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });

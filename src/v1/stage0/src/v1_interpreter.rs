@@ -34,6 +34,8 @@
     unused_parens,  // 6
 )]
 
+#[cfg(test)]
+use crate::cli_run::CliInterpreterContext;
 use crate::v1_rt::VecCompat;
 use im::HashMap;
 use std::cell::{Cell, RefCell};
@@ -55,7 +57,7 @@ pub use crate::std_execution_mode::{
 };
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
-use crate::v1_compiler_emit::extract_string_interp_parts;
+use crate::v1_compiler_emit_core_support::extract_string_interp_parts;
 use crate::v1_compiler_emit_core_support::has_mock_prefix;
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
 // PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
@@ -172,7 +174,7 @@ mod wire {
         type_name: &str,
         variant_name: &str,
         ctx: &v1_interpreter::InterpContext,
-    ) -> WireSerializeResult<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
+    ) -> WireSerializeResult<Rc<crate::v1_compiler_rust_wire::RustEnumWireSerde>> {
         let candidates = wire_candidates_with_arm(type_name, variant_name, ctx);
         let mut policies = candidates.iter().map(|(module, item)| {
             let leaf = crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
@@ -399,7 +401,7 @@ mod wire {
         ctx: &v1_interpreter::InterpContext,
         place: v1_interpreter::WirePlace,
     ) -> WireSerializeResult<serde_json::Value> {
-        use crate::v1_compiler_emit_rust::{
+        use crate::v1_compiler_rust_wire::{
             data_path_wire_variant_tag, policy_is_string_variant, policy_is_untagged,
             policy_serde_tag_field,
         };
@@ -663,6 +665,7 @@ fn canonical_symbol_spelling(s: &str) -> &'static str {
 #[cfg(test)]
 mod selected_identity_path_tests {
     use super::{CanonicalSymbolTable, ExecutionMode, InterpContext};
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::SourceFile;
     use std::rc::Rc;
 
@@ -1317,7 +1320,7 @@ pub enum Value {
     Unit,
 }
 
-pub(crate) fn list_value(items: impl Into<RrbVector<Value>>) -> Value {
+pub fn list_value(items: impl Into<RrbVector<Value>>) -> Value {
     Value::List(Rc::new(items.into()))
 }
 
@@ -1548,7 +1551,7 @@ impl Value {
 /// it continues on a fresh heap segment whenever the host stack runs low, exactly as call frames do.
 /// Drop needs no guard: it is iterative (`impl Drop for Value`).
 /// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
-pub(crate) fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
+pub fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
     stacker::maybe_grow(64 * 1024, 2 * 1024 * 1024, walk)
 }
 
@@ -3830,6 +3833,7 @@ fn store_cross_claim_pure_memo(
 // happens to be in flight when a witness goes slow.
 #[cfg(test)]
 mod typed_module_index_tests {
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -3872,6 +3876,7 @@ mod typed_module_index_tests {
 
 #[cfg(test)]
 mod cross_claim_memo_tests {
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_rt::RcStr;
     use std::rc::Rc;
 
@@ -6530,7 +6535,7 @@ fn demand_share_key_module(ctx: &InterpContext, file: &str) {
     };
     let mut sites = Vec::new();
     if let Some(module) = ctx.typed_module_for_authored_path(&module_path) {
-        for row in crate::v1_compiler_infer_demand_key::demand_key_rows_of_module(module).iter() {
+        for row in crate::v1_compiler_call_keys::demand_key_rows_of_module(module).iter() {
             let site = match row.target.as_ref() {
                 crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
                     owner_module_path,
@@ -6656,7 +6661,7 @@ pub struct MutationCounters {
 }
 
 /// Which declaration a written type name denotes ([`wire_type_declaration`]).
-pub(crate) enum WireTypeDeclaration {
+pub enum WireTypeDeclaration {
     Found { module: String, item: Rc<Node> },
     Ambiguous { leaf: String, modules: Vec<String> },
     NotFound { written: String },
@@ -6696,7 +6701,7 @@ fn wire_type_index(
 /// The declaration a written type name denotes. A record value carries only the spelling its
 /// literal used: with a module path it denotes a declaration in that module, without one it
 /// denotes a declaration only if exactly one loaded module declares the name.
-pub(crate) fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
+pub fn wire_type_declaration(ctx: &InterpContext, written: &str) -> WireTypeDeclaration {
     let index = wire_type_index(ctx);
     let (module, leaf) = match written.rsplit_once('.') {
         Some((path, leaf)) if !path.is_empty() && !leaf.is_empty() => {
@@ -7037,14 +7042,14 @@ pub(crate) type OmittedNames = std::collections::BTreeMap<
 >;
 
 #[derive(Default, Clone)]
-pub(crate) struct OmittedDeclarations {
-    pub(crate) wire:
+pub struct OmittedDeclarations {
+    pub wire:
         std::collections::BTreeMap<(String, Option<String>), Rc<crate::std_types::SourceSpan>>,
-    pub(crate) operations: OmittedNames,
+    pub operations: OmittedNames,
     /// None for contexts constructed without an acquisition. In a named
     /// program only an observed negative layout answer can prove absence
     /// outside the files in source_indices.
-    pub(crate) absent_operation_files: Option<std::collections::BTreeSet<String>>,
+    pub absent_operation_files: Option<std::collections::BTreeSet<String>>,
 }
 
 // Syntax facts are local to a context. An address can be reused as soon as
@@ -7093,7 +7098,10 @@ fn cached_facts_pin_only_their_own_syntax_nodes_until_the_cache_drops() {
 
 /// Host observations available to interpreter intrinsics. The CLI supplies the
 /// implementation, while execution owns the inputs, results and refusal handling.
-pub(crate) struct InterpreterHost {
+pub struct InterpreterHost {
+    pub host_budget: fn() -> (Option<u64>, String),
+    pub pool_root_defects:
+        fn(&[String]) -> Vec<(String, crate::coproduct_reflection::PoolRootDefect)>,
     pub peak_rss: fn() -> Option<u64>,
     pub dependencies: fn(&[String], &[String], &[String]) -> DependencyAcquisition,
     pub operations: fn() -> Vec<ShellTransportOperationCensusRow>,
@@ -7148,7 +7156,7 @@ pub struct ShellTransportOperationCensusRow {
     pub executable_input_refs: Vec<String>,
 }
 
-pub(crate) type ExtdepsParsedModule = (
+pub type ExtdepsParsedModule = (
     Rc<crate::v1_std_core::Node>,
     Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
     Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
@@ -7161,7 +7169,7 @@ pub(crate) type ExtdepsParsedModule = (
 /// (`std.operation_argv`): the binding vocabulary is the operation's own
 /// `input { .. }` block, never a fixed list the seed happens to know.
 pub struct OperationArgvDeclaration {
-    pub(crate) source: ExtdepsParsedModule,
+    pub source: ExtdepsParsedModule,
     pub argv: Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
     pub declared_inputs: Vec<(String, Option<Rc<crate::v1_std_core::Node>>)>,
     pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
@@ -7169,7 +7177,7 @@ pub struct OperationArgvDeclaration {
 
 pub struct InterpContext {
     host: &'static InterpreterHost,
-    pub(crate) omitted: OmittedDeclarations,
+    pub omitted: OmittedDeclarations,
     /// The heavy maps, SHARED across every claim this scope serves. The four `Rc` handles
     /// below are cloned per frame because cloning a handle is free; these three are behind one
     /// handle because BUILDING them is not.
@@ -7208,7 +7216,7 @@ pub struct InterpContext {
     wire_policy_index: std::cell::RefCell<
         std::collections::HashMap<
             String,
-            Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>>,
+            Option<Rc<crate::v1_compiler_rust_wire::RustEnumWireSerde>>,
         >,
     >,
     param_name_cache: NodeCache<Rc<FnParamFacts>>,
@@ -7539,7 +7547,7 @@ impl InterpContext {
 
     /// Reuse the resolved declarations for the next entry, discarding all
     /// evaluation state, including cached effects, counters and deadlines.
-    pub(crate) fn fresh_evaluation(self) -> Self {
+    pub fn fresh_evaluation(self) -> Self {
         let mut next = Self::with_host(
             self.indexes,
             self.execution_mode,
@@ -7556,7 +7564,7 @@ impl InterpContext {
     /// Every mutable field is fresh, not shared: memos, name caches, the effect odometer and the
     /// deadline arms carry state from the previous claim, and sharing them is how one witness's
     /// evaluation becomes another's answer.
-    pub(crate) fn with_host(
+    pub fn with_host(
         indexes: Rc<PreparedScopeIndexes>,
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
@@ -7751,11 +7759,11 @@ impl InterpContext {
         Ok(services)
     }
 
-    pub(crate) fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    pub fn si(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
         self.source_indices.clone()
     }
 
-    pub(crate) fn source_indices(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    pub fn source_indices(&self) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
         self.si()
     }
 
@@ -7766,7 +7774,7 @@ impl InterpContext {
     /// The (declaring module, coproduct) pairs that declare a variant arm of this spelling in this
     /// run's closure. A runtime variant value carries only its spellings, so this is how a host
     /// boundary establishes WHICH declaration a spelling can denote before acting on it.
-    pub(crate) fn variant_arm_declarers(&self, arm: &str) -> Vec<(String, String)> {
+    pub fn variant_arm_declarers(&self, arm: &str) -> Vec<(String, String)> {
         self.indexes
             .variant_arm_owners
             .get(arm)
@@ -7878,7 +7886,7 @@ mod entry_sequence {
 
 /// Command evaluation starts here, after argument binding or test discovery.
 /// The discovery authority itself runs through evaluate_entry on a separate graph.
-pub(crate) fn evaluate_selected_entry(
+pub fn evaluate_selected_entry(
     ctx: &InterpContext,
     entry_fn: &str,
     args: &[(Option<String>, Value)],
@@ -10266,7 +10274,7 @@ fn coalesce_present(left: &Value, ctx: &InterpContext) -> InterpResult<Option<Va
 }
 
 /// Whether a value is a std `Optional`, by the question a body asks: another type may have that name.
-pub(crate) fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
+pub fn value_is_std_optional(value: &Value, ctx: &InterpContext) -> InterpResult<bool> {
     let Value::Variant {
         type_name,
         variant_name,
@@ -10287,10 +10295,7 @@ fn is_optional_variant(value: &Value, ctx: &InterpContext) -> bool {
 /// not an `Optional` variant (host null or a bare element) refuses: there is one representation.
 /// An `Optional.Present` without its `value` field is malformed and refuses rather than reading
 /// as absent.
-pub(crate) fn optional_present_payload(
-    value: &Value,
-    ctx: &InterpContext,
-) -> InterpResult<Option<Value>> {
+pub fn optional_present_payload(value: &Value, ctx: &InterpContext) -> InterpResult<Option<Value>> {
     match value {
         Value::Variant {
             variant_name,
@@ -10413,7 +10418,7 @@ impl Drop for WitnessFramePop {
     }
 }
 
-pub(crate) const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
+pub const WITNESS_EVALUATION_MODULE: &str = "v2.std.witness_evaluation";
 
 fn witness_evaluation_diagnostic_value(
     ctx: &InterpContext,
@@ -10583,11 +10588,7 @@ fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(
     }
 }
 
-pub(crate) fn record_value(
-    ctx: &InterpContext,
-    type_name: &str,
-    fields: Vec<(&str, Value)>,
-) -> Value {
+pub fn record_value(ctx: &InterpContext, type_name: &str, fields: Vec<(&str, Value)>) -> Value {
     Value::Record {
         type_name: ctx.sym(type_name),
         fields: Rc::new(sorted_fields(
@@ -10596,7 +10597,7 @@ pub(crate) fn record_value(
     }
 }
 
-pub(crate) fn variant_value(
+pub fn variant_value(
     ctx: &InterpContext,
     type_name: &str,
     variant: &str,
@@ -14769,7 +14770,7 @@ fn eval_map_lit(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Value> {
-    if !crate::v1_compiler_emit_rust::map_literal_key_is_string(map_type.clone(), ctx.si()) {
+    if !crate::v1_compiler_rust_wire::map_literal_key_is_string(map_type.clone(), ctx.si()) {
         let key_name = match map_type.children.iter().next() {
             Some(key_type) => authored_name_at(
                 ctx.si(),
@@ -19086,7 +19087,7 @@ fn dispatch_shell(
             fields: _,
             ..
         }) if ctx.resolve(*variant_name).as_str() == "Complete" => {
-            let (budget, source) = crate::memory_governor::read_host_budget_bytes();
+            let (budget, source) = (ctx.host.host_budget)();
             let max_bytes = budget.ok_or_else(|| InterpError::TypeError {
                 msg: format!(
                     "WitnessStderrCaptureCompleteBudgetUnreadable: Complete stderr capture requires the active host budget authority ({source})"
@@ -23055,10 +23056,10 @@ pub(crate) fn wire_coproduct_policy(
     declaring_module: &str,
     coproduct_name: &str,
     coproduct: &Rc<Node>,
-) -> Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde> {
+) -> Rc<crate::v1_compiler_rust_wire::RustEnumWireSerde> {
     match wire_declared_coproduct_policy(ctx, declaring_module, coproduct_name, coproduct) {
         Some(policy) => policy,
-        std::option::Option::None => crate::v1_compiler_emit_rust::rust_tagged_object_policy(),
+        std::option::Option::None => crate::v1_compiler_rust_wire::rust_tagged_object_policy(),
     }
 }
 
@@ -23076,8 +23077,8 @@ pub(crate) fn wire_declared_coproduct_policy(
     declaring_module: &str,
     coproduct_name: &str,
     coproduct: &Rc<Node>,
-) -> Option<Rc<crate::v1_compiler_emit_rust::RustEnumWireSerde>> {
-    use crate::v1_compiler_emit_rust::{
+) -> Option<Rc<crate::v1_compiler_rust_wire::RustEnumWireSerde>> {
+    use crate::v1_compiler_rust_wire::{
         closure_wire_contract_rows, declared_coproduct_wire_policy, typed_module_nodes,
         wire_context_for_module,
     };
@@ -23091,7 +23092,7 @@ pub(crate) fn wire_declared_coproduct_policy(
         if let Some(span) = ctx.omitted.wire.get(&(declaring_module.to_owned(), name)) {
             let at = crate::v1_std_core::render_span_location(span.clone(), ctx.si());
             let used = crate::v1_std_core::render_span_location(coproduct.span.clone(), ctx.si());
-            return Some(crate::v1_compiler_emit_rust::rust_serde_policy_error(
+            return Some(crate::v1_compiler_rust_wire::rust_serde_policy_error(
                 format!("{key} needs an excluded wire candidate at {at}, consulted at {used}"),
             ));
         }
@@ -23381,7 +23382,7 @@ fn decode_nullary_coproduct(
     path: &str,
     ctx: &InterpContext,
 ) -> Result<Value, RestResponseDecodeRefusal> {
-    use crate::v1_compiler_emit_rust::{data_path_wire_variant_tag, policy_is_string_variant};
+    use crate::v1_compiler_rust_wire::{data_path_wire_variant_tag, policy_is_string_variant};
     let refuse = |cause| RestResponseDecodeRefusal {
         field_path: path.to_string(),
         coproduct: name.to_string(),
@@ -24179,7 +24180,7 @@ fn eval_emit_host_run_transport_builtin(
 /// ("current package believes it's in a workspace when it's not"), measured. The content-hash
 /// components are untouched, so this moves WHERE and never WHAT. With neither variable set the
 /// namespace refuses rather than falling back to /tmp.
-pub(crate) fn native_cache_base_root() -> Option<String> {
+pub fn native_cache_base_root() -> Option<String> {
     configured_native_cache_root().or_else(|| {
         native_cache_user_root(
             std::env::var("XDG_CACHE_HOME").ok().as_deref(),
@@ -25737,7 +25738,7 @@ macro_rules! v1_builtin_arms {
                 let exclude_substrings =
                     expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_accounted")?;
                 refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts_accounted",
+                    $ctx.host, "dependency_resolution_facts_accounted",
                     &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
                 )?;
                 // The same union as `dependency_resolution_facts`, as ONE accounted outcome. Rows:
@@ -26085,7 +26086,7 @@ pub struct PerformanceReceipt {
 
 /// Charge a witness only for work outside shared fills. The enclosing window
 /// and the fill counters are sampled separately, so clamp each difference.
-pub(crate) fn performance_receipt_from_witness(
+pub fn performance_receipt_from_witness(
     measured: &PerformanceReceipt,
     fill: &PerformanceReceipt,
 ) -> PerformanceReceipt {
@@ -26804,10 +26805,11 @@ fn expect_byte_vec(val: Option<&Value>, context: &str) -> InterpResult<Vec<u8>> 
 /// `coproduct_reflection` `pool_root_defects`, the one the parse-only pool walks already refuse with,
 /// so a file root reads `NamesFile` here exactly as it does there.
 fn refuse_roots_that_are_not_walkable_directories(
+    host: &InterpreterHost,
     caller: &'static str,
     roots: &[String],
 ) -> InterpResult<()> {
-    let defects = crate::coproduct_reflection::pool_root_defects(roots);
+    let defects = (host.pool_root_defects)(roots);
     if defects.is_empty() {
         return Ok(());
     }
@@ -26836,6 +26838,7 @@ mod walkable_root_refusal_tests {
     fn a_file_path_root_refuses_names_file() {
         let file = repo_path("dag/gunbc/auth/approval_broker_serve.dag");
         match refuse_roots_that_are_not_walkable_directories(
+            &crate::cli_run::INTERPRETER_HOST,
             "dependency_resolution_facts",
             &[file.clone()],
         ) {
@@ -26859,6 +26862,7 @@ mod walkable_root_refusal_tests {
     #[test]
     fn a_directory_root_with_dag_files_is_admitted() {
         assert!(refuse_roots_that_are_not_walkable_directories(
+            &crate::cli_run::INTERPRETER_HOST,
             "dependency_resolution_facts",
             &[repo_path("dag/gunbc/auth")]
         )
@@ -26866,7 +26870,7 @@ mod walkable_root_refusal_tests {
     }
 }
 
-pub(crate) fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
+pub fn expect_str_list(val: Option<&Value>, context: &str) -> InterpResult<Vec<String>> {
     match val {
         Some(Value::List(items)) => {
             let mut out: Vec<String> = Vec::new();
@@ -27783,6 +27787,7 @@ mod map_shell_outputs_optional_stream_tests {
 
 #[cfg(test)]
 mod wall_deadline_kill_tests {
+    use crate::cli_run::CliInterpreterContext;
     use std::process::{Command, Stdio};
     use std::rc::Rc;
     use std::time::Instant;
@@ -28479,6 +28484,7 @@ mod wall_deadline_kill_tests {
 
 #[cfg(test)]
 mod emit_host_admission_flip_test {
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -28557,6 +28563,7 @@ mod emit_host_admission_flip_test {
 
 #[cfg(test)]
 mod argv_arg_limit_test {
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -29687,6 +29694,7 @@ mod sorted_map_keys_order_tests {
 #[cfg(test)]
 mod evaluator_step_work_measure_tests {
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::SourceFile;
     use std::sync::Arc;
 
@@ -30026,6 +30034,7 @@ mod the_emitted_listing_producer_refuses_too {
 
 #[cfg(test)]
 mod push_hash_extension_tests {
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -30556,6 +30565,7 @@ mod value_depth_walker_tests {
 #[cfg(test)]
 mod portable_canonical_order_tests {
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use im::vector as im_vec;
 
     /// The value both processes build: a map whose HAMT iteration order follows the process's
@@ -30655,6 +30665,7 @@ mod portable_canonical_order_tests {
 #[cfg(test)]
 mod canonical_render_order_tests {
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use im::vector as im_vec;
     use std::cmp::Ordering;
 
@@ -31859,6 +31870,7 @@ fn inside() -> Bool {
 #[cfg(test)]
 mod witness_carrier {
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
 
     /// The carrier's path, spelled once as a repo-relative const the way the other
@@ -32150,6 +32162,7 @@ mod derivation_rule_tests {
 mod key_evidence_producer_tests {
     use super::witness_carrier::*;
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
 
     #[test]
     fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
@@ -32384,6 +32397,7 @@ mod key_evidence_producer_tests {
 mod suffix_witness_tests {
     use super::witness_carrier::*;
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
 
     const N: i64 = 6528;
 
@@ -32753,6 +32767,7 @@ mod allocation_keyed_memo_test {
     //! rostered declaration memoizes, a FOREIGN HOMONYM of it does not, and an entry whose
     //! argument carrier died REFUSES instead of serving.
 
+    use crate::cli_run::CliInterpreterContext;
     use std::rc::Rc;
 
     use im::{vector as im_vec, HashMap};
@@ -33230,6 +33245,7 @@ mod env_frame_scoping_tests {
     //! plausible wrong answer, so each case below compares the value against the one the source
     //! means.
     use super::*;
+    use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::SourceFile;
 
     const SOURCE: &str = "module fixture.env_frame_scoping\nfn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> { [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t] }\nfn call_wide() -> List<Int> { fixture.env_frame_scoping.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) }\nfn inner(x: Int) -> Int { x * 10 }\nfn nested(x: Int) -> Int { fixture.env_frame_scoping.inner(x: x + 1) + x }\nfn shadowed(x: Int) -> Int { match x + 1 { y => match y { x => x * 100 } } }\nfn captured(k: Int) -> Int { fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k) }\n";
@@ -33362,6 +33378,7 @@ mod env_frame_scoping_tests {
 #[cfg(test)]
 mod coproduct_scope_refusal_tests {
     use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
+    use crate::cli_run::CliInterpreterContext;
     use crate::std_target_representation::{
         VariantParentIdentity::VariantParentIdentified, VariantParentKey::VariantParentDeclaration,
     };
