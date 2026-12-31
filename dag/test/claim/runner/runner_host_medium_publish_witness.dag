@@ -285,18 +285,19 @@ fn publish_size_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Stri
 }
 
 fn publish_size_route_is_one_stat(route: std.types.List<v2.std.operation_realization.DispatchRecord>, path: String) -> Bool {
-  match route {
-    [only] =>
-      (match v2.std.operation_realization.operation_input_text(invocation: only.invocation, name: "program") {
-         std.optional.Present { value: pr } => pr == (extdeps.tools.stat.stat_program().invocation as String)
-         std.optional.Absent => false
-       })
-        && (match v2.std.operation_realization.operation_input_text_list(invocation: only.invocation, name: "arguments") {
-             std.optional.Present { value: a } => any(xs: a, predicate: w => w == path)
+  length(route) == 1
+    && (match route.first() {
+         std.optional.Present { value: only } =>
+           (match v2.std.operation_realization.operation_input_text(invocation: only.invocation, name: "program") {
+             std.optional.Present { value: pr } => pr == (extdeps.tools.stat.stat_program().invocation as String)
              std.optional.Absent => false
            })
-    _ => false
-  }
+             && (match v2.std.operation_realization.operation_input_text_list(invocation: only.invocation, name: "arguments") {
+                 std.optional.Present { value: a } => any(xs: a, predicate: w => w == path)
+                 std.optional.Absent => false
+               })
+         std.optional.Absent => false
+       })
 }
 
 test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
