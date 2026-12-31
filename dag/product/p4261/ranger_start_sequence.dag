@@ -43,3 +43,41 @@ fn lines_first_set_at_run_power() -> std.types.List<extdeps.nvidia.gracebmc_rang
 fn line_names(xs: std.types.List<extdeps.nvidia.gracebmc_ranger.RangerSignal>) -> std.types.List<String> {
   map(xs, x => extdeps.nvidia.gracebmc_ranger.signal_name(s: x))
 }
+
+type FirstBootQuestion
+  = FirstStageObservationPath { reported: extdeps.nvidia.ranger_tray.SeparateP4261BootReport }
+  | KnownGoodDv5FirmwareSign
+  | OriginalManagementHardware { front_io: extdeps.zt_systems.ranger_front_io_board.RangerFrontIoBoard, cables: std.types.List<extdeps.nvidia.ranger_tray.RangerCable> }
+  | P2312StartEvidence { carrier_attached: Bool, identified_hmc_serial: Bool }
+
+fn first_boot_questions(session: product.e4833.unit_b.HmcSession) -> std.types.List<product.p4261.ranger_start_sequence.FirstBootQuestion> {
+  let other = extdeps.nvidia.ranger_tray.separate_dv2_report
+  let path = match other.first_stage_observation_path {
+    std.optional.Absent => [product.p4261.ranger_start_sequence.FirstStageObservationPath { reported: other }],
+    std.optional.Present { value: _ } => [],
+  }
+  concat(path, [
+    product.p4261.ranger_start_sequence.KnownGoodDv5FirmwareSign,
+    product.p4261.ranger_start_sequence.OriginalManagementHardware {
+      front_io: extdeps.nvidia.ranger_tray.ranger_tray.front_io_board,
+      cables: extdeps.nvidia.ranger_tray.ranger_management_cables,
+    },
+    product.p4261.ranger_start_sequence.P2312StartEvidence {
+      carrier_attached: session.p4261_attached,
+      identified_hmc_serial: product.e4833.unit_b.hmc_serial_execution_seen(usb: session.usb),
+    },
+  ])
+}
+
+fn first_boot_question_text(question: product.p4261.ranger_start_sequence.FirstBootQuestion) -> String {
+  match question {
+    product.p4261.ranger_start_sequence.FirstStageObservationPath { reported } => join(["Which observation path, connector and settings exposed first-stage output on ", reported.module_part as String, "?"], ""),
+    product.p4261.ranger_start_sequence.KnownGoodDv5FirmwareSign => "What first message or indication identifies Grace firmware execution on the working E1 with DV5?",
+    product.p4261.ranger_start_sequence.OriginalManagementHardware { front_io, cables } => join(["Can the original controller, ZT front IO ", front_io.board_number as String, ", power board and ", to_string(count(cables)), " matching cables be sourced as a reference?"], ""),
+    product.p4261.ranger_start_sequence.P2312StartEvidence { carrier_attached, identified_hmc_serial } => join([
+      if carrier_attached { "Carrier attached. " } else { "Standalone E4833. " },
+      if identified_hmc_serial { "HMC output identified. " } else { "No identified HMC output. " },
+      "Is there evidence of a P2312 and E4833 starting a P4261? This remains separate from the Ranger controller path.",
+    ], ""),
+  }
+}

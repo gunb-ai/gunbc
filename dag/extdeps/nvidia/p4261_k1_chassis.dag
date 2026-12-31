@@ -51,3 +51,38 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
+
+type ReportedStandby {
+  input_volts: std.nat.Nat
+  external_enable_millivolts: std.nat.Nat
+  autonomous_start_seen: Bool
+  standby_with_external_enable_seen: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_standby_report: extdeps.nvidia.p4261_k1_chassis.ReportedStandby = extdeps.nvidia.p4261_k1_chassis.ReportedStandby {
+  input_volts: 12,
+  external_enable_millivolts: 3300,
+  autonomous_start_seen: false,
+  standby_with_external_enable_seen: true,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}
+
+type McioReport {
+  standard: std.types.NonEmptyStr
+  contacts: std.nat.Nat
+  reported_sockets: std.types.List<extdeps.nvidia.p4261.population.P4261Position>
+  latch_observed_at: extdeps.nvidia.p4261.population.P4261Position
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data k1_mcio_report: extdeps.nvidia.p4261_k1_chassis.McioReport = extdeps.nvidia.p4261_k1_chassis.McioReport {
+  standard: "SFF-TA-1016",
+  contacts: 74,
+  reported_sockets: [
+    extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J13"),
+    extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J14"),
+  ],
+  latch_observed_at: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_k1, designator: "J13"),
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.nvidia.p4261_k1_chassis.extdeps_external_authority_anchor },
+}

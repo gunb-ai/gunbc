@@ -78,3 +78,17 @@ test fn the_forced_state_is_off_the_ladder_and_a_real_start_needs_amps() -> Bool
     && product.p4261.ranger_start_sequence.estimated_milliamps(state: extdeps.nvidia.ranger_tray.JustAfterPowerOn) > 4000
     && product.p4261.ranger_start_sequence.estimated_milliamps(state: extdeps.nvidia.ranger_tray.RunningAtOwnerLimits) > 9000
 }
+
+test fn another_modules_first_stage_and_standalone_hmc_activity_do_not_advance_218() -> Bool {
+  let qs = product.p4261.ranger_start_sequence.first_boot_questions(session: product.e4833.unit_b.unit_b_session)
+  count(qs) == 4 && !product.p4261.ranger_start_sequence.is_on_ladder(s: product.p4261.ranger_start_sequence.lot_e1_218_standing)
+    && any(qs, q => match q {
+      product.p4261.ranger_start_sequence.FirstStageObservationPath { reported } => (reported.module_part as String) == "699-2G530-0204-DV2"
+        && reported.modules_installed == 1 && reported.socket_mask == 15 && reported.nvlink_lane_groups_attempted == 1 && !reported.clock_locked
+        && match reported.first_stage_observation_path { std.optional.Absent => true, _ => false },
+      _ => false,
+    })
+    && any(qs, q => match q { product.p4261.ranger_start_sequence.P2312StartEvidence { carrier_attached, identified_hmc_serial } => !carrier_attached && !identified_hmc_serial, _ => false })
+    && any(qs, q => product.p4261.ranger_start_sequence.first_boot_question_text(question: q).contains("DV5"))
+    && any(qs, q => product.p4261.ranger_start_sequence.first_boot_question_text(question: q).contains("4 matching cables"))
+}

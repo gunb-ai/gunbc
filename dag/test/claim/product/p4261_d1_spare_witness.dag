@@ -16,6 +16,25 @@ test fn the_spare_d1_carries_one_label_serial() -> Bool {
   count(serials) == 1 && all(serials, s => (s as String) == "1582823810021")
 }
 
+fn d1_overview_photo(e: product.electrical.continuity.EvidenceRef, file: String) -> Bool {
+  match e {
+    product.electrical.continuity.OperatorPhotograph { citation } => match citation {
+      product.electrical.photograph.BytesNotInStore { taken_on, locator, obligation: _ } => (taken_on as String) == "2026-12-31" && (locator as String).contains(file)
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn both_d1_overviews_record_visible_condition_without_a_close_pad_or_joint_check() -> Bool {
+  let view = product.p4261.d1_spare.d1_spare_overview
+  product.placement_supply.physical_asset_identity_eq(a: view.asset, b: gunbc.fleet.fleet_asset_identity.p4261_d1_s1582823810021)
+    && d1_overview_photo(e: view.top, file: "p4261_d1_s1582823810021_top_whole_2026-12-31.jpg")
+    && d1_overview_photo(e: view.bottom, file: "p4261_d1_s1582823810021_bottom_whole_2026-12-31.jpg")
+    && view.u4_heatsink_visible && !view.lifting_visible && !view.burning_visible
+    && !view.pads_or_joints_examined_closely
+}
+
 test fn the_d1_shares_the_e1s_bare_board_and_not_the_k1s() -> Bool {
   extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_e1.pcb_code
     && !(extdeps.nvidia.p4261.p4261_d1.pcb_code == extdeps.nvidia.p4261.p4261_k1.pcb_code)

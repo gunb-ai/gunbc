@@ -37,12 +37,25 @@ fn form_only(name: std.types.NonEmptyStr, form: std.types.NonEmptyStr) -> BoardI
   BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: name), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: form }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent }
 }
 
+fn next_contact_evidence(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  if any(report.reported_sockets, s => extdeps.electronic_component.types.designator_eq(a: s.designator, b: cable.baseboard.designator)) {
+    if extdeps.electronic_component.types.designator_eq(a: report.latch_observed_at.designator, b: cable.baseboard.designator) {
+      "J13 has November atlas views and a candidate parts list. A generic MCIO cable latched on another K1. Identify the available cable by its label and both ends, verify the numbered breakout and map first landings for standby."
+    } else {
+      "J14 has atlas views and a candidate parts list. The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings."
+    }
+  } else {
+    "where each non-ground contact first lands on an unpowered bare board, the standby lines first"
+  }
+}
+
 fn ranger_socket(cable: extdeps.nvidia.ranger_tray.RangerCable, form: std.types.NonEmptyStr) -> BoardInterface {
   BoardInterface {
     designator: cable.baseboard.designator, part: std.optional.Absent, kind: if extdeps.nvidia.ranger_tray.is_high_speed_link(c: cable) { HighSpeedData } else { ManagementControl }, form: std.optional.Present { value: form },
     function: FunctionInExternalIntegration { cable: cable },
     observed: std.optional.Absent,
-    next_discriminator: std.optional.Present { value: "where each non-ground contact first lands on an unpowered bare board, the standby lines first" },
+    next_discriminator: std.optional.Present { value: product.p4261.interface_registry.next_contact_evidence(cable: cable) },
     not_to_infer: std.optional.Present { value: "which contact carries which of the controller's lines, or their signalling voltage" },
   }
 }

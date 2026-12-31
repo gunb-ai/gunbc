@@ -29,3 +29,223 @@ data unit_b_record: product.e4833.unit_a.CardInterfaceRecord = product.e4833.uni
   markings: [],
   fittings: [],
 }
+
+type SocketObservation {
+  card: product.placement_supply.PhysicalAssetIdentity
+  socket: extdeps.electronic_component.types.Designator
+  fitted: product.e4833.unit_a.FittedModule
+}
+
+type ReceivedSerial
+  = NoSerialBytes
+  | SingleNull
+  | TwoNulls
+  | UndecodedBurst { bytes: std.nat.Nat }
+  | IdentifiedHmcOutput { transcript: std.types.NonEmptyStr }
+
+type PortRead {
+  host_ordinal: std.nat.Nat
+  received: ReceivedSerial
+}
+
+type SerialWindow
+  = SequentialReads { seconds_per_port: std.nat.Nat }
+  | BaudSweep { rates: std.nat.Nat, seconds_per_rate: std.nat.Nat }
+  | RiserRestart
+  | UsbFirst { wait_after_power_at_least_s: std.nat.Nat, wait_at_most_s: std.nat.Nat?, read_s: std.nat.Nat }
+  | RiserFirst { wait_after_usb_s: std.nat.Nat, read_s: std.nat.Nat }
+  | OneCarriageReturn { listen_before_s: std.nat.Nat, listen_after_s: std.nat.Nat }
+
+type SerialPass {
+  window: SerialWindow
+  timing_est: std.types.NonEmptyStr
+  reads: std.types.List<PortRead>
+}
+
+type UsbObservation {
+  connected_at: extdeps.electronic_component.types.Designator
+  mac_vid_pid: std.types.NonEmptyStr
+  product_name: std.types.NonEmptyStr
+  serial_number: std.types.NonEmptyStr?
+  baud_outside_sweep: std.nat.Nat
+  persisted_across_riser_restart: Bool
+  modem_line_states_verified: Bool
+  scope: std.types.NonEmptyStr
+  passes: std.types.List<SerialPass>
+  four_port_restart: std.types.List<PortRead>?
+}
+
+type UsbSummaryOnly {
+  position: extdeps.electronic_component.types.Designator
+  reported: std.types.NonEmptyStr
+}
+
+type EthernetWindow {
+  link_mbit_per_second: std.nat.Nat
+  approximate_start_after_link_seconds: std.nat.Nat
+  frames_from_card: std.nat.Nat
+  reported: std.types.NonEmptyStr
+}
+
+type HmcSession {
+  before: SocketObservation
+  pcb_print: std.types.NonEmptyStr
+  before_frame: product.electrical.photograph.PhotographCitation
+  during: SocketObservation
+  reported: std.types.NonEmptyStr
+  riser_powered: Bool
+  dc_jack_connected: Bool
+  p4261_attached: Bool
+  later_blinking_indicator: extdeps.electronic_component.types.Designator
+  ethernet: EthernetWindow
+  usb: UsbObservation
+  other_usb: UsbSummaryOnly
+}
+
+data unit_b_session: HmcSession = HmcSession {
+  before: SocketObservation {
+    card: unit_b_record.card,
+    socket: extdeps.nvidia.e4833.e4833_bmc_socket.designator,
+    fitted: product.e4833.unit_a.NothingFitted,
+  },
+  pcb_print: "180-14833-DAAA-A00",
+  before_frame: frame_2026_12_31(file: "e4833_b_s2_top_whole_2026-12-31.jpg", sha256: "ff6c1b6f2dd3d717c486b0d565db46baa68b62433f4a30ecd1269fdcd8a5631a"),
+  during: SocketObservation {
+    card: unit_b_record.card,
+    socket: extdeps.nvidia.e4833.e4833_bmc_socket.designator,
+    fitted: product.e4833.unit_a.ModuleFittedAs { sold_as: product.e4833.unit_a.hmc_listing_title, label: std.optional.Absent },
+  },
+  reported: "Operator and Mac transcript, 2026-12-30 EST (2026-12-31 UTC), and video IMG_0453.MOV. The retained HMC, reported as P2312, was fitted after the photograph. Two green indicators blinked, the second starting later at a different rate. Rail voltages and current were unreported.",
+  riser_powered: true,
+  dc_jack_connected: false,
+  p4261_attached: false,
+  later_blinking_indicator: extdeps.electronic_component.types.designator_of(verbatim: "D51"),
+  ethernet: EthernetWindow {
+    link_mbit_per_second: 1000,
+    approximate_start_after_link_seconds: 80,
+    frames_from_card: 0,
+    reported: "Mac capture from 21:11:49 to about 21:16 EST, excluding early boot. Only the Mac itself answered its IPv6 check.",
+  },
+  usb: UsbObservation {
+    connected_at: extdeps.nvidia.e4833.e4833_pm342_usb.designator,
+    mac_vid_pid: "0403:6011",
+    product_name: "Quad RS232-HS",
+    serial_number: std.optional.Absent,
+    baud_outside_sweep: 115200,
+    persisted_across_riser_restart: true,
+    modem_line_states_verified: false,
+    scope: "Host ports in enumeration order. Their board functions are unknown. Only the last pass sent a byte. Earlier scripts disabled HUPCL, so closing ports did not establish DTR or RTS release. The FTDI device and registry entry persisted across the riser restart. The four recorders were stopped by 21:49:26 without confirmation of simultaneous coverage through boot.",
+    passes: [
+      SerialPass {
+        window: SequentialReads { seconds_per_port: 25 },
+        timing_est: "USB appeared 21:23:32. The burst file was created 21:24:49.956 and last written about 2.9 ms later. That interval measures file activity only. Neither source nor time relative to power-on is established.",
+        reads: [
+          PortRead { host_ordinal: 1, received: SingleNull },
+          PortRead { host_ordinal: 2, received: NoSerialBytes },
+          PortRead { host_ordinal: 3, received: UndecodedBurst { bytes: 510 } },
+          PortRead { host_ordinal: 4, received: NoSerialBytes },
+        ],
+      },
+      SerialPass {
+        window: BaudSweep { rates: 10, seconds_per_rate: 12 },
+        timing_est: "From about 21:25.",
+        reads: [PortRead { host_ordinal: 3, received: NoSerialBytes }],
+      },
+      SerialPass {
+        window: RiserRestart,
+        timing_est: "About 21:28 to 21:48. The NUL was at 21:30:41.",
+        reads: [PortRead { host_ordinal: 3, received: SingleNull }],
+      },
+      SerialPass {
+        window: UsbFirst { wait_after_power_at_least_s: 10, wait_at_most_s: std.optional.Present { value: 20 }, read_s: 5 },
+        timing_est: "USB 21:51:45. Estimated wait after power. Open 21:52:09.396, read 7 ms later.",
+        reads: [PortRead { host_ordinal: 3, received: SingleNull }],
+      },
+      SerialPass {
+        window: UsbFirst { wait_after_power_at_least_s: 180, wait_at_most_s: std.optional.Absent, read_s: 5 },
+        timing_est: "USB 21:57:11. Power around 21:57. Open 22:01:00.409, read 5 ms later.",
+        reads: [PortRead { host_ordinal: 3, received: SingleNull }],
+      },
+      SerialPass {
+        window: SequentialReads { seconds_per_port: 25 },
+        timing_est: "22:02:03 to about 22:03:25. First three ports in the original order.",
+        reads: [
+          PortRead { host_ordinal: 1, received: SingleNull },
+          PortRead { host_ordinal: 2, received: NoSerialBytes },
+          PortRead { host_ordinal: 3, received: NoSerialBytes },
+        ],
+      },
+      SerialPass {
+        window: RiserFirst { wait_after_usb_s: 10, read_s: 5 },
+        timing_est: "USB 22:05:45. Open 22:05:55.541, read 5 ms later.",
+        reads: [PortRead { host_ordinal: 3, received: TwoNulls }],
+      },
+      SerialPass {
+        window: RiserFirst { wait_after_usb_s: 90, read_s: 5 },
+        timing_est: "USB 22:06:35 with riser still on. Read around 22:08.",
+        reads: [PortRead { host_ordinal: 3, received: TwoNulls }],
+      },
+      SerialPass {
+        window: OneCarriageReturn { listen_before_s: 3, listen_after_s: 15 },
+        timing_est: "Open 22:09:16.330. Single CR at 22:09:19. No echo or reply within the window. Port closed again.",
+        reads: [PortRead { host_ordinal: 3, received: NoSerialBytes }],
+      },
+    ],
+    four_port_restart: std.optional.Absent,
+  },
+  other_usb: UsbSummaryOnly {
+    position: extdeps.nvidia.e4833.e4833_ft4222_usb.designator,
+    reported: "The later summary also reports J20 working as a USB device. No separate enumeration details or channel map were supplied for J20.",
+  },
+}
+
+fn usb_observed_while_connected(session: HmcSession, record: product.e4833.unit_a.CardInterfaceRecord, port: extdeps.electronic_component.types.Designator) -> UsbObservation? {
+  if product.placement_supply.physical_asset_identity_eq(a: session.during.card, b: record.card)
+    && extdeps.electronic_component.types.designator_eq(a: session.usb.connected_at, b: port) {
+    match product.e4833.unit_a.position_reading(record: record, designator: port) {
+      std.optional.Present { value: reading } => match reading.state {
+        product.e4833.unit_a.PartFitted { marking } => std.optional.Present { value: session.usb },
+        _ => std.optional.Absent,
+      },
+      std.optional.Absent => std.optional.Absent,
+    }
+  } else { std.optional.Absent }
+}
+
+fn identifies_hmc_output(received: ReceivedSerial) -> Bool {
+  match received {
+    NoSerialBytes => false,
+    SingleNull => false,
+    TwoNulls => false,
+    UndecodedBurst { bytes } => false,
+    IdentifiedHmcOutput { transcript } => true,
+  }
+}
+
+fn hmc_serial_execution_seen(usb: UsbObservation) -> Bool {
+  any(usb.passes, p => any(p.reads, r => identifies_hmc_output(received: r.received)))
+    || match usb.four_port_restart {
+      std.optional.Absent => false,
+      std.optional.Present { value: reads } => any(reads, r => identifies_hmc_output(received: r.received)),
+    }
+}
+
+fn received_text(received: product.e4833.unit_b.ReceivedSerial) -> String {
+  match received {
+    product.e4833.unit_b.NoSerialBytes => "no bytes",
+    product.e4833.unit_b.SingleNull => "one NUL",
+    product.e4833.unit_b.TwoNulls => "two NULs",
+    product.e4833.unit_b.UndecodedBurst { bytes } => join([to_string(bytes), " undecoded bytes"], ""),
+    product.e4833.unit_b.IdentifiedHmcOutput { transcript } => transcript as String,
+  }
+}
+
+fn session_lines(session: product.e4833.unit_b.HmcSession) -> std.types.List<String> {
+  let usb = session.usb
+  concat([
+    session.reported as String,
+    join(["Ethernet at ", to_string(session.ethernet.link_mbit_per_second), " Mbit/s, ", to_string(session.ethernet.frames_from_card), " frames attributed to the card in the observed window. ", session.ethernet.reported as String], ""),
+    join(["J19 ", usb.mac_vid_pid as String, " ", usb.product_name as String, ". ", usb.scope as String], ""),
+    session.other_usb.reported as String,
+  ], map(usb.passes, p => join([p.timing_est as String, " ", join(map(p.reads, r => join(["Host port ", to_string(r.host_ordinal), " received ", product.e4833.unit_b.received_text(received: r.received)], "")), ", ")], "")))
+}

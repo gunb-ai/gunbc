@@ -202,3 +202,140 @@ test fn the_second_cards_j6_is_unread_and_says_nothing() -> Bool {
 test fn the_two_cards_are_distinct_assets() -> Bool {
   !product.placement_supply.physical_asset_identity_eq(a: product.e4833.unit_a.unit_a_record.card, b: product.e4833.unit_b.unit_b_record.card)
 }
+
+test fn the_second_card_was_photographed_empty_then_run_with_the_retained_hmc() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let j5 = extdeps.nvidia.e4833.e4833_bmc_socket.designator
+  product.placement_supply.physical_asset_identity_eq(a: s.before.card, b: s.during.card)
+    && product.placement_supply.physical_asset_identity_eq(a: s.during.card, b: gunbc.fleet.fleet_asset_identity.e4833_b)
+    && extdeps.electronic_component.types.designator_eq(a: s.before.socket, b: j5)
+    && extdeps.electronic_component.types.designator_eq(a: s.during.socket, b: j5)
+    && s.pcb_print == extdeps.nvidia.e4833.e4833.pcb_code
+    && match s.before.fitted { product.e4833.unit_a.NothingFitted => true, _ => false }
+    && match s.during.fitted {
+      product.e4833.unit_a.ModuleFittedAs { sold_as, label } => sold_as == product.e4833.unit_a.hmc_listing_title && match label { std.optional.Absent => true, _ => false },
+      _ => false,
+    }
+    && s.riser_powered && !s.dc_jack_connected && !s.p4261_attached
+    && match product.e4833.unit_a.rails_dependence(record: product.e4833.unit_b.unit_b_record, socket: j5) {
+      product.e4833.unit_a.RailsDependenceNotShown => true,
+      _ => false,
+    }
+}
+
+test fn the_mac_reading_does_not_transfer_to_j20_another_card_or_an_unread_position() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let b = product.e4833.unit_b.unit_b_record
+  let j19 = extdeps.nvidia.e4833.e4833_pm342_usb.designator
+  match product.e4833.unit_b.usb_observed_while_connected(session: s, record: b, port: j19) {
+    std.optional.Present { value: usb } => usb.mac_vid_pid == "0403:6011" && usb.product_name == "Quad RS232-HS"
+      && match usb.serial_number { std.optional.Absent => true, _ => false },
+    std.optional.Absent => false,
+  }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: b, port: extdeps.nvidia.e4833.e4833_ft4222_usb.designator) {
+      std.optional.Absent => true, _ => false,
+    }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: product.e4833.unit_a.unit_a_record, port: j19) {
+      std.optional.Absent => true, _ => false,
+    }
+    && match product.e4833.unit_b.usb_observed_while_connected(session: s, record: without_reading(record: b, designator: j19), port: j19) {
+      std.optional.Absent => true, _ => false,
+    }
+}
+
+fn no_bytes_on(reads: std.types.List<product.e4833.unit_b.PortRead>, ordinal: std.nat.Nat) -> Bool {
+  any(reads, r => r.host_ordinal == ordinal && match r.received { product.e4833.unit_b.NoSerialBytes => true, _ => false })
+}
+
+fn one_null_on(reads: std.types.List<product.e4833.unit_b.PortRead>, ordinal: std.nat.Nat) -> Bool {
+  any(reads, r => r.host_ordinal == ordinal && match r.received { product.e4833.unit_b.SingleNull => true, _ => false })
+}
+
+test fn the_burst_did_not_recur_in_the_three_port_repeat() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  u.baud_outside_sweep == 115200 && count(u.passes) == 9
+    && any(u.passes, p => match p.window {
+      product.e4833.unit_b.SequentialReads { seconds_per_port } => seconds_per_port == 25 && count(p.reads) == 4
+        && one_null_on(reads: p.reads, ordinal: 1) && no_bytes_on(reads: p.reads, ordinal: 2) && no_bytes_on(reads: p.reads, ordinal: 4)
+        && any(p.reads, r => r.host_ordinal == 3 && match r.received { product.e4833.unit_b.UndecodedBurst { bytes } => bytes == 510, _ => false }),
+      _ => false,
+    })
+    && any(u.passes, p => match p.window {
+      product.e4833.unit_b.SequentialReads { seconds_per_port } => seconds_per_port == 25 && count(p.reads) == 3
+        && one_null_on(reads: p.reads, ordinal: 1) && no_bytes_on(reads: p.reads, ordinal: 2) && no_bytes_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+}
+
+test fn only_port_three_has_confirmed_restart_coverage_and_j20_has_a_summary_only() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  let u = s.usb
+  u.persisted_across_riser_restart && !u.modem_line_states_verified
+    && extdeps.electronic_component.types.designator_eq(a: s.other_usb.position, b: extdeps.nvidia.e4833.e4833_ft4222_usb.designator)
+    && any(u.passes, p => count(p.reads) == 1 && match p.window {
+      product.e4833.unit_b.BaudSweep { rates, seconds_per_rate } => rates == 10 && seconds_per_rate == 12 && no_bytes_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+    && any(u.passes, p => count(p.reads) == 1 && match p.window {
+      product.e4833.unit_b.RiserRestart => one_null_on(reads: p.reads, ordinal: 3),
+      _ => false,
+    })
+    && match u.four_port_restart { std.optional.Absent => true, _ => false }
+}
+
+fn repeat_window_matches(pass_record: product.e4833.unit_b.SerialPass, usb_first: Bool, wait_s: std.nat.Nat) -> Bool {
+  count(pass_record.reads) == 1 && match pass_record.window {
+    product.e4833.unit_b.UsbFirst { wait_after_power_at_least_s, wait_at_most_s, read_s } =>
+      usb_first && read_s == 5 && wait_after_power_at_least_s == wait_s && one_null_on(reads: pass_record.reads, ordinal: 3)
+        && match wait_at_most_s {
+          std.optional.Present { value } => wait_s == 10 && value == 20,
+          std.optional.Absent => wait_s == 180,
+        },
+    product.e4833.unit_b.RiserFirst { wait_after_usb_s, read_s } =>
+      !usb_first && read_s == 5 && wait_after_usb_s == wait_s
+        && any(pass_record.reads, r => r.host_ordinal == 3 && match r.received { product.e4833.unit_b.TwoNulls => true, _ => false }),
+    _ => false,
+  }
+}
+
+test fn usb_first_and_riser_first_produced_different_null_counts() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: true, wait_s: 10))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: true, wait_s: 180))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: false, wait_s: 10))
+    && any(u.passes, p => repeat_window_matches(pass_record: p, usb_first: false, wait_s: 90))
+}
+
+test fn a_single_carriage_return_received_no_echo_or_response_in_the_observed_window() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  any(u.passes, p => count(p.reads) == 1 && match p.window {
+    product.e4833.unit_b.OneCarriageReturn { listen_before_s, listen_after_s } =>
+      listen_before_s == 3 && listen_after_s == 15 && no_bytes_on(reads: p.reads, ordinal: 3),
+    _ => false,
+  })
+}
+
+test fn the_indicators_link_and_serial_bytes_leave_hmc_execution_unproven() -> Bool {
+  let s = product.e4833.unit_b.unit_b_session
+  extdeps.electronic_component.types.designator_eq(a: s.later_blinking_indicator, b: extdeps.electronic_component.types.designator_of(verbatim: "D51"))
+    && s.ethernet.link_mbit_per_second == 1000 && s.ethernet.frames_from_card == 0 && s.ethernet.approximate_start_after_link_seconds == 80
+    && !product.e4833.unit_b.hmc_serial_execution_seen(usb: s.usb)
+    && count(filter(product.e4833.unit_b.session_lines(session: s), line => line.contains("Host port 3 received 510 undecoded bytes"))) == 1
+}
+
+test fn a_later_identified_firmware_message_would_change_the_serial_finding() -> Bool {
+  let u = product.e4833.unit_b.unit_b_session.usb
+  let message = product.e4833.unit_b.PortRead { host_ordinal: 3, received: product.e4833.unit_b.IdentifiedHmcOutput { transcript: "supplied HMC firmware message" } }
+  product.e4833.unit_b.hmc_serial_execution_seen(usb: product.e4833.unit_b.UsbObservation {
+    connected_at: u.connected_at,
+    mac_vid_pid: u.mac_vid_pid,
+    product_name: u.product_name,
+    serial_number: u.serial_number,
+    baud_outside_sweep: u.baud_outside_sweep,
+    persisted_across_riser_restart: u.persisted_across_riser_restart,
+    modem_line_states_verified: u.modem_line_states_verified,
+    scope: u.scope,
+    passes: u.passes,
+    four_port_restart: std.optional.Present { value: [message] },
+  })
+}

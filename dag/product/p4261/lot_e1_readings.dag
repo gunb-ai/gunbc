@@ -304,11 +304,20 @@ data lot_e1_c_after_removal_resistances: std.types.List<product.electrical.bench
 
 data c_after_fit_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-11-23", verbatim: "the repair on B1/B2 worked - at least reading A2 -> B2 reads 11ohm" }
 
+data c_fitted_gate_check_said: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement { stated_on: "2026-12-31", verbatim: "Yeah that's 10 ohms" }
+
+data lot_e1_c_after_fit_keys: std.types.List<std.types.NonEmptyStr> = concat(lot_e1_c_after_both, [lot_e1_c_b_removal_key, lot_e1_c_b_fit_key])
+
 data lot_e1_c_after_fit_resistances: std.types.List<product.electrical.bench_session.ResistanceObservation> = [
   product.electrical.bench_session.ResistanceObservation {
     asset: gunbc.fleet.fleet_asset_identity.p4261_e1_c, first: gate_a_2, second: gate_b_2, record: product.electrical.continuity.both_points_recorded, conditions: lot_unpowered_module_off,
     polarity: product.electrical.bench_session.PolarityUnrecorded, range: product.electrical.bench_session.AutoRanging, display: shown(ohms: 11), stability: product.electrical.bench_session.StabilityUnrecorded, certainty: product.electrical.bench_session.StatedPlainly,
-    order: product.electrical.continuity.AfterIncidents { keys: concat(lot_e1_c_after_both, [lot_e1_c_b_removal_key, lot_e1_c_b_fit_key]) }, evidence: [c_after_fit_said],
+    order: product.electrical.continuity.AfterIncidents { keys: lot_e1_c_after_fit_keys }, evidence: [c_after_fit_said],
+  },
+  product.electrical.bench_session.ResistanceObservation {
+    asset: gunbc.fleet.fleet_asset_identity.p4261_e1_c, first: l_pin(n: "pin 1"), second: r_pin(n: "pin 1"), record: second_on_r, conditions: lot_unpowered_module_off,
+    polarity: product.electrical.bench_session.PolarityUnrecorded, range: product.electrical.bench_session.RangeUnrecorded, display: shown(ohms: 10), stability: product.electrical.bench_session.StabilityUnrecorded, certainty: product.electrical.bench_session.StatedPlainly,
+    order: product.electrical.continuity.AfterIncidents { keys: lot_e1_c_after_fit_keys }, evidence: [c_fitted_gate_check_said],
   },
 ]
 
@@ -765,9 +774,10 @@ fn after_removal_lines() -> std.types.List<String> {
 }
 
 fn after_fit_lines() -> std.types.List<String> {
-  match product.p4261.readings.board_after(b: lot_e1_c_board, keys: concat(lot_e1_c_after_both, [lot_e1_c_b_removal_key, lot_e1_c_b_fit_key]), module: product.electrical.continuity.ModuleRemoved) {
+  match product.p4261.readings.board_after(b: lot_e1_c_board, keys: lot_e1_c_after_fit_keys, module: product.electrical.continuity.ModuleRemoved) {
     std.optional.Absent => ["MEASURED NETLIST, S/N 1583323120148 with the new part B: the state does not resolve against the board's record"]
-    std.optional.Present { value: s } => netlist_lines(title: "MEASURED NETLIST, S/N 1583323120148 with the new part B fitted:", net: product.p4261.readings.board_netlist(s: s))
+    std.optional.Present { value: s } => concat(netlist_lines(title: "MEASURED NETLIST, S/N 1583323120148 with the new part B fitted:", net: product.p4261.readings.board_netlist(s: s)),
+      ["The gate-to-gate reading checks the path through both joints of B. The earlier L gate-to-source and Q300-to-return differences remain unexplained. Keep this board unpowered."])
   }
 }
 

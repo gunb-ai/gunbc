@@ -56,6 +56,9 @@ data k1_observed_probed_positions: std.types.List<product.electrical.identificat
     position: "pin 7",
     evidence: k1_said(verbatim: "I think this point is 0 ohms to pin 7"),
   },
+  product.electrical.identification.ObservedProbedPosition { component: product.p4261.k1_a.k1_u1_p5, position: "pin 5", evidence: product.p4261.k1_a.k1_input_session },
+  product.electrical.identification.ObservedProbedPosition { component: product.p4261.k1_a.k1_u1_p5, position: "pin 8", evidence: product.p4261.k1_a.k1_input_session },
+  product.electrical.identification.ObservedProbedPosition { component: product.p4261.k1_a.k1_u1_p5, position: "pin 10", evidence: product.p4261.k1_a.k1_input_session },
   product.electrical.identification.ObservedProbedPosition { component: k1_u1_p5, position: "pin 21", evidence: k1_pin21_photo },
 ]
 
@@ -95,7 +98,7 @@ fn k1_read(first: product.electrical.connectivity.ElectricalTerminalRef, second:
   }
 }
 
-data k1_resistances: std.types.List<product.electrical.bench_session.ResistanceObservation> = [
+data k1_october_resistances: std.types.List<product.electrical.bench_session.ResistanceObservation> = [
   k1_read(first: k1_point(local: "back-side via pad behind U1_P5, the operator's match for the E1's pad beside the 01B resistor", name: "pad"), second: k1_point(local: "ground point the operator named (which unrecorded)", name: "point"),
     record: product.electrical.continuity.second_point_inferred(basis: "'to ground': which ground point the probe touched is unrecorded"), display: product.electrical.bench_session.DisplayValue { ohms: 3500, approximate: false }, certainty: product.electrical.bench_session.StatedPlainly,
     evidence: [k1_said(verbatim: "For reference, on the other board i have, that pad also reads 3.5k to ground")]),
@@ -113,6 +116,8 @@ data k1_resistances: std.types.List<product.electrical.bench_session.ResistanceO
     display: product.electrical.bench_session.DisplayZeroWithoutBaseline { reported: "0" }, certainty: product.electrical.bench_session.StatedPlainly,
     evidence: [k1_said(verbatim: "sorry, the 8th pin is wired to this component directly across - you can see the trace on the board"), k1_said(verbatim: "yes, it read 0 there"), k1_pin21_photo]),
 ]
+
+data k1_resistances: std.types.List<product.electrical.bench_session.ResistanceObservation> = concat(product.p4261.k1_a.k1_october_resistances, product.p4261.k1_a.k1_input_resistances)
 
 data k1_j68: product.electrical.connectivity.ComponentInstanceIdentity = k1_component(local: "J68")
 
@@ -284,8 +289,8 @@ data p4261_k1_layout: product.p4261.carrier.CarrierLayoutObservation = product.p
     product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_component(local: "C12_P5"), terminals: product.electrical.identification.names(ns: ["positive", "negative"]), identification: product.electrical.identification.MarkingUnresolved { marking: Present { value: k1_marking(text: "150 / J ZU / 29AH") }, discriminator: product.p4261.carrier.polymer_cap_discriminator } },
     product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_component(local: "capacitor below J20 by U522"), terminals: [], identification: product.electrical.identification.MarkingUnresolved { marking: Present { value: k1_marking(text: "150 / J ZU / 29AH") }, discriminator: product.p4261.carrier.polymer_cap_discriminator } },
     product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_u1_p5,
-              terminals: product.electrical.identification.names(ns: ["pin 7", "pin 21"]), identification: product.electrical.identification.identify_by_marking(roster: k1_board_sightings, row: extdeps.electronic_component.ti_lm5066i.lm5066i_pwp, readings: product.electrical.identification.MarkingReadingSet { subject: k1_u1_p5, relied_on: product.electrical.identification.MarkingReading { content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "LM5066I / 28A025UG3", sighting: Absent }, rest: [Annotation { annotation: product.electrical.identification.ReadingCircumstance { preceded_by: " ", span: "after a maker logo glyph", noted: "the order the two marks appear in on the body; the logo's maker is not identified", sighting: Absent } }], followed_by: "" }, evidence: k1_arrow_photo }, others: [] }, discriminator: "the bytes of the bench upload that carries this reading: they were never stored, so nothing can be checked against pixels") },
-    product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_200, terminals: [], identification: product.electrical.identification.MarkingUnresolved { marking: Present { value: product.electrical.identification.MarkingReading { content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "200", sighting: Absent }, rest: [], followed_by: "" }, evidence: k1_arrow_photo } }, discriminator: "'200' is 20 ohm in the three-digit code (a nominal-value candidate, as the E1's '01B' is); its maker and its place in pin 7's network are unread" } },
+              terminals: product.electrical.identification.names(ns: ["pin 5", "pin 7", "pin 8", "pin 10", "pin 21"]), identification: product.electrical.identification.identify_by_marking(roster: k1_board_sightings, row: extdeps.electronic_component.ti_lm5066i.lm5066i_pwp, readings: product.electrical.identification.MarkingReadingSet { subject: k1_u1_p5, relied_on: product.electrical.identification.MarkingReading { content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "LM5066I / 28A025UG3", sighting: Absent }, rest: [Annotation { annotation: product.electrical.identification.ReadingCircumstance { preceded_by: " ", span: "after a maker logo glyph", noted: "the order the two marks appear in on the body; the logo's maker is not identified", sighting: Absent } }], followed_by: "" }, evidence: k1_arrow_photo }, others: [] }, discriminator: "the bytes of the bench upload that carries this reading: they were never stored, so nothing can be checked against pixels") },
+    product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_200, terminals: [], identification: product.electrical.identification.MarkingUnresolved { marking: Present { value: product.electrical.identification.MarkingReading { content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: "200", sighting: Absent }, rest: [], followed_by: "" }, evidence: k1_arrow_photo } }, discriminator: "The October transcription was '200'. The December close-up leaves '200' and '20D' unresolved. Neither a nominal value nor a divider connection follows from this mark." } },
     product.electrical.identification.InstalledComponent { seen: product.electrical.identification.seen_unordered(), component: k1_beige, terminals: product.electrical.identification.names(ns: ["top end", "bottom end"]), identification: product.electrical.identification.MarkingUnresolved { marking: Absent, discriminator: product.p4261.carrier.beige_part_discriminator } },
   ],
   measured: Present { value: k1_measured },
@@ -486,3 +491,45 @@ data k1_l_4r7_near_pad_resistances: std.types.List<product.electrical.bench_sess
     order: product.electrical.continuity.BeforeIncidents { keys: [k1_u10p2_lift.key] }, evidence: [converter_said_1024],
   },
 ]
+
+data k1_input_session: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement {
+  stated_on: "2026-12-31", verbatim: "i measured u1_p5",
+}
+
+data k1_input_probe_order: product.electrical.continuity.EvidenceRef = product.electrical.continuity.OperatorStatement {
+  stated_on: "2026-12-31", verbatim: "i'll do red, black, and then black red, in that order:",
+}
+
+fn input_read(first: std.types.NonEmptyStr, second: std.types.NonEmptyStr, polarity: product.electrical.bench_session.ProbePolarity, ohms: std.nat.Nat, statement: product.electrical.continuity.EvidenceRef) -> product.electrical.bench_session.ResistanceObservation {
+  product.electrical.bench_session.ResistanceObservation {
+    asset: gunbc.fleet.fleet_asset_identity.p4261_k1_a,
+    first: product.p4261.k1_a.k1_u1_pin(pin: first),
+    second: product.p4261.k1_a.k1_u1_pin(pin: second),
+    record: product.electrical.continuity.both_points_recorded,
+    conditions: product.p4261.k1_a.k1_bench,
+    polarity: polarity,
+    range: product.electrical.bench_session.RangeUnrecorded,
+    display: product.electrical.bench_session.DisplayValue { ohms: ohms, approximate: false },
+    stability: product.electrical.bench_session.StabilityUnrecorded,
+    certainty: product.electrical.bench_session.StatedPlainly,
+    order: product.electrical.continuity.AfterIncidents { keys: [product.p4261.k1_a.k1_u10p2_lift.key] },
+    evidence: [product.p4261.k1_a.k1_input_session, product.p4261.k1_a.k1_input_probe_order, statement],
+  }
+}
+
+fn input_pair(first: std.types.NonEmptyStr, second: std.types.NonEmptyStr, rb: std.nat.Nat, br: std.nat.Nat, reported: std.types.NonEmptyStr) -> std.types.List<product.electrical.bench_session.ResistanceObservation> {
+  let statement = product.electrical.continuity.OperatorStatement { stated_on: "2026-12-31", verbatim: reported }
+  [
+    product.p4261.k1_a.input_read(first: first, second: second, polarity: product.electrical.bench_session.RedOnFirst, ohms: rb, statement: statement),
+    product.p4261.k1_a.input_read(first: first, second: second, polarity: product.electrical.bench_session.RedOnSecond, ohms: br, statement: statement),
+  ]
+}
+
+data k1_input_resistances: std.types.List<product.electrical.bench_session.ResistanceObservation> = flat_map([
+  product.p4261.k1_a.input_pair(first: "pin 7", second: "pin 10", rb: 11000, br: 11000, reported: "RB: 11kohm, BR: 11kohm"),
+  product.p4261.k1_a.input_pair(first: "pin 8", second: "pin 10", rb: 3700, br: 8000, reported: "RB: 3.7kohm, BR: 8kohm"),
+  product.p4261.k1_a.input_pair(first: "pin 7", second: "pin 5", rb: 30000, br: 30000, reported: "RB: 30kohm, BR: 30kohm"),
+  product.p4261.k1_a.input_pair(first: "pin 7", second: "pin 8", rb: 15000, br: 11000, reported: "RB: 15k, BR: 11k"),
+  product.p4261.k1_a.input_pair(first: "pin 8", second: "pin 5", rb: 17000, br: 25000, reported: "RB: 17k, BR 25k"),
+  product.p4261.k1_a.input_pair(first: "pin 5", second: "pin 10", rb: 23000, br: 17000, reported: "RB: 23k, BR: 17k"),
+], pair => pair)

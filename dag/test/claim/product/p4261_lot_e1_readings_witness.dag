@@ -56,14 +56,27 @@ fn state_after_removal_holds_its_own_readings() -> Bool {
   }
 }
 
-fn state_after_fit_holds_its_own_reading() -> Bool {
+fn one_exact_link(net: product.electrical.measured_netlist.MeasuredNetlist, a: product.electrical.connectivity.ElectricalTerminalRef, b: product.electrical.connectivity.ElectricalTerminalRef, expected: std.nat.Nat) -> Bool {
+  let os = netlist_links_at(net: net, a: a, b: b)
+  count(os) == 1 && all(os, o => match o.display {
+    product.electrical.bench_session.DisplayValue { ohms, approximate } => ohms == expected && !approximate
+    _ => false
+  })
+}
+
+fn fitted_links(net: product.electrical.measured_netlist.MeasuredNetlist) -> Bool {
+  one_exact_link(net: net, a: product.p4261.lot_e1_readings.gate_a_2, b: product.p4261.lot_e1_readings.gate_b_2, expected: 11)
+    && one_exact_link(net: net, a: product.p4261.lot_e1_readings.l_pin(n: "pin 1"), b: product.p4261.lot_e1_readings.r_pin(n: "pin 1"), expected: 10)
+    && count(netlist_links_at(net: net, a: product.p4261.lot_e1_readings.gate_b_1_pad, b: product.p4261.lot_e1_readings.gate_a_1)) == 0
+    && count(netlist_links_at(net: net, a: product.p4261.lot_e1_readings.gate_a_1, b: product.p4261.lot_e1_readings.gate_a_2)) == 0
+}
+
+fn state_after_fit_holds_its_own_readings() -> Bool {
   match product.p4261.readings.board_after(b: product.p4261.lot_e1_readings.lot_e1_c_board, keys: concat(product.p4261.lot_e1_readings.lot_e1_c_after_both, [product.p4261.lot_e1_readings.lot_e1_c_b_removal_key, product.p4261.lot_e1_readings.lot_e1_c_b_fit_key]), module: product.electrical.continuity.ModuleRemoved) {
     std.optional.Absent => false
-    std.optional.Present { value: after_fit } => count(product.p4261.readings.board_readings(s: after_fit).resistances) == 1
-      && count(product.p4261.lot_e1_readings.lot_e1_c_after_fit_resistances) == 1
-      && all_read(os: netlist_links_at(net: product.p4261.readings.board_netlist(s: after_fit), a: product.p4261.lot_e1_readings.gate_a_2, b: product.p4261.lot_e1_readings.gate_b_2), d: product.electrical.bench_session.DisplayValue { ohms: 11, approximate: false })
-      && count(netlist_links_at(net: product.p4261.readings.board_netlist(s: after_fit), a: product.p4261.lot_e1_readings.gate_b_1_pad, b: product.p4261.lot_e1_readings.gate_a_1)) == 0
-      && count(netlist_links_at(net: product.p4261.readings.board_netlist(s: after_fit), a: product.p4261.lot_e1_readings.gate_a_1, b: product.p4261.lot_e1_readings.gate_a_2)) == 0
+    std.optional.Present { value: after_fit } => count(product.p4261.readings.board_readings(s: after_fit).resistances) == 2
+      && count(product.p4261.lot_e1_readings.lot_e1_c_after_fit_resistances) == 2
+      && fitted_links(net: product.p4261.readings.board_netlist(s: after_fit))
   }
 }
 
@@ -184,5 +197,5 @@ test fn the_removal_of_part_b_divides_the_board() -> Bool {
 }
 
 test fn fitting_the_new_part_b_divides_the_board_again() -> Bool {
-  state_after_fit_holds_its_own_reading() && state_after_removal_holds_its_own_readings()
+  state_after_fit_holds_its_own_readings() && state_after_removal_holds_its_own_readings()
 }

@@ -23,8 +23,29 @@ data d1_spare: ReceivedCarrier = ReceivedCarrier {
   revision: extdeps.nvidia.p4261.p4261_d1,
   markings: [
     product.p4261.carrier.AssemblyLabel { model: "P4261", part_number: "694-24261-0000-200", revision: "D1", serial: "1582823810021", evidence: d1_spare_label_photo },
+    product.p4261.carrier.FabricationMark { text: "Made in USA", evidence: d1_spare_label_photo },
     product.p4261.carrier.PcbCode { code: "180-14261-DAAF-B00", printed_beside: std.optional.Absent, evidence: d1_spare_label_photo },
   ],
+}
+
+type WholeBoardInspection {
+  asset: product.placement_supply.PhysicalAssetIdentity
+  top: product.electrical.continuity.EvidenceRef
+  bottom: product.electrical.continuity.EvidenceRef
+  u4_heatsink_visible: Bool
+  lifting_visible: Bool
+  burning_visible: Bool
+  pads_or_joints_examined_closely: Bool
+}
+
+data d1_spare_overview: WholeBoardInspection = WholeBoardInspection {
+  asset: d1_spare.asset,
+  top: d1_spare_photo(file: "p4261_d1_s1582823810021_top_whole_2026-12-31.jpg", sha256: "b2c58ccb83ef25165897bcfebf07db479a839d7fbf7ea17ad12a5cc864ee2048"),
+  bottom: d1_spare_photo(file: "p4261_d1_s1582823810021_bottom_whole_2026-12-31.jpg", sha256: "804cee99afd5844803e3db5ef460a78d61cc90f9ce73d98a6e8ea9aeafb86ffa"),
+  u4_heatsink_visible: true,
+  lifting_visible: false,
+  burning_visible: false,
+  pads_or_joints_examined_closely: false,
 }
 
 fn received_carrier_serials(c: ReceivedCarrier) -> std.types.List<std.types.NonEmptyStr> {

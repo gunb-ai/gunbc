@@ -270,6 +270,24 @@ power the riser slot. A ZT Systems power distribution board (PCB 1395A3492201, l
 took 48-54 V on two round posts; a plug-in "12V VRM" card stepped that down, and a harness labelled
 RWHHW-U220 (PDB-J4 to BB-J20) fed J20 with 12 V. Source for `extdeps.nvidia.p4261_k1_chassis`.
 
+## Separate P4261 observations from the same source
+
+These are summaries of two later accounts, outside the working Ranger tray sequence.
+
+**December 9, 2026** — A single 699-2G530-0204-DV2 from a four-module system was installed
+alone on a P4261. Its first boot stage reported socket mask `0xf`. It attempted one NVLink lane
+group and stopped when the clock failed to lock. The account gives no observation path or
+console settings. It supplies no first-stage observation for the local DV5 or DV9.
+
+**December 24, 2026** — The 12 V baseboard described above was identified as K1.
+The owner saw no autonomous start at 12 V and reported standby with external 3.3 V enable.
+This is one specimen in a different setup. Its divider values, operating limits and run-power
+state remain unknown.
+
+The owner described BB-J13 and BB-J14 as 74-contact MCIO (SFF-TA-1016) and reported that
+a generic MCIO cable latched into BB-J13 on that K1 as a breakout. This establishes one
+mechanical fit. No J14 mating result, E1 fit, cable wiring or contact-to-signal map was supplied.
+
 ## Permission
 
 "You may record what we send in your public repository. Please do not name the lab or its owner

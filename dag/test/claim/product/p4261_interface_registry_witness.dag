@@ -51,3 +51,15 @@ test fn a_lost_or_invented_interface_is_reported() -> Bool {
   let invented = product.p4261.interface_registry.rows_not_admitted(rows: concat(product.p4261.interface_registry.p4261_e1_interfaces, [product.p4261.interface_registry.unread(name: "J999")]), receipts: product.p4261.e1_position_receipts.e1_position_receipts)
   count(lost) == 1 && any(lost, n => n == "J24") && count(invented) == 1
 }
+
+test fn one_k1_mating_report_guides_the_breakout_without_granting_an_e1_pinout() -> Bool {
+  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  report.contacts == 74 && (report.standard as String) == "SFF-TA-1016"
+    && count(report.reported_sockets) == 2
+    && (extdeps.electronic_component.types.designator_text(designator: report.latch_observed_at.designator) as String) == "J13"
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("latched on another K1"))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J14"), i => product.p4261.interface_registry.interface_line(i: i).contains("Verify J14 fit"))
+    && !any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J7"), i => product.p4261.interface_registry.interface_line(i: i).contains("breakout"))
+    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.BaseboardContactMap)
+    && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.SignallingVoltage)
+}
