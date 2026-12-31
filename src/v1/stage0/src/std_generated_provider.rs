@@ -294,11 +294,12 @@ pub fn provider_acquisition_step(
         let refusals = Rc::new({
             let mut __result = Vec::new();
             for o in observed.iter().cloned() {
-                __result.extend(
-                    (*observed_unavailable(o.clone(), closure_modules.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*observed_unavailable(o.clone(), closure_modules.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -314,11 +315,12 @@ pub fn provider_acquisition_step(
                 let modules = distinct_module_paths(Rc::new({
                     let mut __result = Vec::new();
                     for o in observed.iter().cloned() {
-                        __result.extend(
-                            (*observed_acquire(o.clone(), closure_modules.clone()))
-                                .iter()
-                                .cloned(),
-                        );
+                        for __item in (*observed_acquire(o.clone(), closure_modules.clone()))
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }));

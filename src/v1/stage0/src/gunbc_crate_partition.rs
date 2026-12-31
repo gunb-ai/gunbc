@@ -144,7 +144,7 @@ pub struct PartitionPolicy {
 }
 
 pub fn crate_partition_declared_core_target() -> i64 {
-    13
+    16
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

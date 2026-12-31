@@ -1,0 +1,111 @@
+module test.claim.site_town_search_witness
+
+
+fn northampton() -> gunbc.land_use.types.County { gunbc.land_use.types.County { name: "Northampton", region_code: "PA" } }
+
+fn policy(town: std.types.NonEmptyStr, miles: std.nat.Nat) -> gunbc.site_town_search.SearchPolicy {
+  gunbc.site_town_search.SearchPolicy { county: northampton(), town: town, radius: extdeps.units.statute_mile.statute_miles(count: miles), nearer_first: [], hearing_drops: 1 }
+}
+
+fn spot(latitude_micro: Int, longitude_micro: Int) -> extdeps.census.town_positions_2020.TownPosition {
+  extdeps.census.town_positions_2020.TownPosition { county: northampton(), town: "Sample", county_code: "42095", town_code: "00000", latitude_micro: latitude_micro, longitude_micro: longitude_micro }
+}
+
+test fn one_degree_north_is_sixty_nine_miles() -> Bool {
+  let metres = gunbc.site_town_search.metres_apart(a: spot(latitude_micro: 40000000, longitude_micro: -75000000), b: spot(latitude_micro: 41000000, longitude_micro: -75000000))
+  metres > 111000 && metres < 111400
+}
+
+test fn one_degree_east_shrinks_with_latitude() -> Bool {
+  let metres = gunbc.site_town_search.metres_apart(a: spot(latitude_micro: 40000000, longitude_micro: -75000000), b: spot(latitude_micro: 40000000, longitude_micro: -76000000))
+  metres > 85000 && metres < 85360
+}
+
+test fn a_small_radius_keeps_the_next_town_and_drops_a_far_one() -> Bool {
+  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 8))
+  text.contains("Lower Saucon township, Northampton PA") && text.contains("West Easton borough") && !text.contains("Kutztown borough")
+}
+
+test fn a_starting_town_the_census_does_not_have_searches_nothing() -> Bool {
+  match gunbc.site_town_search.search(policy: policy(town: "Nowhere borough", miles: 8)) {
+    gunbc.site_town_search.OriginNotFound => true
+    gunbc.site_town_search.SearchFound { findings: _ } => false
+  }
+}
+
+fn town_lines(county: std.types.NonEmptyStr, region_code: std.types.NonEmptyStr, town: std.types.NonEmptyStr, priority: Int, drops: Int) -> String {
+  let place = extdeps.census.town_positions_2020.TownPosition { county: gunbc.land_use.types.County { name: county, region_code: region_code }, town: town, county_code: "00000", town_code: "00000", latitude_micro: 40000000, longitude_micro: -75000000 }
+  let ring = gunbc.site_town_search.RankedRing { ring: gunbc.site_town_search.Ring { inner_tenths: 0, outer_tenths: 50, last: true }, rank: 1 }
+  join(gunbc.site_town_search.finding_lines(f: gunbc.site_town_search.finding(place: place, metres: 0), ranked: ring, priority: priority, hearing_drops: drops), "\n")
+}
+
+test fn a_zone_with_two_ways_in_is_ranked_twice() -> Bool {
+  let hanover_first = town_lines(county: "Northampton", region_code: "PA", town: "Hanover township", priority: 1, drops: 1)
+  let hanover_second = town_lines(county: "Northampton", region_code: "PA", town: "Hanover township", priority: 2, drops: 1)
+  let forks_first = town_lines(county: "Northampton", region_code: "PA", town: "Forks township", priority: 1, drops: 1)
+  let forks_second = town_lines(county: "Northampton", region_code: "PA", town: "Forks township", priority: 2, drops: 1)
+  hanover_first.contains("listed as data processing offices: PIBD") && !hanover_first.contains("conditional use, main use") && hanover_second.contains("computing as a conditional use, main use, listed as data center: PIBD")
+    && forks_first.contains("OR (200-14)") && forks_second.contains("general home business") && forks_second.contains("OR (200-14)")
+}
+
+test fn with_no_hearing_penalty_both_ways_in_share_a_priority() -> Bool {
+  let hanover = town_lines(county: "Northampton", region_code: "PA", town: "Hanover township", priority: 1, drops: 0)
+  hanover.contains("listed as data processing offices: PIBD") && hanover.contains("listed as data center: PIBD") && town_lines(county: "Northampton", region_code: "PA", town: "Hanover township", priority: 2, drops: 0) == ""
+}
+
+test fn a_limit_a_lot_size_and_the_source_reach_the_search() -> Bool {
+  let bethlehem = town_lines(county: "Northampton", region_code: "PA", town: "Bethlehem township", priority: 2, drops: 1)
+  town_lines(county: "Northampton", region_code: "PA", town: "Wilson borough", priority: 1, drops: 1).contains("office by right, limited: medical only: H-1")
+    && bethlehem.contains("Data center minimum lot 17 acres") && bethlehem.contains("to confirm: summarized from")
+}
+
+test fn a_small_accessory_allowance_is_not_shown_as_a_main_use() -> Bool {
+  let first_lines = town_lines(county: "Chester", region_code: "PA", town: "West Whiteland township", priority: 1, drops: 1)
+  first_lines.contains("computing by right, accessory only, limited: smaller than 5,000 sq ft") && !first_lines.contains("computing by right:")
+    && town_lines(county: "Chester", region_code: "PA", town: "West Whiteland township", priority: 2, drops: 1).contains("computing as a conditional use, main use: I-2")
+}
+
+test fn an_unsettled_rule_is_reported_and_never_ranked() -> Bool {
+  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 4))
+  text.contains("computing not settled, reported banned, but not in the saved code: ") && text.contains("Phillipsburg Town, Warren NJ")
+    && !town_lines(county: "Warren", region_code: "NJ", town: "Phillipsburg Town", priority: 1, drops: 1).contains("computing")
+}
+
+test fn a_city_in_two_counties_is_counted_once_and_listed_with_its_lead() -> Bool {
+  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 11))
+  text.contains("Bethlehem city, Northampton PA") && !text.contains("Bethlehem city, Lehigh PA") && text.contains("Tatamy borough, Northampton PA: its data center definition is read")
+}
+
+test fn same_named_towns_keep_their_own_zones() -> Bool {
+  town_lines(county: "Warren", region_code: "NJ", town: "Franklin Township", priority: 1, drops: 1) != town_lines(county: "Hunterdon", region_code: "NJ", town: "Franklin Township", priority: 1, drops: 1)
+    && town_lines(county: "Lehigh", region_code: "PA", town: "Kutztown borough", priority: 1, drops: 1) == ""
+}
+
+fn ring_edges(nearer: std.types.List<extdeps.units.statute_mile.StatuteMile>) -> String {
+  let asked = gunbc.site_town_search.SearchPolicy { county: northampton(), town: "Easton city", radius: extdeps.units.statute_mile.statute_miles(count: 40), nearer_first: nearer, hearing_drops: 1 }
+  join(map(gunbc.site_town_search.rings(policy: asked), r => join([to_string(r.inner_tenths), "-", to_string(r.outer_tenths)], "")), " ")
+}
+
+test fn rings_run_nearest_first_whatever_order_they_are_written_in() -> Bool {
+  ring_edges(nearer: [extdeps.units.statute_mile.statute_miles(count: 20), extdeps.units.statute_mile.statute_miles(count: 10)]) == "0-100 100-200 200-400"
+}
+
+test fn a_ring_at_or_past_the_radius_is_ignored() -> Bool {
+  ring_edges(nearer: [extdeps.units.statute_mile.statute_miles(count: 40), extdeps.units.statute_mile.statute_miles(count: 60)]) == "0-400"
+}
+
+test fn a_repeated_ring_edge_is_one_ring() -> Bool {
+  let five = extdeps.units.statute_mile.statute_miles(count: 5)
+  let asked = gunbc.site_town_search.SearchPolicy { county: northampton(), town: "Easton city", radius: extdeps.units.statute_mile.statute_miles(count: 10), nearer_first: [five, five], hearing_drops: 1 }
+  join(map(gunbc.site_town_search.ranked_rings(policy: asked), r => join([to_string(r.ring.outer_tenths), ":", to_string(r.rank)], "")), " ") == "50:1 100:2"
+}
+
+test fn a_zero_radius_still_shows_the_starting_town() -> Bool {
+  let text = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 0))
+  text.contains("0.0 mi to 0.0 mi: 1 towns") && text.contains("Easton city, Northampton PA")
+}
+
+test fn the_last_ring_keeps_its_hearing_routes_as_a_priority_of_their_own() -> Bool {
+  let parts = gunbc.site_town_search.search_text(policy: policy(town: "Easton city", miles: 1)).split(delimiter: "PRIORITY 2: 0.0 mi to 1.0 mi with a hearing")
+  (parts |> count) == 2 && match std.algebra.list_last(xs: parts) { std.optional.Present { value: p } => p.contains("computing by special exception, listed as data processing"), std.optional.Absent => false }
+}

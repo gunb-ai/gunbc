@@ -2,6 +2,7 @@
 //! declaration exactly the typed item and function signature a full typecheck gives it, and must
 //! refuse nothing the full typecheck does not. Run on a real closure from the repository: the full
 //! chain and the demanded chain each thread their own module index, as `cli_run` does.
+use crate::cli_run::CliInterpreterContext;
 use crate::v1_compiler_infer::{self as infer, DeclarationDemand};
 use crate::v1_std_core::{
     authored_name_at, build_newline_index, empty_intern_table, module_items, qualified_last_segment,
@@ -2015,7 +2016,7 @@ fn wire_contract_read_seed_body() {
     // The same resolution the REST decode now performs: find the coproduct's DECLARATION, then the
     // contract row that names it. A resolution that cannot see the row answers with the default
     // tagged form, which is exactly the silent miss this assertion guards.
-    use crate::v1_compiler_emit_rust::policy_is_string_variant;
+    use crate::v1_compiler_rust_wire::policy_is_string_variant;
     let string_variant_policy = |written: &str| -> bool {
         match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
             [(module, item)] => {

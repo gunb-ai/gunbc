@@ -39,7 +39,7 @@ fn heal_trigger_paths() -> std.types.List<String> {
   concat(
     concat(
       std.algebra.list_map(xs: gunbc.ci.ci_layer_roots.witness_layer_roots, f: fn(root) { concat(root, "/**") }),
-      ["src/v1/**"]
+      ["src/v1/**", gunbc.instruments.approved_bundle_lockfile_check.lockfile_path]
     ),
     std.algebra.list_map(xs: gunbc.seed_build_artifact_emit.seed_build_artifacts(), f: fn(a) { gunbc.generated_artifact.artifact_path(a: a) })
   )
@@ -81,6 +81,8 @@ data heal_check_step_name: String = "Check that the generated files are the cand
 data string_data_step_name: String = "Reject changed string data without a reader"
 
 data new_piece_goal_step_name: String = "Reject a new piece that leads to no result"
+
+data approved_bundle_lockfile_step_name: String = "Warn when no approved remote-build bundle matches Cargo.lock"
 
 fn heal_run_step(name: String, target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   v2.std.diagnostic.bind_outcome(
@@ -143,6 +145,11 @@ fn heal_workflow_bound_steps() -> std.types.List<HealBoundStep> {
       step: heal_run_step(name: new_piece_goal_step_name, target: new_piece_goal_gate_target),
       role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: new_piece_goal_step_name,
+    },
+    HealBoundStep {
+      step: heal_run_step(name: approved_bundle_lockfile_step_name, target: approved_bundle_lockfile_check_target),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: approved_bundle_lockfile_step_name,
     },
     HealBoundStep {
       step: heal_run_step(name: heal_check_step_name, target: gunbc_ci_heal_check_target),
@@ -404,6 +411,11 @@ data string_data_gate_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = g
 data new_piece_goal_gate_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.instruments.new_piece_goal_gate",
   function: "run_new_piece_goal_gate",
+)
+
+data approved_bundle_lockfile_check_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.instruments.approved_bundle_lockfile_check",
+  function: "warn_when_no_approved_bundle_matches",
 )
 
 fn heal_workflow_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {

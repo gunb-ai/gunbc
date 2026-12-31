@@ -3,6 +3,7 @@ module gunbc.ci.ci_runner_target
 
 type CiRunnerTarget
   = FleetSelfHosted
+  | FleetGeneralWork
   | FleetSelfHostedInDeclaredGroup { group: DeclaredRunnerGroup }
   | UbicloudRunner { row: extdeps.cloud.ubicloud.UbicloudRunnerCatalogRow }
   | GithubHostedRunner { row: extdeps.github.hosted_runners.GithubHostedRunnerCatalogRow }
@@ -18,6 +19,13 @@ type RunnerMemoryRegime
 fn ci_runner_target_spec(target: CiRunnerTarget) -> extdeps.github.actions.RunnerSpec {
   match target {
     FleetSelfHosted => extdeps.github.actions.SelfHosted { labels: gunbc.runner.runner_spec_from_offer.runner_self_hosted_labels_from_offer(offer: gunbc.ci.ci_fleet.gunbc_ci_fleet_offer) }
+    FleetGeneralWork =>
+      extdeps.github.actions.SelfHosted {
+        labels: concat(
+          gunbc.runner.runner_spec_from_offer.runner_self_hosted_labels_from_offer(offer: gunbc.ci.ci_fleet.gunbc_ci_fleet_offer),
+          gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels,
+        )
+      }
     FleetSelfHostedInDeclaredGroup { group: group } =>
       extdeps.github.actions.SelfHosted {
         labels: with_declared_group_label(
@@ -36,6 +44,7 @@ fn with_declared_group_label(labels: List<String>, group: DeclaredRunnerGroup) -
 
 fn ci_runner_target_memory_regime(target: CiRunnerTarget) -> RunnerMemoryRegime {
   match target {
+    FleetGeneralWork => SlotCarved { desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
     FleetSelfHosted => SlotCarved { desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
     FleetSelfHostedInDeclaredGroup { group: _ } => SlotCarved { desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
     UbicloudRunner { row: row } => WholeMachine { ram: row.memory_bytes }

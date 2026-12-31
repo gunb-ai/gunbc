@@ -244,7 +244,7 @@ fn refused_probe() -> String {
 fn establishment(script: String) -> gunbc.machine_intake.mtcollins1_boot_run.SolEstablishment {
   let dir = scratch_dir()
   let run = probe_launch(dir: dir, script: script, pid_path: concat(dir, "/collector.pid"))
-  let e = if run.launched { gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_await_establishment(pid_path: run.pid_path, capture_path: run.capture_path, allowance: std.measure.second(count: 10)) } else { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorUnrecorded, allowance: std.measure.second(count: 0) } } }
+  let e = if run.launched { gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_await_establishment(pid_path: run.pid_path, capture_path: run.capture_path, allowance: std.measure.second(count: 10)) } else { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: gunbc.machine_intake.sol_capture.SolCollectorUnrecorded, allowance: std.measure.second(count: 0) } } }
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: run.pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   e
@@ -255,11 +255,11 @@ test fn a_session_is_established_by_its_banner() -> Bool {
 }
 
 test fn a_live_silent_collector_is_not_established() -> Bool {
-  match establishment(script: silent_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld, allowance: _ } } => true  _ => false }
+  match establishment(script: silent_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: gunbc.machine_intake.sol_capture.SolCollectorHeld, allowance: _ } } => true  _ => false }
 }
 
 test fn a_refused_activation_carries_its_cause() -> Bool {
-  match establishment(script: refused_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivateRefused { refusal: _ } } => true  _ => false }
+  match establishment(script: refused_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivateRefused { refusal: _ } } => true  _ => false }
 }
 
 fn notice_paths(dir: String, live_log: String, summary: String) -> gunbc.machine_intake.mtcollins1_sol_notice.SolNoticePaths {
@@ -392,8 +392,8 @@ test fn an_adopted_collector_needs_a_receipt_naming_its_instance() -> Bool {
   let _stopped = gunbc.machine_intake.sol_hold.gunbc.machine_intake.sol_hold.ReleaseHeld(pid_path: pid_path as std.types.NonEmptyStr).success
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && identity != ""
-    && (match unreceipted { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
-    && (match foreign { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
+    && (match unreceipted { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
+    && (match foreign { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolAdoptedActivationUnproven { collector: _, receipt: _ } } => true  _ => false })
     && (match own { gunbc.machine_intake.mtcollins1_boot_run.SolEstablished { at: _ } => true  _ => false })
 }
 
@@ -407,7 +407,7 @@ fn early_exit_probe() -> String {
 
 test fn establishment_waits_for_publication_and_refuses_an_exit_before_the_banner() -> Bool {
   (match establishment(script: slow_banner_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolEstablished { at: _ } => true  _ => false })
-    && (match establishment(script: early_exit_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.mtcollins1_boot_run.SolActivationUnconfirmed { collector: _, allowance: _ } } => false  gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: _ } => true  _ => false })
+    && (match establishment(script: early_exit_probe()) { gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: gunbc.machine_intake.sol_capture.SolActivationUnconfirmed { collector: _, allowance: _ } } => false  gunbc.machine_intake.mtcollins1_boot_run.SolNotEstablished { failure: _ } => true  _ => false })
 }
 
 fn unreadable_source_control(suffix: String, role: String) -> Bool {
@@ -496,7 +496,7 @@ fn owned_release(script: String, receipt_of_own: Bool) -> Bool {
   let outcome = gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_release_owned(pid_path: pid_path)
   let pid_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: pid_path).success
   let receipt_left = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt).success
-  let alive_after = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld => true  _ => false }
+  let alive_after = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let ok = if receipt_of_own {
     (match outcome { gunbc.machine_intake.mtcollins1_boot_run.SolReleased { evidence: _ } => true  _ => false }) && !pid_left && !receipt_left
   } else {
@@ -561,10 +561,10 @@ test fn the_release_signals_only_the_recorded_instance() -> Bool {
   let _f = extdeps.filesystem.filesystem_io.Filesystem.Write(path: forged, content: concat(pid, " 1\n")).success
   let forged_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", forged]).exit_code == 0
   let forged_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", forged]).exit_code
-  let alive_after_forged = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorHeld => true  _ => false }
+  let alive_after_forged = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorHeld => true  _ => false }
   let own_owned = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_owned_check_script, "sol-owned", pid_path]).exit_code == 0
   let own_release = extdeps.shell.exec.shell.Exec.RunArgv(program: "bash", arguments: ["-c", gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script, "sol-release", pid_path]).exit_code
-  let gone_after_own = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExited { evidence: _ } => true  _ => false }
+  let gone_after_own = match gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_collector_observe(pid_path: pid_path) { gunbc.machine_intake.sol_capture.SolCollectorExited { evidence: _ } => true  _ => false }
   let _removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   run.launched && pid != ""
     && !forged_owned && forged_release == 0 && alive_after_forged

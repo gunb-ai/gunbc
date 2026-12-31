@@ -109,17 +109,15 @@ pub fn representation_spelling_for<R: Clone>(
     spellings: Rc<Vec<Rc<RepresentationSpelling<R>>>>,
     same_representation: impl Fn(R, R) -> bool + Clone,
 ) -> Option<Rc<RepresentationSpelling<R>>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for s in spellings.iter().cloned() {
             if same_representation(s.representation.clone(), representation.clone()) {
-                __result.push(s);
+                __result = __result.or(std::option::Option::Some(s));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -165,17 +163,15 @@ pub fn checkpoint_row_migration_for(
     dag_name: String,
     migrations: Rc<Vec<Rc<CheckpointRowMigration>>>,
 ) -> Option<Rc<CheckpointRowMigration>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for m in migrations.iter().cloned() {
             if (m.dag_name.clone() == dag_name.clone()) {
-                __result.push(m);
+                __result = __result.or(std::option::Option::Some(m));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
