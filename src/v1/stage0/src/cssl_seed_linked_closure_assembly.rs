@@ -206,6 +206,7 @@ pub fn assemble_seed_linked_closure(out_dir: &Path, entry_dag: &Path) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use v1_compiler::cli_run::{local_emit_compile_probe_root, PrivateProbeRoot};
 
     /// Write the emitter's own declaration of what it produced, under the shared grammar.
     ///
@@ -223,45 +224,31 @@ mod tests {
         Ok(())
     }
 
-    fn write_minimal_emit_tree(
-        root: &Path,
-        entry_mod: &str,
-        closure_mods: &[&str],
-    ) -> Result<PathBuf, AssemblyError> {
+    // Name each member once in lib.rs and check the emitted bytes after assembly.
+    fn assemble(entry: &str, deps: &[(&str, &str)]) -> PrivateProbeRoot {
+        let root = local_emit_compile_probe_root().expect("private assembly fixture");
         let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src)?;
-        let mut declared = std::vec![format!("src/lib.rs"), format!("src/{entry_mod}.rs")];
-        let lib = closure_mods
-            .iter()
-            .map(|m| format!("pub mod {m};"))
-            .collect::<std::vec::Vec<_>>()
-            .join("\n");
-        fs::write(
-            out.join("src/lib.rs"),
-            format!("{lib}\npub mod {entry_mod};\n"),
-        )?;
-        fs::write(src.join(format!("{entry_mod}.rs")), "// entry\n")?;
-        for m in closure_mods {
-            if *m == entry_mod {
-                continue;
-            }
-            fs::write(src.join(format!("{m}.rs")), format!("// emitted {m}\n"))?;
-            declared.push(format!("src/{m}.rs"));
+        fs::create_dir_all(out.join("src")).expect("src");
+        let module = format!("v2_compiler_{entry}");
+        let mut members = vec![(module.as_str(), "// entry\n")];
+        members.extend_from_slice(deps);
+        let mut lib = String::new();
+        let mut paths = vec![String::from("src/lib.rs")];
+        for (name, body) in &members {
+            lib.push_str(&format!("pub mod {name};\n"));
+            let path = format!("src/{name}.rs");
+            fs::write(out.join(&path), body).expect("write member");
+            paths.push(path);
         }
-        write_population_manifest(&out, &declared)?;
-        Ok(out)
-    }
-
-    /// Per-CASE root, not per-process. The prior helper keyed on pid alone, so concurrent cargo
-    /// cases shared one `<root>/out` and each `remove_dir_all` raced sibling fixture writes --
-    /// green by timing. Keying on the case name makes the collision unrepresentable.
-    fn temp_fixture_root(case: &str) -> PathBuf {
-        let base =
-            std::env::temp_dir().join(format!("cssl_assembly_test_{}_{case}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(&base).expect("temp root");
-        base
+        fs::write(out.join("src/lib.rs"), &lib).expect("lib");
+        write_population_manifest(&out, &paths).expect("manifest");
+        let dag = entry_dag(&root, entry, &format!("v2.compiler.{entry}"));
+        assemble_seed_linked_closure(&out, &dag).expect("assemble");
+        for (name, body) in members {
+            let kept = fs::read_to_string(out.join(format!("src/{name}.rs"))).expect("member");
+            assert_eq!(kept, body, "assembly changed {name}");
+        }
+        root
     }
 
     fn entry_dag(root: &Path, stem: &str, module: &str) -> PathBuf {
@@ -274,24 +261,13 @@ mod tests {
 
     #[test]
     fn std_prefix_deps_are_emit_retained_not_refused() {
-        let root = temp_fixture_root("std_prefix_deps_are_emit_retained_not_refused");
-        let out = write_minimal_emit_tree(
-            &root,
-            "v2_compiler_tokenize",
+        assemble(
+            "tokenize",
             &[
-                "std_error_primitives",
-                "std_algebra",
-                "v2_compiler_tokenize",
+                ("std_error_primitives", "// emitted std_error_primitives\n"),
+                ("std_algebra", "// emitted std_algebra\n"),
             ],
-        )
-        .expect("tree");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/tokenize.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.tokenize\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(out.join("src/std_error_primitives.rs")).expect("read");
-        assert!(kept.contains("emitted std_error_primitives"));
+        );
     }
 
     #[test]
@@ -301,171 +277,101 @@ mod tests {
     // bytes and never becomes a `pub use v1_compiler::` re-export. `ResolvedTree` is the
     // discriminating payload: the type surface a seed stub would have lacked.
     fn closure_compiler_mod_stays_emit_retained() {
-        let root = temp_fixture_root("closure_compiler_mod_stays_emit_retained");
-        let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src).expect("src");
-        fs::write(
-            out.join("src/lib.rs"),
-            "pub mod v2_compiler_resolve;\npub mod v2_compiler_infer;\n",
-        )
-        .expect("lib");
-        fs::write(
-            src.join("v2_compiler_resolve.rs"),
-            "pub struct ResolvedTree;\n",
-        )
-        .expect("resolve");
-        fs::write(src.join("v2_compiler_infer.rs"), "// entry\n").expect("infer");
-        write_population_manifest(
-            &out,
-            &[
-                "src/lib.rs".to_string(),
-                "src/v2_compiler_resolve.rs".to_string(),
-                "src/v2_compiler_infer.rs".to_string(),
-            ],
-        )
-        .expect("manifest");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/infer.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.infer\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(src.join("v2_compiler_resolve.rs")).expect("read");
-        assert!(
-            kept.contains("pub struct ResolvedTree"),
-            "closure member must stay emit-retained, not seed-shimmed"
+        assemble(
+            "infer",
+            &[("v2_compiler_resolve", "pub struct ResolvedTree;\n")],
         );
-        assert!(!kept.contains("pub use v1_compiler::"));
     }
 
     #[test]
     fn deliberate_red_control_broken_closure_dep_surfaces_at_cargo() {
-        let root = temp_fixture_root("deliberate_red_control_broken_closure_dep_surfaces_at_cargo");
-        let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src).expect("src");
-        fs::write(
-            out.join("src/lib.rs"),
-            "pub mod v2_compiler_tokenize;\npub mod v2_compiler_resolve;\n",
-        )
-        .expect("lib");
-        fs::write(src.join("v2_compiler_tokenize.rs"), "// entry\n").expect("entry");
-        fs::write(
-            src.join("v2_compiler_resolve.rs"),
-            "pub fn broken_syntax(] {}\n",
-        )
-        .expect("broken dep");
-        write_population_manifest(
-            &out,
-            &[
-                "src/lib.rs".to_string(),
-                "src/v2_compiler_tokenize.rs".to_string(),
-                "src/v2_compiler_resolve.rs".to_string(),
-            ],
-        )
-        .expect("manifest");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/tokenize.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.tokenize\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(src.join("v2_compiler_resolve.rs")).expect("read");
-        assert!(
-            kept.contains("broken_syntax"),
-            "emit-retain must not mask broken dep bytes"
+        let root = assemble(
+            "tokenize",
+            &[("v2_compiler_resolve", "pub fn broken_syntax(] {}\n")],
         );
+        let out = root.join("out");
         fs::write(
             out.join("Cargo.toml"),
-            "[package]\nname = \"red_control\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n",
+            "[package]\nname = \"red_control\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[workspace]\n",
         )
         .expect("cargo");
-        let status = std::process::Command::new("cargo")
-            .args(["build", "--lib"])
-            .current_dir(&out)
-            .env("RUSTC_WRAPPER", "")
-            .status()
-            .expect("cargo");
+        let build = || {
+            std::process::Command::new("cargo")
+                .args(["build", "--offline", "--lib", "--color", "never"])
+                .current_dir(&out)
+                .env("CARGO_TARGET_DIR", out.join("target"))
+                .env("RUSTC_WRAPPER", "")
+                .output()
+                .expect("cargo")
+        };
+        let broken = build();
+        let diagnostic = String::from_utf8_lossy(&broken.stderr);
         assert!(
-            !status.success(),
-            "deliberate-red: broken closure dep must refuse cargo"
+            !broken.status.success()
+                && diagnostic.contains("src/v2_compiler_resolve.rs:1:")
+                && diagnostic.contains("broken_syntax"),
+            "expected the planted syntax error: {diagnostic}"
+        );
+        fs::write(
+            out.join("src/v2_compiler_resolve.rs"),
+            "pub fn repaired() {}\n",
+        )
+        .expect("repair");
+        let repaired = build();
+        assert!(
+            repaired.status.success(),
+            "{}",
+            String::from_utf8_lossy(&repaired.stderr)
         );
     }
 
     #[test]
     fn extdeps_without_seed_stays_emitted() {
-        let root = temp_fixture_root("extdeps_without_seed_stays_emitted");
-        let out = write_minimal_emit_tree(
-            &root,
-            "v2_compiler_self_host",
-            &["extdeps_communication_medium", "v2_compiler_self_host"],
-        )
-        .expect("tree");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/self_host.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.self_host\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept =
-            fs::read_to_string(out.join("src/extdeps_communication_medium.rs")).expect("read");
-        assert!(kept.contains("emitted extdeps_communication_medium"));
+        assemble(
+            "self_host",
+            &[(
+                "extdeps_communication_medium",
+                "// emitted extdeps_communication_medium\n",
+            )],
+        );
     }
 
     #[test]
     fn dry_run_peripheral_emit_retain_holds() {
-        let root = temp_fixture_root("dry_run_peripheral_emit_retain_holds");
-        let out = write_minimal_emit_tree(
-            &root,
-            "v2_compiler_self_host",
-            &["dry_run", "v2_compiler_self_host"],
-        )
-        .expect("tree");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/self_host.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.self_host\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(out.join("src/dry_run.rs")).expect("read");
-        assert!(kept.contains("emitted dry_run"));
+        assemble("self_host", &[("dry_run", "// emitted dry_run\n")]);
     }
 
     #[test]
     fn gunbc_product_closure_dep_emit_retained() {
-        let root = temp_fixture_root("gunbc_product_closure_dep_emit_retained");
-        let out = write_minimal_emit_tree(
-            &root,
-            "v2_compiler_name_resolve",
-            &["gunbc_plans_md_helpers", "v2_compiler_name_resolve"],
-        )
-        .expect("tree");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/name_resolve.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.name_resolve\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(out.join("src/gunbc_plans_md_helpers.rs")).expect("read");
-        assert!(kept.contains("emitted gunbc_plans_md_helpers"));
+        assemble(
+            "name_resolve",
+            &[(
+                "gunbc_plans_md_helpers",
+                "// emitted gunbc_plans_md_helpers\n",
+            )],
+        );
     }
 
     #[test]
     fn test_witness_closure_dep_emit_retained() {
-        let root = temp_fixture_root("test_witness_closure_dep_emit_retained");
-        let out = write_minimal_emit_tree(
-            &root,
-            "v2_compiler_emit",
-            &[
+        assemble(
+            "emit",
+            &[(
                 "test_claim_materialization_ladder_witness",
-                "v2_compiler_emit",
-            ],
-        )
-        .expect("tree");
-        let repo = root.join("repo");
-        let dag = repo.join("src/v2/compiler/emit.dag");
-        fs::create_dir_all(dag.parent().unwrap()).expect("dag dir");
-        fs::write(&dag, "module v2.compiler.emit\n").expect("dag");
-        assemble_seed_linked_closure(&out, &dag).expect("assemble");
-        let kept = fs::read_to_string(out.join("src/test_claim_materialization_ladder_witness.rs"))
-            .expect("read");
-        assert!(kept.contains("emitted test_claim_materialization_ladder_witness"));
+                "// emitted test_claim_materialization_ladder_witness\n",
+            )],
+        );
+    }
+
+    fn refusal(prepare: impl FnOnce(&Path)) -> AssemblyError {
+        let root = local_emit_compile_probe_root().expect("private assembly fixture");
+        let out = root.join("out");
+        let src = out.join("src");
+        fs::create_dir_all(&src).expect("src");
+        fs::write(src.join("v2_compiler_tokenize.rs"), "// entry\n").expect("entry");
+        prepare(&out);
+        let dag = entry_dag(&root, "01_tokenize", "v2.compiler.tokenize");
+        assemble_seed_linked_closure(&out, &dag).unwrap_err()
     }
 
     /// RED, AND DISCRIMINATING FOR THE SWAP ITSELF. The manifest declares
@@ -474,23 +380,18 @@ mod tests {
     /// authority now, not merely that some refusal survived.
     #[test]
     fn declared_member_missing_from_out_dir_is_typed_refused() {
-        let root = temp_fixture_root("declared_member_missing_from_out_dir_is_typed_refused");
-        let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src).expect("src");
-        fs::write(out.join("src/lib.rs"), "pub mod v2_compiler_tokenize;\n").expect("lib");
-        fs::write(src.join("v2_compiler_tokenize.rs"), "// entry\n").expect("entry");
-        write_population_manifest(
-            &out,
-            &[
-                "src/lib.rs".to_string(),
-                "src/v2_compiler_tokenize.rs".to_string(),
-                "src/not_a_routable_mod.rs".to_string(),
-            ],
-        )
-        .expect("manifest");
-        let dag = entry_dag(&root, "01_tokenize", "v2.compiler.tokenize");
-        let err = assemble_seed_linked_closure(&out, &dag).unwrap_err();
+        let err = refusal(|out| {
+            fs::write(out.join("src/lib.rs"), "pub mod v2_compiler_tokenize;\n").expect("lib");
+            write_population_manifest(
+                out,
+                &[
+                    "src/lib.rs".to_string(),
+                    "src/v2_compiler_tokenize.rs".to_string(),
+                    "src/not_a_routable_mod.rs".to_string(),
+                ],
+            )
+            .expect("manifest");
+        });
         match err {
             AssemblyError::RefusedDeclaredMember {
                 declared_path,
@@ -507,14 +408,9 @@ mod tests {
     /// with no manifest is exactly what the retired parse accepted.
     #[test]
     fn missing_population_manifest_is_typed_refused() {
-        let root = temp_fixture_root("missing_population_manifest_is_typed_refused");
-        let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src).expect("src");
-        fs::write(out.join("src/lib.rs"), "pub mod v2_compiler_tokenize;\n").expect("lib");
-        fs::write(src.join("v2_compiler_tokenize.rs"), "// entry\n").expect("entry");
-        let dag = entry_dag(&root, "01_tokenize", "v2.compiler.tokenize");
-        match assemble_seed_linked_closure(&out, &dag).unwrap_err() {
+        match refusal(|out| {
+            fs::write(out.join("src/lib.rs"), "pub mod v2_compiler_tokenize;\n").expect("lib");
+        }) {
             AssemblyError::MissingPopulationManifest { path } => {
                 assert!(path.ends_with(emitted_population_manifest_basename()));
             }
@@ -527,18 +423,13 @@ mod tests {
     /// the absorbing fallback read in the narrowing direction (gunbc.design_argument::fail_closed).
     #[test]
     fn population_manifest_without_declared_lines_is_typed_refused() {
-        let root = temp_fixture_root("population_manifest_without_declared_lines_is_typed_refused");
-        let out = root.join("out");
-        let src = out.join("src");
-        fs::create_dir_all(&src).expect("src");
-        fs::write(src.join("v2_compiler_tokenize.rs"), "// entry\n").expect("entry");
-        fs::write(
-            src.join(emitted_population_manifest_basename()),
-            "not a declared line\n",
-        )
-        .expect("manifest");
-        let dag = entry_dag(&root, "01_tokenize", "v2.compiler.tokenize");
-        match assemble_seed_linked_closure(&out, &dag).unwrap_err() {
+        match refusal(|out| {
+            fs::write(
+                out.join("src").join(emitted_population_manifest_basename()),
+                "not a declared line\n",
+            )
+            .expect("manifest");
+        }) {
             AssemblyError::EmptyPopulationManifest { path } => {
                 assert!(path.ends_with(emitted_population_manifest_basename()));
             }
