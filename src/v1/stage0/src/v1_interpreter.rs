@@ -8824,10 +8824,9 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
     if matches!(op, BinOp::Eq | BinOp::Ne) {
         let equal = left == right;
         if !equal {
-            if let Some(detail) = cross_representation_numeric_straddle(&left, &right) {
-                return Err(InterpError::CrossRepresentationEquality { detail });
-            }
-            if let Some(detail) = cross_family_content_hash_straddle(&left, &right) {
+            if let Some(detail) = cross_representation_numeric_straddle(&left, &right)
+                .or_else(|| cross_family_content_hash_straddle(&left, &right))
+            {
                 return Err(InterpError::CrossRepresentationEquality { detail });
             }
         }
@@ -8871,21 +8870,35 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
 }
 
 fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String> {
+    let refusal = |representations: &str| {
+        Some(format!(
+            "{} vs {} — {representations} are \
+             two representations of one value; Value::eq cannot decide them, so \
+             `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
+             Ground the primitive into its realization to compare \
+             (gunbc.design_argument::goal_safe_efficient_predictable, \
+             gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
+            describe_repr(a),
+            describe_repr(b),
+        ))
+    };
+    let scalar = |v: &Value| {
+        matches!(
+            v,
+            Value::Int(_)
+                | Value::Float(_)
+                | Value::Bool(_)
+                | Value::Null
+                | Value::Unit
+                | Value::Str(_)
+        )
+    };
     value_depth_guarded(|| match (a, b) {
         (Value::Int(_) | Value::Float(_), v @ Value::Variant { .. })
         | (v @ Value::Variant { .. }, Value::Int(_) | Value::Float(_))
             if free_monoid_to_vec(v).is_none() =>
         {
-            Some(format!(
-                "{} vs {} — a number and its coproduct (Nat Zero/Succ) encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-                describe_repr(a),
-                describe_repr(b),
-            ))
+            refusal("a number and its coproduct (Nat Zero/Succ) encoding")
         }
         (
             Value::Bool(_),
@@ -8902,30 +8915,10 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
                 ..
             },
             Value::Bool(_),
-        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => Some(format!(
-            "{} vs {} — a native Bool and its True/False coproduct encoding are \
-                 two representations of one value; Value::eq cannot decide them, so \
-                 `==` would silently fabricate `false` (gunbc.design_argument::fail_closed). \
-                 Ground the primitive into its realization to compare \
-                 (gunbc.design_argument::goal_safe_efficient_predictable, \
-                 gunbc.design_argument::minimize_redundancy, gunbc.design_argument::self_hosting).",
-            describe_repr(a),
-            describe_repr(b),
-        )),
-        (
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-            Value::Int(_)
-            | Value::Float(_)
-            | Value::Bool(_)
-            | Value::Null
-            | Value::Unit
-            | Value::Str(_),
-        ) => None,
+        ) if fields.is_empty() && matches!(variant_name.0, "True" | "False") => {
+            refusal("a native Bool and its True/False coproduct encoding")
+        }
+        _ if scalar(a) && scalar(b) => None,
         (
             Value::Variant {
                 variant_name: an,
@@ -8957,51 +8950,33 @@ fn cross_representation_numeric_straddle(a: &Value, b: &Value) -> Option<String>
     })
 }
 
-fn is_content_hash_family_variant(name: &str) -> bool {
-    matches!(name, "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash")
-}
-
-fn is_content_hash_value(v: &Value) -> bool {
-    match v {
+fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
+    let family = |v: &Value| match v {
         Value::Variant {
             type_name,
             variant_name,
             ..
-        } => type_name.0 == "ContentHash" && is_content_hash_family_variant(variant_name.0),
-        _ => false,
-    }
-}
-
-fn cross_family_content_hash_straddle(a: &Value, b: &Value) -> Option<String> {
-    match (a, b) {
-        (va, vb) if is_content_hash_value(va) && is_content_hash_value(vb) => {
-            let (an, bn) = match (va, vb) {
-                (
-                    Value::Variant {
-                        variant_name: an, ..
-                    },
-                    Value::Variant {
-                        variant_name: bn, ..
-                    },
-                ) => (an, bn),
-                _ => return None,
-            };
-            if an == bn {
-                None
-            } else {
-                Some(format!(
-                    "{} vs {} — ContentHash families are not comparable; bare `==` would \
-                     silently fabricate `false` whereas structural fnv1a64 and cited \
-                     SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
-                     (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
-                     and use per-family eq, or admit_pin_integrity at union carriers.",
-                    describe_repr(a),
-                    describe_repr(b),
-                ))
-            }
+        } if type_name.0 == "ContentHash"
+            && matches!(
+                variant_name.0,
+                "Fnv1a64" | "Sha256Hash" | "Sha1Hash" | "Sha512Hash"
+            ) =>
+        {
+            Some(*variant_name)
         }
         _ => None,
-    }
+    };
+    (family(a)? != family(b)?).then(|| {
+        format!(
+            "{} vs {} — ContentHash families are not comparable; bare `==` would \
+             silently fabricate `false` whereas structural fnv1a64 and cited \
+             SHA-256/SHA-1/SHA-512 digests are different kinds with different remedies \
+             (gunbc.design_argument::fail_closed / feature:content-hash-family-grounded). Match on family \
+             and use per-family eq, or admit_pin_integrity at union carriers.",
+            describe_repr(a),
+            describe_repr(b),
+        )
+    })
 }
 
 fn fields_numeric_straddle(af: &[(Symbol, Value)], bf: &[(Symbol, Value)]) -> Option<String> {
@@ -9023,55 +8998,18 @@ fn describe_repr(v: &Value) -> String {
 }
 
 fn eval_int_binop(op: &BinOp, a: i64, b: i64) -> InterpResult<Value> {
+    let checked = |op, result: Option<i64>| {
+        result
+            .map(Value::Int)
+            .ok_or(InterpError::IntegerOverflow { op, lhs: a, rhs: b })
+    };
     match op {
-        BinOp::Add => a
-            .checked_add(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "+",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Sub => a
-            .checked_sub(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "-",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Mul => a
-            .checked_mul(b)
-            .map(Value::Int)
-            .ok_or(InterpError::IntegerOverflow {
-                op: "*",
-                lhs: a,
-                rhs: b,
-            }),
-        BinOp::Div => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_div(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "/",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
-        BinOp::Mod => {
-            if b == 0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            a.checked_rem(b)
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "%",
-                    lhs: a,
-                    rhs: b,
-                })
-        }
+        BinOp::Add => checked("+", a.checked_add(b)),
+        BinOp::Sub => checked("-", a.checked_sub(b)),
+        BinOp::Mul => checked("*", a.checked_mul(b)),
+        BinOp::Div | BinOp::Mod if b == 0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => checked("/", a.checked_div(b)),
+        BinOp::Mod => checked("%", a.checked_rem(b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9085,18 +9023,9 @@ fn eval_float_binop(op: &BinOp, a: f64, b: f64) -> InterpResult<Value> {
         BinOp::Add => Ok(Value::Float(a + b)),
         BinOp::Sub => Ok(Value::Float(a - b)),
         BinOp::Mul => Ok(Value::Float(a * b)),
-        BinOp::Div => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a / b))
-        }
-        BinOp::Mod => {
-            if b == 0.0 {
-                return Err(InterpError::DivisionByZero);
-            }
-            Ok(Value::Float(a % b))
-        }
+        BinOp::Div | BinOp::Mod if b == 0.0 => Err(InterpError::DivisionByZero),
+        BinOp::Div => Ok(Value::Float(a / b)),
+        BinOp::Mod => Ok(Value::Float(a % b)),
         BinOp::Lt => Ok(Value::Bool(a < b)),
         BinOp::Gt => Ok(Value::Bool(a > b)),
         BinOp::Le => Ok(Value::Bool(a <= b)),
@@ -9109,14 +9038,7 @@ fn eval_unaryop(op: &UnaryOpKind, val: Value) -> InterpResult<Value> {
     match op {
         UnaryOpKind::Not => Ok(Value::Bool(!val.is_truthy())),
         UnaryOpKind::Neg => match val {
-            Value::Int(n) => n
-                .checked_neg()
-                .map(Value::Int)
-                .ok_or(InterpError::IntegerOverflow {
-                    op: "-",
-                    lhs: 0,
-                    rhs: n,
-                }),
+            Value::Int(n) => eval_int_binop(&BinOp::Sub, 0, n),
             Value::Float(n) => Ok(Value::Float(-n)),
             _ => Err(type_error(format!("cannot negate {}", val.type_label()))),
         },
@@ -16531,49 +16453,22 @@ fn argv_materialization_value(
     }
 }
 
-/// SGR foreground parameters per `SemanticColor`, mirroring the `extdeps.render.ansi`
-/// authority (`ansi_mappings` in `dag/extdeps/render/ansi.dag`). Seed realization until the
-/// interpreter consumes that table directly; dissolution is the checkable receipt ROADMAP §1
-/// "interpreter terminal-output de-fork" (`dag/gunbc/roadmap/roadmap_authority.dag`).
-pub mod sgr {
-    pub const SUCCESS: &str = "38;5;34";
-    pub const ERROR: &str = "38;5;196";
-    pub const WARNING: &str = "38;5;208";
-    pub const INFO: &str = "38;5;39";
-    pub const DIM: &str = "2";
-}
-
 /// Whether the CLI should emit ANSI color, mirroring the `color` arm of
 /// `extdeps.render.terminal_capability.detect_capability`: NO_COLOR and TERM=dumb force it
 /// off; otherwise on for an interactive TTY or a CI log viewer (renders SGR). CI keeps color
 /// though it loses cursor addressing — the CI/interactive split this PR models.
-pub fn color_enabled() -> bool {
+fn color_enabled() -> bool {
     use std::io::IsTerminal;
     thread_local! {
-        static ENABLED: Cell<Option<bool>> = const { Cell::new(None) };
-    }
-    ENABLED.with(|c| match c.get() {
-        Some(b) => b,
-        None => {
+        static ENABLED: bool = {
             let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-            let dumb = std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false);
+            let dumb = std::env::var("TERM").is_ok_and(|t| t == "dumb");
             let ci = std::env::var_os("CI").is_some_and(|v| v != "0" && !v.is_empty());
             let is_tty = std::io::stderr().is_terminal() || std::io::stdout().is_terminal();
-            let b = !no_color && !dumb && (is_tty || ci);
-            c.set(Some(b));
-            b
-        }
-    })
-}
-
-/// Wrap `text` in the given SGR parameters when color is enabled, else return it
-/// plain — the single funnel so a NO_COLOR/redirected run never leaks escapes.
-pub fn paint(text: &str, sgr_params: &str) -> String {
-    if color_enabled() {
-        format!("\x1b[{sgr_params}m{text}\x1b[0m")
-    } else {
-        text.to_string()
+            !no_color && !dumb && (is_tty || ci)
+        };
     }
+    ENABLED.with(|&enabled| enabled)
 }
 
 /// The output channels of `gunbc.output_policy.OutputChannel`, as a carrier so host-effect
@@ -16904,7 +16799,9 @@ fn neutralize_workflow_commands(text: &str) -> String {
 fn trace_emit(channel: OutputChannel, line: &str) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
-        OutputDecision::Condensed => eprintln!("{}", paint(&format!("  {line}"), sgr::DIM)),
+        // The condensed trace uses the dim style from extdeps.render.ansi.
+        OutputDecision::Condensed if color_enabled() => eprintln!("\x1b[2m  {line}\x1b[0m"),
+        OutputDecision::Condensed => eprintln!("  {line}"),
         OutputDecision::Full => eprintln!("{}", line),
     }
 }
