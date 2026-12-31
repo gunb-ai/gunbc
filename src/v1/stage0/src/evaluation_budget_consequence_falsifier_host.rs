@@ -1138,10 +1138,7 @@ struct BreachResponse {
     fields: JsonObject,
 }
 
-/// The smallest object decoder that can answer this instrument's questions HONESTLY: it either
-/// parses the whole top-level object or refuses. `find("\"code\":\"")` could not tell a field from
-/// the same text appearing inside another string, and could not tell a missing field from a
-/// malformed document.
+/// The breach receipt permits only strings and unsigned 128-bit integers.
 #[derive(Debug, Default)]
 struct JsonObject {
     strings: std::collections::BTreeMap<String, String>,
@@ -1157,160 +1154,70 @@ impl JsonObject {
     }
 }
 
-/// Parse a flat JSON object of string and unsigned-integer members. Nested values and arrays are
-/// REFUSED rather than skipped: this instrument asserts about a document whose shape it knows, and
-/// silently tolerating a shape it does not know is how a check stops discriminating.
-/// A DIAGNOSTIC PREVIEW THAT CANNOT PANIC. Slicing by BYTE offset -- `&text[..text.len().min(200)]`
-/// -- panics when the cut lands inside a multibyte character, so a malformed document containing
-/// any non-ASCII text could kill the instrument while it was building the typed refusal that was
-/// supposed to describe it. Counting CHARACTERS cannot land mid-character.
+/// A diagnostic may contain multi-byte characters even on a malformed response.
 fn preview(text: &str) -> String {
     text.chars().take(200).collect()
 }
 
-/// DECODE RESPONSE BYTES, OR REFUSE. Factored out so the invalid-UTF-8 arm has an authorable red:
-/// the response declares charset=utf-8, and `from_utf8_lossy` would repair broken bytes into U+FFFD
-/// and let the instrument compare a body the server never sent.
 fn decode_response_bytes(raw: Vec<u8>) -> Result<String, String> {
     String::from_utf8(raw).map_err(|e| format!("response is not valid UTF-8: {e}"))
 }
 
-/// WHERE THE DECODER IS INSIDE THE OBJECT, so that "a comma is allowed here" is a state rather than
-/// a thing the loop re-decides from whatever character it happens to see.
-enum JsonMemberPosition {
-    First,
-    AfterMember,
-    AfterComma,
+/// Reading a scalar at a time preserves duplicate keys and the full u128 range.
+/// Collecting directly into a map would discard the first copy of a repeated key.
+fn read_json_scalar<T: serde::de::DeserializeOwned>(input: &mut &str) -> Result<T, String> {
+    let mut stream = serde_json::Deserializer::from_str(input).into_iter::<T>();
+    let value = stream
+        .next()
+        .ok_or("expected a JSON scalar")?
+        .map_err(|e| e.to_string())?;
+    *input = &input[stream.byte_offset()..];
+    Ok(value)
 }
 
 fn parse_flat_json_object(text: &str) -> Result<JsonObject, String> {
-    let mut chars = text.trim().chars().peekable();
-    if chars.next() != Some('{') {
-        return Err(format!("body is not a JSON object: {}", preview(text)));
-    }
+    let spaces = [' ', '\t', '\r', '\n'];
+    let mut rest = text
+        .trim_start_matches(spaces)
+        .strip_prefix('{')
+        .ok_or_else(|| format!("body is not a JSON object: {}", preview(text)))?
+        .trim_start_matches(spaces);
     let mut object = JsonObject::default();
-    // SEPARATORS ARE REQUIRED, EXACTLY ONCE, BETWEEN MEMBERS. The previous loop consumed a comma
-    // wherever it found one and also accepted a fresh quoted key with no comma before it, so
-    // `{,"a":1}`, `{"a":1,}`, `{"a":1,,"b":2}` and `{"a":1 "b":2}` were all read as well-formed.
-    // A decoder that accepts documents JSON rejects is not establishing "the body is JSON"; it is
-    // establishing "the body is something this function tolerates".
-    let mut expect = JsonMemberPosition::First;
-    loop {
-        while matches!(chars.peek(), Some(c) if c.is_whitespace()) {
-            chars.next();
-        }
-        match (&expect, chars.peek()) {
-            // Only an EMPTY object may close here; after a comma a close is a trailing separator.
-            (JsonMemberPosition::First, Some('}'))
-            | (JsonMemberPosition::AfterMember, Some('}')) => {
-                chars.next();
-                break;
+    if !rest.starts_with('}') {
+        loop {
+            let key: String = read_json_scalar(&mut rest)?;
+            if object.strings.contains_key(&key) || object.numbers.contains_key(&key) {
+                return Err(format!("member {key} appears more than once"));
             }
-            (JsonMemberPosition::AfterMember, Some(',')) => {
-                chars.next();
-                expect = JsonMemberPosition::AfterComma;
-                continue;
-            }
-            (JsonMemberPosition::First, Some('"'))
-            | (JsonMemberPosition::AfterComma, Some('"')) => {}
-            (JsonMemberPosition::AfterMember, other) => {
-                return Err(format!(
-                    "expected ',' or '}}' after a member, found {other:?}"
-                ))
-            }
-            (_, other) => return Err(format!("expected a member name, found {other:?}")),
-        }
-        expect = JsonMemberPosition::AfterMember;
-        let key = read_json_string(&mut chars)?;
-        while matches!(chars.peek(), Some(c) if c.is_whitespace()) {
-            chars.next();
-        }
-        if chars.next() != Some(':') {
-            return Err(format!("member {key} is not followed by ':'"));
-        }
-        while matches!(chars.peek(), Some(c) if c.is_whitespace()) {
-            chars.next();
-        }
-        match chars.peek() {
-            Some('"') => {
-                let value = read_json_string(&mut chars)?;
-                // A DUPLICATE MEMBER IS REFUSED, not last-one-wins. A response carrying two `code`
-                // members has two answers to a question this instrument treats as having one, and
-                // silently taking either is the instrument choosing which claim to believe.
-                if object.strings.contains_key(&key) || object.numbers.contains_key(&key) {
-                    return Err(format!("member {key} appears more than once"));
-                }
-                object.strings.insert(key, value);
-            }
-            Some(c) if c.is_ascii_digit() => {
-                let mut digits = String::new();
-                while matches!(chars.peek(), Some(c) if c.is_ascii_digit()) {
-                    digits.push(chars.next().unwrap_or_default());
-                }
-                // JSON HAS NO LEADING ZEROS. `01` parses perfectly well as 1, which is exactly the
-                // problem: the decoder would accept a document JSON rejects and then report the
-                // number as though the body had been well formed.
-                if digits.len() > 1 && digits.starts_with('0') {
-                    return Err(format!(
-                        "member {key} carries {digits}, which has a leading zero"
-                    ));
-                }
-                let value = digits
-                    .parse::<u128>()
+            rest = rest
+                .trim_start_matches(spaces)
+                .strip_prefix(':')
+                .ok_or_else(|| format!("member {key} is not followed by ':'"))?
+                .trim_start_matches(spaces);
+            if rest.starts_with('"') {
+                object.strings.insert(key, read_json_scalar(&mut rest)?);
+            } else {
+                let value = read_json_scalar(&mut rest)
                     .map_err(|e| format!("member {key} is not an unsigned integer: {e}"))?;
-                if object.strings.contains_key(&key) || object.numbers.contains_key(&key) {
-                    return Err(format!("member {key} appears more than once"));
-                }
                 object.numbers.insert(key, value);
             }
-            other => {
-                return Err(format!(
-                    "member {key} carries {other:?}, which this decoder does not model"
-                ))
-            }
+            rest = rest.trim_start_matches(spaces);
+            let Some(next) = rest.strip_prefix(',') else {
+                break;
+            };
+            rest = next;
         }
     }
-    // THE WHOLE DOCUMENT, not a prefix of it. Bytes after the closing brace mean the response is
-    // not the object it appeared to be, and accepting a valid-looking prefix would let a body carry
-    // anything at all after the fields this instrument checks.
-    let trailing: String = chars.collect();
-    if !trailing.trim().is_empty() {
+    let trailing = rest
+        .strip_prefix('}')
+        .ok_or("expected ',' or '}' after a member")?;
+    if !trailing.trim_start_matches(spaces).is_empty() {
         return Err(format!(
             "trailing bytes after the closing brace: {}",
-            preview(&trailing)
+            preview(trailing)
         ));
     }
     Ok(object)
-}
-
-fn read_json_string(chars: &mut std::iter::Peekable<std::str::Chars>) -> Result<String, String> {
-    if chars.next() != Some('"') {
-        return Err("expected an opening quote".to_string());
-    }
-    let mut out = String::new();
-    loop {
-        match chars.next() {
-            None => return Err("unterminated string".to_string()),
-            Some('"') => return Ok(out),
-            Some('\\') => match chars.next() {
-                Some('n') => out.push('\n'),
-                Some('r') => out.push('\r'),
-                Some('t') => out.push('\t'),
-                Some(c @ ('"' | '\\' | '/')) => out.push(c),
-                other => return Err(format!("unmodelled escape \\{other:?}")),
-            },
-            // RAW CONTROL CHARACTERS ARE NOT LEGAL IN A JSON STRING. Accepting U+0000..U+001F
-            // unescaped means the decoder is admitting documents JSON rejects while the receipt
-            // claims the body IS JSON.
-            Some(c) if (c as u32) < 0x20 => {
-                return Err(format!(
-                    "unescaped control character U+{:04X} inside a string",
-                    c as u32
-                ))
-            }
-            Some(c) => out.push(c),
-        }
-    }
 }
 
 /// One HTTP request over a raw socket, decoded. `curl` is deliberately not spawned: the response
@@ -1348,12 +1255,7 @@ fn post_for_breach(port: u16, budget: Duration) -> Result<BreachResponse, String
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
-        .ok_or_else(|| {
-            format!(
-                "no status line in response: {}",
-                &head[..head.len().min(200)]
-            )
-        })?;
+        .ok_or_else(|| format!("no status line in response: {}", preview(head)))?;
     let content_type = lines.find_map(|line| {
         let (name, value) = line.split_once(':')?;
         name.eq_ignore_ascii_case("content-type")
@@ -2531,10 +2433,28 @@ mod observation_failure_arms {
         assert!(parse_flat_json_object("{\"code\":\"a\u{1}b\"}").is_err());
         // A leading zero in a number.
         assert!(parse_flat_json_object(r#"{"limit_ms":01}"#).is_err());
-        // Positive controls: a MODELLED escape and an ordinary number are still accepted, so the
-        // refusals above are not passing on a decoder that rejects every string. `\u` is not among
-        // the modelled escapes -- a narrow parser may refuse valid forms it does not model, and
-        // that refusal is deliberate rather than a gap this test should paper over.
+        for bad in [
+            "-1",
+            "-0",
+            "1.0",
+            "1e1",
+            "false",
+            "null",
+            "340282366920938463463374607431768211456",
+        ] {
+            let body = format!(r#"{{"limit_ms":{bad}}}"#);
+            assert!(parse_flat_json_object(&body).is_err(), "{bad}");
+        }
+        assert!(parse_flat_json_object(r#"{"code":"x","co\u0064e":7}"#)
+            .unwrap_err()
+            .contains("more than once"));
+        assert!(parse_flat_json_object("{\u{a0}\"code\":1}").is_err());
+        let object = parse_flat_json_object(
+            r#"{"code":"\ud83d\ude80","limit_ms":340282366920938463463374607431768211455}"#,
+        )
+        .unwrap();
+        assert_eq!(object.number("limit_ms"), Some(u128::MAX));
+        assert_eq!(object.string("code"), Some("\u{1f680}"));
         assert!(parse_flat_json_object(r#"{"code":"a\nb"}"#).is_ok());
         assert!(parse_flat_json_object(r#"{"limit_ms":10}"#).is_ok());
         assert!(parse_flat_json_object(r#"{"limit_ms":0}"#).is_ok());
