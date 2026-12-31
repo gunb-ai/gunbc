@@ -3284,10 +3284,13 @@ test fn a_ui_asset_observation_with_a_refused_release_hides_the_admitted_referen
       count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
         && match value {
           std.process.ExitFailure { code: _, reason: reason } =>
-            ui_receipt_has_line(w: after, pattern: "raw=app.js")
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
               && ui_receipt_has_line(w: after, pattern: "jar:")
+              && ui_receipt_has_line(w: after, pattern: "asset_ref length=")
               && !string_contains(s: reason, pattern: "app.js")
               && !string_contains(s: reason, pattern: "jar")
+              && !string_contains(s: reason, pattern: "asset_ref")
+              && !string_contains(s: reason, pattern: "sha256")
           _ => false
         }
     _ => false
@@ -3300,9 +3303,12 @@ test fn a_ui_asset_observation_with_a_refused_release_hides_the_refused_referenc
       count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
         && match value {
           std.process.ExitFailure { code: _, reason: reason } =>
-            ui_receipt_has_line(w: after, pattern: "raw=app.js?v=1")
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
+              && ui_receipt_has_line(w: after, pattern: "asset_ref length=")
+              && !string_contains(s: reason, pattern: "v=1")
               && !string_contains(s: reason, pattern: "app.js")
               && !string_contains(s: reason, pattern: "jar")
+              && !string_contains(s: reason, pattern: "asset_ref")
           _ => false
         }
     _ => false
