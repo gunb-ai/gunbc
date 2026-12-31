@@ -17,6 +17,10 @@ test fn w_altrad_builds_the_goal_shared_by_door_and_install() -> Bool {
         BmcSecureGoal { managed: managed, published_break_glass: published, policy: _ } =>
           managed.account == "gunbc-bmc-admin"
           && published.account == "gunbc-bmc-admin"
+          && managed.credential_epoch == 1
+          && managed.secret.secret == "bmc-credential-fixture"
+          && managed.secret.version == "1"
+          && match managed.role { extdeps.bmc.types.AccountRoleAdministrator => true, _ => false }
           && bundle.generation_is_published == false
           && bundle.policy.key == gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key()
           && sole_served_surface_is_redfish(surfaces: bundle.served_surfaces),
@@ -87,9 +91,69 @@ test fn w_credential_store_not_measured_is_refused_by_building() -> Bool {
   }
 }
 
+fn sole_served_surface_is(surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>, wanted: gunbc.machine_intake.bmc_credential_policy.CredentialSurface) -> Bool {
+  match std.list.sole_where(xs: surfaces, keep: s => s == wanted) {
+    std.list.SoleMatchOne { value: _ } => true,
+    _ => false,
+  }
+}
+
 fn sole_served_surface_is_redfish(surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface>) -> Bool {
   match std.list.sole_where(xs: surfaces, keep: s => match s { gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession => true, _ => false }) {
     std.list.SoleMatchOne { value: _ } => true,
+    _ => false,
+  }
+}
+
+test fn w_row_with_accepted_factory_login_publishes_the_generation() -> Bool {
+  let row = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow {
+    key: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key(),
+    factory_login: gunbc.machine_intake.bmc_credential_policy.FactoryLoginAccepted {
+      evidence: gunbc.machine_intake.bmc_credential_policy.srv13_openbmc_3_22_00_factory_login_403,
+    },
+    store: gunbc.machine_intake.bmc_credential_policy.OnePasswordPerAccount {
+      surfaces: [
+        gunbc.machine_intake.bmc_credential_policy.SharedCredentialSurface { surface: gunbc.machine_intake.bmc_credential_policy.IpmiLanplus, evidence: gunbc.machine_intake.bmc_credential_policy.altrad8ud_6_inband_password_authenticates_redfish },
+      ],
+    },
+  }
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_build_from_row(
+    row: row,
+    managed_account: "gunbc-bmc-admin",
+    accessor: altrad_accessor(),
+    credential_epoch: 4,
+  ) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalBuilt { bundle: bundle } =>
+      match bundle.goal {
+        BmcSecureGoal { managed: managed, published_break_glass: published, policy: _ } =>
+          bundle.generation_is_published == true
+          && managed.credential_epoch == 4
+          && published.credential_epoch == 4
+          && sole_served_surface_is(surfaces: bundle.served_surfaces, wanted: gunbc.machine_intake.bmc_credential_policy.IpmiLanplus),
+        _ => false,
+      }
+    _ => false,
+  }
+}
+
+test fn w_row_with_both_unmeasured_refuses_the_login_first() -> Bool {
+  let row = gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyRow {
+    key: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key(),
+    factory_login: gunbc.machine_intake.bmc_credential_policy.FactoryLoginNotMeasured,
+    store: gunbc.machine_intake.bmc_credential_policy.CredentialStoreNotMeasured,
+  }
+  match gunbc.machine_intake.bmc_secure.bmc_secure_goal_build_from_row(
+    row: row,
+    managed_account: "gunbc-bmc-admin",
+    accessor: altrad_accessor(),
+    credential_epoch: 1,
+  ) {
+    gunbc.machine_intake.bmc_secure.BmcSecureGoalRefused { cause: cause } =>
+      match cause {
+        gunbc.machine_intake.bmc_secure.FactoryLoginBehaviourNotMeasured { board: _, firmware: _ } => true,
+        gunbc.machine_intake.bmc_secure.CredentialStoreNotMeasured { board: _, firmware: _ } => false,
+        _ => false,
+      }
     _ => false,
   }
 }
