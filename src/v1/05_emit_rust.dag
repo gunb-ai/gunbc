@@ -12052,12 +12052,46 @@ fn record_update_struct_name(base_arg: v1.std.core.Node, si: Map<String, v1.std.
   }
 }
 
+fn value_is_a_written_function(n: v1.std.core.Node) -> Bool {
+  match n.expr_data {
+    v1.std.core.ExprLambda => true
+    v1.std.core.ExprIf =>
+      v1.compiler.emit_rust.value_is_a_written_function(n: v1.std.core.if_then_branch(texpr: n))
+        && match v1.std.core.if_else_branch(texpr: n) {
+          std.optional.Present { value: e } => v1.compiler.emit_rust.value_is_a_written_function(n: e)
+          std.optional.Absent => false
+        }
+    v1.std.core.ExprMatch =>
+      let arms = v1.std.core.match_arm_nodes(texpr: n)
+      (arms |> count) > 0 && arms |> all(arm => v1.compiler.emit_rust.value_is_a_written_function(n: v1.std.core.arm_body(n: arm)))
+    v1.std.core.ExprBlock =>
+      match n.children |> last {
+        std.optional.Present { value: result } => v1.compiler.emit_rust.value_is_a_written_function(n: result)
+        std.optional.Absent => false
+      }
+    _ => false
+  }
+}
+
+fn emit_record_update_fields(update_arg: v1.std.core.Node, base_type: v1.std.core.Node, type_name: String, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> List<String> {
+  let record_type = v1.compiler.infer.expand_type_for_field_access(n: base_type, env: scope.type_env, module_name: scope.module_name).resolved
+  update_arg.children |> map(f =>
+    let value = v1.std.core.field_init_node_value(n: f)
+    let written = if v1.compiler.emit_rust.value_is_a_written_function(n: value) {
+      v1.compiler.emit_rust.emit_stored_record_field(f: f, resolved_type: record_type, outer_type_name: std.optional.Present { value: type_name }, summary_name: type_name, ctor_name: type_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+    } else {
+      v1.compiler.emit_rust.emit_typed_expr(texpr: value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+    }
+    concat(v1.compiler.emit.emit_ident(name: v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices), target: v1.compiler.artifact.Rust), ": ", written)
+  )
+}
+
 fn emit_record_update_spread(base_arg: v1.std.core.Node, update_arg: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   let base_str = emit_typed_expr(texpr: base_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let type_name = record_update_struct_name(base_arg: base_arg, si: scope.type_env.source_indices)
   let field_strs = match update_arg.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      update_arg.children |> map(f => concat(v1.compiler.emit.emit_ident(name: v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices), target: v1.compiler.artifact.Rust), ": ", emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)))
+      v1.compiler.emit_rust.emit_record_update_fields(update_arg: update_arg, base_type: v1.compiler.infer_types.resolved_type(n: base_arg), type_name: type_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
   }
   let fields_str = field_strs |> join(separator: ", ")
@@ -12858,7 +12892,7 @@ fn emit_rust_with_method_call(receiver: v1.std.core.Node, args: List<v1.std.core
   let update_arg = v1.std.core.arg_value(n: (args |> first).value)
   let field_strs = match update_arg.expr_data {
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
-      update_arg.children |> map(f => concat(v1.compiler.emit.emit_ident(name: v1.std.core.field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices), target: v1.compiler.artifact.Rust), ": ", emit_typed_expr(texpr: v1.std.core.field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)))
+      v1.compiler.emit_rust.emit_record_update_fields(update_arg: update_arg, base_type: v1.compiler.infer_types.resolved_type(n: receiver), type_name: type_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
   }
   let fields_str = field_strs |> join(separator: ", ")

@@ -32670,6 +32670,104 @@ pub fn record_update_struct_name(
     }
 }
 
+pub fn value_is_a_written_function(n: Rc<Node>) -> bool {
+    match (*n.expr_data.clone()).clone() {
+        crate::v1_std_core::ExprData::ExprLambda => true,
+        crate::v1_std_core::ExprData::ExprIf => {
+            (value_is_a_written_function(crate::v1_std_core::if_then_branch(n.clone()))
+                && match crate::v1_std_core::if_else_branch(n.clone()) {
+                    Some(e) => value_is_a_written_function(e.clone()),
+                    std::option::Option::None => false,
+                })
+        }
+        crate::v1_std_core::ExprData::ExprMatch => {
+            let arms = crate::v1_std_core::match_arm_nodes(n.clone());
+            (((arms.clone().len() as i64) > 0) && {
+                let mut __all = true;
+                for arm in arms.iter().cloned() {
+                    if !(value_is_a_written_function(crate::v1_std_core::arm_body(arm.clone()))) {
+                        __all = false;
+                        break;
+                    }
+                }
+                __all
+            })
+        }
+        crate::v1_std_core::ExprData::ExprBlock => match n.children.clone().last().cloned() {
+            Some(result) => value_is_a_written_function(result.clone()),
+            std::option::Option::None => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn emit_record_update_fields(
+    update_arg: Rc<Node>,
+    base_type: Rc<Node>,
+    type_name: String,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    scope: Rc<InferScope>,
+    depth: i64,
+    shared_types: Rc<SharedTypes>,
+    emit_info: Rc<EmitGraphInfo>,
+) -> Rc<Vec<String>> {
+    {
+        let record_type = crate::v1_compiler_infer::expand_type_for_field_access(
+            base_type,
+            scope.type_env.clone(),
+            scope.module_name.clone(),
+        )
+        .resolved
+        .clone();
+        Rc::new({
+            let mut __result = Vec::new();
+            for f in update_arg.children.clone().iter().cloned() {
+                __result.push({
+                    let value = crate::v1_std_core::field_init_node_value(f.clone());
+                    let written = if value_is_a_written_function(value.clone()) {
+                        emit_stored_record_field(
+                            f.clone(),
+                            record_type.clone(),
+                            Some(type_name.clone()),
+                            type_name.clone(),
+                            type_name.clone(),
+                            registry.clone(),
+                            scope.clone(),
+                            depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                        )
+                    } else {
+                        emit_typed_expr(
+                            value.clone(),
+                            registry.clone(),
+                            scope.clone(),
+                            depth.clone(),
+                            shared_types.clone(),
+                            emit_info.clone(),
+                            1024,
+                        )
+                    };
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            crate::v1_compiler_emit::emit_ident(
+                                crate::v1_std_core::field_init_node_name_at(
+                                    f.clone(),
+                                    scope.type_env.source_indices.clone(),
+                                ),
+                                RenderTarget::Rust,
+                            ),
+                            ": ".to_string(),
+                        ),
+                        written.clone(),
+                    )
+                });
+            }
+            __result
+        })
+    }
+}
+
 pub fn emit_record_update_spread(
     base_arg: Rc<Node>,
     update_arg: Rc<Node>,
@@ -32692,33 +32790,18 @@ pub fn emit_record_update_spread(
         let type_name =
             record_update_struct_name(base_arg.clone(), scope.type_env.source_indices.clone());
         let field_strs = match (*update_arg.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
-                let mut __result = Vec::new();
-                for f in update_arg.children.clone().iter().cloned() {
-                    __result.push(v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit::emit_ident(
-                                crate::v1_std_core::field_init_node_name_at(
-                                    f.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                ),
-                                RenderTarget::Rust,
-                            ),
-                            ": ".to_string(),
-                        ),
-                        emit_typed_expr(
-                            crate::v1_std_core::field_init_node_value(f.clone()),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            1024,
-                        ),
-                    ));
-                }
-                __result
-            }),
+            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                emit_record_update_fields(
+                    update_arg.clone(),
+                    crate::v1_compiler_infer_types::resolved_type(base_arg.clone()),
+                    type_name.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                )
+            }
             _ => Rc::new(vec![emit_typed_expr(
                 update_arg.clone(),
                 registry.clone(),
@@ -35380,33 +35463,18 @@ pub fn emit_rust_with_method_call(
         let update_arg =
             crate::v1_std_core::arg_value(args.clone().first().cloned().clone().unwrap());
         let field_strs = match (*update_arg.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Rc::new({
-                let mut __result = Vec::new();
-                for f in update_arg.children.clone().iter().cloned() {
-                    __result.push(v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit::emit_ident(
-                                crate::v1_std_core::field_init_node_name_at(
-                                    f.clone(),
-                                    scope.type_env.source_indices.clone(),
-                                ),
-                                RenderTarget::Rust,
-                            ),
-                            ": ".to_string(),
-                        ),
-                        emit_typed_expr(
-                            crate::v1_std_core::field_init_node_value(f.clone()),
-                            registry.clone(),
-                            scope.clone(),
-                            depth.clone(),
-                            shared_types.clone(),
-                            emit_info.clone(),
-                            1024,
-                        ),
-                    ));
-                }
-                __result
-            }),
+            crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                emit_record_update_fields(
+                    update_arg.clone(),
+                    crate::v1_compiler_infer_types::resolved_type(receiver.clone()),
+                    type_name.clone(),
+                    registry.clone(),
+                    scope.clone(),
+                    depth.clone(),
+                    shared_types.clone(),
+                    emit_info.clone(),
+                )
+            }
             _ => Rc::new(vec![emit_typed_expr(
                 update_arg.clone(),
                 registry.clone(),
