@@ -12529,6 +12529,40 @@ pub fn lambda_arrow_param(lambda_param: Rc<Node>) -> Rc<Node> {
     }
 }
 
+pub fn lambda_param_expected_type(
+    index: i64,
+    param_count: i64,
+    expected: Option<Rc<Node>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    match expected.clone() {
+        std::option::Option::None => type_variable_node("lambda_param".to_string()),
+        Some(exp) => {
+            if ((exp.params.clone().len() as i64) > 0) {
+                match exp.params.clone().get((index.clone()) as usize).cloned() {
+                    Some(cp) => {
+                        let cpt = crate::v1_std_core::param_node_type_expr(cp.clone());
+                        if (type_node_is_established(cpt.clone(), source_indices)
+                            || crate::v1_compiler_infer_env::is_unsolved_type_variable(cpt.clone()))
+                        {
+                            cpt.clone()
+                        } else {
+                            type_variable_node("callable_param".to_string())
+                        }
+                    }
+                    std::option::Option::None => type_variable_node("callable_param".to_string()),
+                }
+            } else {
+                if (index.clone() == v1_rt::int_sub(param_count.clone(), 1)) {
+                    exp.clone()
+                } else {
+                    type_variable_node("lambda_param".to_string())
+                }
+            }
+        }
+    }
+}
+
 pub fn one_sided_non_arrow_side_is_open(
     formal: Rc<Node>,
     formal_basis: Rc<Node>,
@@ -15913,78 +15947,6 @@ pub fn extend_scope_match_bound(
             }
         }
         __rb_h
-    }
-}
-
-pub fn extend_scope_with_params(scope: Rc<InferScope>, params: Rc<Vec<String>>) -> Rc<InferScope> {
-    {
-        let new_locals = params.iter().cloned().fold(
-            scope.locals.clone(),
-            |acc: Rc<HashMap<String, Rc<TypeBinding>>>, p: String| {
-                v1_rt::rc_map_insert(
-                    acc,
-                    p.clone(),
-                    Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-                        name: p.clone(),
-                        resolved: type_variable_node("lambda_param".to_string()),
-                        provenance: Rc::new(SubValueRelation::SubValueUnknown),
-                        alias_rhs: std::option::Option::None,
-                    }),
-                )
-            },
-        );
-        let new_body_locals = params.iter().cloned().fold(
-            scope.body_locals.clone(),
-            |acc: Rc<HashMap<String, bool>>, p: String| v1_rt::rc_map_insert(acc, p.clone(), true),
-        );
-        {
-            let __rb_0_0 = scope.type_env.clone();
-            let __rb_1_0 = scope.func_env.clone();
-            let __rb_2_0 = new_locals.clone();
-            let __rb_3_0 = new_body_locals.clone();
-            let __rb_4_0 = scope.match_bound_names.clone();
-            let __rb_5_0 = scope.module_name.clone();
-            let __rb_6_0 = scope.service_registry.clone();
-            let __rb_7_0 = scope.item_registry.clone();
-            let __rb_8_0 = scope.caller_decl_name.clone();
-            let __rb_9_0 = scope.lambda_param_provenance.clone();
-            let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
-            let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
-            let mut __rb_h = scope;
-            match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.type_env = __rb_0_0;
-                    __rb_r.func_env = __rb_1_0;
-                    __rb_r.locals = __rb_2_0;
-                    __rb_r.body_locals = __rb_3_0;
-                    __rb_r.match_bound_names = __rb_4_0;
-                    __rb_r.module_name = __rb_5_0;
-                    __rb_r.service_registry = __rb_6_0;
-                    __rb_r.item_registry = __rb_7_0;
-                    __rb_r.caller_decl_name = __rb_8_0;
-                    __rb_r.lambda_param_provenance = __rb_9_0;
-                    __rb_r.in_flight_lambda_param_names = __rb_10_0;
-                    __rb_r.enclosing_declared_type_param_names = __rb_11_0;
-                }
-                None => {
-                    __rb_h = Rc::new(InferScope {
-                        type_env: __rb_0_0,
-                        func_env: __rb_1_0,
-                        locals: __rb_2_0,
-                        body_locals: __rb_3_0,
-                        match_bound_names: __rb_4_0,
-                        module_name: __rb_5_0,
-                        service_registry: __rb_6_0,
-                        item_registry: __rb_7_0,
-                        caller_decl_name: __rb_8_0,
-                        lambda_param_provenance: __rb_9_0,
-                        in_flight_lambda_param_names: __rb_10_0,
-                        enclosing_declared_type_param_names: __rb_11_0,
-                    });
-                }
-            }
-            __rb_h
-        }
     }
 }
 
@@ -21263,90 +21225,97 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                     Some(p) => p.clone(),
                     std::option::Option::None => Rc::new(SubValueRelation::SubValueUnknown),
                 };
-            let lam_scope = if (expected.clone() != std::option::Option::None) {
+            let lam_param_count = (lam_param_nodes.clone().len() as i64);
+            let typed_param_nodes = Rc::new({
+                let mut __result = Vec::new();
+                for pair in Rc::new(
+                    lam_param_nodes
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
                 {
-                    let exp = expected.clone().unwrap();
-                    if ((exp.params.clone().len() as i64) > 0) {
-                        Rc::new(lam_params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(scope.clone(), |acc: Rc<InferScope>, pair: (i64, String)| {
-                        let param_prov = if (pair.0.clone() == v1_rt::int_sub((lam_params.clone().len() as i64), 1)) {
-                            elem_prov.clone()
+                    __result.push({
+                        let pn = pair.1.clone();
+                        let param_type = lambda_param_expected_type(
+                            pair.0.clone(),
+                            lam_param_count.clone(),
+                            expected.clone(),
+                            scope.type_env.source_indices.clone(),
+                        );
+                        Rc::new(crate::v1_std_core::Node {
+                            occurrence_identity: Rc::new(
+                                NodeOccurrenceIdentity::OccurrenceSynthetic,
+                            ),
+                            name: pn.name.clone(),
+                            ident: pn.ident.clone(),
+                            span: pn.span.clone(),
+                            ident_span: pn.ident_span.clone(),
+                            children: pn.children.clone(),
+                            connective: pn.connective.clone(),
+                            params: pn.params.clone(),
+                            inferred: Some(Rc::new(InferredNode::Resolved {
+                                node: param_type.clone(),
+                            })),
+                            return_cardinality: pn.return_cardinality.clone(),
+                            uses: pn.uses.clone(),
+                            body: pn.body.clone(),
+                            transport: pn.transport.clone(),
+                            properties: pn.properties.clone(),
+                            type_annotation: pn.type_annotation.clone(),
+                            is_self_recursive: pn.is_self_recursive.clone(),
+                            has_non_tail_self_call: pn.has_non_tail_self_call.clone(),
+                            match_pattern: pn.match_pattern.clone(),
+                            module_item_kind: pn.module_item_kind.clone(),
+                            declaration_marker: pn.declaration_marker.clone(),
+                            declaration: pn.declaration.clone(),
+                            expr_data: pn.expr_data.clone(),
+                        })
+                    });
+                }
+                __result
+            });
+            let last_param_prov = if (expected.clone() != std::option::Option::None) {
+                elem_prov.clone()
+            } else {
+                Rc::new(SubValueRelation::SubValueUnknown)
+            };
+            let lam_scope = Rc::new(
+                typed_param_nodes
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            .fold(
+                scope.clone(),
+                |acc: Rc<InferScope>, pair: (i64, Rc<Node>)| {
+                    let param_prov =
+                        if (pair.0.clone() == v1_rt::int_sub(lam_param_count.clone(), 1)) {
+                            last_param_prov.clone()
                         } else {
                             Rc::new(SubValueRelation::SubValueUnknown)
                         };
-match exp.params.clone().get((pair.0.clone()) as usize).cloned() {
-    Some(cp) => {
-                            let cpt = crate::v1_std_core::param_node_type_expr(cp.clone());
-if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) {
-                                extend_scope(acc.clone(), pair.1.clone(), cpt.clone(), param_prov.clone())
-                            } else {
-                                if crate::v1_compiler_infer_env::is_unsolved_type_variable(cpt.clone()) {
-                                    extend_scope(acc.clone(), pair.1.clone(), cpt.clone(), param_prov.clone())
-                                } else {
-                                    extend_scope(acc.clone(), pair.1.clone(), type_variable_node("callable_param".to_string()), param_prov.clone())
-                                }
-                            }
-},
-    std::option::Option::None => extend_scope(acc.clone(), pair.1.clone(), type_variable_node("callable_param".to_string()), param_prov.clone()),
-}
-})
-                    } else {
-                        if ((lam_params.clone().len() as i64) == 1) {
-                            match lam_params.clone().first().cloned() {
-                                Some(p) => extend_scope(
-                                    scope.clone(),
-                                    p.clone(),
-                                    exp.clone(),
-                                    elem_prov.clone(),
-                                ),
-                                std::option::Option::None => scope.clone(),
-                            }
-                        } else {
-                            Rc::new(
-                                lam_params
-                                    .clone()
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                    .collect::<Vec<_>>(),
-                            )
-                            .iter()
-                            .cloned()
-                            .fold(
-                                scope.clone(),
-                                |acc: Rc<InferScope>, pair: (i64, String)| {
-                                    let param_prov = if (pair.0.clone()
-                                        == v1_rt::int_sub((lam_params.clone().len() as i64), 1))
-                                    {
-                                        elem_prov.clone()
-                                    } else {
-                                        Rc::new(SubValueRelation::SubValueUnknown)
-                                    };
-                                    if (pair.0.clone()
-                                        == v1_rt::int_sub((lam_params.clone().len() as i64), 1))
-                                    {
-                                        extend_scope(
-                                            acc.clone(),
-                                            pair.1.clone(),
-                                            exp.clone(),
-                                            param_prov.clone(),
-                                        )
-                                    } else {
-                                        extend_scope(
-                                            acc.clone(),
-                                            pair.1.clone(),
-                                            type_variable_node("lambda_param".to_string()),
-                                            param_prov.clone(),
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-            } else {
-                extend_scope_with_params(scope.clone(), lam_params.clone())
-            };
+                    extend_scope(
+                        acc,
+                        crate::v1_std_core::authored_name_at(
+                            scope.type_env.source_indices.clone(),
+                            pair.1.clone(),
+                        ),
+                        crate::v1_compiler_infer_types::resolved_type(pair.1.clone()),
+                        param_prov.clone(),
+                    )
+                },
+            );
             let body_expected = if (expected.clone() != std::option::Option::None) {
                 {
                     let exp = expected.clone().unwrap();
@@ -21399,64 +21368,6 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
             let body_result = infer_expr(lam_body, body_scope.clone(), body_expected);
             let body_typed = body_result.typed.clone();
             let body_emissions = body_result.emissions.clone();
-            let typed_param_nodes = Rc::new({
-                let mut __result = Vec::new();
-                for pair in Rc::new(
-                    lam_param_nodes
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    __result.push({
-                        let pn = pair.1.clone();
-                        let param_name =
-                            match lam_params.clone().get((pair.0.clone()) as usize).cloned() {
-                                Some(n) => n.clone(),
-                                std::option::Option::None => "".to_string(),
-                            };
-                        let param_type =
-                            match v1_rt::map_get(&lam_scope.locals.clone(), param_name.clone()) {
-                                Some(binding) => Some(Rc::new(InferredNode::Resolved {
-                                    node: binding.resolved.clone(),
-                                })),
-                                std::option::Option::None => std::option::Option::None,
-                            };
-                        Rc::new(crate::v1_std_core::Node {
-                            occurrence_identity: Rc::new(
-                                NodeOccurrenceIdentity::OccurrenceSynthetic,
-                            ),
-                            name: pn.name.clone(),
-                            ident: pn.ident.clone(),
-                            span: pn.span.clone(),
-                            ident_span: pn.ident_span.clone(),
-                            children: pn.children.clone(),
-                            connective: pn.connective.clone(),
-                            params: pn.params.clone(),
-                            inferred: param_type.clone(),
-                            return_cardinality: pn.return_cardinality.clone(),
-                            uses: pn.uses.clone(),
-                            body: pn.body.clone(),
-                            transport: pn.transport.clone(),
-                            properties: pn.properties.clone(),
-                            type_annotation: pn.type_annotation.clone(),
-                            is_self_recursive: pn.is_self_recursive.clone(),
-                            has_non_tail_self_call: pn.has_non_tail_self_call.clone(),
-                            match_pattern: pn.match_pattern.clone(),
-                            module_item_kind: pn.module_item_kind.clone(),
-                            declaration_marker: pn.declaration_marker.clone(),
-                            declaration: pn.declaration.clone(),
-                            expr_data: pn.expr_data.clone(),
-                        })
-                    });
-                }
-                __result
-            });
             let lam_texpr = crate::v1_std_core::make_expr_node(
                 texpr.occurrence_identity.clone(),
                 Rc::new(ExprData::ExprLambda),
