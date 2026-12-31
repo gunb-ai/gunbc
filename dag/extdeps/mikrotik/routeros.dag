@@ -20,6 +20,71 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   further_citations: []
 }
 
+type RouterOsRestart
+  = RouterOsKeepsRunning
+  | RouterOsTakesEffectAtTheNextRestart
+  | RouterOsRestartsItself
+  | RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.Second }
+
+type RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestart
+  citation: extdeps.external_authority.ExternalAuthority
+}
+
+data routeros_upgrade_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/getting-started/installation-and-upgrade/upgrade/" },
+}
+
+data routeros_routerboot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/getting-started/installation-and-upgrade/routerboot/" },
+}
+
+data routeros_device_mode_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/system-information-and-utilities/device-mode/" },
+}
+
+data routeros_package_install_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsItself,
+  citation: extdeps.mikrotik.routeros.routeros_upgrade_authority,
+}
+
+data routeros_boot_firmware_upgrade_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsTakesEffectAtTheNextRestart,
+  citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
+}
+
+data routeros_reboot_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsItself,
+  citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
+}
+
+fn routeros_restart_of_steps(steps: std.types.List<extdeps.mikrotik.routeros.RouterOsRestartFact>) -> extdeps.mikrotik.routeros.RouterOsRestart {
+  fold(steps, init: extdeps.mikrotik.routeros.RouterOsKeepsRunning, f: fn(acc, step) {
+    match step.restart {
+      extdeps.mikrotik.routeros.RouterOsKeepsRunning => acc
+      _ => step.restart
+    }
+  })
+}
+
+type RouterOsJobWire {
+  id: String from ".id"
+}
+
+type RouterOsBackgroundJobWire {
+  ret: String
+}
+
+data routeros_container_mode_on_command: String = "/system/device-mode/update container=yes"
+
+data routeros_device_mode_confirm_within: std.measure.Second = std.measure.second(count: 300)
+data routeros_device_mode_attempt_limit: Int = 3
+
+data routeros_device_mode_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: extdeps.mikrotik.routeros.routeros_device_mode_confirm_within },
+  citation: extdeps.mikrotik.routeros.routeros_device_mode_authority,
+}
+
 data routeros_factory_admin_username: std.types.NonEmptyStr = "admin"
 
 type RouterOsWireBool
@@ -44,6 +109,7 @@ type RouterOsResourceWire {
 type RouterOsDeviceModeWire {
   mode: String
   container: String
+  attempt_count: String? from "attempt-count"
 }
 
 data routeros_long_term_channel: std.types.NonEmptyStr = "long-term"
@@ -263,7 +329,7 @@ service routeros.Rest {
   operation GetDeviceMode {
     requires std.resources.Network
     input { base: String, username: String, password: Secret }
-    output { mode: String from "mode", container: String from "container" }
+    output { mode: String from "mode", container: String from "container", attempt_count: String? from "attempt-count" }
     readonly
     transport rest {
       method: GET,
@@ -428,18 +494,37 @@ service routeros.Rest {
     }
   }
 
-  operation UpdateDeviceModeContainer {
+  operation ListJobs {
     requires std.resources.Network
-    input { base: String, username: String, password: Secret, container: String }
-    output { echoed: std.types.List<String> }
+    input { base: String, username: String, password: Secret }
+    output { items: std.types.List<extdeps.mikrotik.routeros.RouterOsJobWire> }
+    readonly
     transport rest {
-      method: POST,
-      path: "/rest/system/device-mode/update",
-      body: { container: container },
+      method: GET,
+      path: "/rest/system/script/job",
       auth_basic: { username: username, password: password }
     }
     response {
-      200 => std.types.List<String>
+      200 => std.types.List<extdeps.mikrotik.routeros.RouterOsJobWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ExecuteInBackground {
+    requires std.resources.Network
+    input { base: String, username: String, password: Secret, script: String }
+    output { job: String from "ret" }
+    transport rest {
+      method: POST,
+      path: "/rest/execute",
+      body: { script: script },
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => extdeps.mikrotik.routeros.RouterOsBackgroundJobWire
       400 => String
       401 => String
       403 => String

@@ -157,6 +157,7 @@
 // src/v1_compiler_infer_method.rs
 // src/v1_compiler_infer_occurrence_binding.rs
 // src/v1_compiler_infer_patterns.rs
+// src/v1_compiler_infer_queries.rs
 // src/v1_compiler_infer_resolve.rs
 // src/v1_compiler_infer_service.rs
 // src/v1_compiler_infer_sigs.rs

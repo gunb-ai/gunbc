@@ -441,6 +441,23 @@ fn layout_rear_consistent(layout: BoardLayout) -> Bool {
   }
 }
 
+type BoardTemperatureSubject
+  = ProcessorDie
+  | MemorySlot { slot: std.types.NonEmptyStr }
+  | PowerRegulator
+  | NetworkControllerChip
+  | StorageDrive
+  | AirAtTheBoard
+  | ExternalProbeHeader
+
+type BoardTemperatureReader = ReadThroughTheProcessor | ReadFromAChipOnTheBoard | ReadFromTheDrive
+
+type BoardTemperatureSensor {
+  name: std.types.NonEmptyStr
+  measures: BoardTemperatureSubject
+  reader: BoardTemperatureReader
+}
+
 fn bmc_temperature_parts(names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<BoardPart> {
   map(names, name => BoardPart {
     key: name, kind: LayoutSensor, label: name, connection: PathRequired,

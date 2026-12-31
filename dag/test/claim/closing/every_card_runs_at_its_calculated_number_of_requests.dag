@@ -1,0 +1,24 @@
+module test.claim.closing.every_card_runs_at_its_calculated_number_of_requests
+
+
+data serving: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup> = [
+  gunbc.serving.compute_benchmark_coverage.srv1_blackwell, gunbc.serving.compute_benchmark_coverage.dan_r9700, gunbc.serving.compute_benchmark_coverage.ken_three_t10,
+  gunbc.serving.compute_benchmark_coverage.john_three_cards, gunbc.serving.compute_benchmark_coverage.srv3_ada, gunbc.serving.compute_benchmark_coverage.srv4_ada, gunbc.serving.compute_benchmark_coverage.lionel_t10,
+]
+
+test fn every_serving_card_has_a_settled_number() -> Bool { all(serving, s => gunbc.serving.request_count.deployed(setup: s) > 0) }
+
+fn setup_of(name: String) -> gunbc.serving.compute_benchmark_coverage.ServingSetup? {
+  let machine = fn(s) { match first(split(s: s.name as String, delimiter: " ")) { std.optional.Present { value: w } => w, std.optional.Absent => "" } }
+  first(filter(serving, s => starts_with(s: name, prefix: concat(machine(s), "-"))))
+}
+
+test fn the_router_sends_each_card_exactly_that_many() -> Bool {
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => count(rs) > 0 && all(rs, u => match setup_of(name: u.name) {
+      std.optional.Absent => false
+      std.optional.Present { value: s } => u.capacity == gunbc.serving.router_dev_policy.OwnedCap { turns: gunbc.serving.request_count.deployed(setup: s) }
+    })
+  }
+}

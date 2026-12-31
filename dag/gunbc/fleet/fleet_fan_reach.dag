@@ -1,0 +1,160 @@
+module gunbc.fleet.fleet_fan_reach
+
+
+type CooledPart
+  = ProcessorInReach
+  | MemoryInReach
+  | PowerRegulatorsInReach
+  | NetworkControllerInReach
+  | CardInReach { board: product.placement_supply.PhysicalAssetIdentity, model: std.types.NonEmptyStr }
+  | CardWithoutAnIdentityInReach { reported: std.types.NonEmptyStr }
+  | MemorySlotNotAccountedFor { slot: std.types.NonEmptyStr }
+
+type AirExtent = OverTheProcessorAlone | ThroughTheCase
+
+type AirReach {
+  moved_by: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole
+  extent: AirExtent
+  evidence: gunbc.fleet.fleet_host_assembly.PartEvidence
+}
+
+type HostAirReach {
+  host: product.host_identity.HostIdentity
+  reaches: std.types.List<AirReach>
+}
+
+data cooler_over_its_processor: AirReach = AirReach {
+  moved_by: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans,
+  extent: OverTheProcessorAlone,
+  evidence: gunbc.fleet.fleet_host_assembly.stated(on: "2026-12-07" as std.types.NonEmptyStr, said: "my point is i wouldn't tie the CPU fan to memory temperature, ti doesn't help." as std.types.NonEmptyStr),
+}
+
+data the_only_fan_cools_everything: AirReach = AirReach {
+  moved_by: gunbc.fleet.fleet_fan_tier_policy.CpuCoolerFans,
+  extent: ThroughTheCase,
+  evidence: gunbc.fleet.fleet_host_assembly.srv2_only_fan_statement,
+}
+
+data case_fans_read_on_bobo: AirReach = AirReach {
+  moved_by: gunbc.fleet.fleet_fan_tier_policy.ChassisFans,
+  extent: ThroughTheCase,
+  evidence: gunbc.fleet.fleet_host_assembly.ReadFromMachineOrLabel {
+    read_on: "2026-12-30" as std.types.NonEmptyStr,
+    reading: "20 to 26 minutes after its case fans went from 100 to 46 %, the four memory modules were 6 to 7 C warmer, the processor 6 C and the four regulators 4 to 7 C, not yet settled, while the fan of the cooler kept its speed (artifacts/host-observations/bobo-case-fans-2026-12-30/readings.txt)" as std.types.NonEmptyStr,
+  },
+}
+
+fn case_fans_inferred(because: std.types.NonEmptyStr) -> AirReach {
+  AirReach {
+    moved_by: gunbc.fleet.fleet_fan_tier_policy.ChassisFans,
+    extent: ThroughTheCase,
+    evidence: gunbc.fleet.fleet_host_assembly.InferredFrom {
+      evidence: because,
+      settled_by: "its case fans at two speeds for half an hour each, with every temperature of the machine read" as std.types.NonEmptyStr,
+    },
+  }
+}
+
+data case_fans_as_on_bobo: AirReach = case_fans_inferred(because: "the same board in the same model of case as bobo, where it was read" as std.types.NonEmptyStr)
+data case_fans_in_a_taller_case: AirReach = case_fans_inferred(because: "the same board as bobo, where it was read, in another case" as std.types.NonEmptyStr)
+data case_fans_on_another_board: AirReach = case_fans_inferred(because: "bobo, where it was read, has another board; here too the case fans are the only fans beside the cooler's and those of the cards" as std.types.NonEmptyStr)
+
+data fleet_air_reaches: std.types.List<HostAirReach> = [
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, reaches: [cooler_over_its_processor, case_fans_in_a_taller_case] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, reaches: [the_only_fan_cools_everything] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, reaches: [cooler_over_its_processor, case_fans_as_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, reaches: [cooler_over_its_processor, case_fans_as_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, reaches: [cooler_over_its_processor, case_fans_as_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_021171, reaches: [cooler_over_its_processor, case_fans_read_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, reaches: [cooler_over_its_processor, case_fans_as_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, reaches: [cooler_over_its_processor, case_fans_as_on_bobo] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, reaches: [cooler_over_its_processor, case_fans_on_another_board] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, reaches: [cooler_over_its_processor, case_fans_on_another_board] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, reaches: [cooler_over_its_processor, case_fans_on_another_board] },
+  HostAirReach { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, reaches: [cooler_over_its_processor, case_fans_on_another_board] },
+]
+
+fn card_in_reach(board: product.placement_supply.PhysicalAssetIdentity) -> std.types.List<CooledPart> {
+  match gunbc.fleet.power_rule_parts.model_of(board: board) {
+    std.optional.Absent => [CardInReach { board: board, model: "a card of a model not on record" as std.types.NonEmptyStr }]
+    std.optional.Present { value: m } => match m.cooling {
+      gunbc.fleet.power_rule_parts.OwnFan => []
+      gunbc.fleet.power_rule_parts.AirOfTheCase => [CardInReach { board: board, model: m.model }]
+    }
+  }
+}
+
+fn cards_without_a_fan(host: product.host_identity.HostIdentity) -> std.types.List<CooledPart> {
+  flat_map(gunbc.fleet.fleet_host_assembly.installed_components_on(containments: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host), b => card_in_reach(board: b))
+}
+
+fn cards_without_an_identity(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.host_power_constraints.HostPowerConstraints>) -> std.types.List<CooledPart> {
+  map(flat_map(filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.unidentified_gpus), g => CardWithoutAnIdentityInReach { reported: g.reported })
+}
+
+fn memory_not_accounted_for(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.fleet_dimm_slots.HostDimmSlots>) -> std.types.List<CooledPart> {
+  match filter(rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => [MemorySlotNotAccountedFor { slot: "every slot, because this machine has no list of them" }]
+    std.optional.Present { value: s } => map(gunbc.fleet.fleet_dimm_slots.slots_not_accounted_for(s: s), l => MemorySlotNotAccountedFor { slot: l })
+  }
+}
+
+fn network_controller_of(host: product.host_identity.HostIdentity) -> std.types.List<CooledPart> {
+  let boards_with_a_sensor_on_it = gunbc.fleet.machine_board.hosts_on_board(board: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog.model_label)
+  if any(boards_with_a_sensor_on_it, h => product.host_identity.host_identity_eq(a: h, b: host)) { [NetworkControllerInReach] } else { [] }
+}
+
+fn parts_only_some_machines_have(host: product.host_identity.HostIdentity) -> std.types.List<CooledPart> {
+  concat(
+    concat(network_controller_of(host: host), cards_without_a_fan(host: host)),
+    concat(cards_without_an_identity(host: host, rows: gunbc.fleet.host_power_constraints.host_power_constraint_rows), memory_not_accounted_for(host: host, rows: gunbc.fleet.fleet_dimm_slots.fleet_dimm_slots)),
+  )
+}
+
+fn parts_in(extent: AirExtent, others: std.types.List<CooledPart>) -> std.types.List<CooledPart> {
+  match extent {
+    OverTheProcessorAlone => [ProcessorInReach]
+    ThroughTheCase => concat([ProcessorInReach, MemoryInReach, PowerRegulatorsInReach], others)
+  }
+}
+
+fn host_reaches(host: product.host_identity.HostIdentity) -> std.types.List<AirReach> {
+  flat_map(filter(fleet_air_reaches, r => product.host_identity.host_identity_eq(a: r.host, b: host)), r => r.reaches)
+}
+
+fn parts_cooled_by(host: product.host_identity.HostIdentity, group: gunbc.fleet.fleet_fan_tier_policy.FanGroupRole) -> std.types.List<CooledPart> {
+  flat_map(filter(host_reaches(host: host), r => r.moved_by == group), r => parts_in(extent: r.extent, others: parts_only_some_machines_have(host: host)))
+}
+
+type TemperaturesFollowed = SensorsOfTheBoard | NoTemperature
+
+fn is_followed(part: CooledPart, by: TemperaturesFollowed) -> Bool {
+  match by {
+    NoTemperature => false
+    SensorsOfTheBoard => match part {
+      CardInReach { board: _, model: _ } => false
+      CardWithoutAnIdentityInReach { reported: _ } => false
+      MemorySlotNotAccountedFor { slot: _ } => false
+      ProcessorInReach => true
+      MemoryInReach => true
+      PowerRegulatorsInReach => true
+      NetworkControllerInReach => true
+    }
+  }
+}
+
+type SpeedOverTheParts = QuietWhileTheyAreCool | AlwaysFull | CoolsNothingOnRecord
+
+fn speed_over(parts: std.types.List<CooledPart>, by: TemperaturesFollowed) -> SpeedOverTheParts {
+  if count(parts) == 0 { CoolsNothingOnRecord } else { if all(parts, p => is_followed(part: p, by: by)) { QuietWhileTheyAreCool } else { AlwaysFull } }
+}
+
+data full_speed: std.measure.Percent = std.measure.percent(count: 100)
+
+fn quiet_duty_over(parts: std.types.List<CooledPart>, by: TemperaturesFollowed, quiet: std.measure.Percent) -> std.measure.Percent? {
+  match speed_over(parts: parts, by: by) {
+    CoolsNothingOnRecord => std.optional.Absent
+    AlwaysFull => std.optional.Present { value: full_speed }
+    QuietWhileTheyAreCool => std.optional.Present { value: quiet }
+  }
+}

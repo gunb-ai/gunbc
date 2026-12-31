@@ -35,12 +35,18 @@ type MoveCapabilityAcquisition
   | CapabilityPending { escalation_id: std.types.NonEmptyStr, reason: String }
   | CapabilityRefused { reason: String, spent: Bool }
 
+type KeptApprovalRecord
+  = ApprovalRecordKept { body: String }
+  | NoApprovalRecord
+  | ApprovalRecordUnread { reason: String }
+
 type MoveApprovalPorts {
   now: fn() -> std.types.Timestamp?
   window_end: fn(std.types.Timestamp) -> std.types.Timestamp
-  record: fn() -> String?
+  record: fn() -> KeptApprovalRecord
   keep: fn(String) -> Bool
   file: fn(gunbc.auth.approval_decision_store.StoredApprovalRequest) -> gunbc.auth.approval_gate.ApprovalFiling
+  standing: fn(std.types.NonEmptyStr, std.types.Timestamp) -> gunbc.auth.approval_gate.ApprovalStandingRead
   poll: fn(std.types.NonEmptyStr, std.types.Timestamp) -> gunbc.auth.approval_gate.ApprovalPollOutcome
 }
 
@@ -194,17 +200,36 @@ fn instance_move_capability_of(
 fn instance_move_acquire_capability(intent: InstanceMoveIntent, ports: MoveApprovalPorts) -> MoveCapabilityAcquisition {
   match ports.now() {
     std.optional.Absent => CapabilityRefused { reason: "the clock is unreadable, so no approval window can be minted; nothing was filed and nothing ran", spent: false }
-    std.optional.Present { value: now } => {
-      let record = instance_move_record_for(kept: ports.record(), intent: intent, now: now, window_end: ports.window_end(now))
-      if !ports.keep(instance_move_record_text(record: record)) {
-        CapabilityRefused { reason: "the approval record could not be written beside the instance, so a later run could not resume this request; nothing was filed", spent: false }
-      } else {
-        let request = instance_move_approval_request(intent: intent, escalation_id: record.escalation_id)
-        match ports.file(gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: record.issued_at, expires_at: record.expires_at)) {
-          gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => CapabilityRefused { reason: concat("the approval request was not filed, so nothing ran: ", reason), spent: false }
-          gunbc.auth.approval_gate.ApprovalFiled => instance_move_capability_of(request: request, outcome: ports.poll(request.escalation_id, record.expires_at), window_expires_at: record.expires_at)
-        }
-      }
+    std.optional.Present { value: now } => match ports.record() {
+      ApprovalRecordUnread { reason } => CapabilityRefused { reason: concat("the kept approval record could not be read, so a request that may still count was not replaced; nothing was filed: ", reason), spent: false }
+      NoApprovalRecord => instance_move_capability_on(intent: intent, ports: ports, kept: std.optional.Absent, now: now)
+      ApprovalRecordKept { body } => instance_move_capability_on(intent: intent, ports: ports, kept: std.optional.Present { value: body }, now: now)
+    }
+  }
+}
+
+fn instance_move_never_filed(read: gunbc.auth.approval_gate.ApprovalStandingRead) -> Bool {
+  match read {
+    gunbc.auth.approval_gate.StandingClockUnreadable => false
+    gunbc.auth.approval_gate.StandingReadAt { standing, observed_at: _ } => match standing {
+      gunbc.auth.approval_request_client.PollNotFiled => true
+      _ => false
+    }
+  }
+}
+
+fn instance_move_capability_on(intent: InstanceMoveIntent, ports: MoveApprovalPorts, kept: String?, now: std.types.Timestamp) -> MoveCapabilityAcquisition {
+  let record = instance_move_record_for(kept: kept, intent: intent, now: now, window_end: ports.window_end(now))
+  let text = instance_move_record_text(record: record)
+  if kept != (std.optional.Present { value: text }) && !ports.keep(text) {
+    CapabilityRefused { reason: "the approval record could not be written beside the instance, so a later run could not resume this request; nothing was filed", spent: false }
+  } else {
+    let request = instance_move_approval_request(intent: intent, escalation_id: record.escalation_id)
+    let resumed = kept == (std.optional.Present { value: text }) && !instance_move_never_filed(read: ports.standing(record.escalation_id, record.expires_at))
+    let filing = if resumed { gunbc.auth.approval_gate.ApprovalFiled } else { ports.file(gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: record.issued_at, expires_at: record.expires_at)) }
+    match filing {
+      gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => CapabilityRefused { reason: concat("the approval request was not filed, so nothing ran: ", reason), spent: false }
+      gunbc.auth.approval_gate.ApprovalFiled => instance_move_capability_of(request: request, outcome: ports.poll(request.escalation_id, record.expires_at), window_expires_at: record.expires_at)
     }
   }
 }
@@ -243,17 +268,14 @@ fn instance_move_approval_record_path(record_dir: std.types.NonEmptyStr) -> Stri
 }
 
 fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprovalPorts {
-  let record_path = instance_move_approval_record_path(record_dir: record_dir)
   let body_path = join([record_dir as String, "/", instance_move_approval_submit_name], "")
   MoveApprovalPorts {
     now: fn() { gunbc.auth.approval_gate.approval_instant_now() },
     window_end: fn(issued) { gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: gunbc.auth.approval_gate.approval_request_window) },
-    record: fn() {
-      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: record_path)
-      if read.success { std.optional.Present { value: read.content } } else { std.optional.Absent }
-    },
-    keep: fn(text) { extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: record_path, content: text).success },
+    record: fn() { instance_move_approval_record_read(record_dir: record_dir) },
+    keep: fn(text) { instance_move_approval_record_replace(record_dir: record_dir, text: text) },
     file: fn(stored) { gunbc.auth.approval_gate.approval_file_stored_request_on_host(stored: stored, body_path: body_path, submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) },
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.approval_standing_read(escalation_id: escalation, expires_at: expires) },
     poll: fn(escalation, expires) { gunbc.auth.approval_gate.approval_poll_ticks(
       remaining: gunbc.auth.approval_gate.approval_poll_tick_budget(window: instance_move_approval_wait, cadence: instance_move_approval_poll_cadence, overrun_ticks: instance_move_approval_overrun_ticks),
       cadence: instance_move_approval_poll_cadence,
@@ -263,7 +285,28 @@ fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprov
   }
 }
 
+fn instance_move_approval_record_read(record_dir: std.types.NonEmptyStr) -> KeptApprovalRecord {
+  let path = instance_move_approval_record_path(record_dir: record_dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => ApprovalRecordKept { body: content }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => NoApprovalRecord
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => ApprovalRecordUnread { reason: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => ApprovalRecordUnread { reason: error }
+  }
+}
+
+fn instance_move_approval_record_replace(record_dir: std.types.NonEmptyStr, text: String) -> Bool {
+  instance_move_approval_retire(record_dir: record_dir)
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: instance_move_approval_record_path(record_dir: record_dir), content: text).success
+}
+
 fn instance_move_approval_retire(record_dir: std.types.NonEmptyStr) -> Bool {
   let path = instance_move_approval_record_path(record_dir: record_dir)
-  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: path).success || extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path).success
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: removed.success, error: removed.error, error_kind: removed.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => true
+    _ => false
+  }
 }

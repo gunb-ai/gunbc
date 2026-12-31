@@ -119,11 +119,11 @@ test fn the_middle_prompt_is_owed_only_when_the_ends_differ_by_a_tenth() -> Bool
 
 test fn an_unplanned_cell_is_not_owed() -> Bool {
   let cells = gunbc.serving.compute_benchmark_coverage.setup_coverage(saved: [], setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
-  count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun)) == 2 && count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellNotNeeded)) == 2
+  count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun)) == 4 && count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellNotNeeded)) == 4
 }
 
 fn srv4_at(limit: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
-  gunbc.serving.compute_benchmark_coverage.qwen4_setup(name: "srv4 RTX 2000 Ada", memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 1, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)
+  gunbc.serving.compute_benchmark_coverage.qwen4_setup(name: "srv4 RTX 2000 Ada", memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 2, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)
 }
 
 test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
@@ -134,14 +134,14 @@ test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
 }
 
 test fn a_changed_setup_no_longer_owns_its_published_results() -> Bool {
-  let owned = fn(limit) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261230.results, setup: srv4_at(limit: limit), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1)) }
+  let owned = fn(limit) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261231.results, setup: srv4_at(limit: limit), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1)) }
   owned(30) > 0 && owned(40) == 0
 }
 
 test fn a_changed_workload_no_longer_owns_its_published_results() -> Bool {
   let w = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
   let changed = fn(new_text, floor) { gunbc.serving.compute_benchmark_coverage.SpeedWorkload { prompts: w.prompts, middle: w.middle, prompt_band: w.prompt_band, widths: w.widths, new_text: std.measure.token_count(count: new_text), output: w.output, long_output: w.long_output, together_floor: floor, rounds_per_width: w.rounds_per_width } }
-  let owned = fn(workload) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261230.results, setup: srv4_at(limit: 30), workload: workload)) }
+  let owned = fn(workload) { count(gunbc.serving.compute_benchmark_results.saved_cells(results: gunbc.serving.compute_benchmark_20261231.results, setup: srv4_at(limit: 30), workload: workload)) }
   owned(changed(2000, 50)) > 0 && owned(changed(4000, 50)) == 0 && owned(changed(2000, 60)) == 0
 }
 
@@ -207,7 +207,7 @@ test fn watts_follow_the_overlap_floor_of_the_workload() -> Bool {
 }
 
 test fn every_published_figure_names_a_listed_archive() -> Bool {
-  let r = gunbc.serving.compute_benchmark_20261230.results
+  let r = gunbc.serving.compute_benchmark_20261231.results
   count(r.setups) > 0 && all(r.setups, s => all(s.cells, c => any(r.archives, a => a.name == c.archive)))
 }
 
