@@ -324,8 +324,8 @@ test fn putting_a_change_back_loads_the_engine_before_traffic_returns() -> Bool 
 fn reports(facts: std.types.List<String>, power: String) -> fn(gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   let otherwise = never_restarts(drained: true)
   step => if any(step.argv, w => w == "--query-gpu=power.limit") { gunbc.instruments.compute_benchmark_run.Done { output: join(["power.limit [W]\n", power, "\n"], "") } }
-    else if has(step: step, words: [card().serving.launch]) && step.payload != gunbc.serving.benchmark_engine.write_requests { gunbc.instruments.compute_benchmark_run.Done { output: join(facts, "\n") } }
-    else if any(step.argv, w => w == "out" || w == "keep") { gunbc.instruments.compute_benchmark_run.Stopped { step: "router touched", reason: "" } }
+    else if has(step: step, words: [card().serving.launch]) && step.payload != gunbc.serving.benchmark_engine.write_requests && step.payload != gunbc.serving.benchmark_engine.claim_launch { gunbc.instruments.compute_benchmark_run.Done { output: join(facts, "\n") } }
+    else if step.payload == gunbc.instruments.compute_benchmark_run.router_set && any(step.argv, w => w == "out" || w == "keep") { gunbc.instruments.compute_benchmark_run.Stopped { step: "router touched", reason: "" } }
     else { otherwise(step) }
 }
 
@@ -358,7 +358,7 @@ test fn a_card_that_is_still_working_is_never_restarted() -> Bool {
 
 fn returns_a_card(step: gunbc.instruments.compute_benchmark_run.Step) -> gunbc.instruments.compute_benchmark_run.Outcome {
   let otherwise = answers_for(cap: "2 2 out")
-  if any(step.argv, w => w == "in" || w == "out") { gunbc.instruments.compute_benchmark_run.Stopped { step: "moved the card", reason: "" } } else { otherwise(step) }
+  if step.payload == gunbc.instruments.compute_benchmark_run.router_set && any(step.argv, w => w == "in" || w == "out") { gunbc.instruments.compute_benchmark_run.Stopped { step: "moved the card", reason: "" } } else { otherwise(step) }
 }
 
 test fn changing_only_the_limit_leaves_a_withdrawn_card_withdrawn() -> Bool {
