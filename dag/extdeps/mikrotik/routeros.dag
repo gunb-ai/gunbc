@@ -67,6 +67,10 @@ fn routeros_restart_of_steps(steps: std.types.List<extdeps.mikrotik.routeros.Rou
   })
 }
 
+type RouterOsJobWire {
+  id: String from ".id"
+}
+
 type RouterOsBackgroundJobWire {
   ret: String
 }
@@ -483,6 +487,25 @@ service routeros.Rest {
     response {
       200 => std.types.List<String>
       400 => String
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListJobs {
+    requires std.resources.Network
+    input { base: String, username: String, password: Secret }
+    output { items: std.types.List<extdeps.mikrotik.routeros.RouterOsJobWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/script/job",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => std.types.List<extdeps.mikrotik.routeros.RouterOsJobWire>
       401 => String
       403 => String
       404 => String
