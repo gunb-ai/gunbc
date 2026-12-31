@@ -55,6 +55,7 @@ type ReaderChecksStop
   = ReaderChecksPageFailed { endpoint: std.types.NonEmptyStr, cursor: std.page_fold.PageCursor, cause: std.types.NonEmptyStr }
   | ReaderChecksFoldRefused { endpoint: std.types.NonEmptyStr, refusal: std.page_fold.PageFoldRefusal }
   | ReaderChecksCountDisagreed { endpoint: std.types.NonEmptyStr }
+  | ReaderChecksIdDuplicated { endpoint: std.types.NonEmptyStr }
 
 type ReaderChecksReading
   = ReaderChecksRead { pages: std.types.List<ReaderCheckRunsPage> }
@@ -86,6 +87,12 @@ fn reader_check_pages_total_disagrees(pages: std.types.List<gunbc.roadmap.roadma
   any(pages, page => page.total_count != first_total) || count(read_runs) != first_total
 }
 
+fn reader_check_runs_duplicated(pages: std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage>) -> Bool {
+  let runs = std.algebra.list_flat_map(xs: pages, f: page => page.runs)
+  let ids = std.list.distinct_by_key(xs: runs, key: run => to_string(run.id))
+  count(ids) != count(runs)
+}
+
 fn reader_checks_reading(
   fetch: fn(std.page_fold.PageCursor) -> std.page_fold.PageRead<gunbc.roadmap.roadmap_factory_merge_reader.ReaderCheckRunsPage, std.types.NonEmptyStr>
 ) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksReading {
@@ -107,6 +114,9 @@ fn reader_checks_reading(
         std.algebra.Cons { head: first, tail: _ } =>
           if gunbc.roadmap.roadmap_factory_merge_reader.reader_check_pages_total_disagrees(pages: pages, first_total: first.total_count) {
             gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksCountDisagreed { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
+          }
+          else if gunbc.roadmap.roadmap_factory_merge_reader.reader_check_runs_duplicated(pages: pages) {
+            gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksIdDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_checks_endpoint } }
           }
           else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderChecksRead { pages: pages } }
       }
@@ -137,13 +147,6 @@ fn reader_reviews_reading(
       }
       else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewsRead { pages: pages } }
     }
-  }
-}
-
-fn reader_file_word_refused(file: extdeps.github.pulls.PullRequestFile) -> Bool {
-  match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: file) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
   }
 }
 
@@ -190,23 +193,20 @@ fn reader_files_reading(
     std.page_fold.PageWalked { outcome: std.page_fold.PagesClosed { subject: _, pages_read: _, items: pages }, state: _ } => {
       let files = std.algebra.list_map(xs: std.algebra.list_flat_map(xs: pages, f: page => page.files), f: file => gunbc.roadmap.roadmap_factory_merge_reader.reader_file_copied_normalization(file: file))
       let names = std.list.distinct_by_key(xs: files, key: file => file.filename as String)
-      let refused = filter(files, file => gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_refused(file: file))
+      let word_stops = fold(files, init: [] as std.types.List<gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStop>, f: fn(acc, file) { match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: file) {
+        std.optional.Present { value: stop } => concat(acc, [stop])
+        std.optional.Absent => acc
+      } })
       if count(files) != changed_files {
         gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
       }
       else if count(names) != count(files) {
         gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: gunbc.roadmap.roadmap_factory_merge_reader.ReaderFileNameDuplicated { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint } }
       }
-      else if count(refused) > 0 {
-        gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: match refused {
-          std.algebra.Cons { head: offender, tail: _ } => match gunbc.roadmap.roadmap_factory_merge_reader.reader_file_word_admission(file: offender) {
-            std.optional.Present { value: stop } => stop
-            std.optional.Absent => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
-          }
-          std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesCountMismatch { endpoint: gunbc.roadmap.roadmap_factory_merge_reader.reader_files_endpoint }
-        } }
-      }
-      else { gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesRead { files: files } }
+      else { match word_stops {
+        std.algebra.Cons { head: stop, tail: _ } => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesStopped { stop: stop }
+        std.algebra.Empty => gunbc.roadmap.roadmap_factory_merge_reader.ReaderFilesRead { files: files }
+      } }
     }
   }
 }
@@ -302,9 +302,9 @@ type ReaderReviewStop
 fn reader_review_stop(reviews: std.types.List<extdeps.github.pulls.PullReview>) -> gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewStop {
   let empty: std.types.Map<String, gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewerRecord> = std.algebra.empty_map()
   let end = fold(reviews, init: gunbc.roadmap.roadmap_factory_merge_reader.ReaderReviewFold { by_person: empty, missing_submitted: false, unattributed_standing: false }, f: (fold_state, review) => gunbc.roadmap.roadmap_factory_merge_reader.reader_review_fold_step(fold_state: fold_state, review: review))
-  let logins = std.algebra.map_support_keys(m: end.by_person)
-  let ties = filter(logins, login => match std.algebra.map_lookup(m: end.by_person, key: login) { std.optional.Present { value: record } => record.tie std.optional.Absent => false })
-  let standing = filter(logins, login => match std.algebra.map_lookup(m: end.by_person, key: login) { std.optional.Present { value: record } => record.last_state == extdeps.github.pulls.ChangesRequested std.optional.Absent => false })
+  let people = std.algebra.map_support_keys(m: end.by_person)
+  let ties = filter(people, person => match std.algebra.map_lookup(m: end.by_person, key: person) { std.optional.Present { value: record } => record.tie std.optional.Absent => false })
+  let standing = filter(people, person => match std.algebra.map_lookup(m: end.by_person, key: person) { std.optional.Present { value: record } => record.last_state == extdeps.github.pulls.ChangesRequested std.optional.Absent => false })
   if end.missing_submitted || count(ties) > 0 { gunbc.roadmap.roadmap_factory_merge_reader.ReviewStopUnreadable }
   else if count(standing) > 0 || end.unattributed_standing { gunbc.roadmap.roadmap_factory_merge_reader.StandingChangeRequest }
   else { gunbc.roadmap.roadmap_factory_merge_reader.NoStandingRequest }
