@@ -3,10 +3,11 @@ module gunbc.namespace_cut.parsed_import_statement_bridge_seed_growth
 
 data parsed_import_statement_bridge_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "LexedSource", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "parsed_import_statements_value", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.v1_interpreter", decl_name: "acquired_source_tokens_value", field: std.decl_ref.WholeDeclaration }
   ],
-  reason: "This bridge carries values the seed's parser has already acquired across to `.dag`: import statements and source tokens. It hands them over as values, and refuses a token whose place or characters do not fit its source.",
+  reason: "The interpreter needs the lexer output and the newline index for the same source. LexedSource names that pair in the host callback. The bridge hands the acquired imports and tokens to .dag and refuses a token whose position or characters do not fit its source.",
   owning_dissolution_lane: "namespace-structural-observations" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Ends when a `.dag` consumer can take the import statements and tokens directly from the compiler that owns them.",
   current_boundary: "src/v1/stage0/src/v1_interpreter.rs"

@@ -10,118 +10,59 @@
 // The scratch root is added beside the real witness roots because discovery resolves the floor's
 // own authority module from them.
 
+mod claim;
+use claim::{create_package, held_count, in_workspace, run_members};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use v1_compiler::cli_run::target_invocation_host::{
     test_verb, InvocationOutcome, TestInvocationOptions,
 };
+use v1_compiler::cli_run::{create_private_probe_root, workspace_root, PrivateProbeRoot};
 use v1_compiler::gunbc_invocation_termination::InvocationTermination;
 
-// Every acquisition can write to the process-wide receipt, even in a test that never reads it.
-static READ_SET_LOCK: Mutex<()> = Mutex::new(());
-
 fn observe_exact(label: &str, receipt: &Path) -> InvocationOutcome {
-    let _serial = READ_SET_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    std::env::set_current_dir(v1_compiler::cli_run::workspace_root()).expect("enter workspace");
-    let _ = std::fs::remove_file(receipt);
-    std::env::set_var("GUNBC_READ_SET_OUT", receipt);
-    let outcome = test_verb(&TestInvocationOptions {
-        operands: vec![label.to_owned()],
-        ..Default::default()
-    });
-    std::env::remove_var("GUNBC_READ_SET_OUT");
-    outcome
-}
-
-fn scratch_claim_root(name: &str, file: &str, body: &str) -> String {
-    // Under the workspace root: the resolve normalizes every source path to a workspace-relative
-    // key and refuses a root outside it, so a system temp dir cannot host the healthy control.
-    let dir = v1_compiler::cli_run::workspace_root()
-        .join("target")
-        .join(format!("gunbc_claim_route_{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    let claim_dir: PathBuf = dir.join("test").join("claim");
-    let source = claim_dir.join(file);
-    std::fs::create_dir_all(source.parent().expect("scratch source dir"))
-        .expect("scratch claim dir");
-    std::fs::write(source, body).expect("scratch claim source");
-    dir.to_string_lossy().into_owned()
-}
-
-fn route(scratch: String) -> Result<usize, String> {
-    route_selecting(
-        scratch,
-        v1_compiler::cli_run::ClaimSelectionScope {
-            module_segments: vec!["test".into(), "claim".into(), "zz_scratch".into()],
-            beneath: false,
-        },
-        &|module| module == "test.claim.zz_scratch",
-    )
-}
-
-fn route_selecting(
-    scratch: String,
-    scope: v1_compiler::cli_run::ClaimSelectionScope,
-    module_selected: &dyn Fn(&str) -> bool,
-) -> Result<usize, String> {
-    // Entry resolution reads workspace-relative paths against the process cwd, which the `gunbc`
-    // binary stands at the workspace root and a cargo test stands at the crate. Every test here
-    // sets the same directory, so the shared process-global is written with one value.
-    let _serial = READ_SET_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    std::env::set_current_dir(v1_compiler::cli_run::workspace_root()).expect("enter workspace");
-    let mut roots = vec![scratch];
-    roots.extend(v1_compiler::cli_run::witness_layer_roots());
-    v1_compiler::cli_run::run_claims(
-        &v1_compiler::cli_run::DemandAcquisition::for_claims(&roots)?,
-        &[scope],
-        module_selected,
-        &|_, _| true,
-        // What an unspelled `gunbc test` asks for: `execution_mode_for`'s Hermetic claim default, and no
-        // fixture store. This control is about an unreadable source, not about a mode.
-        v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
-        None,
-        None,
-    )
-    .map(|members| {
-        members
-            .iter()
-            .filter(|m| {
-                matches!(
-                    m.outcome,
-                    v1_compiler::cli_run::ClaimMemberOutcome::Evaluated(
-                        v1_compiler::cli_run::ClaimOutcome::Pass
-                    )
-                )
-            })
-            .count()
+    in_workspace(Some(receipt), || {
+        test_verb(&TestInvocationOptions {
+            operands: vec![label.to_owned()],
+            ..Default::default()
+        })
     })
+}
+
+fn scratch_claim_root(file: &str, body: &str) -> PrivateProbeRoot {
+    // The resolver only accepts paths in this workspace.
+    let dir = create_private_probe_root(&workspace_root().join("target")).unwrap();
+    let source = dir.join("test/claim").join(file);
+    std::fs::create_dir_all(source.parent().unwrap()).expect("scratch claim dir");
+    std::fs::write(source, body).expect("scratch claim source");
+    dir
+}
+
+fn route(scratch: PrivateProbeRoot) -> Result<usize, String> {
+    let exact = "test.claim.zz_scratch";
+    run_members(exact, false, &|m| m == exact, Some(&scratch), None).map(|v| held_count(&v))
 }
 
 fn mixed_package_route(with_headerless: bool) -> Result<usize, String> {
     let root = scratch_claim_root(
-        if with_headerless {
-            "mixed"
-        } else {
-            "mixed_healthy"
-        },
         "zz_mixed/ok.dag",
         "module test.claim.zz_mixed.ok\n\ntest fn zz_claim() -> Bool {\n  true\n}\n",
     );
     if with_headerless {
         std::fs::write(
-            std::path::Path::new(&root).join("test/claim/zz_mixed/broken.dag"),
+            root.join("test/claim/zz_mixed/broken.dag"),
             "test fn zz_broken() -> Bool {\n  true\n}\n",
         )
         .expect("header-less sibling");
     }
-    route_selecting(
-        root,
-        v1_compiler::cli_run::ClaimSelectionScope {
-            module_segments: vec!["test".into(), "claim".into(), "zz_mixed".into()],
-            beneath: true,
-        },
-        &|module| module.starts_with("test.claim.zz_mixed"),
+    let package = "test.claim.zz_mixed";
+    run_members(
+        package,
+        true,
+        &|m| m.starts_with(package),
+        Some(&root),
+        None,
     )
+    .map(|v| held_count(&v))
 }
 
 #[test]
@@ -150,7 +91,6 @@ fn a_recursive_selection_of_a_healthy_package_holds() {
 #[test]
 fn a_headerless_claim_source_refuses_naming_the_file() {
     let root = scratch_claim_root(
-        "headerless",
         "zz_scratch.dag",
         "test fn zz_claim() -> Bool {\n  true\n}\n",
     );
@@ -165,7 +105,6 @@ fn a_headerless_claim_source_refuses_naming_the_file() {
 #[test]
 fn an_unparseable_claim_source_refuses_naming_the_file() {
     let root = scratch_claim_root(
-        "unparseable",
         "zz_scratch.dag",
         "module test.claim.zz_scratch\n\ntest fn zz_claim() -> Bool {\n  true &&\n",
     );
@@ -177,7 +116,6 @@ fn an_unparseable_claim_source_refuses_naming_the_file() {
 #[test]
 fn a_healthy_claim_source_is_selected_and_holds() {
     let root = scratch_claim_root(
-        "healthy",
         "zz_scratch.dag",
         "module test.claim.zz_scratch\n\ntest fn zz_claim() -> Bool {\n  true\n}\n",
     );
@@ -224,8 +162,8 @@ fn the_rust_renderer_matches_the_dag_carrier_for_every_cause() {
 
 #[test]
 fn a_directory_named_like_a_dag_source_refuses_naming_the_path() {
-    let root = scratch_claim_root("dirdag", "ok.dag", "module test.claim.zz_ok\n");
-    let dir = std::path::Path::new(&root).join("test/claim/zz_dir.dag");
+    let root = scratch_claim_root("ok.dag", "module test.claim.zz_ok\n");
+    let dir = root.join("test/claim/zz_dir.dag");
     std::fs::create_dir_all(&dir).expect("directory named .dag");
     let err = route(root).expect_err("a directory named x.dag must refuse, not read as green");
     assert!(err.contains("zz_dir.dag"), "must name the path: {err}");
@@ -240,8 +178,8 @@ fn a_directory_named_like_a_dag_source_refuses_naming_the_path() {
 // takes a skip branch.
 #[test]
 fn an_unreadable_claim_source_refuses_naming_the_file() {
-    let root = scratch_claim_root("dangling", "ok.dag", "module test.claim.zz_ok\n");
-    let link = std::path::Path::new(&root).join("test/claim/zz_dangling.dag");
+    let root = scratch_claim_root("ok.dag", "module test.claim.zz_ok\n");
+    let link = root.join("test/claim/zz_dangling.dag");
     std::os::unix::fs::symlink("/nonexistent/zz_target.dag", &link).expect("dangling symlink");
     let err = route(root).expect_err("an unreadable claim source must refuse, not panic");
     assert!(err.contains("zz_dangling.dag"), "must name the file: {err}");
@@ -249,8 +187,8 @@ fn an_unreadable_claim_source_refuses_naming_the_file() {
 
 #[test]
 fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
-    let root = scratch_claim_root("collision", "a.dag", "module test.claim.zz_dup\n");
-    let second = std::path::Path::new(&root).join("test/claim/b.dag");
+    let root = scratch_claim_root("a.dag", "module test.claim.zz_dup\n");
+    let second = root.join("test/claim/b.dag");
     std::fs::write(&second, "module test.claim.zz_dup\n").expect("second declaring file");
     let err = route(root).expect_err("a module-path collision must refuse, not panic");
     assert!(
@@ -267,35 +205,30 @@ fn two_claim_sources_declaring_one_module_refuse_naming_both_paths() {
 fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     use std::{collections::BTreeSet, fs};
 
-    struct Fixture(PathBuf);
+    use std::io::Write;
+    struct Fixture(PathBuf, bool);
     impl Drop for Fixture {
         fn drop(&mut self) {
+            if self.1 {
+                let _ = fs::remove_file(self.0.with_extension("dag"));
+            }
             let _ = fs::remove_dir_all(&self.0);
-            let _ = fs::remove_file(self.0.with_extension("dag"));
         }
     }
-
-    let workspace = v1_compiler::cli_run::workspace_root();
-    let package = format!("zz_claim_reads_{}", std::process::id());
-    let relative = format!("dag/test/manual/{package}");
-    let dir = workspace.join(&relative);
-    fs::create_dir(&dir).expect("unique governed package");
-    let fixture = Fixture(dir);
-    let module = format!("test.manual.{package}");
-    let label = format!("//test/manual/{package}/chosen:selected_claim");
+    let (dir, module) = create_package("manual", "zz_claim_reads");
+    let mut fixture = Fixture(dir, false);
+    let relative = format!("dag/{}", module.replace('.', "/"));
+    let label = format!("//{}/chosen:selected_claim", module.replace('.', "/"));
     fs::write(
         fixture.0.join("support.dag"),
         format!("module {module}.support\n\nfn holds() -> Bool {{ true }}\n"),
     )
-    .expect("qualified claim dependency");
+    .expect("claim dependency");
     let write_chosen = |data: &str| {
         fs::write(
             fixture.0.join("chosen.dag"),
-            format!(
-                "module {module}.chosen\n\n{data}test fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"
-            ),
-        )
-        .expect("selected claim");
+            format!("module {module}.chosen\n\n{data}test fn selected_claim() -> Bool {{ {module}.support.holds() }}\n"),
+        ).expect("selected claim");
     };
     write_chosen("");
 
@@ -331,7 +264,7 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     let before = observe("before.reads");
     let unrelated = format!("{relative}/unrelated.dag");
     fs::write(
-        workspace.join(&unrelated),
+        fixture.0.join("unrelated.dag"),
         format!("module {module}.unrelated\n\nfn broken(\n"),
     )
     .expect("unrelated source");
@@ -354,11 +287,14 @@ fn unrelated_source_cannot_change_an_exact_claims_dependencies() {
     }
 
     // A newly populated, eligible ancestor must invalidate the previously recorded absence.
-    fs::write(
-        fixture.0.with_extension("dag"),
-        format!("module {module}\n\nfn ancestor_value() -> Int {{ 7 }}\n"),
+    let mut file = fs::File::create_new(fixture.0.with_extension("dag")).expect("new ancestor");
+    fixture.1 = true;
+    writeln!(
+        file,
+        "module {module}\n\nfn ancestor_value() -> Int {{ 7 }}"
     )
     .expect("eligible ancestor");
+    drop(file);
     let with_ancestor = observe("with_ancestor.reads");
     assert!(with_ancestor.contains(&format!("file {relative}.dag")));
     assert!(!with_ancestor.contains(&format!("probe {relative}.dag")));
@@ -379,14 +315,12 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    let workspace = v1_compiler::cli_run::workspace_root();
-    let name = format!("zz_claim_link_{}", std::process::id());
-    let dir = format!("dag/test/manual/{name}");
-    fs::create_dir(workspace.join(&dir)).expect("governed fixture directory");
-    let fixture = Fixture(workspace.join(&dir));
+    let (path, module) = create_package("manual", "zz_claim_link");
+    let fixture = Fixture(path);
+    let dir = format!("dag/{}", module.replace('.', "/"));
     symlink("alias", fixture.0.join("chosen.dag")).expect("module link");
     symlink("bytes", fixture.0.join("alias")).expect("dangling link");
-    let label = format!("//test/manual/{name}/chosen:chosen");
+    let label = format!("//{}/chosen:chosen", dir.strip_prefix("dag/").unwrap());
     let invoke = |receipt: &str| observe_exact(&label, &fixture.0.join(receipt));
 
     let missing = invoke("missing.reads");
@@ -407,7 +341,10 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
 
     fs::write(
         fixture.0.join("bytes"),
-        format!("module test.manual.{name}.chosen\n\ntest fn chosen() -> Bool {{ true }}\n"),
+        format!(
+            "module {}.chosen\n\ntest fn chosen() -> Bool {{ true }}\n",
+            module
+        ),
     )
     .expect("source bytes");
     let held = invoke("held.reads");
@@ -432,98 +369,55 @@ fn an_exact_linked_module_records_its_referent_and_locates_a_dangling_link() {
 #[test]
 fn recursive_selection_records_the_target_of_a_linked_directory() {
     use std::{fs, os::unix::fs::symlink};
-    struct Fixture(PathBuf, PathBuf);
+    struct Fixture(PathBuf);
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
-            let _ = fs::remove_dir_all(&self.1);
         }
     }
-    let workspace = v1_compiler::cli_run::workspace_root();
-    let name = format!("zz_claim_members_{}", std::process::id());
-    let target = format!("target/{name}");
-    let fixture = Fixture(
-        workspace.join("dag/test/claim").join(&name),
-        workspace.join(&target),
-    );
-    fs::create_dir(&fixture.0).unwrap();
-    fs::create_dir_all(&fixture.1).unwrap();
-    symlink(&fixture.1, fixture.0.join("members")).unwrap();
+    let (dir, module) = create_package("claim", "zz_claim_members");
+    let fixture = Fixture(dir);
+    let workspace = workspace_root();
+    let linked = create_private_probe_root(&workspace.join("target")).unwrap();
+    let target = linked.strip_prefix(&workspace).unwrap().to_string_lossy();
+    symlink(linked.path(), fixture.0.join("members")).unwrap();
     fs::write(
         fixture.0.join("first.dag"),
-        format!("module test.claim.{name}.first\n\ntest fn first() -> Bool {{ true }}\n"),
+        format!("module {module}.first\n\ntest fn first() -> Bool {{ true }}\n"),
     )
     .unwrap();
-    // THE ROUTE'S JUDGING CALL, the one `test_verb` wraps and the one this file's other in-process
-    // tests use: it returns the members the printed lines are folded from, so the identity of what was
-    // selected is asserted on the member's own fields (module path + test function) instead of on the
-    // text of a line. An `Ok` is the no-refusal half the child's exit 0 carried: a refusal comes back
-    // `Err`, and its exit code is asserted by the two refusal tests above and by
-    // `cli_wire_invocation_contract`. The selection scope and predicate are the `/...` operand spelled
-    // the way `route_selecting` spells it.
+    // Test the members that the route would render, including their function names and outcomes.
     let run = |receipt_name: &str| -> (Vec<(String, String, bool)>, String) {
-        let receipt = fixture.1.join(receipt_name);
-        let _ = fs::remove_file(&receipt);
-        let _serial = READ_SET_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::env::set_current_dir(&workspace).expect("enter workspace");
-        std::env::set_var("GUNBC_READ_SET_OUT", &receipt);
-        let judged = v1_compiler::cli_run::run_claims(
-            &v1_compiler::cli_run::DemandAcquisition::for_claims(
-                &v1_compiler::cli_run::witness_layer_roots(),
-            )
-            .expect("admit the fixture roots"),
-            &[v1_compiler::cli_run::ClaimSelectionScope {
-                module_segments: vec!["test".into(), "claim".into(), name.clone()],
-                beneath: true,
-            }],
-            &|module| module.starts_with(&format!("test.claim.{name}")),
-            &|_, _| true,
-            v1_compiler::v1_interpreter::ExecutionMode::Hermetic,
+        let receipt = linked.join(receipt_name);
+        let members = run_members(
+            &module,
+            true,
+            &|m| m.starts_with(&module),
             None,
-            None,
-        );
-        std::env::remove_var("GUNBC_READ_SET_OUT");
-        let members = judged.unwrap_or_else(|refused| {
-            panic!("the recursive selection must be judged, not refused: {refused}")
-        });
+            Some(&receipt),
+        )
+        .expect("the recursive selection must be judged");
         (
             members
                 .iter()
-                .map(|m| {
-                    (
-                        m.module_path.clone(),
-                        m.function.clone(),
-                        matches!(
-                            m.outcome,
-                            v1_compiler::cli_run::ClaimMemberOutcome::Evaluated(
-                                v1_compiler::cli_run::ClaimOutcome::Pass
-                            )
-                        ),
-                    )
-                })
+                .map(|m| (m.module_path.clone(), m.function.clone(), claim::held(m)))
                 .collect(),
             fs::read_to_string(receipt).unwrap(),
         )
     };
-    let first = (
-        format!("test.claim.{name}.first"),
-        "first".to_string(),
-        true,
-    );
+    let first = (format!("{module}.first"), "first".to_string(), true);
     let (initial, reads) = run("initial.reads");
     assert_eq!(initial, vec![first.clone()], "{initial:?}");
     assert!(reads.lines().any(|row| row == format!("dir {target}")));
 
     fs::write(
-        fixture.1.join("second.dag"),
-        format!("module test.claim.{name}.members.second\n\ntest fn second() -> Bool {{ true }}\n"),
+        linked.join("second.dag"),
+        format!("module {module}.members.second\n\ntest fn second() -> Bool {{ true }}\n"),
     )
     .unwrap();
     let (extended, _) = run("extended.reads");
     let second = (
-        format!("test.claim.{name}.members.second"),
+        format!("{module}.members.second"),
         "second".to_string(),
         true,
     );
