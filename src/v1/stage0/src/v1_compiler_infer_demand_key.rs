@@ -4,116 +4,15 @@
 pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_compiler_infer::DeclarationScope::*;
 pub use crate::v1_compiler_infer::{DeclarationScope, RealizationEdge};
-pub use crate::v1_compiler_infer_items::TypedModule;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::Connective::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
-pub use crate::v1_std_core::{CallSemantics, Connective, NewlineIndex, Node, ParsedModuleItemKind};
+pub use crate::v1_std_core::{Connective, NewlineIndex, Node, ParsedModuleItemKind};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct DemandKeyRow {
-    pub call: Rc<crate::v1_std_core::Node>,
-    pub target: Rc<crate::v1_std_core::CallTargetIdentity>,
-    pub key: String,
-    pub callees: Rc<Vec<String>>,
-}
-
-pub fn demand_key_segment(s: String) -> String {
-    [
-        ((v1_rt::string_length(&s)).to_string()).as_str(),
-        ":",
-        (s).as_str(),
-    ]
-    .concat()
-}
-
-pub fn demand_key_row_of_call(
-    texpr: Rc<Node>,
-    cs: Option<Rc<CallSemantics>>,
-) -> Rc<Vec<Rc<DemandKeyRow>>> {
-    match cs.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { target, .. }) => {
-            match (*target.clone()).clone() {
-                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
-                    owner_module_path: owner,
-                    decl_name: decl,
-                    ..
-                } => {
-                    if ((texpr.children.clone().len() as i64) > 0) {
-                        Rc::new(vec![])
-                    } else {
-                        Rc::new(vec![Rc::new(DemandKeyRow {
-                            call: texpr.clone(),
-                            target: crate::v1_std_core::call_semantics_target(cs.clone()),
-                            key: [
-                                "c",
-                                (demand_key_segment(owner.clone())).as_str(),
-                                (demand_key_segment(decl.clone())).as_str(),
-                                "()",
-                            ]
-                            .concat(),
-                            callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
-                                crate::v1_std_core::DeclaredCallableIdentity {
-                                    owner_module_path: owner.clone(),
-                                    decl_name: decl.clone(),
-                                },
-                            ))]),
-                        })])
-                    }
-                }
-                _ => Rc::new(vec![]),
-            }
-        }
-        _ => Rc::new(vec![]),
-    }
-}
-
-pub fn demand_key_rows_of(texpr: Rc<Node>) -> Rc<Vec<Rc<DemandKeyRow>>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let here = match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall {
-                call_semantics: cs, ..
-            } => demand_key_row_of_call(texpr.clone(), cs.clone()),
-            _ => Rc::new(vec![]),
-        };
-        v1_rt::concat(
-            here.clone(),
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in texpr.children.clone().iter().cloned() {
-                    for __item in (*demand_key_rows_of(c.clone())).iter().cloned() {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            }),
-        )
-    })
-}
-
-pub fn demand_key_rows_of_module(m: Rc<TypedModule>) -> Rc<Vec<Rc<DemandKeyRow>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for item in m.items.clone().iter().cloned() {
-            for __item in (*match item.body.clone() {
-                Some(body) => demand_key_rows_of(body.clone()),
-                std::option::Option::None => Rc::new(vec![]),
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
-}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceDemand {
@@ -1121,12 +1020,12 @@ pub fn empty_wire_demands() -> Rc<WireDemands> {
 
 pub fn wire_key(target: Rc<SourceDemand>) -> String {
     {
-        let owner = demand_key_segment(target.module_path.clone());
+        let owner = crate::v1_compiler_call_keys::demand_key_segment(target.module_path.clone());
         match target.decl_name.clone() {
             std::option::Option::None => owner.clone(),
             Some(name) => [
                 (owner).as_str(),
-                (demand_key_segment(name.clone())).as_str(),
+                (crate::v1_compiler_call_keys::demand_key_segment(name.clone())).as_str(),
             ]
             .concat(),
         }

@@ -114,7 +114,7 @@ pub fn emitted_file_placement(file: Rc<TextFile>) -> Rc<EmittedFilePlacement> {
                 Rc::new(EmittedFilePlacement::PlacedSuperseded)
             } else {
                 if (v1_rt::starts_with(path.clone(), "tests/".to_string())
-                    && (crate::v1_compiler_emit_rust::string_without_suffix(
+                    && (crate::v1_compiler_rust_wire::string_without_suffix(
                         path.clone(),
                         crate::v1_compiler_emit_rust::rust_source_ext(),
                     ) != std::option::Option::None))
@@ -124,7 +124,7 @@ pub fn emitted_file_placement(file: Rc<TextFile>) -> Rc<EmittedFilePlacement> {
                     if ((v1_rt::starts_with(
                         path.clone(),
                         crate::v1_compiler_emit_rust::rust_source_root(),
-                    ) && (crate::v1_compiler_emit_rust::string_without_suffix(
+                    ) && (crate::v1_compiler_rust_wire::string_without_suffix(
                         path.clone(),
                         crate::v1_compiler_emit_rust::rust_source_ext(),
                     ) != std::option::Option::None))

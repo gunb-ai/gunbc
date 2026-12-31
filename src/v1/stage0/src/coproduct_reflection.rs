@@ -1,4 +1,3 @@
-use crate::cli_run::workspace_root;
 use crate::v1_interpreter::{str_value, InterpContext, InterpError, InterpResult, Value};
 
 fn expect_symbol<'a>(value: Option<&'a Value>, what: &str) -> InterpResult<&'a str> {
@@ -91,39 +90,6 @@ impl PoolRootDefect {
             }
         }
     }
-}
-
-/// Classify one declared pool root. `None` means it contributes at least one `.dag` file.
-pub fn classify_pool_root(root: &str) -> Option<PoolRootDefect> {
-    let root_path = workspace_root().join(root);
-    if !root_path.exists() {
-        return Some(PoolRootDefect::Missing);
-    }
-    if !root_path.is_dir() {
-        return Some(PoolRootDefect::NamesFile);
-    }
-    if !crate::cli_run::dag_tree_holds_any_file(&root_path) {
-        return Some(PoolRootDefect::DirectoryHasNoDagFiles);
-    }
-    None
-}
-
-/// The refusal every parse-only pool walk takes before it walks: typed, located, counted.
-///
-/// LOCATED is the root string the author wrote (the thing they can fix); COUNTED is every
-/// offending root in one answer, so three bad roots take one round-trip. Returns `None` when
-/// every root contributes.
-///
-/// THE DEFECTS CROSS THE SEAM. The earlier shape returned `Option<String>`: the three states were
-/// formatted into prose here and no consumer could match on them -- a carrier named for a rung it
-/// did not occupy, the enum's distinction unavailable to every reader of the error. The prose is
-/// now DERIVED from the defects at display time (`InterpError::PoolRootContributesNothing`), the
-/// one direction that cannot lose them.
-pub fn pool_root_defects(pool_roots: &[String]) -> Vec<(String, PoolRootDefect)> {
-    pool_roots
-        .iter()
-        .filter_map(|r| classify_pool_root(r).map(|d| (r.clone(), d)))
-        .collect()
 }
 
 /// Render the defects a caller collected. One row per offending root, cause included, so the
