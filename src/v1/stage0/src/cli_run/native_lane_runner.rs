@@ -4463,8 +4463,8 @@ mod tests {
     #[test]
     fn parse_compiler_identity_reads_every_reached_module_and_hashes_its_current_bytes() {
         let workspace = super::super::workspace_root();
-        let relative = format!("target/native-parse-closure-{}", std::process::id());
-        let dir = workspace.join(&relative);
+        let dir = crate::cli_run::create_private_probe_root(&workspace.join("target")).unwrap();
+        let relative = dir.strip_prefix(&workspace).unwrap().display();
         let file = |name: &str| format!("dag/fx/native/{name}.dag");
         let write = |name: &str, content: &str| write_identity_file(&dir, &file(name), content);
         let entry = format!("{relative}/{}", file("entry"));
@@ -4555,13 +4555,11 @@ mod tests {
             "module fx.native.behind\nfn three( -> Int { 7 }\n",
         );
         assert!(parse_compiler_sources(&workspace, &roots, &entry).is_err());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn parse_compiler_identity_hashes_what_the_emitted_compiler_is_built_with() {
-        let base = std::env::temp_dir().join(format!("parse-identity-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::cli_run::test_directory();
         let sources: std::collections::BTreeMap<String, Vec<u8>> =
             [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
         let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
@@ -4745,7 +4743,6 @@ mod tests {
             "[profile.release]\nopt-level = 0\n",
         );
         assert_ne!(digest(&emitted).unwrap(), identity);
-        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -4773,8 +4770,7 @@ mod tests {
     /// could not see.
     #[test]
     fn the_closure_identity_covers_the_entry_and_crate_roots_and_ignores_location() {
-        let base = std::env::temp_dir().join(format!("nlr-identity-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::cli_run::test_directory();
         let files = [
             ("Cargo.toml", "[package]\nname = \"fx\"\n"),
             ("src/lib.rs", "pub mod a { pub use fx_a::a::*; }\n"),
@@ -4813,7 +4809,6 @@ mod tests {
         let facade =
             emitted_closure_identity(&workspace("facade", &[("src/lib.rs", "pub mod b {}\n")]))
                 .expect("identity");
-        let _ = std::fs::remove_dir_all(&base);
         assert_eq!(
             here, there,
             "relocating identical files changed the identity"
@@ -4913,8 +4908,7 @@ mod tests {
     #[test]
     fn a_failed_emitted_build_retains_its_root_and_names_the_first_error() {
         use super::super::emitted_closure_compile_host as host;
-        let base = std::env::temp_dir().join(format!("nlr-retain-{}", std::process::id()));
-        std::fs::create_dir_all(&base).unwrap();
+        let base = crate::cli_run::test_directory();
         let root = host::create_private_probe_root(&base).unwrap();
         let path = root.path().to_path_buf();
         let stderr = "error[E0308]: mismatched types\n --> src/m.rs:7:3\n";
@@ -4935,7 +4929,6 @@ mod tests {
         );
         assert!(message.contains(&format!("retained_probe_root={}", path.display())));
         assert!(message.contains("first_error=error[E0308]: mismatched types @ src/m.rs:7:3"));
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// THE MARKER'S WORDS ARE CARRIED VERBATIM, NOT RE-DECIDED.
@@ -5036,8 +5029,7 @@ mod tests {
     /// control exercises the comparison rather than a mocked version of it.
     #[test]
     fn a_same_count_substitution_in_the_persisted_rows_is_detected() {
-        let dir = std::env::temp_dir().join(format!("dc655-tee-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("rows.jsonl");
         let produced = b"{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"},\"verdict\":\"NativeTestPassed\"}\n".to_vec();
         std::fs::write(&path, &produced).unwrap();
@@ -5061,7 +5053,6 @@ mod tests {
         // positive control: unchanged bytes compare equal
         std::fs::write(&path, &produced).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), produced);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE DISAGREEMENT ARM HAS AN EXECUTING RED, and it is authorable without an emitted
@@ -6178,21 +6169,6 @@ mod native_hit_evidence_tests {
 
     // ---- REAL-ARTEFACT FIXTURE BUILDERS ---------------------------------------------
 
-    fn temp_fixture(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "native_hit_evidence_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create fixture dir");
-        dir
-    }
-
     fn write_file(path: &Path, bytes: &[u8]) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create parent");
@@ -6253,7 +6229,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn the_frontier_reports_linked_modules_across_partitions() {
-        let dir = temp_fixture("frontier");
+        let dir = crate::cli_run::test_directory();
         let (_, prepared) = fresh_preparation(&dir, "driver", b"binary");
         let root = dir.join("emitted_crate");
         for name in ["lib", "main", "emitted_population", "unlinked"] {
@@ -6273,12 +6249,11 @@ mod native_hit_evidence_tests {
         assert!(self_host_frontier_verdict(&bare, true)
             .unwrap_err()
             .contains("cause=SelfHostFrontierNoWorkspace"));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_bare_binary_cannot_publish_a_parse_identity() {
-        let dir = temp_fixture("cli_fresh");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
             .expect("a binary alone carries no verifiable parse identity");
@@ -6290,7 +6265,7 @@ mod native_hit_evidence_tests {
     fn a_fresh_cli_product_is_admitted_to_its_live_door() {
         // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
         // publishing operation's decision is None (no restored candidate to refuse).
-        let dir = temp_fixture("cli_admit");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep),
@@ -6300,7 +6275,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
-        let dir = temp_fixture("cli_nobin");
+        let dir = crate::cli_run::test_directory();
         let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         std::fs::remove_file(&bin).expect("remove the restored binary");
         let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
@@ -6313,7 +6288,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
-        let dir = temp_fixture("op_bind");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         // The identity-publishing operation refuses it...
         assert!(
@@ -6330,7 +6305,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
-        let dir = temp_fixture("emit_nobin");
+        let dir = crate::cli_run::test_directory();
         let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         std::fs::remove_file(&bin).expect("remove the restored binary");
         let r = native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep)
@@ -6340,7 +6315,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_bare_binary_cannot_run_calibration() {
-        let dir = temp_fixture("selfhost");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
         let r = native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep)
             .expect("a binary alone has no workspace to calibrate against");
@@ -6350,7 +6325,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_fresh_self_host_product_is_admitted_to_its_suite() {
-        let dir = temp_fixture("selfhost_admit");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep),
@@ -6364,7 +6339,7 @@ mod native_hit_evidence_tests {
     fn a_restored_executable_installs_executable_and_spawns() {
         // Drive the exact function the restore calls, then SPAWN the result. A native product is meant to be
         // run; if the executable mode were not set, this spawn would fail with EACCES.
-        let dir = temp_fixture("spawn_ok");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("release").join("native-program");
         let script = b"#!/bin/sh\necho restored-executable-ok\n";
         install_restored_executable(script, &target).expect("install the restored executable");
@@ -6391,7 +6366,7 @@ mod native_hit_evidence_tests {
     fn a_plain_written_restored_file_without_the_chmod_is_not_spawnable() {
         // The regression control: `std::fs::write` (0644) — what the buggy restore used — leaves a file that
         // is NOT executable and whose spawn is refused. This is what `install_restored_executable`'s chmod fixes.
-        let dir = temp_fixture("spawn_noexec");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("release").join("native-program");
         let script = b"#!/bin/sh\necho should-not-run\n";
         write_file(&target, script);
@@ -6425,7 +6400,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_verified_restore_supplies_independent_identity_and_workspace_evidence() {
-        let dir = temp_fixture("served");
+        let dir = crate::cli_run::test_directory();
         let (_bin, mut prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
         prep.restored = true;
         use NativeProductConsumer::{CliProduct, SelfHostCalibration};

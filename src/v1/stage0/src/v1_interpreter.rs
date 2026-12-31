@@ -19042,8 +19042,7 @@ mod write_file_create_new_tests {
         }
         let limit =
             crate::gunbc_file_transport_generated::GUNBC_CREATE_STAGING_CANDIDATE_ATTEMPT_LIMIT;
-        let dir = std::env::temp_dir().join(format!("gunbc-budget-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
@@ -19078,7 +19077,6 @@ mod write_file_create_new_tests {
                 "a refusal must not delete another attempt's file",
             );
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // Ask the harness for a helper's own full path rather than spelling it here: a hardcoded module
@@ -19112,8 +19110,7 @@ mod write_file_create_new_tests {
         if std::env::var(HELPER_ENV).is_err() {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gunbc-occupied-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
@@ -19132,15 +19129,13 @@ mod write_file_create_new_tests {
             std::fs::read(&planted).expect("the planted candidate must survive"),
             b"a stale internal candidate",
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // Kept as the historical mutation control for #10069's PID-only naming. It is NOT sufficient on
     // its own -- see the generalized control above -- but it still pins the specific regression.
     #[test]
     fn a_leftover_staging_file_does_not_refuse_a_legitimate_create() {
-        let dir = std::env::temp_dir().join(format!("gunbc-stale-staging-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
@@ -19157,7 +19152,6 @@ mod write_file_create_new_tests {
         );
 
         let _ = std::fs::remove_file(&collided);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // AND THE RACE ITSELF STILL HAS TO BEHAVE. This one is not discriminating on its own -- see
@@ -19166,8 +19160,7 @@ mod write_file_create_new_tests {
     // a target nobody published, and no staging file may survive the run.
     #[test]
     fn concurrent_same_target_creates_produce_one_winner_and_no_residue() {
-        let dir = std::env::temp_dir().join(format!("gunbc-race-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         let target = path.to_str().unwrap().to_string();
 
@@ -19197,7 +19190,7 @@ mod write_file_create_new_tests {
         assert!(path.exists(), "the winner's target must be published");
         assert_eq!(std::fs::read(&path).expect("target").len(), payload.len());
 
-        let residue: Vec<_> = std::fs::read_dir(&dir)
+        let residue: Vec<_> = std::fs::read_dir(dir.path())
             .expect("list")
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -19207,14 +19200,11 @@ mod write_file_create_new_tests {
             residue.is_empty(),
             "staging files must not survive: {residue:?}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn create_new_refuses_a_path_that_already_exists_and_leaves_its_bytes() {
-        let dir = std::env::temp_dir().join(format!("gunbc-create-new-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         std::fs::write(&path, b"SOMEONE ELSE'S BYTES").expect("seed the path");
 
@@ -19229,7 +19219,6 @@ mod write_file_create_new_tests {
             after, b"SOMEONE ELSE'S BYTES",
             "the existing bytes must be untouched by a refused create"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // THE POST-OPEN FAILURE CONTROL, and it took two attempts to make it real.
@@ -19251,9 +19240,7 @@ mod write_file_create_new_tests {
     // reads the filesystem afterwards.
     #[test]
     fn a_write_failure_after_creation_leaves_no_target_behind() {
-        let dir =
-            std::env::temp_dir().join(format!("gunbc-create-new-efbig-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("repo.json");
         let target_s = target.to_str().unwrap().to_string();
 
@@ -19284,7 +19271,7 @@ mod write_file_create_new_tests {
             !target.exists(),
             "a write that failed after creation must leave NO target behind"
         );
-        let strays: Vec<String> = std::fs::read_dir(&dir)
+        let strays: Vec<String> = std::fs::read_dir(dir.path())
             .expect("list")
             .filter_map(|e| e.ok())
             .map(|e| e.file_name().to_string_lossy().to_string())
@@ -19293,7 +19280,6 @@ mod write_file_create_new_tests {
             strays.is_empty(),
             "no staging temporary may survive either: {strays:?}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // MUTATION CONTROL FOR DIRECT FINAL-PATH OPEN-THEN-WRITE. Production uses
@@ -19312,11 +19298,7 @@ mod write_file_create_new_tests {
 
     #[test]
     fn direct_final_path_open_then_write_leaves_a_target_when_the_write_fails() {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-create-new-direct-efbig-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("repo.json");
         let target_s = target.to_str().unwrap().to_string();
         let content = vec![b'x'; 4096];
@@ -19343,13 +19325,11 @@ mod write_file_create_new_tests {
             "the retired open-then-write construction must leave a visible target after a failed write, \
              or the production control that requires ABSENCE cannot go red on a revert"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn create_new_writes_when_nothing_is_there() {
-        let dir = std::env::temp_dir().join(format!("gunbc-create-new-ok-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("repo.json");
         super::write_file_create_new(path.to_str().unwrap(), b"a fresh repository", None)
             .expect("an absent path is created");
@@ -19357,7 +19337,6 @@ mod write_file_create_new_tests {
             std::fs::read(&path).expect("written"),
             b"a fresh repository"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // THE DECLARED MODE IS THE PUBLISHED MODE, WHATEVER THE UMASK. A fleet-converge step runs
@@ -19370,13 +19349,9 @@ mod write_file_create_new_tests {
     // The paired control is the Absent arm under the same umask: a caller that declares no mode
     // keeps today's behaviour exactly (0666 & !umask), so widening the signature changed nothing
     // for the callers that did not ask.
-    fn create_new_mode_under_umask(label: &str, umask: libc::mode_t, declared: Option<u32>) -> u32 {
+    fn create_new_mode_under_umask(umask: libc::mode_t, declared: Option<u32>) -> u32 {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-create-new-mode-{label}-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("object");
         let target_s = target.to_str().unwrap().to_string();
         let pid = unsafe { libc::fork() };
@@ -19395,37 +19370,23 @@ mod write_file_create_new_tests {
             libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
             "the create in the child must succeed"
         );
-        let mode = std::fs::metadata(&target)
+        std::fs::metadata(&target)
             .expect("published")
             .permissions()
             .mode()
-            & 0o7777;
-        std::fs::remove_dir_all(&dir).ok();
-        mode
+            & 0o7777
     }
 
     #[test]
     fn a_declared_mode_is_published_regardless_of_the_umask() {
-        assert_eq!(
-            create_new_mode_under_umask("declared", 0o077, Some(0o644)),
-            0o644
-        );
-        assert_eq!(
-            create_new_mode_under_umask("declared-narrow", 0o022, Some(0o640)),
-            0o640
-        );
+        assert_eq!(create_new_mode_under_umask(0o077, Some(0o644)), 0o644);
+        assert_eq!(create_new_mode_under_umask(0o022, Some(0o640)), 0o640);
     }
 
     #[test]
     fn an_absent_mode_keeps_the_umask_derived_mode() {
-        assert_eq!(
-            create_new_mode_under_umask("absent-077", 0o077, None),
-            0o600
-        );
-        assert_eq!(
-            create_new_mode_under_umask("absent-022", 0o022, None),
-            0o644
-        );
+        assert_eq!(create_new_mode_under_umask(0o077, None), 0o600);
+        assert_eq!(create_new_mode_under_umask(0o022, None), 0o644);
     }
 }
 
@@ -23366,8 +23327,7 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
     let ok = "/bin/true";
     let fail = "/bin/false";
     let ctx = fresh_ctx();
-    let workspace = std::env::temp_dir().join(format!("emit-host-test-{}", std::process::id()));
-    std::fs::create_dir(&workspace).unwrap();
+    let workspace = crate::cli_run::test_directory();
     let marker = workspace.join(".native_ready");
     let receipt = workspace.join(".native_cold_compile_nanos");
     let cold = || EmitHostWorkspace::Cold {
@@ -23404,7 +23364,6 @@ fn emit_host_only_publishes_successful_cold_runs_and_skips_builds_when_warm() {
         .parse::<u128>()
         .is_ok());
     check(Warm, "./must-not-build", ok, "EmitHostRanWarm");
-    std::fs::remove_dir_all(workspace).unwrap();
 }
 
 // Direct calls use the primitive name recorded by the checker. Method
@@ -25612,8 +25571,7 @@ mod shell_completion_trace_tests {
 
     #[test]
     fn hermetic_checkout_input_admits_file_and_directory_under_root() {
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-admit-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
         std::fs::create_dir_all(dir.join("dag/std")).unwrap();
         std::fs::write(dir.join("dag/std/x.dag"), "module x\n").unwrap();
         assert_eq!(
@@ -25624,7 +25582,6 @@ mod shell_completion_trace_tests {
             hermetic_checkout_input_disposition_under(&dir, "dag/std"),
             Ok(())
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -25632,8 +25589,7 @@ mod shell_completion_trace_tests {
         // THE COMMIT DETERMINES ABSENCE: a repository lacking a file is as deterministic an
         // input as one containing it, so an absent path under the root confirms and the read
         // runs wet -- `success: false` on its own, not off a canned response.
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-absent-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
         std::fs::create_dir_all(dir.join("dag/test/fixture")).unwrap();
         assert_eq!(
             hermetic_checkout_input_disposition_under(&dir, "dag/test/fixture/never_written.json"),
@@ -25647,7 +25603,6 @@ mod shell_completion_trace_tests {
             Ok(()),
             "an absent path whose parent is also absent is still under the root"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // GATED ON UNIX BECAUSE AUTHORING THE RED REQUIRES A SYMLINK. `std::os::unix::fs::symlink`
@@ -25663,14 +25618,10 @@ mod shell_completion_trace_tests {
         // Peeling it would climb past a real entry, admit the path, and dispatch a host read
         // whose result CHANGES IF THE TARGET LATER APPEARS -- host state in a hermetic run.
         // BLOCKING in review 57219 against the first cut of this repair.
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-dangling-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
 
-        let outside_target = std::env::temp_dir().join(format!(
-            "hermetic-carveout-absent-target-{}",
-            std::process::id()
-        ));
+        let outside = crate::cli_run::test_directory();
+        let outside_target = outside.join("absent");
         std::os::unix::fs::symlink(&outside_target, dir.join("dangling_out")).unwrap();
         std::os::unix::fs::symlink("./never_created_inside", dir.join("dangling_in")).unwrap();
 
@@ -25706,8 +25657,6 @@ mod shell_completion_trace_tests {
             through.as_ref().err().is_some(),
             "a path THROUGH a dangling symlink must refuse, got {through:?}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -25717,8 +25666,7 @@ mod shell_completion_trace_tests {
         // out-of-root or `.git` path started confirming, the repair moved the conflation rather
         // than removed it. Every assertion is on a path that DOES NOT EXIST -- the case the old
         // canonicalize-the-leaf form could not tell apart.
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-absent3-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("target")).unwrap();
 
@@ -25757,15 +25705,11 @@ mod shell_completion_trace_tests {
                 .is_some_and(|e| e.contains("not commit-deterministic")),
             "an ABSENT `target` path must still refuse as non-commit-deterministic, got {target:?}"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn hermetic_checkout_read_refuses_traversal_escape_and_absolute_outside() {
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-escape-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
         let escape = hermetic_checkout_input_disposition_under(&dir, "../outside.txt");
         assert!(
             escape.is_err(),
@@ -25776,13 +25720,11 @@ mod shell_completion_trace_tests {
             absolute.is_err(),
             "absolute out-of-root path must refuse, got {absolute:?}"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn hermetic_checkout_read_refuses_git_and_target_components() {
-        let dir =
-            std::env::temp_dir().join(format!("hermetic-carveout-gitdir-{}", std::process::id()));
+        let dir = crate::cli_run::test_directory();
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("target")).unwrap();
         std::fs::write(dir.join(".git/HEAD"), "ref: x\n").unwrap();
@@ -25800,7 +25742,6 @@ mod shell_completion_trace_tests {
                 .is_some_and(|e| e.contains("not commit-deterministic")),
             "target read must refuse as non-commit-deterministic"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 }
 
@@ -27122,9 +27063,7 @@ mod argv_arg_limit_test {
                 ExpectedOutcome::ExpectSuccess,
             )
         };
-        let scratch =
-            std::env::temp_dir().join(format!("gunbc-file-input-leg-{}", std::process::id()));
-        std::fs::create_dir(&scratch).unwrap();
+        let scratch = crate::cli_run::test_directory();
         let stage = scratch.join("stage");
         let path = stage.to_str().unwrap();
         assert!(matches!(
@@ -27141,7 +27080,7 @@ mod argv_arg_limit_test {
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         assert_eq!(std::fs::read(&stage).unwrap(), [0, 255]);
         std::fs::remove_file(stage).unwrap();
-        std::fs::remove_dir(scratch).unwrap();
+        assert!(std::fs::read_dir(scratch.path()).unwrap().next().is_none());
     }
 
     #[test]
@@ -27305,7 +27244,6 @@ mod resolve_host_tool_program_tests {
     use super::host_tool_spawn_failure;
     use super::resolve_host_tool_program;
     use super::InterpError;
-    use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -27346,22 +27284,10 @@ mod resolve_host_tool_program_tests {
         }
     }
 
-    // The root carries the process id: `temp_dir()` is the HOST's shared /tmp on a self-hosted
-    // runner, so a fixed name collides with a directory another runner slot (another uid) left
-    // behind, and the write refuses PermissionDenied on a test that never touched it (observed
-    // on the first CI run of this crate's unit tests).
-    fn isolated_probe_root(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "gunbc_resolve_host_tool_{label}_{}",
-            std::process::id()
-        ))
-    }
-
     #[test]
     fn resolve_host_tool_program_refuses_missing_bare_name() {
         let _env = EnvRestore::capture();
-        let root = isolated_probe_root("refuse");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::cli_run::test_directory();
         std::fs::create_dir_all(root.join("cargo_home/bin")).expect("cargo_home/bin");
         std::fs::create_dir_all(root.join("home")).expect("home");
 
@@ -27383,8 +27309,7 @@ mod resolve_host_tool_program_tests {
     #[test]
     fn resolve_host_tool_program_returns_resolved_path_from_path_probe() {
         let _env = EnvRestore::capture();
-        let root = isolated_probe_root("path_hit");
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::cli_run::test_directory();
         let bin_dir = root.join("bin");
         std::fs::create_dir_all(&bin_dir).expect("bin dir");
         let tool_name = "__gunbc_resolve_host_tool_present__";
@@ -27421,9 +27346,7 @@ mod resolve_host_tool_program_tests {
 
     #[test]
     fn resolve_host_tool_program_resolves_existing_explicit_path() {
-        let root = isolated_probe_root("explicit_hit");
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("explicit root");
+        let root = crate::cli_run::test_directory();
         let tool_path = root.join("__gunbc_resolve_host_tool_explicit__");
         std::fs::write(&tool_path, b"").expect("tool file");
         let absolute = tool_path.to_string_lossy().into_owned();
@@ -28117,16 +28040,7 @@ mod the_emitted_listing_producer_refuses_too {
         dir_setup: &dyn Fn(&std::path::Path),
         expectations: &str,
     ) {
-        let work = std::env::temp_dir().join(format!(
-            "gunbc-emitted-listing-{}-{}-{}",
-            name,
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        std::fs::create_dir_all(&work).expect("scratch directory");
+        let work = crate::cli_run::test_directory();
         let subject = work.join("subject");
         std::fs::create_dir_all(&subject).expect("subject directory");
         dir_setup(&subject);
@@ -28151,28 +28065,15 @@ mod the_emitted_listing_producer_refuses_too {
             .arg(&src)
             .output()
             .expect("rustc runs");
-        // CLEAN UP BEFORE ASSERTING, NOT AFTER. A cleanup that trails the asserts runs only on the
-        // path where nothing went wrong, so every FAILING probe -- the run a maintainer repeats --
-        // leaks a scratch tree under the system temp dir, and the leak accumulates precisely while
-        // someone is iterating on the failure. Both outcomes are captured first, the tree is removed
-        // once, and the diagnostics are asserted from the captured values.
-        let run = if compiled.status.success() {
-            Some(
-                std::process::Command::new(&bin)
-                    .arg(&subject)
-                    .output()
-                    .expect("the probe runs"),
-            )
-        } else {
-            None
-        };
-        std::fs::remove_dir_all(&work).ok();
         assert!(
             compiled.status.success(),
-            "the emitted listing expression must be well-formed Rust: {}",
+            "{name}: the emitted listing expression must be well-formed Rust: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let run = run.expect("a compiled probe was run");
+        let run = std::process::Command::new(&bin)
+            .arg(&subject)
+            .output()
+            .expect("the probe runs");
         assert!(
             run.status.success(),
             "the emitted producer did not answer what this specimen requires: {}",

@@ -672,16 +672,8 @@ mod termination_terminal {
 mod proc_scan_refusals {
     use super::*;
 
-    fn fixture(entries: &[(&str, &str)]) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-proc-fixture-{}-{:?}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or_default()
-        ));
-        std::fs::create_dir_all(&root).expect("fixture root");
+    fn fixture(entries: &[(&str, &str)]) -> crate::cli_run::PrivateProbeRoot {
+        let root = crate::cli_run::test_directory();
         for (pid, stat) in entries {
             let dir = root.join(pid);
             std::fs::create_dir_all(&dir).expect("fixture pid dir");
@@ -707,7 +699,6 @@ mod proc_scan_refusals {
         assert_eq!(found[1].pid, 42);
         // The zombie is what `observe_leader_without_reaping` reads as an unreaped exit.
         assert_eq!(found[1].state, 'Z');
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// THE ITERATOR-ERROR ARM. This is the one the `Err(_) => continue` defect lived on, and it is
@@ -738,7 +729,6 @@ mod proc_scan_refusals {
             found.is_empty(),
             "expected no members of group 7, got {found:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A non-numeric entry never named a process, so ignoring it is not skipping evidence. /proc is
@@ -750,7 +740,6 @@ mod proc_scan_refusals {
         std::fs::create_dir_all(root.join("self")).expect("a nonnumeric directory");
         let found = process_group_members_at(&root, 41).expect("nonnumeric entries are not errors");
         assert_eq!(found.len(), 1);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A stat that fails to read for a reason OTHER than disappearance must refuse. A directory in
@@ -765,7 +754,6 @@ mod proc_scan_refusals {
             scanned.is_err(),
             "an unreadable stat was skipped, so the scan could report absence"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A record whose own pid prefix disagrees with the directory it came from does not describe the
@@ -774,7 +762,6 @@ mod proc_scan_refusals {
     fn a_stat_declaring_a_different_pid_refuses() {
         let root = fixture(&[("41", "999 (name) S 1 41 41 0 -1 0")]);
         assert!(process_group_members_at(&root, 41).is_err());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A process we could not parse MIGHT be in the target group, so every malformed form refuses
@@ -794,7 +781,6 @@ mod proc_scan_refusals {
                 scanned.is_err(),
                 "{label}: an unparsable entry was skipped, so the scan could report absence"
             );
-            let _ = std::fs::remove_dir_all(&root);
         }
     }
 
@@ -807,6 +793,5 @@ mod proc_scan_refusals {
         let found = process_group_members_at(&root, 41).expect("a vanished entry is not an error");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].pid, 41);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
