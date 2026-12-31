@@ -1,0 +1,194 @@
+module test.claim.machine_intake.bmc_access_answers_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+
+fn manager_body() -> String {
+  "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.25\", \"Model\": \"H11SSL\", \"Oem\": {\"Supermicro\": {}}}"
+}
+
+fn manager_body_without_members() -> String {
+  "{\"Id\": \"1\", \"Model\": \"H11SSL\", \"Oem\": {\"Supermicro\": {}}}"
+}
+
+fn manager_body_without_oem_key() -> String {
+  "{\"Id\": \"1\", \"FirmwareVersion\": \"6.13.25\", \"Model\": \"H11SSL\", \"Oem\": {\"Vendor\": {}}}"
+}
+
+fn fru_body() -> String {
+  "FRU Device Description : Builtin FRU Device (ID 0)\n Board Mfg             : Supermicro\n Board Product         : H11SSL\n Board Part Number     : H11SSV\n Chassis Part Number   : SYS-511S\n"
+}
+
+fn fru_body_without_board() -> String {
+  "FRU Device Description : Builtin FRU Device (ID 0)\n Product Name          : Server\n"
+}
+
+fn census_body() -> String {
+  "1,admin,TRUE,ADMINISTRATOR\n2,operator,TRUE,OPERATOR\n"
+}
+
+fn bootparam_body() -> String {
+  "Param 5: 04 80 04 00 00 00 00 00 00 00 00 00 00 00 00 00"
+}
+
+fn bootparam_body_after_override() -> String {
+  "Param 5: 04 80 04 04 00 00 00 00 00 00 00 00 00 00 00 00"
+}
+
+fn controller_endpoint() -> extdeps.bmc.endpoint.BmcControllerEndpoint {
+  extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.0.2.7" }
+}
+
+fn cipher_suite_in_use() -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  std.optional.Present { value: extdeps.bmc.ipmi.IpmiCipherSuite { id: 3, authentication: extdeps.bmc.ipmi.RakpHmacSha1, integrity: extdeps.bmc.ipmi.HmacSha1_96, confidentiality: extdeps.bmc.ipmi.AesCbc128 } }
+}
+
+fn no_cipher_suite_recorded() -> extdeps.bmc.ipmi.IpmiCipherSuite? {
+  none
+}
+
+fn taken(read: std.types.NonEmptyStr, body: String) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  gunbc.machine_intake.bmc_access_answers.AnswerTaken { read: read, body: body }
+}
+
+fn not_taken(read: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswer {
+  gunbc.machine_intake.bmc_access_answers.AnswerNotTaken { read: read }
+}
+
+fn complete_answers(boot_parameter: gunbc.machine_intake.bmc_access_answers.ControllerAnswer) -> gunbc.machine_intake.bmc_access_answers.ControllerAnswersStanding {
+  gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
+    endpoint: controller_endpoint(),
+    manager_answer: taken(read: "redfish manager identity", body: manager_body()),
+    board_fru_answer: taken(read: "ipmitool fru print 0", body: fru_body()),
+    account_census_answer: taken(read: "ipmitool user list", body: census_body()),
+    boot_parameter_answer: boot_parameter,
+    ipmi_cipher_suite: cipher_suite_in_use(),
+    observer_clock: gunbc.clock_read.observer_clock_read(),
+  )
+}
+
+fn observation_of_complete(boot_parameter: gunbc.machine_intake.bmc_access_answers.ControllerAnswer) -> extdeps.bmc.access_profile.BmcAccessObservation? {
+  match complete_answers(boot_parameter: boot_parameter) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessObserved { observation: o } => std.optional.Present { value: o }
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: _ } => none
+  }
+}
+
+test fn w_complete_answers_observe_the_units_access() -> Bool {
+  match complete_answers(boot_parameter: taken(read: "chassis bootparam get 5", body: bootparam_body())) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: c } => false
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessObserved { observation: o } =>
+      o.endpoint == controller_endpoint()
+      && o.identity.firmware.raw_version == "6.13.25"
+      && o.identity.firmware.family == extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.SupermicroAten, wire: "6.13.25").family
+      && o.identity.chassis_part_number == std.optional.Present { value: "SYS-511S" }
+      && o.discovered_surfaces.length() == 4
+      && o.boot_control_routes.length() == 1
+      && o.redfish_virtual_media_probe == none
+      && o.successful_write_surfaces.length() == 0
+  }
+}
+
+test fn w_a_manager_answer_not_taken_refuses_by_name() -> Bool {
+  match gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
+    endpoint: controller_endpoint(),
+    manager_answer: not_taken(read: "redfish manager identity"),
+    board_fru_answer: taken(read: "ipmitool fru print 0", body: fru_body()),
+    account_census_answer: taken(read: "ipmitool user list", body: census_body()),
+    boot_parameter_answer: taken(read: "chassis bootparam get 5", body: bootparam_body()),
+    ipmi_cipher_suite: cipher_suite_in_use(),
+    observer_clock: gunbc.clock_read.observer_clock_read(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.ManagerAnswerNotTaken { read: r } } => r == "redfish manager identity"
+    _ => false
+  }
+}
+
+test fn w_a_manager_answer_that_does_not_decode_refuses() -> Bool {
+  match gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
+    endpoint: controller_endpoint(),
+    manager_answer: taken(read: "redfish manager identity", body: manager_body_without_members()),
+    board_fru_answer: taken(read: "ipmitool fru print 0", body: fru_body()),
+    account_census_answer: taken(read: "ipmitool user list", body: census_body()),
+    boot_parameter_answer: taken(read: "chassis bootparam get 5", body: bootparam_body()),
+    ipmi_cipher_suite: cipher_suite_in_use(),
+    observer_clock: gunbc.clock_read.observer_clock_read(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.ManagerFieldsUnread { cause: c } } => std.algebra.string_contains(s: c as String, pattern: "FirmwareVersion")
+    _ => false
+  }
+}
+
+test fn w_an_answer_that_names_no_firmware_family_refuses() -> Bool {
+  match gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
+    endpoint: controller_endpoint(),
+    manager_answer: taken(read: "redfish manager identity", body: manager_body_without_oem_key()),
+    board_fru_answer: taken(read: "ipmitool fru print 0", body: fru_body()),
+    account_census_answer: taken(read: "ipmitool user list", body: census_body()),
+    boot_parameter_answer: taken(read: "chassis bootparam get 5", body: bootparam_body()),
+    ipmi_cipher_suite: cipher_suite_in_use(),
+    observer_clock: gunbc.clock_read.observer_clock_read(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.FirmwareFamilyUndiscriminated { discriminator: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_a_fru_answer_naming_no_board_refuses_by_name() -> Bool {
+  match gunbc.machine_intake.bmc_access_answers.bmc_access_observation_from_answers(
+    endpoint: controller_endpoint(),
+    manager_answer: taken(read: "redfish manager identity", body: manager_body()),
+    board_fru_answer: taken(read: "ipmitool fru print 0", body: fru_body_without_board()),
+    account_census_answer: taken(read: "ipmitool user list", body: census_body()),
+    boot_parameter_answer: taken(read: "chassis bootparam get 5", body: bootparam_body()),
+    ipmi_cipher_suite: cipher_suite_in_use(),
+    observer_clock: gunbc.clock_read.observer_clock_read(),
+  ) {
+    gunbc.machine_intake.bmc_access_answers.ControllerAccessRefused { cause: gunbc.machine_intake.bmc_access_answers.BoardIdentityUnread { cause: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_an_unanswered_boot_parameter_leaves_no_route() -> Bool {
+  match observation_of_complete(boot_parameter: not_taken(read: "chassis bootparam get 5")) {
+    std.optional.Present { value: o } =>
+      o.boot_control_routes.length() == 0
+      && o.discovered_surfaces.length() == 3
+      && any(o.discovered_surfaces, s => s == extdeps.bmc.access_profile.SurfaceBootControl) == false
+    std.optional.Absent => false
+  }
+}
+
+test fn w_no_answer_is_claimed_as_a_write() -> Bool {
+  match observation_of_complete(boot_parameter: taken(read: "chassis bootparam get 5", body: bootparam_body())) {
+    std.optional.Present { value: o } =>
+      o.successful_write_surfaces.length() == 0
+      && o.successful_read_surfaces.length() == o.discovered_surfaces.length()
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_observers_clock_is_the_observed_time() -> Bool {
+  let read = gunbc.clock_read.observer_clock_read()
+  match read {
+    gunbc.clock_read.ObserverClockObserved { instant: i } =>
+      match observation_of_complete(boot_parameter: taken(read: "chassis bootparam get 5", body: bootparam_body())) {
+        std.optional.Present { value: o } => o.observed_at == extdeps.clock.captured_point(at: i.millis)
+        std.optional.Absent => false
+      }
+    gunbc.clock_read.ObserverClockUnreadable { detail: _ } => false
+  }
+}
+
+test fn w_the_digest_moves_when_one_answer_moves() -> Bool {
+  match observation_of_complete(boot_parameter: taken(read: "chassis bootparam get 5", body: bootparam_body())) {
+    std.optional.Present { value: first } =>
+      match observation_of_complete(boot_parameter: taken(read: "chassis bootparam get 5", body: bootparam_body_after_override())) {
+        std.optional.Present { value: second } =>
+          first.raw_response != second.raw_response
+        std.optional.Absent => false
+      }
+    std.optional.Absent => false
+  }
+}

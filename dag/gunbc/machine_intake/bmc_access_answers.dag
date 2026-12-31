@@ -1,0 +1,201 @@
+module gunbc.machine_intake.bmc_access_answers
+
+
+type ControllerAnswer
+  = AnswerTaken { read: std.types.NonEmptyStr, body: String }
+  | AnswerNotTaken { read: std.types.NonEmptyStr }
+  | AnswerUnreadable { read: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+
+type ControllerAnswerRow sole_constructor {
+  label: std.types.NonEmptyStr
+  answer: ControllerAnswer
+  surface: extdeps.bmc.access_profile.BmcAccessSurface
+}
+
+type ControllerAnswerRefusal
+  = ManagerAnswerNotTaken { read: std.types.NonEmptyStr }
+  | ManagerAnswerUnreadable { read: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ManagerFieldsUnread { cause: std.types.NonEmptyStr }
+  | FirmwareFamilyUndiscriminated { discriminator: std.types.NonEmptyStr }
+  | FirmwareVersionUnread { manager_id: std.types.NonEmptyStr }
+  | BoardFruAnswerNotTaken { read: std.types.NonEmptyStr }
+  | BoardFruAnswerUnreadable { read: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | BoardIdentityUnread { cause: extdeps.board_authority.BoardFruUnreadCause }
+  | ObserverClockUnreadable { detail: std.types.NonEmptyStr }
+
+type ControllerAnswersStanding
+  = ControllerAccessObserved { observation: extdeps.bmc.access_profile.BmcAccessObservation }
+  | ControllerAccessRefused { cause: ControllerAnswerRefusal }
+
+fn answer_is_taken(answer: ControllerAnswer) -> Bool {
+  match answer {
+    AnswerTaken { read: _, body: _ } => true
+    AnswerNotTaken { read: _ } => false
+    AnswerUnreadable { read: _, cause: _ } => false
+  }
+}
+
+fn taken_answer_rows(rows: std.types.List<ControllerAnswerRow>) -> std.types.List<ControllerAnswerRow> {
+  std.list.filter(xs: rows, keep: row => answer_is_taken(answer: row.answer))
+}
+
+fn observed_surfaces_of(rows: std.types.List<ControllerAnswerRow>) -> std.types.List<extdeps.bmc.access_profile.BmcAccessSurface> {
+  std.list.map(xs: taken_answer_rows(rows: rows), f: row => row.surface)
+}
+
+fn answers_digest(rows: std.types.List<ControllerAnswerRow>) -> std.content_hash.ContentHash {
+  let preimage = fold(taken_answer_rows(rows: rows), init: "" as String, f: (acc, row) => match row.answer {
+    AnswerTaken { body: b } => join([acc, row.label as String, "\n", b, "\n"], "")
+    AnswerNotTaken { read: _ } => acc
+    AnswerUnreadable { read: _, cause: _ } => acc
+  })
+  std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: std.content_hash.sha256_hex_of_text(text: preimage) as std.content_hash.Sha256DigestHex })
+}
+
+fn manager_identity_from_answer(body: String) -> gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecode {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused {
+        gap: gunbc.machine_intake.mtjade1_access_observation.CaptureJsonUnreadable { gap: extdeps.languages.json.parse.json_document_gap_text(gap: g) },
+      }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } =>
+      gunbc.machine_intake.mtjade1_access_observation.decode_manager_fields(
+        root: root,
+        oem: match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: root, key: "Oem")) {
+          std.optional.Present { value: v } => v
+          std.optional.Absent => extdeps.languages.json.emit.JsonNull
+        },
+      )
+  }
+}
+
+fn chassis_part_number_of_fru(fru_body: String) -> std.types.NonEmptyStr? {
+  match gunbc.ipmitool_fru_text.fru_field(content: fru_body, field: "Chassis Part Number") {
+    gunbc.ipmitool_fru_text.FruFieldValue { value: v } => std.optional.Present { value: v }
+    gunbc.ipmitool_fru_text.FruFieldGap { gap: _ } => none
+  }
+}
+
+fn boot_control_routes_of(
+  answer: ControllerAnswer,
+  ipmi_cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  at: extdeps.clock.CapturedInstant,
+  raw_response: std.content_hash.ContentHash,
+) -> std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation> {
+  match answer {
+    AnswerTaken { read: _, body: _ } =>
+      match ipmi_cipher_suite {
+        std.optional.Present { value: c } => [
+          extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+            route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: std.optional.Present { value: c } },
+            raw_response: raw_response,
+            observed_at: at,
+          },
+        ]
+        std.optional.Absent => []
+      }
+    AnswerNotTaken { read: _ } => []
+    AnswerUnreadable { read: _, cause: _ } => []
+  }
+}
+
+fn boot_parameter_digest(answer: ControllerAnswer) -> std.content_hash.ContentHash {
+  answers_digest(rows: [
+    ControllerAnswerRow {
+      label: "chassis bootparam get 5",
+      answer: answer,
+      surface: extdeps.bmc.access_profile.SurfaceBootControl,
+    },
+  ])
+}
+
+fn bmc_access_observation_from_answers(
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  manager_answer: ControllerAnswer,
+  board_fru_answer: ControllerAnswer,
+  account_census_answer: ControllerAnswer,
+  boot_parameter_answer: ControllerAnswer,
+  ipmi_cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  observer_clock: gunbc.clock_read.ObserverClockRead,
+) -> ControllerAnswersStanding {
+  let rows = [
+    ControllerAnswerRow {
+      label: "redfish manager identity",
+      answer: manager_answer,
+      surface: extdeps.bmc.access_profile.SurfaceManagerIdentity,
+    },
+    ControllerAnswerRow {
+      label: "ipmitool fru print 0",
+      answer: board_fru_answer,
+      surface: extdeps.bmc.access_profile.SurfaceChassisInventory,
+    },
+    ControllerAnswerRow {
+      label: "ipmitool user list",
+      answer: account_census_answer,
+      surface: extdeps.bmc.access_profile.SurfaceAccountManagement,
+    },
+    ControllerAnswerRow {
+      label: "chassis bootparam get 5",
+      answer: boot_parameter_answer,
+      surface: extdeps.bmc.access_profile.SurfaceBootControl,
+    },
+  ]
+  match manager_answer {
+    AnswerNotTaken { read: r } => ControllerAccessRefused { cause: ManagerAnswerNotTaken { read: r } }
+    AnswerUnreadable { read: r, cause: c } => ControllerAccessRefused { cause: ManagerAnswerUnreadable { read: r, cause: c } }
+    AnswerTaken { read: _, body: body } =>
+      match manager_identity_from_answer(body: body) {
+        gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: g } =>
+          ControllerAccessRefused { cause: ManagerFieldsUnread { cause: gunbc.machine_intake.mtjade1_access_observation.capture_gap_text(gap: g) } }
+        gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: decoded } =>
+          match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: decoded)) {
+            gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: d } =>
+              ControllerAccessRefused { cause: FirmwareFamilyUndiscriminated { discriminator: d } }
+            gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: family } =>
+              if decoded.firmware_version == "" {
+                ControllerAccessRefused { cause: FirmwareVersionUnread { manager_id: decoded.manager_id } }
+              } else {
+                match board_fru_answer {
+                  AnswerNotTaken { read: r } => ControllerAccessRefused { cause: BoardFruAnswerNotTaken { read: r } }
+                  AnswerUnreadable { read: r, cause: c } => ControllerAccessRefused { cause: BoardFruAnswerUnreadable { read: r, cause: c } }
+                  AnswerTaken { read: _, body: fru_body } =>
+                    match gunbc.board_authority_binding.board_fru_observation_of_text(content: fru_body) {
+                      extdeps.board_authority.BoardFruNotRead { cause: c } => ControllerAccessRefused { cause: BoardIdentityUnread { cause: c } }
+                      extdeps.board_authority.BoardFruRead { fru: board } =>
+                        match observer_clock {
+                          gunbc.clock_read.ObserverClockUnreadable { detail: d } =>
+                            ControllerAccessRefused { cause: ObserverClockUnreadable { detail: d as std.types.NonEmptyStr } }
+                          gunbc.clock_read.ObserverClockObserved { instant: instant } => {
+                            let at = extdeps.clock.captured_point(at: instant.millis)
+                            let surfaces = observed_surfaces_of(rows: rows)
+                            ControllerAccessObserved {
+                              observation: extdeps.bmc.access_profile.BmcAccessObservation {
+                                endpoint: endpoint,
+                                identity: extdeps.bmc.access_profile.BmcObservedIdentity {
+                                  board: extdeps.board_authority.BoardFruRead { fru: board },
+                                  chassis_part_number: chassis_part_number_of_fru(fru_body: fru_body),
+                                  firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: family, wire: decoded.firmware_version as std.types.NonEmptyStr),
+                                },
+                                discovered_surfaces: surfaces,
+                                boot_control_routes: boot_control_routes_of(
+                                  answer: boot_parameter_answer,
+                                  ipmi_cipher_suite: ipmi_cipher_suite,
+                                  at: at,
+                                  raw_response: boot_parameter_digest(answer: boot_parameter_answer),
+                                ),
+                                redfish_virtual_media_probe: none,
+                                successful_read_surfaces: surfaces,
+                                successful_write_surfaces: [],
+                                raw_response: answers_digest(rows: rows),
+                                observed_at: at,
+                              },
+                            }
+                          }
+                        }
+                    }
+                }
+              }
+          }
+  }
+  }
+}
