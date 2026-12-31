@@ -20,10 +20,11 @@ data change: String = join([
 ], "\n")
 
 data found: String = join([
-  "dag/c/d.dag=3=fn runs() -> Int \{",
+  "dag/c/d.dag:1:module c.d",
+  "dag/c/d.dag:3:fn runs() -> Int \{",
   "dag/c/d.dag:4:  a.b.used(x: 1)",
   "dag/c/d.dag:5:  a.b.used_up(x: 1)",
-  "dag/e/f.dag=1=fn other() -> Int \{",
+  "dag/e/f.dag:1:fn other() -> Int \{",
   "dag/e/f.dag:2:  island(x: 2)",
   "dag/a/b.dag:2:fn used(x: Int) -> Int \{ helper(x: x) \}",
   "dag/a/b.dag:3:fn helper(x: Int) -> Int \{ x \}",
@@ -32,6 +33,9 @@ data found: String = join([
   "dag/a/b.dag:6:type Shape \{ side: Int \}",
   "dag/a/b.dag:7:test fn asks() -> Bool \{",
   "dag/a/b.dag:8:  Shape \{ side: 1 \} == Shape \{ side: 1 \}",
+  "dag/c/d.dag:1:module c.d",
+  "dag/c/d.dag:3:fn runs() -> Int \{",
+  "dag/c/d.dag:7:  test fn asks() -> Bool \{ a.b.island(x: 1) == 1 \} fn next() -> Int \{ 1 \}",
 ], "\n")
 
 fn added() -> std.types.List<gunbc.roadmap.piece_use.Declared> { gunbc.roadmap.piece_use.added_by(change: change, tests: ["dag/test"]) }
@@ -50,8 +54,8 @@ test fn only_what_the_change_adds_is_asked_about() -> Bool {
 }
 
 test fn every_kind_of_declaration_is_asked_about_however_it_is_spaced() -> Bool {
-  let lines = ["fn  fresh() -> Int { 1 }", "pub type Side = Int", "data size : Int = 1", "alias Old = New", "service door.Bell {", "resource Slot {", "pattern pair(a: Int) -> Int {", "fn", "test fn asks() -> Bool { true }", "  fn inner() -> Int { 1 }", "import a.c", "\}"]
-  map(gunbc.roadmap.piece_use.added_by(change: join(concat(["+++ b/dag/a/b.dag"], map(lines, l => concat("+", l))), "\n"), tests: ["dag/test"]), d => d.name) == ["fresh", "Side", "size", "Old", "door.Bell", "Slot", "pair", "fn"]
+  let lines = ["fn  fresh() -> Int { 1 }", "pub type Side = Int", "data size : Int = 1", "alias Old = New", "service door.Bell {", "resource Slot {", "pattern pair(a: Int) -> Int {", "fn", "test fn asks() -> Bool { true }", "  fn inner() -> Int \{ 1 \}", "import a.c", "\}", "fn first() -> Int \{ 1 \} fn second() -> Int \{ 2 \}", "interface Door(a: Int) -> Int \{", "  let data = match type \{ Present \{ value: v \} => v \}", "  \"a data row, fn shown() and \\\"type Quoted\\\"\""]
+  map(gunbc.roadmap.piece_use.added_by(change: join(concat(["+++ b/dag/a/b.dag"], map(lines, l => concat("+", l))), "\n"), tests: ["dag/test"]), d => d.name) == ["fresh", "Side", "size", "Old", "door.Bell", "Slot", "pair", "fn", "inner", "first", "second", "Door"]
 }
 
 test fn a_name_in_a_test_an_unrelated_file_or_only_unused_new_code_is_no_mention() -> Bool {
@@ -59,20 +63,20 @@ test fn a_name_in_a_test_an_unrelated_file_or_only_unused_new_code_is_no_mention
 }
 
 test fn a_line_is_shown_as_it_stands_and_not_called_a_use() -> Bool {
-  let entry = "\ndag/c/e.dag=6=data rows: Rows = [\ndag/c/e.dag:8:  function: \"island\","
+  let entry = "\ndag/c/e.dag:6:data rows: Rows = [\ndag/c/e.dag:8:  function: \"island\","
   let shown = told(found: concat(found, entry), unnamed: ["c.e.rows"])
   any(shown, s => s == "island <- dag/c/e.dag:8 in c.e.rows (which nothing else names): function: \"island\",") && any(shown, s => starts_with(s: s, prefix: "shore <- dag/a/b.dag:4 in a.b.island: "))
 }
 
 test fn a_user_that_nothing_names_is_known_as_such() -> Bool {
   let older = gunbc.roadmap.piece_use.users(added: added(), mentions: gunbc.roadmap.piece_use.mentions_that_count(added: added(), mentions: mentions(found: found, targets: added())))
-  let itself = "dag/c/d.dag:3:fn runs() -> Int \{"
+  let itself = "dag/c/d.dag:1:module c.d.runs\ndag/c/d.dag:3:fn runs() -> Int \{"
   let left = fn(further) { gunbc.roadmap.piece_use.unnamed(users: older, further: mentions(found: further, targets: older)) }
   map(older, d => gunbc.roadmap.piece_use.full_name(d: d)) == ["c.d.runs"]
-    && [left(itself), left(concat(itself, "\ndag/g/h.dag=1=fn starts() -> Int \{\ndag/g/h.dag:2:  c.d.runs()"))] == [["c.d.runs"], []]
+    && [left(itself), left(concat(itself, "\ndag/g/h.dag:1:fn starts() -> Int \{\ndag/g/h.dag:2:  c.d.runs()"))] == [["c.d.runs"], []]
 }
 
 test fn a_search_that_reports_an_error_is_no_answer() -> Bool {
   let read = fn(code, out, err) { match gunbc.roadmap.piece_use.answer_of(exit_code: code, stdout: out, stderr: err) { gunbc.roadmap.piece_use.FoundText { text } => concat("found ", text)  gunbc.roadmap.piece_use.SearchFailed { reason: _ } => "failed" } }
-  [read(0, "a", ""), read(1, "", ""), read(0, "a", "b.dag: Permission denied"), read(128, "", "fatal")] == ["found a", "found ", "failed", "failed"]
+  [read(0, "a", ""), read(1, "", ""), read(0, "a", "b.dag: Permission denied"), read(128, "", "fatal"), read(0 - 1, "a", "")] == ["found a", "found ", "failed", "failed", "failed"]
 }

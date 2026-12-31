@@ -5,7 +5,7 @@ type Declared { module_path: String, name: String, file: String }
 
 type Head { name: String, test: Bool }
 
-type Mention { target: String, within: String, place: String, text: String }
+type Mention { target: String, by: Declared, place: String, text: String }
 
 type NewDeclaration { declared: Declared, mentions: std.types.List<String> }
 
@@ -13,9 +13,15 @@ type Found = FoundText { text: String } | SearchFailed { reason: String }
 
 type Reading = UsesRead { declarations: std.types.List<NewDeclaration> } | UsesUnread { reason: String }
 
-type SourceLine { file: String, number: String, mentions: Bool, text: String }
+type SourceLine { file: String, number: String, text: String }
 
-type Scan { file: String, head: Head, mentions: std.types.List<Mention> }
+type Stretch { head: Head?, words: std.types.List<String> }
+
+type StretchScan { quoted: Bool, last: String, last_quoted: Bool, before: String, done: std.types.List<Stretch>, open: Stretch }
+
+type Scan { file: String, module_path: String, head: Head, mentions: std.types.List<Mention> }
+
+type ModuleName { file: String, name: String }
 
 type DiffScan { file: String, added: std.types.List<Declared>, removed: std.types.List<Declared> }
 
@@ -23,7 +29,7 @@ data shown_mentions: Int = 8
 
 data shown_characters: Int = 240
 
-data declaring: std.types.List<String> = ["fn", "type", "data", "alias", "service", "resource", "pattern"]
+fn declaring() -> std.types.List<String> { map(extdeps.languages.dag.syntax.dag_item_forms, f => f.keyword) }
 
 data citing_only: std.types.List<String> = [
   ":(exclude)dag/gunbc/design_ruling", ":(exclude)dag/gunbc/recurring_failure_mode", ":(exclude)dag/gunbc/rung_drop",
@@ -39,40 +45,47 @@ fn module_of(file: String) -> String? {
   }
 }
 
-fn words(text: String) -> std.types.List<String> { gunbc.compute.test_selection.code_words(code: text) }
+fn words(text: String) -> std.types.List<String> {
+  let spaced = fold(["\{", "\}", ";"], init: text, f: (acc, mark) => join(split(s: acc, delimiter: mark), join([" ", mark, " "], "")))
+  gunbc.compute.test_selection.code_words(code: spaced, marks: ["\t", "\r"])
+}
 
 fn leading_name(text: String) -> String {
-  fold(["(", "<", ":", "=", "\{"], init: text, f: (acc, cut) => match split(s: acc, delimiter: cut).first() { Present { value: p } => p  Absent => "" })
+  let name = fold(["(", "<", ":", "=", "\""], init: text, f: (acc, cut) => match split(s: acc, delimiter: cut).first() { Present { value: p } => p  Absent => "" })
+  if name == "" || !gunbc.roadmap.piece_use.name_character(c: substring(s: name, start: 0, end: 1)) { "" } else { name }
 }
 
-fn head_of(text: String) -> Head? {
+fn quoted_after(word: String, quoted: Bool) -> Bool {
+  let parts = split(s: word, delimiter: "\"")
+  fold(parts.take(n: count(parts) - 1), init: quoted, f: (inside, part) => if inside && gunbc.compute.test_selection.quote_escaped(prefix: part) { inside } else { !inside })
+}
+
+fn stretch_step(acc: StretchScan, word: String, kinds: std.types.List<String>) -> StretchScan {
+  let name = if acc.last_quoted || acc.quoted || !any(kinds, k => k == acc.last) { "" } else { leading_name(text: word) }
+  let quoted = quoted_after(word: word, quoted: acc.quoted)
+  if name == "" { StretchScan { quoted: quoted, last: word, last_quoted: acc.quoted, before: acc.last, done: acc.done, open: Stretch { head: acc.open.head, words: concat(acc.open.words, [word]) } } }
+  else { StretchScan { quoted: quoted, last: word, last_quoted: acc.quoted, before: acc.last, done: concat(acc.done, [acc.open]), open: Stretch { head: Present { value: Head { name: name, test: acc.before == "test" } }, words: [word] } } }
+}
+
+fn stretches(text: String) -> std.types.List<Stretch> {
+  let kinds = declaring()
   let said = words(text: text)
-  let bare = if said.first() == (Present { value: "pub" }) { said.skip(n: 1) } else { said }
-  let test = bare.first() == (Present { value: "test" })
-  let kept = if test { bare.skip(n: 1) } else { bare }
-  match kept.first() {
-    Absent => none
-    Present { value: first } =>
-      if !any(gunbc.roadmap.piece_use.declaring, k => k == first) { none }
-      else { match kept.skip(n: 1).first() {
-        Absent => Present { value: Head { name: text, test: test } }
-        Present { value: named } => {
-          let name = leading_name(text: named)
-          if name == "" { none } else { Present { value: Head { name: name, test: test } } }
-        }
-      } }
+  let nothing_yet: std.types.List<Stretch> = []
+  let bare = filter(said, w => w != "pub" && w != "test")
+  if count(bare) == 1 && any(kinds, k => bare.first() == (Present { value: k })) { [Stretch { head: Present { value: Head { name: join(bare, ""), test: any(said, w => w == "test") } }, words: said }] }
+  else {
+    let read = fold(said, init: StretchScan { quoted: false, last: "", last_quoted: false, before: "", done: nothing_yet, open: Stretch { head: none, words: [] } }, f: (acc, w) => stretch_step(acc: acc, word: w, kinds: kinds))
+    concat(read.done, [read.open])
   }
 }
-
-fn at_the_margin(text: String) -> Bool { text != "" && !any([" ", "\t"], c => starts_with(s: text, prefix: c)) }
 
 fn declared_by(file: String, text: String) -> std.types.List<Declared> {
   match module_of(file: file) {
     Absent => []
-    Present { value: m } => match head_of(text: text) {
+    Present { value: m } => flat_map(stretches(text: text), s => match s.head {
       Absent => []
-      Present { value: h } => if h.test || !at_the_margin(text: text) { [] } else { [Declared { module_path: m, name: h.name, file: file }] }
-    }
+      Present { value: h } => if h.test { [] } else { [Declared { module_path: m, name: h.name, file: file }] }
+    })
   }
 }
 
@@ -110,16 +123,10 @@ fn has_word(text: String, name: String) -> Bool {
 fn part_before(text: String, delimiter: String) -> String { match split(s: text, delimiter: delimiter).first() { Present { value: p } => p  Absent => "" } }
 
 fn source_line(line: String) -> SourceLine {
-  let file = part_before(text: part_before(text: line, delimiter: ":"), delimiter: "=")
-  let mark = substring(s: line, start: string_length(s: file), end: string_length(s: file) + 1)
+  let file = part_before(text: line, delimiter: ":")
   let rest = substring(s: line, start: string_length(s: file) + 1, end: string_length(s: line))
-  let number = part_before(text: rest, delimiter: mark)
-  SourceLine { file: file, number: number, mentions: mark == ":", text: substring(s: rest, start: string_length(s: number) + 1, end: string_length(s: rest)) }
-}
-
-fn within(file: String, head: Head) -> String {
-  let m = match module_of(file: file) { Present { value: v } => v  Absent => file }
-  if head.name == "" { m } else { join([m, ".", head.name], "") }
+  let number = part_before(text: rest, delimiter: ":")
+  SourceLine { file: file, number: number, text: substring(s: rest, start: string_length(s: number) + 1, end: string_length(s: rest)) }
 }
 
 fn could_mention(target: Declared, file: String, reach: std.types.List<Reach>) -> Bool {
@@ -128,29 +135,53 @@ fn could_mention(target: Declared, file: String, reach: std.types.List<Reach>) -
 
 type Reach { file: String, files: std.types.List<String> }
 
+fn stretch_mentions(acc: Scan, stretch: Stretch, line: SourceLine, targets: std.types.List<Declared>, reach: std.types.List<Reach>) -> Scan {
+  let head = match stretch.head { Present { value: h } => h  Absent => acc.head }
+  let by = Declared { module_path: acc.module_path, name: head.name, file: line.file }
+  let text = join(stretch.words, " ")
+  let named = if head.test { [] } else { filter(targets, t => full_name(d: t) != full_name(d: by) && has_word(text: text, name: t.name) && could_mention(target: t, file: line.file, reach: reach)) }
+  Scan { file: line.file, module_path: acc.module_path, head: head, mentions: concat(acc.mentions, map(named, t => Mention { target: full_name(d: t), by: by, place: join([line.file, ":", line.number], ""), text: std.algebra.trim(s: line.text) })) }
+}
+
 fn mentions_in(found: String, targets: std.types.List<Declared>, reach: std.types.List<Reach>) -> std.types.List<Mention> {
   let nowhere = Head { name: "", test: false }
-  fold(filter(split(s: found, delimiter: "\n"), l => l != ""), init: Scan { file: "", head: nowhere, mentions: [] }, f: (acc, raw) => {
+  fold(filter(split(s: found, delimiter: "\n"), l => l != ""), init: Scan { file: "", module_path: "", head: nowhere, mentions: [] }, f: (acc, raw) => {
     let line = source_line(line: raw)
-    let kept = if acc.file == line.file { acc.head } else { nowhere }
-    let head = if !at_the_margin(text: line.text) { kept } else { match head_of(text: line.text) { Present { value: h } => h  Absent => kept } }
-    let by = within(file: line.file, head: head)
-    let named = if !line.mentions || head.test { [] } else { filter(targets, t => full_name(d: t) != by && has_word(text: line.text, name: t.name) && could_mention(target: t, file: line.file, reach: reach)) }
-    Scan { file: line.file, head: head, mentions: concat(acc.mentions, map(named, t => Mention { target: full_name(d: t), within: by, place: join([line.file, ":", line.number], ""), text: std.algebra.trim(s: line.text) })) }
+    let here = if acc.file == line.file { acc } else { Scan { file: line.file, module_path: match module_of(file: line.file) { Present { value: m } => m  Absent => line.file }, head: nowhere, mentions: acc.mentions } }
+    let said = words(text: line.text)
+    if said.first() == (Present { value: "import" }) { here }
+    else if said.first() == (Present { value: "module" }) && here.head == nowhere { Scan { file: line.file, module_path: join(said.skip(n: 1).take(n: 1), ""), head: nowhere, mentions: here.mentions } }
+    else { fold(stretches(text: line.text), init: here, f: (inner, s) => stretch_mentions(acc: inner, stretch: s, line: line, targets: targets, reach: reach)) }
   }).mentions
+}
+
+fn module_names(found: String) -> std.types.List<ModuleName> {
+  let none_yet: std.types.List<ModuleName> = []
+  fold(filter(split(s: found, delimiter: "\n"), l => l != ""), init: none_yet, f: (acc, raw) => {
+    let line = source_line(line: raw)
+    let said = words(text: line.text)
+    if any(acc, m => m.file == line.file) || said.first() != (Present { value: "module" }) { acc } else { concat(acc, [ModuleName { file: line.file, name: join(said.skip(n: 1).take(n: 1), "") }]) }
+  })
+}
+
+fn named_by_their_files(targets: std.types.List<Declared>, names: std.types.List<ModuleName>) -> std.types.List<Declared> {
+  map(targets, t => match filter(names, m => m.file == t.file).first() {
+    Present { value: m } => Declared { module_path: m.name, name: t.name, file: t.file }
+    Absent => t
+  })
 }
 
 fn one_of(names: std.types.List<String>, name: String) -> Bool { any(names, n => n == name) }
 
 fn mentioned(added: std.types.List<String>, mentions: std.types.List<Mention>, seen: std.types.List<String>, budget: Int) -> std.types.List<String> {
-  let more = filter(added, a => !one_of(names: seen, name: a) && any(mentions, m => m.target == a && (!one_of(names: added, name: m.within) || one_of(names: seen, name: m.within))))
+  let more = filter(added, a => !one_of(names: seen, name: a) && any(mentions, m => m.target == a && (!one_of(names: added, name: full_name(d: m.by)) || one_of(names: seen, name: full_name(d: m.by)))))
   if budget <= 0 || count(more) == 0 { seen } else { mentioned(added: added, mentions: mentions, seen: concat(seen, more), budget: budget - 1) }
 }
 
 fn mentions_that_count(added: std.types.List<Declared>, mentions: std.types.List<Mention>) -> std.types.List<Mention> {
   let names = map(added, d => full_name(d: d))
   let live = mentioned(added: names, mentions: mentions, seen: [], budget: count(names))
-  filter(mentions, m => !one_of(names: names, name: m.within) || one_of(names: live, name: m.within))
+  filter(mentions, m => !one_of(names: names, name: full_name(d: m.by)) || one_of(names: live, name: full_name(d: m.by)))
 }
 
 fn mentions_of(target: String, mentions: std.types.List<Mention>) -> std.types.List<Mention> {
@@ -160,7 +191,7 @@ fn mentions_of(target: String, mentions: std.types.List<Mention>) -> std.types.L
 
 fn shown(m: Mention, unnamed: std.types.List<String>) -> String {
   let text = if string_length(s: m.text) > shown_characters { concat(substring(s: m.text, start: 0, end: shown_characters), " [cut]") } else { m.text }
-  join([m.place, " in ", m.within, if one_of(names: unnamed, name: m.within) { " (which nothing else names)" } else { "" }, ": ", text], "")
+  join([m.place, " in ", full_name(d: m.by), if one_of(names: unnamed, name: full_name(d: m.by)) { " (which nothing else names)" } else { "" }, ": ", text], "")
 }
 
 fn listed(d: Declared, mentions: std.types.List<Mention>, unnamed: std.types.List<String>) -> NewDeclaration {
@@ -178,18 +209,11 @@ fn users(added: std.types.List<Declared>, mentions: std.types.List<Mention>) -> 
   let new_names = map(added, d => full_name(d: d))
   let none_yet: std.types.List<Declared> = []
   let near = flat_map(new_names, n => mentions_of(target: n, mentions: mentions).take(n: shown_mentions))
-  let first = fold(near, init: none_yet, f: (acc, m) => if one_of(names: new_names, name: m.within) || any(acc, d => full_name(d: d) == m.within) { acc } else { concat(acc, [user_of(m: m)]) })
-  filter(first, d => d.name != "")
-}
-
-fn user_of(m: Mention) -> Declared {
-  let file = part_before(text: m.place, delimiter: ":")
-  let own = match module_of(file: file) { Present { value: v } => v  Absent => file }
-  Declared { module_path: own, name: if m.within == own { "" } else { substring(s: m.within, start: string_length(s: own) + 1, end: string_length(s: m.within)) }, file: file }
+  fold(near, init: none_yet, f: (acc, m) => if m.by.name == "" || one_of(names: concat(new_names, map(acc, d => full_name(d: d))), name: full_name(d: m.by)) { acc } else { concat(acc, [m.by]) })
 }
 
 fn answer_of(exit_code: Int, stdout: String, stderr: String) -> Found {
-  if std.algebra.trim(s: stderr) != "" || exit_code > 1 { SearchFailed { reason: concat("git grep: ", if stderr == "" { to_string(value: exit_code) } else { stderr }) } }
+  if std.algebra.trim(s: stderr) != "" || (exit_code != 0 && exit_code != 1) { SearchFailed { reason: concat("git grep: ", if stderr == "" { to_string(value: exit_code) } else { stderr }) } }
   else { FoundText { text: stdout } }
 }
 
@@ -205,44 +229,52 @@ fn without_commit(text: String, commit: String) -> String {
   join(map(split(s: text, delimiter: "\n"), l => if starts_with(s: l, prefix: mark) { substring(s: l, start: string_length(s: mark), end: string_length(s: l)) } else { l }), "\n")
 }
 
-fn module_words(file: String) -> std.types.List<String> {
-  match module_of(file: file) { Present { value: m } => filter(split(s: m, delimiter: "."), w => w != "")  Absent => [] }
-}
-
 type Reached = ReachRead { reach: std.types.List<Reach> } | ReachFailed { reason: String }
 
-fn reach_of(dir: String, commit: String, files: std.types.List<String>, paths: std.types.List<String>) -> Reached {
+fn reach_of(dir: String, commit: String, targets: std.types.List<Declared>, paths: std.types.List<String>) -> Reached {
   let none_yet: std.types.List<Reach> = []
-  fold(files, init: ReachRead { reach: none_yet }, f: (acc, file) => match acc {
+  fold(targets, init: ReachRead { reach: none_yet }, f: (acc, t) => match acc {
     ReachFailed { reason } => ReachFailed { reason: reason }
-    ReachRead { reach } => match search(dir: dir, args: concat(concat(["-l", "--all-match"], patterns(names: module_words(file: file))), concat([commit, "--"], paths))) {
-      SearchFailed { reason } => ReachFailed { reason: reason }
-      FoundText { text } => ReachRead { reach: concat(reach, [Reach { file: file, files: gunbc.roadmap.piece_control.lines(text: without_commit(text: text, commit: commit)) }]) }
-    }
+    ReachRead { reach } =>
+      if any(reach, r => r.file == t.file) { acc }
+      else { match search(dir: dir, args: concat(concat(["-l", "--all-match"], patterns(names: filter(split(s: t.module_path, delimiter: "."), w => w != ""))), concat([commit, "--"], paths))) {
+        SearchFailed { reason } => ReachFailed { reason: reason }
+        FoundText { text } => ReachRead { reach: concat(reach, [Reach { file: t.file, files: gunbc.roadmap.piece_control.lines(text: without_commit(text: text, commit: commit)) }]) }
+      } }
   })
 }
 
 type MentionsRead = MentionsFound { mentions: std.types.List<Mention> } | MentionsFailed { reason: String }
 
+fn exact(files: std.types.List<String>) -> std.types.List<String> { map(distinct(names: files), f => gunbc.roadmap.piece_test_files.exact_path(file: f)) }
+
 fn mentions_on(dir: String, commit: String, targets: std.types.List<Declared>, paths: std.types.List<String>) -> MentionsRead {
-  let files = distinct(names: map(targets, d => d.file))
-  match reach_of(dir: dir, commit: commit, files: files, paths: paths) {
+  let names = map(targets, d => d.name)
+  match reach_of(dir: dir, commit: commit, targets: targets, paths: paths) {
     ReachFailed { reason } => MentionsFailed { reason: reason }
-    ReachRead { reach } => {
-      let places = distinct(names: concat(files, flat_map(reach, r => r.files)))
-      match search(dir: dir, args: concat(concat(["-n", "-p"], patterns(names: map(targets, d => d.name))), concat([commit, "--"], map(places, p => gunbc.roadmap.piece_test_files.exact_path(file: p))))) {
-        SearchFailed { reason } => MentionsFailed { reason: reason }
-        FoundText { text } => MentionsFound { mentions: mentions_in(found: without_commit(text: text, commit: commit), targets: targets, reach: reach) }
-      }
+    ReachRead { reach } => match search(dir: dir, args: concat(concat(["-l"], patterns(names: names)), concat([commit, "--"], exact(files: concat(map(targets, d => d.file), flat_map(reach, r => r.files)))))) {
+      SearchFailed { reason } => MentionsFailed { reason: reason }
+      FoundText { text: places } =>
+        if places == "" { MentionsFound { mentions: [] } }
+        else { match search(dir: dir, args: concat(concat(["-n"], patterns(names: concat(concat(["module"], declaring()), names))), concat([commit, "--"], exact(files: gunbc.roadmap.piece_control.lines(text: without_commit(text: places, commit: commit)))))) {
+          SearchFailed { reason } => MentionsFailed { reason: reason }
+          FoundText { text } => MentionsFound { mentions: mentions_in(found: without_commit(text: text, commit: commit), targets: targets, reach: reach) }
+        } }
     }
   }
 }
 
 fn read(dir: String, commit: String, change: String, paths: gunbc.roadmap.piece_control.Paths) -> Reading {
   let added = added_by(change: change, tests: paths.tests)
-  let searched = concat(gunbc.roadmap.piece_control.compared_paths(paths: paths), citing_only)
   if count(added) == 0 { UsesRead { declarations: [] } }
-  else { match mentions_on(dir: dir, commit: commit, targets: added, paths: searched) {
+  else { match search(dir: dir, args: concat(["-n", "-e", "module", commit, "--"], exact(files: map(added, d => d.file)))) {
+    SearchFailed { reason } => UsesUnread { reason: reason }
+    FoundText { text } => read_uses(dir: dir, commit: commit, added: named_by_their_files(targets: added, names: module_names(found: without_commit(text: text, commit: commit))), searched: concat(gunbc.roadmap.piece_control.compared_paths(paths: paths), citing_only))
+  } }
+}
+
+fn read_uses(dir: String, commit: String, added: std.types.List<Declared>, searched: std.types.List<String>) -> Reading {
+  match mentions_on(dir: dir, commit: commit, targets: added, paths: searched) {
     MentionsFailed { reason } => UsesUnread { reason: reason }
     MentionsFound { mentions } => {
       let counting = mentions_that_count(added: added, mentions: mentions)
@@ -253,7 +285,7 @@ fn read(dir: String, commit: String, change: String, paths: gunbc.roadmap.piece_
         MentionsFound { mentions: further } => UsesRead { declarations: map(added, d => listed(d: d, mentions: counting, unnamed: unnamed(users: older, further: further))) }
       } }
     }
-  } }
+  }
 }
 
 fn unnamed(users: std.types.List<Declared>, further: std.types.List<Mention>) -> std.types.List<String> {
