@@ -1434,6 +1434,20 @@ fn an_import_member_only_counts_as_a_type_read_inside_a_declaration() {
 }
 
 #[test]
+fn a_local_value_shadows_calls_and_values_but_keeps_the_type_read() {
+    let index = fixture_index(&[(
+        "reader.dag",
+        "module probe.reader\n\n\
+         fn local(Tag: fn(Tag) -> Tag) -> Tag { Tag(Tag) }\n",
+    )]);
+    let record = plant(&index, "probe.reader");
+    let read = ("local".into(), "Tag".into());
+    assert!(record.authored_type_references.contains(&read));
+    assert!(!record.called_occurrences.contains(&read));
+    assert!(!record.value_occurrences.contains(&read));
+}
+
+#[test]
 fn nested_calls_and_value_reads_respect_local_binders_and_argument_labels() {
     let index = fixture_index(&[(
         "reader.dag",

@@ -110,17 +110,10 @@ pub struct ModuleDeclarationRecord {
     /// reaches, paired with the top-level declaration whose subtree carries it:
     /// `(in_declaration, spelling)`.
     ///
-    /// WHY A NAME OCCURRENCE AND NOT A SEMANTIC REFERENCE. Derived by walking the parsed tree
-    /// — parse-then-derive, as DESIGN prescribes after the raw-text scanner family was ruled a
-    /// heuristic — but NOT a resolution: a parameter name and a `let` binder land here beside
-    /// a genuine reference, because telling those apart is the resolver's job and this index
-    /// resolves nothing across files.
-    ///
-    /// Symmetric collection across revisions can still change the verdict.
-    /// Removing a declaration changes the candidate set at every site that
-    /// spells the same word. The measured specimen, the two kinds
-    /// now excluded, and the remaining members of the class are on
-    /// `collect_reference_occurrences`.
+    /// These are syntactic reads. The parser distinguishes parameter and
+    /// field labels from references, but a bare name here can still denote
+    /// a local binding. See `collect_reference_occurrences` for the reason to
+    /// exclude labels even when comparing the same spelling across revisions.
     ///
     /// Dotted spellings are recorded WHOLE as well as by segment, so `v2.std.node.Hash` is
     /// observable as naming the module `v2.std.node`, not only four unrelated segments.
@@ -225,32 +218,34 @@ pub fn is_top_level_lens_module(module_path: &str) -> bool {
     !tail.contains('.')
 }
 
-/// Walk one node's whole subtree, visiting every reachable child edge.
-pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+/// Visit the seven parser edges in preorder. The flag applies only to
+/// the current identifier. Initializers and argument values still carry reads.
+fn visit_nodes(node: &Rc<Node>, label: bool, visit: &mut impl FnMut(&Rc<Node>, bool)) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        visit(node);
-        for c in node.children.iter() {
-            for_each_node(c, visit);
+        visit(node, label);
+        let labels =
+            is_record_literal(node) || is_call(node) || node.connective == Connective::Disj;
+        for child in node.children.iter() {
+            visit_nodes(child, labels, visit);
         }
-        for c in node.params.iter() {
-            for_each_node(c, visit);
+        for param in node.params.iter() {
+            visit_nodes(param, true, visit);
         }
-        for c in node.properties.iter() {
-            for_each_node(c, visit);
-        }
-        for c in node.uses.iter() {
-            for_each_node(c, visit);
-        }
-        if let Some(b) = node.body.as_ref() {
-            for_each_node(b, visit);
-        }
-        if let Some(t) = node.transport.as_ref() {
-            for_each_node(t, visit);
-        }
-        if let Some(t) = node.type_annotation.as_ref() {
-            for_each_node(t, visit);
+        for child in node
+            .properties
+            .iter()
+            .chain(node.uses.iter())
+            .chain(node.body.iter())
+            .chain(node.transport.iter())
+            .chain(node.type_annotation.iter())
+        {
+            visit_nodes(child, false, visit);
         }
     })
+}
+
+pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+    visit_nodes(node, false, &mut |node, _| visit(node));
 }
 
 /// The whole dotted spelling a field-access spine authors, or `None` when the node is not
@@ -401,92 +396,10 @@ fn citation_from_constructor_call(
     })
 }
 
-/// The field names a `NamedField` citation may legitimately name inside a declaration.
-///
-/// WHY THE DECLARATION'S WHOLE SUBTREE AND NOT ITS DIRECT CHILDREN. The first version read
-/// one level down and produced FABRICATED REFUSALS over the live corpus: `extdeps.llm.anthropic`
-/// cites `cache_control` of `AnthropicTextBlock`, a field of a VARIANT of a coproduct, two
-/// levels down; `std.disposition` `Disposition` `marker` is the same shape; a `data`
-/// declaration's fields live inside its initializer, deeper still. A refusal firing because
-/// the reader did not descend is worse than no check — its remedy is deleting a correct
-/// citation.
-///
-/// WHAT THIS GIVES UP: the set is the union over the subtree, so a citation naming a field of
-/// a DIFFERENT variant of the same coproduct resolves. A real weakening confined to this arm —
-/// the module and declaration arms are exact. Next rung: a field lookup descending the
-/// declared TYPE rather than the declaration's text, which needs the inferred tree this
-/// ingestion walk deliberately does not build.
-fn declaration_field_names(
-    item: &Rc<Node>,
-    source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
-) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for_each_node(item, &mut |node| {
-        // A record literal's field initializers and a `type`'s declared fields are both named
-        // child nodes one step below their parent. BOTH NAME READINGS ARE TAKEN:
-        // `make_field_init_node` stamps `.name` directly; a declared field's name is recovered
-        // from its ident span as the rest of the frontend does; the two are not
-        // interchangeable across node families.
-        for child in node.children.iter() {
-            if !child.name.is_empty() {
-                out.insert(child.name.clone());
-            }
-            let authored = authored_name_at(source_indices.clone(), child.clone());
-            if !authored.is_empty() {
-                out.insert(authored);
-            }
-        }
-    });
-    out
-}
-
-/// One declaration's REFERENCE occurrences, recorded into `out` as `(in_declaration, spelling)`.
-///
-/// WHY SELECTIVE BY NODE KIND. The first version took every node's authored name unfiltered,
-/// arguing over-collection is harmless because SYMMETRIC across the two trees the wave wall
-/// compares. REFUTED BY A MEASURED SPECIMEN: symmetry of the COLLECTOR does not give symmetry
-/// of the VERDICT, because the supplier set is a function of the corpus, not the site. On
-/// gunbc#9106 a witness module deleted a helper `fn live_tree_declined_entries` and kept twelve
-/// RECORD FIELD LABELS spelling the same word. The labels never bound to the helper and need no
-/// supplier, yet each was collected as a reference, reported base `{that module}` -> head `{}`,
-/// and the wall raised twelve `NewUnresolvedness` rows against a correct cut — a delta true
-/// about the declaration and false about every site it names.
-///
-/// THE FIX IS THE SHAPE THE `cited` COLLECTOR ON THE SAME TREE ALREADY USES — decide by node
-/// kind, not by name — and exactly two kinds are excluded here:
-///
-///   * A RECORD LITERAL'S FIELD LABELS. `ExprRecordLit`'s children are its field initializers
-///     and nothing else, so the label is decidable from the parent's kind. The initializer's
-///     VALUE is still walked, because that is where a reference lives.
-///   * A FIELD PROJECTION'S MEMBER NAME. `f.widget` names a field of the value `f`, not a
-///     declaration `widget`. The SPELLING is kept — `dotted_chain` records `f.widget` whole,
-///     which lets a reader distinguish a module-qualified reference
-///     (`probe.home.widget`) from an ordinary projection; the wall keys on the last segment
-///     either way, so a qualified reference keeps its leaf.
-///
-/// THE REMAINING MEMBERS OF THE CLASS, each excluded by a structural discriminator derived
-/// against a fixture — the parent kinds carrying them also carry children that ARE real
-/// references, so every rule below suppresses ONLY the label or binder and keeps the
-/// genuine-reference children walked:
-///
-///   * A RECORD TYPE DECLARATION'S FIELD LABEL. `field_to_child_node` builds it with the
-///     declared type parked in `inferred`, nothing in `children`/`params`, no expr data, no
-///     connective — a shape no reference node has (a refinement's base type is a
-///     `leaf_type_node` with `inferred: None`, so it stays collected). The declared TYPE lives
-///     in `inferred`, which this walk never visits; it reaches consumers through
-///     `authored_type_references`, so that channel must be unioned wherever `referenced` is
-///     read.
-///   * A NAMED CALL ARGUMENT'S LABEL. `ExprCall`'s children are its argument nodes, the same
-///     parent-kind rule as the record literal; the callee spelling is on the call node and the
-///     argument VALUE is still walked. A positional argument's node has no ident span and
-///     contributed nothing already.
-///   * A PARAMETER BINDER. Everything directly on the `params` edge declares a name — value
-///     parameter or generic type parameter — so the edge passes the label flag; the declared
-///     type is `children[0]` and is still walked, the flag being consumed at one level.
-///   * A COPRODUCT'S VARIANT NAMES IN THE DECLARATION. `Connective::Disj` is set only by the
-///     two coproduct item builders, so a `Disj` parent's direct children are variant
-///     declarations — already exported via `variants` — and their payload field nodes are
-///     still walked (their labels then fall to the field rule).
+/// A reference contributes its authored spelling within one declaration.
+/// Counting labels here made the removal of an unrelated helper in #9106
+/// report twelve unresolved uses. A projection keeps its whole dotted chain
+/// and its receiver without counting the member as a bare read.
 fn collect_reference_occurrences(
     node: &Rc<Node>,
     source_indices: &Rc<im::HashMap<String, Rc<NewlineIndex>>>,
@@ -494,109 +407,35 @@ fn collect_reference_occurrences(
     ident_is_a_binder_or_label: bool,
     out: &mut BTreeSet<(String, String)>,
 ) {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
-        // The `field_to_child_node` shape: declared type in `inferred`, no children, no
-        // params, no expr data, no connective, an authored ident. `inferred: Some` alone
-        // separates it from every reference node; the rest pins the constructor.
-        let is_declared_field_label = node.inferred.is_some()
-            && node.children.is_empty()
-            && node.params.is_empty()
-            && matches!(&*node.expr_data, ExprData::NoExprData)
-            && node.connective == Connective::NoConnective
-            && node.ident_span.is_some();
-        if !ident_is_a_binder_or_label && !is_projection_member && !is_declared_field_label {
-            let name = authored_name_at(source_indices.clone(), node.clone());
-            if !name.is_empty() {
-                out.insert((in_declaration.to_string(), name));
-            }
+    let is_projection_member = matches!(&*node.expr_data, ExprData::ExprFieldAccess { .. });
+    // The `field_to_child_node` shape: declared type in `inferred`, no children, no
+    // params, no expr data, no connective, an authored ident. `inferred: Some` alone
+    // separates it from every reference node; the rest pins the constructor.
+    let is_declared_field_label = node.inferred.is_some()
+        && node.children.is_empty()
+        && node.params.is_empty()
+        && matches!(&*node.expr_data, ExprData::NoExprData)
+        && node.connective == Connective::NoConnective
+        && node.ident_span.is_some();
+    if !ident_is_a_binder_or_label && !is_projection_member && !is_declared_field_label {
+        let name = authored_name_at(source_indices.clone(), node.clone());
+        if !name.is_empty() {
+            out.insert((in_declaration.to_string(), name));
         }
-        if let Some(chain) = dotted_chain(node, source_indices) {
-            out.insert((in_declaration.to_string(), chain));
-        }
-        let children_are_field_labels =
-            is_record_literal(node) || is_call(node) || node.connective == Connective::Disj;
-        for c in node.children.iter() {
-            collect_reference_occurrences(
-                c,
-                source_indices,
-                in_declaration,
-                children_are_field_labels,
-                out,
-            );
-        }
-        for c in node.params.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, true, out);
-        }
-        for c in node.properties.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
-        }
-        for c in node.uses.iter() {
-            collect_reference_occurrences(c, source_indices, in_declaration, false, out);
-        }
-        if let Some(b) = node.body.as_ref() {
-            collect_reference_occurrences(b, source_indices, in_declaration, false, out);
-        }
-        if let Some(t) = node.transport.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
-        }
-        if let Some(t) = node.type_annotation.as_ref() {
-            collect_reference_occurrences(t, source_indices, in_declaration, false, out);
-        }
+    }
+    if let Some(chain) = dotted_chain(node, source_indices) {
+        out.insert((in_declaration.to_string(), chain));
+    }
 
-        // THE VARIANT-PATTERN CONSTRUCTOR NAME -- THE ONE AUTHORED REFERENCE WITH NO
-        // TRANSPORT ENTRY TO CONSUME, AND THE ONLY REASON THIS FUNCTION READS A NAME AT ALL.
-        //
-        // The operator ruling: authored references come from the parser's
-        // `OccurrenceTransport`, never from re-reading the final `Node` -- the parser stamps
-        // the fact exactly, so a Node-reading projection is a SECOND AUTHORITY free to
-        // diverge. `authored_type_references` below obeys that.
-        //
-        // THAT RATIONALE HAS NO REFERENT HERE, checked rather than argued:
-        //   `MatchPattern::VariantPattern { name: String, .. }` -- the head is a String
-        //   `stamp_parsed_pattern`'s VariantPattern arm stamps `field_bindings` ONLY
-        //   `ConstructorOccurrence` is stamped NOWHERE in `v1_compiler_parse`
-        //   occurrence ids are minted per `Node`, so a String can never carry one
-        // The parser mints nothing for this position, so there is no first authority to be
-        // second to: reading the authored String is the ONLY derivation. A prohibition whose
-        // reason does not apply is not extended by its letter -- that would forbid the only
-        // available construction in favour of one that does not exist.
-        //
-        // THE TRANSPORT REPAIR IS BLOCKED ON A RULING, NOT ON A RISK. The objection to stamping
-        // the head -- occurrence ids come from a sequential allocator, so a new stamp shifts
-        // every later id -- is ANSWERED: `v2.std.node` `content_hash` folds node kind, edge
-        // labels and child hashes, NOT the occurrence id, so a shifted id cannot move a hash;
-        // and `v2.workflow.legacy_binding_delta` (deleted 2026-11-10) stated outright that an `OccurrenceId` is not
-        // a stable cross-compile name BECAUSE the counter is consumed in DFS order and encodes
-        // walk position -- naming inserted tokens as exactly the edit that shifts ids. The
-        // corpus declares that dependency illegitimate, not merely absent.
-        //
-        // What remains is an authority question: stamping a new occurrence is a change to the
-        // parser. This block is provisional pending that ruling; when it comes the deletion is
-        // this `if` and nothing else -- the name then arrives in `authored_type_references`
-        // and the consumer already reading the union does not change.
-        //
-        // A pattern head is unreachable by the seven-slot walk above even in principle: a raw
-        // `String` on `MatchPattern`, not a `Node`. So a module whose only use of an imported
-        // coproduct is naming its variants in match arms contributed NOTHING to `referenced`,
-        // and the gate concluded no name here resolved into the target.
-        //
-        // ONLY `name`. NOT `parent_enum`: v1.02_parse writes `parent_enum: none` and INFERENCE
-        // fills it later, so collecting it would mint a membership fact from a compiler
-        // consequence rather than authored source -- the failure the operator ruling forbids,
-        // through the one field of this enum that looks authored and is not.
-        //
-        // NOT `field_bindings` either. Those are BINDERS -- they declare names -- and the
-        // recursion below would otherwise report a pattern's own bound variables as references
-        // into whatever module spells them the same way.
-        if let Some(pattern) = node.match_pattern.as_ref() {
-            if let MatchPattern::VariantPattern { name, .. } = &**pattern {
-                if !name.is_empty() {
-                    out.insert((in_declaration.to_string(), name.clone()));
-                }
-            }
+    // VariantPattern stores its head as a string. The parser stamps the
+    // field binders, but has no occurrence for that string. Only the head
+    // is an authored reference. Inference supplies parent_enum. If the parser
+    // starts stamping heads, take them from the transport and drop this case.
+    if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
+        if !name.is_empty() {
+            out.insert((in_declaration.to_owned(), name.clone()));
         }
-    })
+    }
 }
 
 /// A record borrows one parser transport. Keep its ID lookup local to the same
@@ -624,46 +463,11 @@ fn enclosing_item_name<'a>(
     Some(occurrences.by_id.get(item)?.authored_name.as_str())
 }
 
-fn projected_type_references<'a>(
-    occurrences: &'a ModuleOccurrences<'_>,
-) -> impl Iterator<Item = (&'a ReferenceOccurrence, &'a OccurrenceProjection)> {
-    occurrences
-        .transport
-        .references
-        .iter()
-        .filter(|r| r.category == OccurrenceCategory::TypeOccurrence)
-        .filter_map(|r| Some((r.as_ref(), *occurrences.by_id.get(&r.occurrence)?)))
-}
-
-/// Use the parser's type references. Re-reading identifiers from the tree
-/// would also pick up field labels and namespace segments.
-fn authored_type_references_from_transport(
-    occurrences: &ModuleOccurrences<'_>,
-    declared: &BTreeSet<String>,
-) -> BTreeSet<(String, String)> {
-    let mut out = BTreeSet::new();
-    for (reference, projection) in projected_type_references(occurrences) {
-        let spelling = &projection.authored_name;
-        if spelling.is_empty() {
-            continue;
-        }
-        let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
-            continue;
-        };
-        // Import members are type occurrences too. Counting the import itself
-        // as a use would hide every unused member from the namespace check.
-        if !declared.contains(enclosing) {
-            continue;
-        }
-        out.insert((enclosing.to_owned(), spelling.to_owned()));
-    }
-    out
-}
-
 #[derive(Default)]
-struct LexicalReads {
+struct DeclarationReads {
     calls: BTreeSet<(String, String)>,
     values: BTreeSet<(String, String)>,
+    types: BTreeSet<(String, String)>,
 }
 
 /// The same lexical environments protect short reads and newly introduced path heads.
@@ -713,10 +517,10 @@ impl<'a> LexicalScopes<'a> {
 
 /// A local value shadows both reads of its name and calls through that name.
 /// A binder is in scope when its path is a prefix of the reference's path.
-fn lexical_reads_from_transport(
+fn reads_from_transport(
     occurrences: &ModuleOccurrences<'_>,
     declared: &BTreeSet<String>,
-) -> LexicalReads {
+) -> DeclarationReads {
     let transport = occurrences.transport;
     let scopes = LexicalScopes::from_occurrences(occurrences);
 
@@ -741,9 +545,10 @@ fn lexical_reads_from_transport(
         }
     }
 
-    let mut reads = LexicalReads::default();
+    let mut reads = DeclarationReads::default();
     for reference in transport.references.iter() {
         let out = match reference.category {
+            OccurrenceCategory::TypeOccurrence => &mut reads.types,
             OccurrenceCategory::LexicalValueOccurrence => &mut reads.values,
             OccurrenceCategory::CallableOccurrence
                 if call_nodes.contains(&reference.occurrence) =>
@@ -763,11 +568,13 @@ fn lexical_reads_from_transport(
         let Some(enclosing) = enclosing_item_name(occurrences, reference) else {
             continue;
         };
-        if !declared.contains(enclosing) {
-            continue;
-        }
-        let shadowed = scopes.shadows(spelling, reference);
-        if !shadowed {
+        // Imports also have type occurrences. Only reads in declarations
+        // count as uses. A local value can shadow a call or a value read,
+        // while a type with the same spelling stays visible.
+        if declared.contains(enclosing)
+            && (reference.category == OccurrenceCategory::TypeOccurrence
+                || !scopes.shadows(spelling, reference))
+        {
             out.insert((enclosing.to_owned(), spelling.to_owned()));
         }
     }
@@ -790,8 +597,24 @@ pub fn record_from_module(
     let mut called = BTreeSet::new();
     for item in module_items(module.clone()).iter() {
         let name = authored_name_at(source_indices.clone(), item.clone());
-        collect_reference_occurrences(item, source_indices, &name, false, &mut referenced);
-        for_each_node(item, &mut |node| {
+        let mut fields = BTreeSet::new();
+        visit_nodes(item, false, &mut |node, label| {
+            collect_reference_occurrences(node, source_indices, &name, label, &mut referenced);
+
+            // NamedField citations reach nested variants and data initializers.
+            // Keep the union across the declaration, including sibling variants.
+            // Initializers carry a stored name and declared fields use the span.
+            if !name.is_empty() {
+                for child in node.children.iter() {
+                    if !child.name.is_empty() {
+                        fields.insert(child.name.clone());
+                    }
+                    let authored = authored_name_at(source_indices.clone(), child.clone());
+                    if !authored.is_empty() {
+                        fields.insert(authored);
+                    }
+                }
+            }
             if let Some(citation) = citation_from_record_literal(node, &name)
                 .or_else(|| citation_from_constructor_call(node, &name, source_indices))
             {
@@ -815,7 +638,7 @@ pub fn record_from_module(
                 }
             }
         }
-        decl_fields.insert(name.clone(), declaration_field_names(item, source_indices));
+        decl_fields.insert(name.clone(), fields);
         declared.insert(name);
     }
 
@@ -824,29 +647,23 @@ pub fn record_from_module(
     let mut imports = Vec::new();
     for imp in module_imports(module.clone()).iter() {
         let target = authored_name_at(source_indices.clone(), imp.clone());
-        if import_is_all(imp.clone()) {
-            imports.push(ImportClaim {
-                target,
-                members: Vec::new(),
-                location: source_location_of(&imp.span),
-            });
-            continue;
-        }
         let mut members = Vec::new();
-        for (i, name) in import_specific_names_at(imp.clone(), source_indices.clone())
-            .iter()
-            .enumerate()
-        {
-            if name.is_empty() {
-                continue;
+        if !import_is_all(imp.clone()) {
+            for (i, name) in import_specific_names_at(imp.clone(), source_indices.clone())
+                .iter()
+                .enumerate()
+            {
+                if name.is_empty() {
+                    continue;
+                }
+                reexported.insert(name.clone());
+                let location = imp
+                    .children
+                    .get(i)
+                    .map(|c| source_location_of(&c.span))
+                    .unwrap_or_else(|| source_location_of(&imp.span));
+                members.push((name.clone(), location));
             }
-            reexported.insert(name.clone());
-            let location = imp
-                .children
-                .get(i)
-                .map(|c| source_location_of(&c.span))
-                .unwrap_or_else(|| source_location_of(&imp.span));
-            members.push((name.clone(), location));
         }
         imports.push(ImportClaim {
             target,
@@ -855,13 +672,13 @@ pub fn record_from_module(
         });
     }
 
-    let reads = lexical_reads_from_transport(&occurrences, &declared);
+    let reads = reads_from_transport(&occurrences, &declared);
     ModuleDeclarationRecord {
         referenced,
         called,
         called_occurrences: reads.calls,
         value_occurrences: reads.values,
-        authored_type_references: authored_type_references_from_transport(&occurrences, &declared),
+        authored_type_references: reads.types,
         declares_construction_justification: declared.contains(CONSTRUCTION_JUSTIFICATION_DECL),
         is_fixture_carrier: module_is_fixture_carrier(&module_path),
         module_path,
