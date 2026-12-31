@@ -16085,111 +16085,77 @@ pub(crate) fn literal_value_form_name(value: &crate::std_syntax::LiteralValue) -
     }
 }
 
-/// A declared default, read from the declaration. Only literal *data* is admitted (a string
-/// literal, or a list literal of string literals): a call or reference default is left
-/// UNBOUND, so an argv position needing it refuses by name rather than being filled with a
-/// guess (gunbc.design_argument::fail_closed — a fabricated plausible default is the failure this avoids).
+// Only literal strings and lists of literal strings supply defaults.
+// References and calls stay unbound until a position actually needs them.
 fn declared_default_value(node: &Rc<Node>) -> Option<Value> {
+    let string =
+        |value: &Rc<Node>| crate::cli_run::extdeps_literal_string_value(value).map(str_value);
     match node.expr_data.as_ref() {
-        ExprData::ExprLiteral { value } => match value.as_ref() {
-            LiteralValue::LitStr { value } => Some(str_value(value.clone())),
-            _ => None,
-        },
-        ExprData::ExprListLit => {
-            let mut items: Vec<Value> = Vec::new();
-            for child in node.children.iter() {
-                match child.expr_data.as_ref() {
-                    ExprData::ExprLiteral { value } => match value.as_ref() {
-                        LiteralValue::LitStr { value } => items.push(str_value(value.clone())),
-                        _ => return None,
-                    },
-                    _ => return None,
-                }
-            }
-            Some(list_value(items))
-        }
-        _ => None,
+        ExprData::ExprListLit => node
+            .children
+            .iter()
+            .map(string)
+            .collect::<Option<RrbVector<_>>>()
+            .map(list_value),
+        _ => string(node),
     }
 }
 
-/// Read one `OperationInputBinding` record from the `.dag` side.
-fn operation_input_binding_entry(
-    item: &Value,
-    ctx: &InterpContext,
-) -> Result<(String, Value), ArgvRefusalCause> {
+fn operation_input_binding_entry(item: &Value) -> Result<(String, Value), ArgvRefusalCause> {
+    use ArgvRefusalCause::BindingMalformed;
     let Value::Record { fields, .. } = item else {
-        return Err(ArgvRefusalCause::BindingMalformed(format!(
+        return Err(BindingMalformed(format!(
             "binding list element is {}, expected an OperationInputBinding record",
             item.type_label()
         )));
     };
-    let Some(Value::Str(ref name)) = fields_get(fields, "name").cloned() else {
-        return Err(ArgvRefusalCause::BindingMalformed(
-            "OperationInputBinding.name must be a String".to_string(),
+    let Some(Value::Str(name)) = fields_get(fields, "name") else {
+        return Err(BindingMalformed(
+            "OperationInputBinding.name must be a String".into(),
         ));
     };
-    let Some(value) = fields_get(fields, "value").cloned() else {
-        return Err(ArgvRefusalCause::BindingMalformed(format!(
-            "OperationInputBinding `{name}` carries no value"
-        )));
-    };
-    let bound = match &value {
-        Value::Variant {
-            variant_name,
-            fields,
-            ..
-        } => {
-            if *variant_name == ctx.sym("InputText") {
-                match fields_get(fields, "text").cloned() {
-                    Some(Value::Str(ref text)) => Value::Str(text.clone()),
-                    _ => {
-                        return Err(ArgvRefusalCause::BindingMalformed(format!(
-                            "InputText for `{name}` carries no String text"
-                        )))
-                    }
-                }
-            } else if *variant_name == ctx.sym("InputTextList") {
-                match fields_get(fields, "items").cloned() {
-                    Some(items) => match free_monoid_to_vec(&items) {
-                        Some(vals) => list_value(vals),
-                        None => {
-                            return Err(ArgvRefusalCause::BindingMalformed(format!(
-                                "InputTextList for `{name}` carries no List<String> items"
-                            )))
-                        }
-                    },
-                    None => {
-                        return Err(ArgvRefusalCause::BindingMalformed(format!(
-                            "InputTextList for `{name}` carries no items field"
-                        )))
-                    }
-                }
-            } else {
-                return Err(ArgvRefusalCause::BindingMalformed(format!(
-                    "OperationInputValue for `{name}` is an unknown variant"
-                )));
+    let value = fields_get(fields, "value").ok_or_else(|| {
+        BindingMalformed(format!("OperationInputBinding `{name}` carries no value"))
+    })?;
+    let bound = match variant_parts(value) {
+        Some(("InputText", fields)) => match fields_get(fields, "text") {
+            Some(text @ Value::Str(_)) => text.clone(),
+            _ => {
+                return Err(BindingMalformed(format!(
+                    "InputText for `{name}` carries no String text"
+                )))
             }
+        },
+        Some(("InputTextList", fields)) => {
+            let items = fields_get(fields, "items").ok_or_else(|| {
+                BindingMalformed(format!("InputTextList for `{name}` carries no items field"))
+            })?;
+            Value::List(value_to_list_carrier(items).ok_or_else(|| {
+                BindingMalformed(format!(
+                    "InputTextList for `{name}` carries no List<String> items"
+                ))
+            })?)
         }
-        other => {
-            return Err(ArgvRefusalCause::BindingMalformed(format!(
+        Some(_) => {
+            return Err(BindingMalformed(format!(
+                "OperationInputValue for `{name}` is an unknown variant"
+            )))
+        }
+        None => {
+            return Err(BindingMalformed(format!(
                 "OperationInputValue for `{name}` is {}, expected InputText | InputTextList",
-                other.type_label()
+                value.type_label()
             )))
         }
     };
     Ok((name.to_string(), bound))
 }
 
-/// Bindings ∪ declared defaults, validated against the operation's OWN declared inputs. A
-/// binding naming an undeclared input is refused, not injected — the previous materializer
-/// unconditionally injected `package`, `bin`, `args`, `unit` and `property` into every
-/// operation, the channel a generic binder must not keep open.
 fn operation_input_binding_env(
     bindings: &Value,
     declared: &[(String, Option<Rc<Node>>)],
-    ctx: &InterpContext,
 ) -> Result<HashMap<String, Value>, ArgvRefusalCause> {
-    let Some(items) = free_monoid_to_vec(bindings) else {
+    let Some(items) = value_to_list_carrier(bindings) else {
         return Err(ArgvRefusalCause::BindingMalformed(format!(
             "bindings argument is {}, expected a List<OperationInputBinding>",
             bindings.type_label()
@@ -16197,7 +16163,7 @@ fn operation_input_binding_env(
     };
     let mut env: HashMap<String, Value> = HashMap::new();
     for item in items.iter() {
-        let (name, value) = operation_input_binding_entry(item, ctx)?;
+        let (name, value) = operation_input_binding_entry(item)?;
         if !declared
             .iter()
             .any(|(declared_name, _)| *declared_name == name)
@@ -16225,7 +16191,7 @@ fn bind_argv_expr(
     env: &HashMap<String, Value>,
     declaration: &crate::cli_run::OperationArgvDeclaration,
 ) -> Result<Value, ArgvRefusalCause> {
-    let source_indices = &declaration.source_indices;
+    let source_indices = &declaration.source.indices;
     value_depth_guarded(|| {
         match node.expr_data.as_ref() {
         ExprData::ExprLiteral { value } => match value.as_ref() {
@@ -16284,16 +16250,15 @@ pub fn materialize_operation_argv(
     service: &str,
     operation: &str,
     bindings: &Value,
-    ctx: &InterpContext,
 ) -> Result<Vec<String>, ArgvRefusalCause> {
     let Some(declaration) =
         crate::cli_run::shell_transport_operation_declaration(path, service, operation)
     else {
         return Err(ArgvRefusalCause::OperationNotFound);
     };
-    let env = operation_input_binding_env(bindings, &declaration.declared_inputs, ctx)?;
+    let env = operation_input_binding_env(bindings, &declaration.declared_inputs)?;
 
-    let Some(executable) = declaration.argv.iter().next() else {
+    let Some(executable) = declaration.argv.front() else {
         return Err(ArgvRefusalCause::ArgvEmpty);
     };
     let executable_is_literal = matches!(
@@ -16317,63 +16282,36 @@ pub fn materialize_operation_argv(
     Ok(argv)
 }
 
-fn argv_refusal_cause_value(cause: &ArgvRefusalCause, ctx: &InterpContext) -> Value {
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("ArgvRefusalCause"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
+fn argv_refusal_cause_value(cause: ArgvRefusalCause, ctx: &InterpContext) -> Value {
+    use ArgvRefusalCause::*;
+    let name = |s: String| vec![("name", str_value(s))];
+    let detail = |s: String| vec![("detail", str_value(s))];
+    let (arm, fields) = match cause {
+        OperationNotFound => ("OperationNotFound", vec![]),
+        ArgvEmpty => ("ArgvEmpty", vec![]),
+        UndeclaredInputBound(n) => ("UndeclaredInputBound", name(n)),
+        DuplicateInputBinding(n) => ("DuplicateInputBinding", name(n)),
+        DeclaredInputUnbound(n) => ("DeclaredInputUnbound", name(n)),
+        TokenListInStringPosition(n) => ("TokenListInStringPosition", name(n)),
+        ExecutablePositionNotLiteral(d) => ("ExecutablePositionNotLiteral", detail(d)),
+        ArgvExpressionUnsupported(d) => ("ArgvExpressionUnsupported", detail(d)),
+        BindingMalformed(d) => ("BindingMalformed", detail(d)),
     };
-    match cause {
-        ArgvRefusalCause::OperationNotFound => variant("OperationNotFound", vec![]),
-        ArgvRefusalCause::ArgvEmpty => variant("ArgvEmpty", vec![]),
-        ArgvRefusalCause::UndeclaredInputBound(name) => variant(
-            "UndeclaredInputBound",
-            vec![(ctx.sym("name"), str_value(name.clone()))],
-        ),
-        ArgvRefusalCause::DuplicateInputBinding(name) => variant(
-            "DuplicateInputBinding",
-            vec![(ctx.sym("name"), str_value(name.clone()))],
-        ),
-        ArgvRefusalCause::DeclaredInputUnbound(name) => variant(
-            "DeclaredInputUnbound",
-            vec![(ctx.sym("name"), str_value(name.clone()))],
-        ),
-        ArgvRefusalCause::TokenListInStringPosition(name) => variant(
-            "TokenListInStringPosition",
-            vec![(ctx.sym("name"), str_value(name.clone()))],
-        ),
-        ArgvRefusalCause::ExecutablePositionNotLiteral(detail) => variant(
-            "ExecutablePositionNotLiteral",
-            vec![(ctx.sym("detail"), str_value(detail.clone()))],
-        ),
-        ArgvRefusalCause::ArgvExpressionUnsupported(detail) => variant(
-            "ArgvExpressionUnsupported",
-            vec![(ctx.sym("detail"), str_value(detail.clone()))],
-        ),
-        ArgvRefusalCause::BindingMalformed(detail) => variant(
-            "BindingMalformed",
-            vec![(ctx.sym("detail"), str_value(detail.clone()))],
-        ),
-    }
+    variant_value(ctx, "ArgvRefusalCause", arm, fields)
 }
 
 fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpContext) -> Value {
-    Value::Record {
-        type_name: ctx.sym("OperationRef"),
-        fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("path"), str_value(path)),
-            (ctx.sym("service"), str_value(service)),
-            (ctx.sym("operation"), str_value(operation)),
-        ])),
-    }
+    record_value(
+        ctx,
+        "OperationRef",
+        vec![
+            ("path", str_value(path)),
+            ("service", str_value(service)),
+            ("operation", str_value(operation)),
+        ],
+    )
 }
 
-/// Encode one `ReferenceDerivedClosureAdmission` as an interpreter value.
-///
-/// Pure encoding. The judgement was made by
-/// `gunbc.namespace_cut.namespace_reference_derived_closure_admission assess_reference_binding_observation`,
-/// which the `.dag` producer calls; nothing here decides, reclassifies, or defaults. The
-/// three payload vocabularies are nullary coproducts, carried by name.
 fn reference_derived_closure_admission_value(
     admission: &crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission,
     ctx: &InterpContext,
@@ -16720,25 +16658,24 @@ fn argv_materialization_value(
     ctx: &InterpContext,
 ) -> Value {
     match result {
-        Ok(argv) => Value::Variant {
-            type_name: ctx.sym("ArgvMaterialization"),
-            variant_name: ctx.sym("ArgvMaterialized"),
-            fields: Rc::new(sorted_fields(vec![(
-                ctx.sym("argv"),
+        Ok(argv) => variant_value(
+            ctx,
+            "ArgvMaterialization",
+            "ArgvMaterialized",
+            vec![(
+                "argv",
                 list_value(argv.into_iter().map(str_value).collect::<Vec<_>>()),
-            )])),
-        },
-        Err(cause) => Value::Variant {
-            type_name: ctx.sym("ArgvMaterialization"),
-            variant_name: ctx.sym("ArgvMaterializationRefused"),
-            fields: Rc::new(sorted_fields(vec![
-                (
-                    ctx.sym("at"),
-                    operation_ref_value(path, service, operation, ctx),
-                ),
-                (ctx.sym("cause"), argv_refusal_cause_value(&cause, ctx)),
-            ])),
-        },
+            )],
+        ),
+        Err(cause) => variant_value(
+            ctx,
+            "ArgvMaterialization",
+            "ArgvMaterializationRefused",
+            vec![
+                ("at", operation_ref_value(path, service, operation, ctx)),
+                ("cause", argv_refusal_cause_value(cause, ctx)),
+            ],
+        ),
     }
 }
 
@@ -24160,69 +24097,31 @@ macro_rules! v1_builtin_arms {
             },
 
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
-                let path = expect_str(
-                    $positional.first().copied(),
-                    "shell_materialize_operation_argv",
-                )?;
-                let service = expect_str(
-                    $positional.get(1).copied(),
-                    "shell_materialize_operation_argv",
-                )?;
-                let operation = expect_str(
-                    $positional.get(2).copied(),
-                    "shell_materialize_operation_argv",
-                )?;
-                let bindings = $positional
-                    .get(3)
-                    .copied()
-                    .cloned()
-                    .unwrap_or_else(|| list_value(Vec::<Value>::new()));
-                let result = materialize_operation_argv(&path, &service, &operation, &bindings, $ctx);
-                Ok(Some(argv_materialization_value(
-                    result, &path, &service, &operation, $ctx,
-                )))
+                let path = expect_str($positional.first().copied(), $name)?;
+                let service = expect_str($positional.get(1).copied(), $name)?;
+                let operation = expect_str($positional.get(2).copied(), $name)?;
+                let empty;
+                let bindings = match $positional.get(3) {
+                    Some(bindings) => *bindings,
+                    None => {
+                        empty = list_value(RrbVector::new());
+                        &empty
+                    }
+                };
+                let result = materialize_operation_argv(&path, &service, &operation, bindings);
+                Ok(Some(argv_materialization_value(result, &path, &service, &operation, $ctx)))
             },
 
             arm "free_call.shell_transport_operation_rows" { "shell_transport_operation_rows" } => {
-                let mut items: Vec<Value> = Vec::new();
-                for row in crate::cli_run::shell_transport_operation_rows() {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ShellTransportOperationRow"),
-                        fields: Rc::new(sorted_fields(vec![
-                            (
-                                $ctx.sym("at"),
-                                operation_ref_value(&row.path, &row.service, &row.operation, $ctx),
-                            ),
-                            (
-                                $ctx.sym("declared_inputs"),
-                                list_value(
-                                    row.declared_inputs
-                                        .into_iter()
-                                        .map(str_value)
-                                        .collect::<Vec<_>>(),
-                                ),
-                            ),
-                            (
-                                $ctx.sym("argv_input_refs"),
-                                list_value(
-                                    row.argv_input_refs
-                                        .into_iter()
-                                        .map(str_value)
-                                        .collect::<Vec<_>>(),
-                                ),
-                            ),
-                            (
-                                $ctx.sym("executable_input_refs"),
-                                list_value(
-                                    row.executable_input_refs
-                                        .into_iter()
-                                        .map(str_value)
-                                        .collect::<Vec<_>>(),
-                                ),
-                            ),
-                        ])),
-                    });
-                }
+                let strings = |xs: Vec<String>| list_value(xs.into_iter().map(str_value).collect::<Vec<_>>());
+                let items = crate::cli_run::shell_transport_operation_rows().into_iter().map(|row| {
+                    record_value($ctx, "ShellTransportOperationRow", vec![
+                        ("at", operation_ref_value(&row.path, &row.service, &row.operation, $ctx)),
+                        ("declared_inputs", strings(row.declared_inputs)),
+                        ("argv_input_refs", strings(row.argv_input_refs)),
+                        ("executable_input_refs", strings(row.executable_input_refs)),
+                    ])
+                }).collect::<Vec<_>>();
                 Ok(Some(list_value(items)))
             },
 

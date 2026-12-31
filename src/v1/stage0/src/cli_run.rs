@@ -11820,112 +11820,79 @@ mod module_path_index_tests {
     }
 }
 
-type ExtdepsParsedModule = (
-    Rc<crate::v1_std_core::Node>,
-    Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
-    Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-);
-
-fn try_resolve_extdeps_module_source_path(path: &str) -> Option<std::path::PathBuf> {
-    let candidate = std::path::Path::new(path);
-    if candidate.is_file() {
-        return Some(candidate.to_path_buf());
-    }
-    let rooted = workspace_root().join(path);
-    if rooted.is_file() {
-        return Some(rooted);
-    }
-    None
-}
-
-fn resolve_extdeps_module_source_path(path: &str) -> std::path::PathBuf {
-    try_resolve_extdeps_module_source_path(path).unwrap_or_else(|| {
-        panic!("resolve_extdeps_module_source_path: file not found: {path}");
-    })
+#[derive(Clone)]
+pub(crate) struct ExtdepsParsedModule {
+    tree: Rc<Node>,
+    pub(crate) indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
 thread_local! {
-    /// Content-keyed memo for `parse_extdeps_module_items`. Keyed on the file's own
-    /// bytes (hashed), never on the path alone, so a mutated file re-parses and the
-    /// memo cannot serve a stale tree — the cache-purity rule DESIGN names (key on
-    /// declared-input content). The corpus argv census folds every operation row
-    /// through this reader, which without the memo re-parses one module per row.
-    static EXTDEPS_PARSE_MEMO: std::cell::RefCell<HashMap<String, (u64, ExtdepsParsedModule)>> =
-        std::cell::RefCell::new(HashMap::new());
+    // One parse per unchanged file for all its operations. A path alone
+    // cannot identify a module after an edit. Compare the full input.
+    static EXTDEPS_PARSE_MEMO: std::cell::RefCell<std::collections::HashMap<PathBuf, (String, ExtdepsParsedModule)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn extdeps_source_content_hash(content: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    content.hash(&mut hasher);
-    hasher.finish()
-}
-
-pub fn parse_extdeps_module_items(path: &str) -> ExtdepsParsedModule {
-    use crate::v1_compiler_parse::parse;
-    use crate::v1_compiler_tokenize::tokenize_module;
-    use crate::v1_std_core::build_newline_index;
-    let resolved = resolve_extdeps_module_source_path(path);
-    let path_str = resolved.to_string_lossy();
-    let content = std::fs::read_to_string(&resolved)
-        .unwrap_or_else(|e| panic!("parse_extdeps_module_items: failed to read {path_str}: {e}"));
-    let memo_key = resolved.to_string_lossy().to_string();
-    let content_hash = extdeps_source_content_hash(&content);
-    if let Some(hit) = EXTDEPS_PARSE_MEMO.with(|memo| {
+fn parse_extdeps_source(path: &Path, content: String) -> ExtdepsParsedModule {
+    let hit = EXTDEPS_PARSE_MEMO.with(|memo| {
         memo.borrow()
-            .get(&memo_key)
-            .filter(|(hash, _)| *hash == content_hash)
+            .get(path)
+            .filter(|(bytes, _)| bytes == &content)
             .map(|(_, parsed)| parsed.clone())
-    }) {
-        return hit;
+    });
+    if let Some(parsed) = hit {
+        return parsed;
     }
-    let filename = resolved
+    // Transport declarations use the basename in spans and in the source index.
+    let filename = path
         .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(path);
-    let tokens = tokenize_module(
-        content.clone(),
-        filename.to_string(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    let source_index = build_newline_index(filename.to_string(), content);
-    let mut source_indices_map = HashMap::new();
-    source_indices_map.insert(filename.to_string(), source_index);
-    let source_indices = Rc::new(source_indices_map);
-    let result = parse(tokens, source_indices.clone());
-    if let Some(err) = result.error.as_ref() {
-        panic!(
-            "parse_extdeps_module_items: parse error in {path}: {}",
-            crate::v1_std_core::diagnostic_to_message(err.diagnostic.clone())
-        );
-    }
-    let module = result
-        .module
-        .as_ref()
-        .expect("parse_extdeps_module_items: missing module");
-    let parsed: ExtdepsParsedModule = (module.clone(), module.children.clone(), source_indices);
+        .expect("transport source file")
+        .to_string_lossy();
+    let (tree, lines) = entry_resolve::parse_module_node_located(&filename, &content)
+        .unwrap_or_else(|e| {
+            panic!(
+                "parse_extdeps_module_items: parse error in {}: {e}",
+                path.display()
+            )
+        });
+    let parsed = ExtdepsParsedModule {
+        tree,
+        indices: Rc::new(im::hashmap! { filename.into_owned() => lines }),
+    };
     EXTDEPS_PARSE_MEMO.with(|memo| {
         memo.borrow_mut()
-            .insert(memo_key, (content_hash, parsed.clone()));
+            .insert(path.to_owned(), (content, parsed.clone()));
     });
     parsed
 }
 
-/// One shell-transport operation's *declaration*: the argv expression nodes and the
-/// inputs the operation itself declares (name + optional default expression).
-///
-/// This is the single authority the generic argv materializer binds against
-/// (`std.operation_argv`): the binding vocabulary is the operation's own
-/// `input { .. }` block, never a fixed list the seed happens to know.
-pub struct OperationArgvDeclaration {
-    source: ExtdepsParsedModule,
-    pub argv: Rc<im::Vector<Rc<crate::v1_std_core::Node>>>,
-    pub declared_inputs: Vec<(String, Option<Rc<crate::v1_std_core::Node>>)>,
-    pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+fn parse_extdeps_module_items(path: &str) -> ExtdepsParsedModule {
+    let resolved = if Path::new(path).is_file() {
+        PathBuf::from(path)
+    } else {
+        workspace_root().join(path)
+    };
+    if !resolved.is_file() {
+        panic!("resolve_extdeps_module_source_path: file not found: {path}");
+    }
+    let content = std::fs::read_to_string(&resolved).unwrap_or_else(|e| {
+        panic!(
+            "parse_extdeps_module_items: failed to read {}: {e}",
+            resolved.display()
+        )
+    });
+    parse_extdeps_source(&resolved, content)
+}
+
+// Bind by the operation's own inputs, including declared defaults.
+pub(crate) struct OperationArgvDeclaration {
+    pub(crate) source: ExtdepsParsedModule,
+    pub(crate) argv: Rc<im::Vector<Rc<Node>>>,
+    pub(crate) declared_inputs: Vec<(String, Option<Rc<Node>>)>,
 }
 
 impl OperationArgvDeclaration {
-    pub(crate) fn static_argument(&self, node: &Rc<crate::v1_std_core::Node>) -> Option<String> {
+    pub(crate) fn static_argument(&self, node: &Rc<Node>) -> Option<String> {
         transport_word::word(&self.source, node, |name| {
             self.declared_inputs.iter().any(|(input, _)| input == name)
         })
@@ -11933,9 +11900,9 @@ impl OperationArgvDeclaration {
 }
 
 fn operation_declared_inputs(
-    op: &Rc<crate::v1_std_core::Node>,
-    source_indices: &Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-) -> Vec<(String, Option<Rc<crate::v1_std_core::Node>>)> {
+    op: &Node,
+    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Vec<(String, Option<Rc<Node>>)> {
     op.params
         .iter()
         .map(|p| {
@@ -11947,55 +11914,41 @@ fn operation_declared_inputs(
         .collect()
 }
 
-/// The declaration of `service.operation` in `path`, when it carries a shell transport.
-/// `None` when the module, service, operation, or shell transport is absent — the
-/// caller turns that into a typed refusal rather than a panic.
-pub fn shell_transport_operation_declaration(
+fn shell_transport_for(service: &Node, op: &Rc<Node>) -> Option<Rc<Node>> {
+    let transport = match &service.transport {
+        Some(fallback) => {
+            crate::v1_compiler_emit::effective_operation_transport(op.clone(), fallback.clone())
+        }
+        None => op.transport.clone()?,
+    };
+    crate::v1_std_core::is_shell_transport(transport.clone()).then_some(transport)
+}
+
+pub(crate) fn shell_transport_operation_declaration(
     path: &str,
     service: &str,
     operation: &str,
 ) -> Option<OperationArgvDeclaration> {
-    let (module, items, source_indices) = parse_extdeps_module_items(path);
-    for item in items.iter() {
-        if item.name != service {
-            continue;
-        }
-        let fallback_transport = if let Some(t) = item.transport.as_ref() {
-            t.clone()
-        } else {
-            crate::v1_std_core::undeclared_transport_node(
-                Rc::new(
-                    crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic,
-                ),
-                item.span.clone(),
-            )
-        };
-        for op in item.children.iter() {
-            if op.name != operation {
-                continue;
-            }
-            let eff = crate::v1_compiler_emit::effective_operation_transport(
-                op.clone(),
-                fallback_transport.clone(),
-            );
-            if !crate::v1_std_core::is_shell_transport(eff.clone()) {
-                return None;
-            }
-            return Some(OperationArgvDeclaration {
-                source: (module.clone(), items.clone(), source_indices.clone()),
-                argv: eff.children.clone(),
-                declared_inputs: operation_declared_inputs(op, &source_indices),
-                source_indices,
-            });
-        }
-    }
-    None
+    let source = parse_extdeps_module_items(path);
+    let (item, op) = source
+        .tree
+        .children
+        .iter()
+        .filter(|item| item.name == service)
+        .find_map(|item| {
+            item.children
+                .iter()
+                .find(|op| op.name == operation)
+                .map(|op| (item, op))
+        })?;
+    let transport = shell_transport_for(item, op)?;
+    Some(OperationArgvDeclaration {
+        argv: transport.children.clone(),
+        declared_inputs: operation_declared_inputs(op, &source.indices),
+        source,
+    })
 }
 
-/// One row of the corpus's shell-transport operation census, derived from the
-/// declarations themselves. The witness corpus folds over these rows rather than a
-/// hand-authored roster, so a newly authored operation enrolls by existing and
-/// coverage is a corpus fact rather than a claim (gunbc.design_argument::single_authority, gunbc.design_argument::how_to_work).
 pub struct ShellTransportOperationCensusRow {
     pub path: String,
     pub service: String,
@@ -12007,9 +11960,13 @@ pub struct ShellTransportOperationCensusRow {
     pub executable_input_refs: Vec<String>,
 }
 
+// Bindable words read variables directly or through string interpolation.
+// Executable position is stricter. An input anywhere inside an expression
+// counts, even if that expression is outside the materializer's vocabulary.
 fn collect_argv_input_refs(
-    node: &Rc<crate::v1_std_core::Node>,
-    source_indices: &Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    node: &Rc<Node>,
+    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    descend: bool,
     out: &mut Vec<String>,
 ) {
     use crate::v1_std_core::{expr_var_name_at, ExprData, StringPart};
@@ -12023,39 +11980,16 @@ fn collect_argv_input_refs(
         ExprData::ExprStringInterp => {
             for part in crate::v1_compiler_emit::extract_string_interp_parts(node.clone()).iter() {
                 if let StringPart::Interpolation { expr } = part.as_ref() {
-                    collect_argv_input_refs(expr, source_indices, out);
+                    collect_argv_input_refs(expr, source_indices, descend, out);
                 }
             }
         }
         _ => {}
     }
-}
-
-/// Every variable read anywhere under `node` (call arguments, field accesses, interpolations),
-/// in first-seen order. Unlike `collect_argv_input_refs` it descends through every expression
-/// form, because its question is "can an input reach this position", not "which inputs does
-/// this element interpolate".
-fn collect_expression_var_reads(
-    node: &Rc<crate::v1_std_core::Node>,
-    source_indices: &Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    out: &mut Vec<String>,
-) {
-    use crate::v1_std_core::{expr_var_name_at, ExprData, StringPart};
-    if let ExprData::ExprVar { .. } = node.expr_data.as_ref() {
-        let name = expr_var_name_at(node.clone(), source_indices.clone());
-        if !name.is_empty() && !out.contains(&name) {
-            out.push(name);
+    if descend {
+        for child in node.children.iter() {
+            collect_argv_input_refs(child, source_indices, true, out);
         }
-    }
-    if let ExprData::ExprStringInterp = node.expr_data.as_ref() {
-        for part in crate::v1_compiler_emit::extract_string_interp_parts(node.clone()).iter() {
-            if let StringPart::Interpolation { expr } = part.as_ref() {
-                collect_expression_var_reads(expr, source_indices, out);
-            }
-        }
-    }
-    for child in node.children.iter() {
-        collect_expression_var_reads(child, source_indices, out);
     }
 }
 
@@ -12118,43 +12052,35 @@ pub fn shell_transport_operation_rows() -> Vec<ShellTransportOperationCensusRow>
             continue;
         };
         let rel = rel.to_string_lossy().to_string();
-        let (_module, items, source_indices) = parse_extdeps_module_items(&rel);
-        for item in items.iter() {
+        let source = parse_extdeps_source(file, text);
+        for item in source.tree.children.iter() {
             for op in item.children.iter() {
-                let Some(transport) = op
-                    .transport
-                    .clone()
-                    .or_else(|| item.transport.clone())
-                    .filter(|t| crate::v1_std_core::is_shell_transport(t.clone()))
-                else {
+                let Some(transport) = shell_transport_for(item, op) else {
                     continue;
                 };
-                let mut argv_input_refs: Vec<String> = Vec::new();
-                for argv_node in transport.children.iter() {
-                    collect_argv_input_refs(argv_node, &source_indices, &mut argv_input_refs);
+                let declared_inputs: Vec<_> = operation_declared_inputs(op, &source.indices)
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect();
+                let mut argv_input_refs = Vec::new();
+                for node in transport.children.iter() {
+                    collect_argv_input_refs(node, &source.indices, false, &mut argv_input_refs);
                 }
-                let mut executable_input_refs: Vec<String> = Vec::new();
-                if let Some(executable) = transport.children.iter().next() {
-                    collect_expression_var_reads(
+                let mut executable_input_refs = Vec::new();
+                if let Some(executable) = transport.children.front() {
+                    collect_argv_input_refs(
                         executable,
-                        &source_indices,
+                        &source.indices,
+                        true,
                         &mut executable_input_refs,
                     );
-                    let declared = operation_declared_inputs(op, &source_indices);
-                    executable_input_refs.retain(|name| {
-                        declared
-                            .iter()
-                            .any(|(declared_name, _)| declared_name == name)
-                    });
+                    executable_input_refs.retain(|name| declared_inputs.contains(name));
                 }
                 rows.push(ShellTransportOperationCensusRow {
                     path: rel.clone(),
                     service: item.name.clone(),
                     operation: op.name.clone(),
-                    declared_inputs: operation_declared_inputs(op, &source_indices)
-                        .into_iter()
-                        .map(|(name, _)| name)
-                        .collect(),
+                    declared_inputs,
                     argv_input_refs,
                     executable_input_refs,
                 });
@@ -12164,7 +12090,7 @@ pub fn shell_transport_operation_rows() -> Vec<ShellTransportOperationCensusRow>
     rows
 }
 
-fn extdeps_literal_string_value(node: &Rc<crate::v1_std_core::Node>) -> Option<String> {
+pub(crate) fn extdeps_literal_string_value(node: &Rc<Node>) -> Option<String> {
     use crate::v1_std_core::{ExprData, LiteralValue};
     match node.expr_data.as_ref() {
         ExprData::ExprLiteral { value } => match value.as_ref() {

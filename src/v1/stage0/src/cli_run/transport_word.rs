@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 fn local_data(module: &ExtdepsParsedModule, name: &str) -> Option<Rc<Node>> {
-    let mut found = module.1.iter().filter(|item| {
+    let mut found = module.tree.children.iter().filter(|item| {
         item.module_item_kind == ParsedModuleItemKind::ModuleItemDataValue && item.name == name
     });
     let item = found.next()?;
@@ -27,8 +27,8 @@ fn named_data(
         return Some((module.clone(), item));
     }
     let mut resolved = None;
-    for import in module.0.params.iter() {
-        if !import_specific_names_at(import.clone(), module.2.clone())
+    for import in module.tree.params.iter() {
+        if !import_specific_names_at(import.clone(), module.indices.clone())
             .iter()
             .any(|n| n == name)
             && !import_is_all(import.clone())
@@ -59,17 +59,17 @@ fn constant_text(
             let (base, field) = match expr.expr_data.as_ref() {
                 ExprData::ExprFieldAccess { .. } => (
                     field_access_base(expr.clone()),
-                    Some(field_access_field_at(expr.clone(), module.2.clone())),
+                    Some(field_access_field_at(expr.clone(), module.indices.clone())),
                 ),
                 _ => (expr.clone(), None),
             };
             if !matches!(base.expr_data.as_ref(), ExprData::ExprVar { .. }) {
                 return None;
             }
-            let name = expr_var_name_at(base, module.2.clone());
+            let name = expr_var_name_at(base, module.indices.clone());
             let (owner, item) = named_data(module, &name, source_roots)?;
             let key = (
-                owner.0.name.clone(),
+                owner.tree.name.clone(),
                 match field.as_ref() {
                     Some(f) => format!("{name}.{f}"),
                     None => name,
@@ -80,7 +80,7 @@ fn constant_text(
             }
             let body = item.body.as_ref()?;
             let value = match field {
-                Some(f) => extdeps_record_field_value(body, &f, &owner.2)?,
+                Some(f) => extdeps_record_field_value(body, &f, &owner.indices)?,
                 None => body.clone(),
             };
             let result = constant_text(&owner, &value, source_roots, active);
@@ -119,7 +119,7 @@ pub(super) fn word(
     if !matches!(base.expr_data.as_ref(), ExprData::ExprVar { .. }) {
         return None;
     }
-    let name = expr_var_name_at(base, module.2.clone());
+    let name = expr_var_name_at(base, module.indices.clone());
     if is_input(&name) {
         return None;
     }
