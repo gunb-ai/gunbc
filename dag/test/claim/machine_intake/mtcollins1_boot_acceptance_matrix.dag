@@ -3104,6 +3104,7 @@ test fn a_ui_asset_broken_transfer_answering_200_reports_the_asset_refusal_in_th
               && !string_contains(s: reason, pattern: "could not be written")
               && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the transport broke after the controller answered 200")
               && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the body is partial")
+              && !string_contains(s: ui_claim_receipt_of(w: after), pattern: "no 0: mapping")
           _ => false
         }
     _ => false
@@ -3370,7 +3371,8 @@ fn ui_close_session_failing_bound(realization: v2.std.operation_realization.Oper
 test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_command_in_the_receipt() -> Bool {
   match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
-      count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
         && match value {
           std.process.ExitSuccess => false
           std.process.ExitFailure { code: _, reason: reason } =>
@@ -3396,7 +3398,7 @@ test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
   }
 }
 
-test fn a_ui_unreadable_token_reports_the_sentinel_closing_command_in_the_receipt() -> Bool {
+test fn a_ui_unreadable_token_with_a_succeeded_sentinel_close_reports_the_sentinel_command() -> Bool {
   match run_ui_claim_over(realization: ui_close_session_answered_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       match value {
