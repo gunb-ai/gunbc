@@ -252,6 +252,37 @@ test fn a_retained_binary_is_covered_by_the_release_plan() -> Bool {
   }
 }
 
+fn only_the_drain_pair_changes(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.uniform_release_plan(
+    roster: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
+    mutation_for: m => match m {
+      gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => gunbc.live_deploy.member_identity.AssertDrainPathUnit
+      _ => gunbc.live_deploy.member_identity.KeepMember
+    })
+}
+
+fn snapshot_installs(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Int {
+  count(filter(legs, l => match l {
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: _, spine: _, revision: _, action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall } => true
+    _ => false
+  }))
+}
+
+test fn a_changed_drain_pair_brings_its_snapshot_when_the_serve_unit_is_kept() -> Bool {
+  let clears = fn(spec) {
+    match plan_for(spec: spec, plan: only_the_drain_pair_changes(spec: spec)) {
+      gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => !has_step(legs: legs, step: "serve-unit") && snapshot_installs(legs: legs) == 1
+      gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    }
+  }
+  clears(gunbc.live_deploy.desired.deployment_spec_srv1()) && clears(lab_spec())
+}
+
+test fn a_full_apply_lays_each_helper_snapshot_once() -> Bool {
+  snapshot_installs(legs: full_legs(spec: lab_spec())) == 1
+}
+
 test fn an_artifact_neither_retained_nor_written_halts_the_deploy() -> Bool {
   let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
   let roster_without_binary = filter(xs: gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), predicate: fn(m) { match m { gunbc.live_deploy.member_identity.Executable => false _ => true } })
@@ -1646,6 +1677,7 @@ test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> std.proce
   let asserted_plan = gunbc.live_deploy.member_identity.uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => gunbc.live_deploy.member_identity.AssertDrainPathUnit)
   let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: asserted_plan))
   let expected = [
+    "/attempt-unit-helper-snapshot",
     "/attempt-unit-drain-service-unit",
     "/attempt-unit-drain-path-unit",
     "/attempt-unit-drain-reload",
@@ -1655,7 +1687,7 @@ test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> std.proce
   if forms == expected_all {
     std.process.ExitSuccess
   } else {
-    std.process.exit_failure(reason: join(["an asserted drain pair must lay its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
+    std.process.exit_failure(reason: join(["an asserted drain pair must lay its helper snapshot, its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
   }
 }
 
