@@ -1344,15 +1344,15 @@ pub fn value_depth_guarded<R>(walk: impl FnOnce() -> R) -> R {
 }
 
 // Display and Debug must agree across processes even when the hash seeds differ.
-struct OrderedEntries<'a>(Vec<(&'a Value, &'a Value)>);
-
-fn ordered_entries(entries: &HamtMap<CanonKey, Value>) -> Result<OrderedEntries<'_>, fmt::Error> {
-    canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-        .map(OrderedEntries)
-        .map_err(|_| fmt::Error)
+fn ordered_entries(
+    entries: &HamtMap<CanonKey, Value>,
+) -> Result<Vec<(&Value, &Value)>, fmt::Error> {
+    canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect()).map_err(|_| fmt::Error)
 }
 
-impl fmt::Debug for OrderedEntries<'_> {
+struct DebugEntries<'a>(Vec<(&'a Value, &'a Value)>);
+
+impl fmt::Debug for DebugEntries<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map().entries(self.0.iter().copied()).finish()
     }
@@ -1369,7 +1369,7 @@ impl fmt::Debug for Value {
             Value::List(items) => f.debug_tuple("List").field(items).finish(),
             Value::Map(entries) => {
                 let ordered = ordered_entries(entries)?;
-                f.debug_tuple("Map").field(&ordered).finish()
+                f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
             Value::Record { type_name, fields } => f
@@ -1432,7 +1432,7 @@ impl fmt::Display for Value {
             Value::Map(entries) => fmt_delimited(
                 f,
                 ["{", ", ", "}"],
-                ordered_entries(entries)?.0,
+                ordered_entries(entries)?,
                 |f, (k, v)| write!(f, "{k}: {v}"),
             ),
             Value::Variant {
