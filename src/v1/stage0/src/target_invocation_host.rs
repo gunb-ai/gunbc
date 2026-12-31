@@ -2107,64 +2107,54 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
     }
 }
 
-/// `gunbc.target_invocation` `claim_route_termination`, mirrored: a definite failure dominates, an
-/// unobserved member or an empty selection is `SubjectUnreached`.
-fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> InvocationTermination {
-    if verdicts.contains(&ClaimRouteVerdict::ClaimDidNotHold) {
-        InvocationTermination::InvocationObservationDidNotHold
-    } else if verdicts.contains(&ClaimRouteVerdict::ClaimUnobserved) || verdicts.is_empty() {
-        InvocationTermination::InvocationSubjectUnreached
-    } else {
-        InvocationTermination::InvocationObservationHeld
-    }
-}
-
-/// The ONE FOLD: printed lines and the exit status are BOTH derived here, from the single
-/// collection of per-claim outcomes the route established once. Nothing else computes the route's
-/// verdict.
-///
-/// The fold keys on the claim IDENTITY (module path and function), so the contract "exactly one
-/// outcome per identity" is enforced at the only place that turns outcomes into a result: a second
-/// outcome for identity A is dropped and the run cannot certify SUCCESS -- though a definite failure
-/// still keeps precedence over the duplicate in the exit status -- so a duplicated outcome for A can
-/// never stand in for a missing B. Every kept identity's verdict is folded by the EXISTING rule
-/// `claim_route_termination` -- the policy is not redesigned here.
+/// Count the first result for each (module, function). A duplicate or an
+/// unmatched operand prevents a successful batch, but does not mask a failure.
+/// The printed verdict and the count come from the same decision.
+#[derive(Default)]
 struct ClaimRouteFold {
     lines: Vec<String>,
-    verdicts: Vec<ClaimRouteVerdict>,
+    held: usize,
+    did_not_hold: usize,
+    unobserved: usize,
     duplicate: Option<String>,
-    /// The operands (rendered) that selected no discovered claim, each already carrying its own located
-    /// line in `lines`. `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: they are not
-    /// claims, so they are not counted among `verdicts`, and each folds into the exit as one unobserved
-    /// result (`claim_route_batch_termination`), so a member another operand selected cannot stand in for
-    /// an operand that selected nothing.
+    // An operand selecting nothing contributes a line but no member.
     unmatched: Vec<String>,
-    /// Each distinct module refusal behind an unresolved member, rendered ONCE for stderr. A refusal
-    /// is a fact about the module, not about any one claim, so the claim lines name its kind and
-    /// point here instead of each repeating its text: an entry whose closure carries thousands of
-    /// diagnostics would otherwise print them once per selected claim.
+    // Distinct module refusals are printed once on stderr for the batch.
     refusals: Vec<String>,
 }
 
 impl ClaimRouteFold {
-    fn count(&self, verdict: ClaimRouteVerdict) -> usize {
-        self.verdicts.iter().filter(|x| **x == verdict).count()
+    fn record_verdict(&mut self, verdict: ClaimRouteVerdict) -> &'static str {
+        let (count, word) = match verdict {
+            ClaimRouteVerdict::ClaimHeld => (&mut self.held, CLAIM_ROUTE_VERDICT_WORD_HELD),
+            ClaimRouteVerdict::ClaimDidNotHold => (
+                &mut self.did_not_hold,
+                CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+            ),
+            ClaimRouteVerdict::ClaimUnobserved => {
+                (&mut self.unobserved, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED)
+            }
+        };
+        *count += 1;
+        word
     }
 
-    /// THE ONE EXIT STATUS. The existing `claim_route_termination` rule decides: a definite failure
-    /// dominates (exit 1), otherwise an unobserved member or an empty selection is the subject
-    /// unreached (exit 2), otherwise success (exit 0). A duplicated identity is a broken
-    /// one-outcome-per-claim contract, so it blocks SUCCESS only: it upgrades a would-be success to
-    /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
-    /// never softens an unobserved/empty result (which already exits 2).
+    fn selected(&self) -> usize {
+        self.held + self.did_not_hold + self.unobserved
+    }
+
+    // See gunbc.target_invocation.claim_route_batch_termination.
     fn termination(&self) -> InvocationTermination {
-        let base = claim_route_termination(&self.verdicts);
-        if (self.duplicate.is_some() || !self.unmatched.is_empty())
-            && base == InvocationTermination::InvocationObservationHeld
+        if self.did_not_hold > 0 {
+            InvocationTermination::InvocationObservationDidNotHold
+        } else if self.held == 0
+            || self.unobserved > 0
+            || self.duplicate.is_some()
+            || !self.unmatched.is_empty()
         {
             InvocationTermination::InvocationSubjectUnreached
         } else {
-            base
+            InvocationTermination::InvocationObservationHeld
         }
     }
 }
@@ -2181,153 +2171,111 @@ fn claim_route_member_label(m: &cli_run::ClaimRouteMember) -> Label {
     })
 }
 
-/// `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: the operands no member's label lies
-/// within. Selection is driven by the discovered corpus, so an exact label naming a claim that does not
-/// exist -- or a set form over a package with no claims -- selects no member and would otherwise leave no
-/// trace in the fold at all.
-fn claim_route_unmatched_operands<'a>(
-    patterns: &'a [TargetPattern],
-    members: &[cli_run::ClaimRouteMember],
-) -> Vec<&'a TargetPattern> {
-    // Retain only the outstanding operands, in caller order. Each candidate is
-    // converted once and can discharge several overlapping operands.
-    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.clone())).collect();
-    for member in members {
-        if outstanding.is_empty() {
-            break;
-        }
-        let inner = Rc::new(patterns::TargetPattern::SingleTarget {
-            label: claim_route_member_label(member),
-        });
-        outstanding
-            .retain(|(_, outer)| !patterns::target_pattern_within(inner.clone(), outer.clone()));
-    }
-    outstanding.into_iter().map(|(p, _)| p).collect()
-}
-
 fn claim_route_fold(
     patterns: &[TargetPattern],
     members: &[cli_run::ClaimRouteMember],
     standings: &[Option<ClaimEvalStepStanding>],
 ) -> ClaimRouteFold {
-    let mut lines = Vec::with_capacity(members.len());
-    let mut verdicts = Vec::with_capacity(members.len());
-    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-    let mut duplicate = None;
-    let mut refused: Vec<(&str, &str, &str)> = Vec::new();
+    use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
+    use std::fmt::Write;
+
+    let mut fold = ClaimRouteFold {
+        lines: Vec::with_capacity(members.len()),
+        ..ClaimRouteFold::default()
+    };
+    let mut outstanding = patterns.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    let mut refused = Vec::new();
     for (index, m) in members.iter().enumerate() {
-        let label = labels::render_label(claim_route_member_label(m));
-        if !seen.insert((m.module_path.clone(), m.function.clone())) {
-            // This identity already carries an outcome. Keep the first printed line; refuse to
-            // let the duplicate fold, so it cannot satisfy the contract in another claim's place.
-            if duplicate.is_none() {
-                duplicate = Some(label);
-            }
+        let member = claim_route_member_label(m);
+        if !seen.insert((&m.module_path, &m.function)) {
+            fold.duplicate
+                .get_or_insert_with(|| labels::render_label(member));
             continue;
         }
-        let verdict = claim_route_verdict(&m.outcome);
-        let word = match verdict {
-            ClaimRouteVerdict::ClaimHeld => CLAIM_ROUTE_VERDICT_WORD_HELD,
-            ClaimRouteVerdict::ClaimDidNotHold => CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
-            ClaimRouteVerdict::ClaimUnobserved => CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
-        };
-        // THE ONE LINE, per the ruled schema:
-        //   <label> <VERDICT> outcome=<kind> [cause=<token>] [code=<n>] [at=<file:line:col>] [detail="<quoted>"] eval_steps=<n> cpu_ms=<n>
-        // `outcome` is the CLOSED kind name (never Rust Debug, which is not a schema); `cause` and
-        // `code` are the only machine keys beyond the verdict; every free-text fact goes to `detail`,
-        // the LAST field, double-quoted and single-line, and parsers never key on it. `at=` is emitted
-        // only where a file:line:col is known -- on this revision no claim outcome carries one (the
-        // raise path records a byte offset, not a line/col; a panic carries no location), so it stays
-        // absent rather than fabricated. Populating it once a source location is carried on the
-        // outcome is the deferred trigger, not this item.
-        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
-        let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
-            match &m.outcome {
-                M::Evaluated(o) => {
-                    let cause = match o {
-                        O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
-                        // The runner's own refusal of a fixture row: its token is the closed arm
-                        // name, so `cause=` is a key and `detail=` carries the located text.
-                        O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
-                        O::CacheNamespaceUnobserved { cause, .. } => {
-                            Some(cause.token().to_string())
-                        }
-                        // The cause token is the TYPED payload kind decided at the catch site, so a
-                        // non-string panic renders `non_string_payload`, never `string_payload`.
-                        O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
-                        _ => None,
-                    };
-                    let code = match o {
-                        O::ExitFailure { code, .. } => Some(*code),
-                        _ => None,
-                    };
-                    let detail = match o {
-                        O::RuntimeError { message, .. } => Some(message.clone()),
-                        O::Panicked { payload, .. } => Some(payload.clone()),
-                        O::ExitFailure { reason, .. } => reason.clone(),
-                        O::NotBool { got } => Some(got.clone()),
-                        O::NotAttempted { halted_by } => Some(halted_by.clone()),
-                        O::HostToolUnresolved { name, .. } => Some(name.clone()),
-                        O::HostEffectRefused { operation, .. } => Some(operation.clone()),
-                        O::FixtureCheckRefused { cause } => Some(cause.to_string()),
-                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
-                        _ => None,
-                    };
-                    (cli_run::claim_outcome_kind(o), cause, code, detail)
-                }
-                M::Unresolved(r) => {
-                    if !refused.iter().any(|(module, kind, message)| {
-                        *module == m.module_path && *kind == r.kind() && *message == r.message()
-                    }) {
-                        refused.push((m.module_path.as_str(), r.kind(), r.message()));
+        if !outstanding.is_empty() {
+            let inner = Rc::new(patterns::TargetPattern::SingleTarget {
+                label: member.clone(),
+            });
+            outstanding
+                .retain(|outer| !patterns::target_pattern_within(inner.clone(), outer.clone()));
+        }
+        let label = labels::render_label(member);
+        let word = fold.record_verdict(claim_route_verdict(&m.outcome));
+        let mut line = format!("{label} {word} outcome=");
+        let rendered;
+        let detail: Option<&str> = match &m.outcome {
+            M::Evaluated(outcome) => {
+                line.push_str(cli_run::claim_outcome_kind(outcome));
+                let mut tag = |token: &str| {
+                    line.push_str(" cause=");
+                    line.push_str(token);
+                };
+                match outcome {
+                    O::Pass | O::Fail | O::BudgetInterrupted { .. } => None,
+                    O::RuntimeError { cause, message, .. } => {
+                        tag(cause.token());
+                        Some(message)
                     }
-                    (
-                        r.kind(),
-                        None,
-                        None,
-                        Some(format!(
-                            "module {} did not resolve; its refusal is printed once on stderr",
-                            m.module_path
-                        )),
-                    )
+                    O::FixtureCheckRefused { cause } => {
+                        tag(cause.token());
+                        rendered = cause.to_string();
+                        Some(&rendered)
+                    }
+                    O::CacheNamespaceUnobserved { cause, detail, .. } => {
+                        tag(cause.token());
+                        Some(detail)
+                    }
+                    O::Panicked {
+                        payload_kind,
+                        payload,
+                    } => {
+                        tag(payload_kind.token());
+                        Some(payload)
+                    }
+                    O::ExitFailure { code, reason } => {
+                        write!(line, " code={code}").unwrap();
+                        reason.as_deref()
+                    }
+                    O::NotBool { got } => Some(got),
+                    O::NotAttempted { halted_by } => Some(halted_by),
+                    O::HostToolUnresolved { name, .. } => Some(name),
+                    O::HostEffectRefused { operation, .. } => Some(operation),
                 }
-            };
-        let mut line = format!("{label} {word} outcome={kind}");
-        if let Some(cause) = &cause {
-            line.push_str(&format!(" cause={cause}"));
+            }
+            M::Unresolved(r) => {
+                let refusal = (m.module_path.as_str(), r.kind(), r.message());
+                if !refused.contains(&refusal) {
+                    refused.push(refusal);
+                }
+                line.push_str(r.kind());
+                rendered = format!(
+                    "module {} did not resolve; its refusal is printed once on stderr",
+                    m.module_path
+                );
+                Some(&rendered)
+            }
+        };
+        if let Some(detail) = detail {
+            line.push_str(" detail=");
+            line.push_str(&quote_detail(detail));
         }
-        if let Some(code) = code {
-            line.push_str(&format!(" code={code}"));
-        }
-        if let Some(detail) = &detail {
-            line.push_str(&format!(" detail={}", quote_detail(detail)));
-        }
-        line.push_str(&format!(" eval_steps={} cpu_ms={}", m.eval_steps, m.cpu_ms));
+        write!(line, " eval_steps={} cpu_ms={}", m.eval_steps, m.cpu_ms).unwrap();
         if let Some(Some(standing)) = standings.get(index) {
             line.push_str(&claim_eval_step_standing_fields(standing));
         }
-        lines.push(line);
-        verdicts.push(verdict);
+        fold.lines.push(line);
     }
-    // EVERY OPERAND THAT SELECTED NOTHING IS LOCATED, after the members: the operand is the key (it is not a
-    // claim identity, and none is invented for it), the verdict is UNOBSERVED because no observation was
-    // taken, and `OperandSelectedNothing` is its closed kind.
-    let mut unmatched = Vec::new();
-    for pattern in claim_route_unmatched_operands(patterns, members) {
-        let rendered = patterns::render_target_pattern(pattern.clone());
-        lines.push(format!(
+    for pattern in outstanding {
+        let rendered = patterns::render_target_pattern(pattern);
+        fold.lines.push(format!(
             "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
             quote_detail("the operand selected no discovered claim")
         ));
-        unmatched.push(rendered);
+        fold.unmatched.push(rendered);
     }
-    ClaimRouteFold {
-        lines,
-        verdicts,
-        duplicate,
-        unmatched,
-        refusals: claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES),
-    }
+    fold.refusals = claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES);
+    fold
 }
 
 /// THE MODULE REFUSALS, ONCE EACH, UNDER ONE BYTE BUDGET FOR THE RUN. Every refusal gets a header
@@ -2339,10 +2287,10 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
     let mut remaining = budget;
     let mut out = Vec::new();
     for (module, kind, message) in refused {
-        let all: Vec<&str> = message.lines().collect();
+        let total = message.lines().count();
         let mut shown: Vec<String> = Vec::new();
         let mut cut_first = false;
-        for line in &all {
+        for line in message.lines() {
             if line.len() <= remaining {
                 remaining -= line.len();
                 shown.push(format!("claim route:   {line}"));
@@ -2361,7 +2309,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
         }
         let note = if cut_first {
             format!("its first line follows, cut at the run's refusal budget of {budget} bytes")
-        } else if shown.len() == all.len() {
+        } else if shown.len() == total {
             "all follow".to_string()
         } else if shown.is_empty() {
             format!("none shown: the run's refusal budget of {budget} bytes is spent")
@@ -2373,7 +2321,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
         };
         out.push(format!(
             "claim route: module {module} did not resolve (outcome={kind}): {} line(s) of refusal, {note}",
-            all.len()
+            total
         ));
         out.extend(shown);
     }
@@ -2685,10 +2633,10 @@ fn run_claim_selection(
     if let Some(line) = crate::v1_interpreter::expectation_frontier_receipt_line() {
         eprintln!("{line}");
     }
-    let held = fold.count(ClaimRouteVerdict::ClaimHeld);
-    let did_not_hold = fold.count(ClaimRouteVerdict::ClaimDidNotHold);
-    let unobserved = fold.count(ClaimRouteVerdict::ClaimUnobserved);
-    let selected = fold.verdicts.len();
+    let held = fold.held;
+    let did_not_hold = fold.did_not_hold;
+    let unobserved = fold.unobserved;
+    let selected = fold.selected();
     if let Some(label) = fold.duplicate.as_deref() {
         return InvocationOutcome {
             termination: fold.termination(),
@@ -2699,7 +2647,7 @@ fn run_claim_selection(
             ),
         };
     }
-    let mut note = if fold.verdicts.is_empty() {
+    let mut note = if fold.selected() == 0 {
         claim_route_empty_selection_note(patterns)
     } else {
         String::new()
@@ -4469,7 +4417,7 @@ mod claim_route_result_contract_tests {
             lines[0].contains("a_holds") && lines[0].contains("HELD"),
             "{lines:?}"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimHeld), 1);
+        assert_eq!(fold.held, 1);
     }
 
     // ---- false --------------------------------------------------------------------------
@@ -4492,7 +4440,7 @@ mod claim_route_result_contract_tests {
             status, 1,
             "a non-Bool observation is did-not-hold, never unobserved"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
+        assert_eq!(fold.did_not_hold, 1);
     }
 
     // ---- runtime error ------------------------------------------------------------------
@@ -4501,7 +4449,7 @@ mod claim_route_result_contract_tests {
         let (_lines, status, fold) =
             route_fold(&[member("test.claim.zz", "d_error", runtime_error())]);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
     }
 
     // ---- unwind -------------------------------------------------------------------------
@@ -4516,7 +4464,7 @@ mod claim_route_result_contract_tests {
             },
         )]);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
     }
 
     // ---- budget interrupt ---------------------------------------------------------------
@@ -4525,7 +4473,7 @@ mod claim_route_result_contract_tests {
         let (_lines, status, fold) =
             route_fold(&[member("test.claim.zz", "f_budget", budget_interrupt())]);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
     }
 
     // ---- ExitFailure code 1 (the definite refusal) --------------------------------------
@@ -4543,7 +4491,7 @@ mod claim_route_result_contract_tests {
             status, 1,
             "a code-1 protocol refusal is an observation that did not hold"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
+        assert_eq!(fold.did_not_hold, 1);
     }
 
     // ---- ExitFailure code 2 (THE REPAIR) ------------------------------------------------
@@ -4561,7 +4509,7 @@ mod claim_route_result_contract_tests {
             status, 2,
             "code 2 is the claim-runner's own 'subject unreached' protocol result"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
         assert!(
             lines[0].contains("UNOBSERVED"),
             "must not be reported as a failing claim: {lines:?}"
@@ -4583,8 +4531,8 @@ mod claim_route_result_contract_tests {
             ),
         ]);
         assert_eq!(status, 1, "a definite failure dominates");
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.did_not_hold, 1);
+        assert_eq!(fold.unobserved, 1);
         // BOTH are reported, on their own located lines.
         assert!(lines
             .iter()
@@ -4600,7 +4548,7 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&[]);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert!(fold.verdicts.is_empty());
+        assert_eq!(fold.selected(), 0);
     }
 
     // ---- a resolve failure is NOT a finding: it is the absence of an observation -------------
@@ -4630,17 +4578,12 @@ mod claim_route_result_contract_tests {
             status, 2,
             "one unobserved among held siblings, no definite failure -> subject unreached (exit 2)"
         );
+        assert_eq!(fold.held, 2, "A and C still run");
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimHeld),
-            2,
-            "A and C still run"
-        );
-        assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimUnobserved),
-            1,
+            fold.unobserved, 1,
             "B is an absence of an observation, not a finding"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 0);
+        assert_eq!(fold.did_not_hold, 0);
         assert!(
             lines.iter().any(|l| l.contains("b_broken")
                 && l.contains("UNOBSERVED")
@@ -4672,7 +4615,7 @@ mod claim_route_result_contract_tests {
             },
         )]);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
         assert!(
             lines[0].contains("UNOBSERVED") && lines[0].contains("outcome=EntryMissing"),
             "the located arm is keyed: {lines:?}"
@@ -4710,7 +4653,7 @@ mod claim_route_result_contract_tests {
             .collect();
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 18);
+        assert_eq!(fold.unobserved, 18);
         assert!(
             lines.iter().all(|l| !l.contains("Watt")),
             "no claim line repeats the module's refusal text"
@@ -4774,7 +4717,7 @@ mod claim_route_result_contract_tests {
             status, 2,
             "an unresolved infrastructure refusal is no observation, never a finding"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
     }
 
     // ---- an operand that selected nothing is located, and a held claim cannot hide it -------
@@ -4789,11 +4732,7 @@ mod claim_route_result_contract_tests {
             2,
             "A held and B selected nothing: the batch has no observation for B"
         );
-        assert_eq!(
-            fold.verdicts.len(),
-            1,
-            "no claim identity is invented for B"
-        );
+        assert_eq!(fold.selected(), 1, "no claim identity is invented for B");
         assert_eq!(fold.unmatched, vec!["//test/claim/zz:b".to_string()]);
         assert!(
             fold.lines
@@ -4828,11 +4767,7 @@ mod claim_route_result_contract_tests {
         assert_ne!(status, 0, "a doubled A must not certify success");
         assert_eq!(status, 2);
         assert!(fold.duplicate.as_deref().is_some());
-        assert_eq!(
-            fold.verdicts.len(),
-            1,
-            "the duplicate is dropped, not counted"
-        );
+        assert_eq!(fold.selected(), 1, "the duplicate is dropped, not counted");
         assert_eq!(lines.len(), 1, "only the first line for A survives");
 
         // The discriminating control: the SAME two held outcomes across two DISTINCT identities DO
@@ -4863,7 +4798,7 @@ mod claim_route_result_contract_tests {
             fold.duplicate.as_deref().is_some(),
             "the duplicate is still recorded (it blocks success)"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
+        assert_eq!(fold.did_not_hold, 1);
         assert!(
             lines
                 .iter()
@@ -4955,16 +4890,14 @@ mod claim_route_result_contract_tests {
         // Both the printed lines and the exit status come from THIS one collection.
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(members.len(), 9, "one outcome per selected identity");
-        assert_eq!(fold.verdicts.len(), 9);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimHeld), 4); // zz_a, zz_c, held, passes
+        assert_eq!(fold.selected(), 9);
+        assert_eq!(fold.held, 4); // zz_a, zz_c, held, passes
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimDidNotHold),
-            3,
+            fold.did_not_hold, 3,
             "the definite observations: fails, nonbool, refused(1)"
         );
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimUnobserved),
-            2,
+            fold.unobserved, 2,
             "the code-2 exit AND B's unresolved closure -- both absences of an observation"
         );
         // A definite failure is present, so the route exits 1 -- and A and C still ran, B is located.
@@ -5000,7 +4933,7 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert!(fold.verdicts.is_empty());
+        assert_eq!(fold.selected(), 0);
     }
 
     /// Run the REAL claim route over one scratch corpus, selecting ONLY the scratch modules (the
@@ -5287,7 +5220,14 @@ mod native_route_termination_tests {
     #[test]
     fn claim_route_termination_matches_the_model() {
         use ClaimRouteVerdict::*;
-        let status = |v: &[ClaimRouteVerdict]| invocation_exit_status(claim_route_termination(v));
+        let status = |verdicts: &[ClaimRouteVerdict]| {
+            let mut fold = ClaimRouteFold::default();
+            for verdict in verdicts {
+                fold.record_verdict(*verdict);
+            }
+            assert_eq!(fold.selected(), verdicts.len());
+            invocation_exit_status(fold.termination())
+        };
         assert_eq!(status(&[ClaimHeld, ClaimHeld]), 0);
         assert_eq!(status(&[ClaimHeld, ClaimDidNotHold]), 1);
         assert_eq!(status(&[ClaimUnobserved, ClaimDidNotHold]), 1);
