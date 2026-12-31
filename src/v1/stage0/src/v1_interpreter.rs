@@ -1,39 +1,3 @@
-// CLIPPY ROSTER -- 121 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::clone_on_copy,  // 1
-    clippy::cloned_ref_to_slice_refs,  // 8
-    clippy::collapsible_if,  // 1
-    clippy::collapsible_match,  // 1
-    clippy::disallowed_macros,  // 15
-    clippy::doc_lazy_continuation,  // 2
-    clippy::double_parens,  // 21
-    clippy::explicit_auto_deref,  // 2
-    clippy::manual_clamp,  // 1
-    clippy::manual_div_ceil,  // 1
-    clippy::manual_is_multiple_of,  // 1
-    clippy::manual_repeat_n,  // 1
-    clippy::missing_const_for_thread_local,  // 1
-    clippy::needless_borrow,  // 9
-    clippy::needless_borrows_for_generic_args,  // 2
-    clippy::only_used_in_recursion,  // 1
-    clippy::single_match,  // 1
-    clippy::too_many_arguments,  // 1
-    clippy::type_complexity,  // 10
-    clippy::unnecessary_lazy_evaluations,  // 1
-    clippy::unnecessary_to_owned,  // 20
-    clippy::useless_format,  // 6
-    dead_code,  // 4
-    unused_imports,  // 2
-    unused_mut,  // 2
-    unused_parens,  // 6
-)]
-
 use crate::v1_rt::VecCompat;
 use im::HashMap;
 use std::cell::{Cell, RefCell};
@@ -47,7 +11,7 @@ use im::HashMap as HamtMap;
 use im::OrdSet;
 use im::Vector as RrbVector;
 
-use crate::cli_run::{value_to_wire_json, value_to_wire_json_at};
+use crate::cli_run::value_to_wire_json_at;
 pub use crate::std_execution_mode::{
     execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
     ExecutionMode,
@@ -65,12 +29,9 @@ use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGrap
 use crate::v1_compiler_rest_cause_text as rest_cause_text;
 use crate::v1_rt;
 use crate::v1_rt::RcStr;
-use crate::v1_rt::{
-    rc_empty_set as empty_set, rc_set_insert as set_insert, rc_set_union as set_union, set_contains,
-};
 use crate::v1_std_core::{
     arg_name_at, arg_value, arm_body, arm_guard, arm_pattern, authored_name_at, binop_left,
-    binop_right, block_stmts, cast_expr, cast_target, expr_call_func_at, expr_field_access_summary,
+    binop_right, block_stmts, cast_expr, cast_target, expr_call_func_at,
     expr_method_call_semantics, expr_method_name_at, expr_var_name_at, field_access_base,
     field_access_field_at, field_binding_name_at, field_binding_pattern, field_init_node_name_at,
     field_init_node_value, find_property, foreach_body, foreach_collection, foreach_variable_at,
@@ -80,9 +41,9 @@ use crate::v1_std_core::{
     match_scrutinee, method_arg_nodes, method_receiver, param_node_default_value,
     param_node_name_at, param_node_type_expr, qualified_last_segment, record_lit_type_name_at,
     return_value, slice_base, slice_end, slice_start, transport_stdin, transport_wall_deadline,
-    type_name_compatible, unaryop_operand, CallSemantics, Cardinality, Connective, ErrorNode,
-    ExprData, FieldAccessStyle, FieldSummary, FieldValueShape, InferredNode, MatchPattern,
-    MethodSemantics, NewlineIndex, Node, SourceSpan, StringPart, UnaryOpKind, VarBindingKind,
+    type_name_compatible, unaryop_operand, Cardinality, Connective, ExprData, FieldAccessStyle,
+    FieldSummary, FieldValueShape, InferredNode, MatchPattern, MethodSemantics, NewlineIndex, Node,
+    StringPart, UnaryOpKind, VarBindingKind,
 };
 
 #[path = "bounded_shell_host_drain.rs"]
@@ -115,7 +76,7 @@ impl Hash for Symbol {
 
 #[derive(Debug, Default)]
 pub struct SymbolInterner {
-    index: HashMap<String, Symbol>,
+    index: std::collections::HashSet<&'static str>,
 }
 
 const CANONICAL_SYMBOL_RETAINED_SPELLING_BYTE_CAP: usize = 16 * 1024 * 1024;
@@ -222,22 +183,20 @@ mod selected_identity_path_tests {
 
 impl SymbolInterner {
     pub fn intern(&mut self, s: &str) -> Symbol {
-        if let Some(&symbol) = self.index.get(s) {
+        if let Some(symbol) = self.get(s) {
             return symbol;
         }
-        let symbol = Symbol(canonical_symbol_spelling(s));
-        self.index.insert(s.to_string(), symbol);
-        symbol
+        let spelling = canonical_symbol_spelling(s);
+        self.index.insert(spelling);
+        Symbol(spelling)
     }
 
     pub fn resolve(&self, sym: Symbol) -> &str {
         sym.0
     }
 
-    // Read-only counterpart to `intern` (no mutable borrow), for callers reentered while an
-    // immutable borrow of this interner is held elsewhere on the stack (`free_monoid_ctx_syms`).
     pub fn get(&self, s: &str) -> Option<Symbol> {
-        self.index.get(s).copied()
+        self.index.get(s).copied().map(Symbol)
     }
 }
 
@@ -2793,12 +2752,11 @@ fn portable_value_eq(a: &PortableValue, b: &PortableValue) -> bool {
 /// The full argument row in portable form, or `None` when any argument is not portable —
 /// such a call can be neither verified nor stored.
 fn portable_args_from_ctx(
-    ctx: &InterpContext,
     args: &[(Option<String>, Value)],
 ) -> Option<Vec<(Option<String>, PortableValue)>> {
     let mut out = Vec::with_capacity(args.len());
     for (name, value) in args {
-        out.push((name.clone(), portable_value_from_ctx(ctx, value)?));
+        out.push((name.clone(), portable_value_from_ctx(value)?));
     }
     Some(out)
 }
@@ -2813,20 +2771,17 @@ pub struct ServeCacheValueNotPortable {
 }
 
 fn portable_value_from_ctx_at(
-    ctx: &InterpContext,
     value: &Value,
     path: &mut String,
 ) -> Result<PortableValue, ServeCacheValueNotPortable> {
     value_depth_guarded(|| {
-        macro_rules! descend {
-            ($seg:expr, $inner:expr) => {{
-                let len_before = path.len();
-                path.push_str(&$seg);
-                let out = portable_value_from_ctx_at(ctx, $inner, path);
-                path.truncate(len_before);
-                out?
-            }};
-        }
+        let mut descend = |segment: &str, child: &Value| {
+            let len = path.len();
+            path.push_str(segment);
+            let result = portable_value_from_ctx_at(child, path);
+            path.truncate(len);
+            result
+        };
         Ok(match value {
             Value::Null => PortableValue::Null,
             Value::Unit => PortableValue::Unit,
@@ -2837,17 +2792,14 @@ fn portable_value_from_ctx_at(
             Value::List(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
-                    out.push(descend!(format!("[{i}]"), item));
+                    out.push(descend(&format!("[{i}]"), item)?);
                 }
                 PortableValue::List(out)
             }
             Value::Map(m) => {
                 let mut out = Vec::with_capacity(m.len());
                 for (k, v) in m.iter() {
-                    out.push((
-                        descend!(".<map-key>".to_string(), &k.key),
-                        descend!(".<map-value>".to_string(), v),
-                    ));
+                    out.push((descend(".<map-key>", &k.key)?, descend(".<map-value>", v)?));
                 }
                 // CANONICAL ENTRY ORDER. `HamtMap` iterates in its per-process `RandomState` order,
                 // which is a fact about the process and not the value; the portable form is what
@@ -2862,7 +2814,7 @@ fn portable_value_from_ctx_at(
             } => {
                 let mut out = Vec::with_capacity(fields.len());
                 for (k, v) in fields.iter() {
-                    out.push((*k, descend!(format!(".{}", ctx.resolve(*k)), v)));
+                    out.push((*k, descend(&format!(".{}", k.0), v)?));
                 }
                 if let Value::Variant { variant_name, .. } = value {
                     PortableValue::Variant {
@@ -2893,8 +2845,8 @@ fn portable_value_from_ctx_at(
     })
 }
 
-fn portable_value_from_ctx(ctx: &InterpContext, value: &Value) -> Option<PortableValue> {
-    portable_value_from_ctx_at(ctx, value, &mut String::new()).ok()
+fn portable_value_from_ctx(value: &Value) -> Option<PortableValue> {
+    portable_value_from_ctx_at(value, &mut String::new()).ok()
 }
 
 fn value_from_portable_ctx(portable: &PortableValue) -> Value {
@@ -3039,7 +2991,7 @@ thread_local! {
 #[cfg(test)]
 pub fn clear_cross_claim_pure_memos() {
     CROSS_CLAIM_PURE_MEMO.with(|m| *m.borrow_mut() = CrossClaimPureMemo::default());
-    CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow_mut().clear());
+    CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| *m.borrow_mut() = EvalRecomputeHashMemo::default());
 }
 
 #[cfg(test)]
@@ -3164,18 +3116,14 @@ impl Drop for CrossClaimFillGuard {
 
 /// One content hash over ALL of a call's arguments (names and values). `None` when any
 /// argument is not content-hashable — such a call is never admitted to the cross-claim tier.
-/// The interner/hash-memo borrows stay local to this function. Portable reconstruction now
-/// carries process-canonical symbols directly, but keeping these borrows narrow also keeps the
-/// hashing boundary explicit and independent from the caller's cache mutations.
 fn cross_claim_args_hash(ctx: &InterpContext, args: &[(Option<String>, Value)]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut hash_memo = ctx.eval_recompute_hash_memo.borrow_mut();
-    let interner = ctx.symbols.borrow();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     args.len().hash(&mut hasher);
     for (name, value) in args {
         name.hash(&mut hasher);
-        eval_recompute_arg_key(&mut hash_memo, &interner, value)?.hash(&mut hasher);
+        eval_recompute_arg_key(&mut hash_memo, value)?.hash(&mut hasher);
     }
     Some(hasher.finish())
 }
@@ -3193,7 +3141,7 @@ fn try_cross_claim_pure_memo(
     let value = CROSS_CLAIM_PURE_MEMO.with(|memo| {
         let memo = memo.borrow();
         let bucket = memo.map.get(&memo_key)?;
-        let portable_args = portable_args_from_ctx(ctx, args)?;
+        let portable_args = portable_args_from_ctx(args)?;
         bucket
             .iter()
             .find(|entry| {
@@ -3243,10 +3191,10 @@ fn store_cross_claim_pure_memo(
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
     let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
-    let Some(portable_args) = portable_args_from_ctx(ctx, args) else {
+    let Some(portable_args) = portable_args_from_ctx(args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotPortable;
     };
-    let portable = match portable_value_from_ctx_at(ctx, result, &mut String::new()) {
+    let portable = match portable_value_from_ctx_at(result, &mut String::new()) {
         Ok(p) => p,
         Err(refusal) => return CrossClaimStoreOutcome::RefusedValueNotPortable(refusal),
     };
@@ -3279,7 +3227,7 @@ fn store_cross_claim_pure_memo(
         // measured the entry — and nothing downstream needs it again.
         let served = value_from_portable_ctx(&portable);
         // Its content hash, once, for every fresh context that will key a call on it.
-        carry_cross_claim_served_hash(ctx, &served);
+        carry_cross_claim_served_hash(&served);
         m.map.entry(memo_key).or_default().push(CrossClaimEntry {
             producer: fn_node.clone(),
             args: portable_args,
@@ -4505,7 +4453,7 @@ service pc.Probe {
                 },
             )]),
         };
-        let refusal = portable_value_from_ctx_at(&ctx, &with_fn, &mut String::new())
+        let refusal = portable_value_from_ctx_at(&with_fn, &mut String::new())
             .expect_err("a fn-carrying record must refuse reification");
         assert_eq!(refusal.path_into_value, ".transform");
         assert_eq!(refusal.encountered_kind, "OriginBoundNode");
@@ -4528,7 +4476,7 @@ service pc.Probe {
                 }]),
             )]),
         };
-        let refusal = portable_value_from_ctx_at(&ctx, &nested, &mut String::new())
+        let refusal = portable_value_from_ctx_at(&nested, &mut String::new())
             .expect_err("nested contamination must refuse");
         assert_eq!(refusal.path_into_value, ".a[0].function");
         assert_eq!(refusal.encountered_kind, "Closure");
@@ -4569,11 +4517,8 @@ service pc.Probe {
         super::clear_cross_claim_pure_memos();
     }
 
-    // GREEN control beside RED1, and regression control for the field-ORDER defect: a portable
-    // record stored from frame A must have EVERY field readable in frame B via `fields_get`,
-    // which binary-searches on the consuming interner's ordinals — frame A's order is unsorted
-    // in B and misses every lookup (run 33269961629's "no field 'produced_decl_support' on
-    // type 'TargetModel'").
+    // A portable record stored in A must support binary search in B, even
+    // when the contexts first see its field names in different orders.
     #[test]
     fn every_field_of_a_served_record_resolves_under_a_reordered_interner() {
         use super::{fields_get, portable_value_from_ctx, value_from_portable_ctx};
@@ -4587,7 +4532,7 @@ service pc.Probe {
                 (ctx_a.sym("midfield"), Value::Int(3)),
             ])),
         };
-        let portable = portable_value_from_ctx(&ctx_a, &value).expect("portable");
+        let portable = portable_value_from_ctx(&value).expect("portable");
 
         let ctx_b = fresh_ctx();
         // Look up names in a different order in B. Symbols are shared across frames.
@@ -4706,7 +4651,7 @@ service pc.Probe {
             )],
             [(Some("grammar".to_string()), list_value(vec![Value::Int(2)]))],
         ] {
-            let row = super::portable_args_from_ctx(&ctx, &other).unwrap();
+            let row = super::portable_args_from_ctx(&other).unwrap();
             super::CROSS_CLAIM_PURE_MEMO.with(|memo| {
                 memo.borrow_mut().map.values_mut().next().unwrap()[0].args = row;
             });
@@ -4993,13 +4938,8 @@ service pc.Probe {
         super::clear_cross_claim_pure_memos();
     }
 
-    // Regression for gunbc#8505: the cross-claim `prepare_grammar` memo cached a raw `Value`
-    // (`Symbol`s indexing the PRODUCING ctx's interner) keyed on fn-node identity + content
-    // hash, unscoped to the consuming `InterpContext`. Required-floor builds a fresh ctx per
-    // claim, so a value stored under `ctx_a` and served to `ctx_b` resolved against the wrong
-    // interner. Pre-`PortableValue` this failed: `ctx_b`'s decoy vocabulary is interned in a
-    // different order, so a leaked `Symbol` index resolves to the WRONG name (or out of bounds)
-    // rather than happening to work.
+    // #8505 used to serve producer-local ordinals to a fresh consumer.
+    // Exercise the same function with a different vocabulary in the second context.
     #[test]
     fn cross_claim_memo_survives_a_fresh_consuming_context() {
         let fn_node = make_expr_node(
@@ -5059,17 +4999,8 @@ service pc.Probe {
         }
     }
 
-    // Regression for the SECOND half of gunbc#8505's follow-up (dashboard adhoc-e78c4260-d3a):
-    // the test above covers the STORED VALUE (PortableValue), not the memo KEY, which
-    // `eval_recompute_arg_key`/`eval_recompute_value_hash` still built from interner-local
-    // `Symbol` ordinals (`type_name.0`, `variant_name.0`) rather than resolved TEXT. Ordinals
-    // are per-context encounter order, so distinct arguments from independently-interned
-    // contexts can share an ordinal pattern for DIFFERENT strings, aliasing one memo entry onto
-    // an unrelated call -- silent wrongness one level above the PortableValue bug. Under the
-    // ordinal-keyed code this passed wrongly (returning ctx_a's result): "TypeFoo" is ctx_a's
-    // first NON-well-known symbol and "TypeBar" is ctx_c's -- the SAME ordinal (well-known
-    // free-monoid symbols are pre-interned identically in every fresh context), so the old
-    // `UnitVariant(u32, u32)` key was identical for two types.
+    // #8505 also affected keys. Two contexts can see different type and
+    // arm names in identical positions in their respective vocabularies.
     #[test]
     fn cross_claim_memo_key_is_content_addressed_not_ordinal_addressed() {
         let fn_node = make_expr_node(
@@ -5106,9 +5037,6 @@ service pc.Probe {
                 fields: Rc::new(vec![]),
             },
         )];
-        // A genuinely different argument (TypeBar/VariantY, not TypeFoo/VariantX)
-        // must NOT hit the entry stored for ctx_a's argument, even though both
-        // interners assigned the identical ordinal pattern (0, 1) to their symbols.
         let loaded = try_cross_claim_pure_memo(&ctx_c, &fn_node, &args_c);
         assert!(
             loaded.is_none(),
@@ -5160,14 +5088,7 @@ service pc.Probe {
         );
     }
 
-    // Regression for the `RefCell already borrowed` panic CI surfaced on gunbc#8565 (dashboard
-    // adhoc-e78c4260-d3a): `eval_recompute_value_hash` hashes a `Value::Map` arg via each
-    // `CanonKey`, whose `hash` calls `value_hash`, which for String/List/Variant calls
-    // `free_monoid_to_vec`. That used to intern Cons/Empty/head/tail via `ctx.sym()` (MUTABLE
-    // borrow of `ctx.symbols`) while the memo-key computation held an IMMUTABLE
-    // `ctx.symbols.borrow()` -- a same-thread double-borrow that panics. Needs `active_ctx()` to
-    // be the SAME ctx whose `symbols` is borrowed, hence `with_active_context` (as production
-    // evaluation always is).
+    // A map key can flatten a free monoid while its context's symbols are borrowed (#8565).
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_string_keys_without_panicking() {
         let fn_node = make_expr_node(
@@ -5186,6 +5107,7 @@ service pc.Probe {
                 super::CanonKey::new(Value::Str(RcStr::from("a"))).expect("Str is a valid map key");
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
+            let _interner_guard = ctx.symbols.borrow();
 
             store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
             let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
@@ -5197,15 +5119,7 @@ service pc.Probe {
         });
     }
 
-    // Regression for the follow-up on 975f2b166d (dashboard warm-boar-256):
-    // `free_monoid_ctx_syms`'s read-only fallback (taken when the interner is already borrowed)
-    // must FIND a real Cons/Empty-encoded value's symbols, not merely not panic. Missing or
-    // wrong pre-interning at context construction would let a free-monoid `Value::Variant`
-    // under a held borrow fall through `value_hash`'s generic Variant arm (gunbc.design_argument::fail_closed's
-    // empty-observation narrow: a contention miss reported as "not a list"). Builds a
-    // Cons(1, Cons(2, Empty)) chain as a `Value::Map` key -- hashed inside
-    // `eval_recompute_key`'s held borrow -- and proves the memo round-trips, which holds only
-    // if Cons/head/tail resolved.
+    // Exercise the same lookup with a Cons chain rather than a string.
     #[test]
     fn cross_claim_memo_key_hashes_a_map_arg_with_a_free_monoid_list_key_under_held_borrow() {
         let fn_node = make_expr_node(
@@ -5246,6 +5160,7 @@ service pc.Probe {
             let key = super::CanonKey::new(cons_outer).expect("Variant is a valid map key");
             entries.insert(key, Value::Int(1));
             let args = [(None, super::map_value(entries))];
+            let _interner_guard = ctx.symbols.borrow();
 
             store_cross_claim_pure_memo(&ctx, &fn_node, &args, &result, None);
             let loaded = try_cross_claim_pure_memo(&ctx, &fn_node, &args)
@@ -5257,11 +5172,7 @@ service pc.Probe {
         });
     }
 
-    // Sharper version of the test above: calls `free_monoid_to_vec` directly under a held
-    // immutable `ctx.symbols` borrow (the shape `eval_recompute_key`/`eval_recompute_value_hash`
-    // create) and asserts the FLATTENED CONTENT, not just no panic. A silent narrow (fallback
-    // missing a symbol and reporting `None`, or a stale offset assumption) returns `None` or a
-    // wrong vec rather than panicking.
+    // Require the exact contents as well as a completed lookup.
     #[test]
     fn free_monoid_to_vec_resolves_well_known_syms_under_a_held_immutable_borrow() {
         let ctx = fresh_ctx();
@@ -5287,8 +5198,6 @@ service pc.Probe {
         };
 
         super::with_active_context(&ctx, || {
-            // Held for the whole call -- forces free_monoid_ctx_syms's read-only
-            // fallback rather than its mutable intern path.
             let _interner_guard = ctx.symbols.borrow();
             let items = super::free_monoid_to_vec(&cons)
                 .expect("Cons/Empty chain must resolve under a held immutable interner borrow");
@@ -5552,9 +5461,7 @@ enum EvalRecomputeArgKey {
     Int(i64),
     FloatBits(u64),
     StrHash(u64),
-    // Content hashes of resolved symbol TEXT, not interner ordinals (see eval_recompute_str_hash
-    // callers): ordinals are stable only within one SymbolInterner and this key must compare
-    // equal across InterpContexts (gunbc#8505 follow-up: the cross-claim prepare_grammar memo).
+    // Hash type and arm spellings so a call in a fresh context can use the same key.
     UnitVariant(u64, u64),
     EmptyList,
     // Recursive content hash of a composite value (Record/Variant/List/Map/Set/Fn/Unit),
@@ -5622,10 +5529,6 @@ impl EvalRecomputeHashMemo {
         }
     }
 
-    fn clear(&mut self) {
-        *self = Self::default();
-    }
-
     #[cfg(test)]
     fn len(&self) -> usize {
         self.map.len()
@@ -5659,6 +5562,7 @@ struct EvalCallMemo {
     // their own ctx so an inner provider's hit counters stay discriminating; semantics are
     // identical either way.
     enabled: bool,
+    #[allow(clippy::type_complexity)]
     map: std::collections::HashMap<EvalRecomputeKey, Vec<(Vec<(Option<String>, Value)>, Value)>>,
     // fn-node Rcs kept alive so fn_ptr keys stay valid for the ctx lifetime
     keepalive_fns: Vec<Rc<Node>>,
@@ -6158,6 +6062,7 @@ pub(crate) enum WireTypeDeclaration {
     NotFound { written: String },
 }
 
+#[allow(clippy::type_complexity)]
 fn wire_type_index(
     ctx: &InterpContext,
 ) -> Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>> {
@@ -6606,6 +6511,7 @@ pub struct InterpContext {
     // populations -- a cost-shape defect (gunbc.design_argument::how_to_work, bare minimum cost), not a large
     // constant. Same discipline as param_name_cache above: derived from ctx-owned Rc handles,
     // filled lazily on first ask, dies with the ctx.
+    #[allow(clippy::type_complexity)]
     typed_module_by_path:
         std::cell::RefCell<Option<Rc<std::collections::HashMap<String, Rc<TypedModule>>>>>,
     // How many times the index above was BUILT. The property that matters is not that a lookup
@@ -6618,6 +6524,7 @@ pub struct InterpContext {
     type_decl_index:
         std::cell::RefCell<Option<Rc<crate::data_initializer_identity::TypeDeclIndex>>>,
     // The loaded record types that rename a field, each with its fields and whether it renames them.
+    #[allow(clippy::type_complexity)]
     wire_renaming_types:
         std::cell::RefCell<Option<Rc<Vec<(String, std::collections::BTreeMap<String, bool>)>>>>,
     // The closure's typed module nodes and every wire contract row they declare, read once per ctx.
@@ -6659,10 +6566,12 @@ pub struct InterpContext {
     eval_recompute_hash_memo: std::cell::RefCell<EvalRecomputeHashMemo>,
     mutation_counters: std::cell::RefCell<MutationCounters>,
     symbols: RefCell<SymbolInterner>,
+    free_monoid_symbols: [Symbol; 4],
     published_mock_keys: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     governed_services: RefCell<Option<Rc<std::collections::HashSet<String>>>>,
     // Last segment of a type name -> the (module, declaration) pairs that declare it, built once
     // per context, on first use.
+    #[allow(clippy::type_complexity)]
     wire_type_index:
         RefCell<Option<Rc<std::collections::BTreeMap<String, Vec<(String, Rc<Node>)>>>>>,
     // Cooperative CPU clock, with the baseline net of shared artifact work.
@@ -6753,11 +6662,11 @@ impl InterpContext {
     }
 
     pub fn resolve(&self, sym: Symbol) -> String {
-        self.symbols.borrow().resolve(sym).to_string()
+        sym.0.to_owned()
     }
 
     pub fn sym_eq(&self, sym: Symbol, name: &str) -> bool {
-        self.symbols.borrow().resolve(sym) == name
+        sym.0 == name
     }
 
     pub fn field<'a>(&self, fields: &'a [(Symbol, Value)], name: &str) -> Option<&'a Value> {
@@ -6997,6 +6906,9 @@ impl InterpContext {
         execution_mode: ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
     ) -> Self {
+        let mut symbols = SymbolInterner::default();
+        let free_monoid_symbols =
+            ["Empty", "Cons", "head", "tail"].map(|name| symbols.intern(name));
         InterpContext {
             omitted: Default::default(),
             modules: indexes.modules.clone(),
@@ -7027,13 +6939,8 @@ impl InterpContext {
             effect_observation_count: std::cell::Cell::new(0),
             eval_recompute_hash_memo: std::cell::RefCell::new(EvalRecomputeHashMemo::default()),
             mutation_counters: std::cell::RefCell::new(MutationCounters::default()),
-            symbols: RefCell::new({
-                let mut interner = SymbolInterner::default();
-                for s in FREE_MONOID_WELL_KNOWN_SYMS {
-                    interner.intern(s);
-                }
-                interner
-            }),
+            symbols: RefCell::new(symbols),
+            free_monoid_symbols,
             published_mock_keys: RefCell::new(None),
             governed_services: RefCell::new(None),
             wire_type_index: RefCell::new(None),
@@ -7131,6 +7038,7 @@ impl InterpContext {
         Some(budget_ms.saturating_sub(elapsed_ms))
     }
 
+    #[allow(clippy::disallowed_macros)]
     pub fn wall_deadline_exceeded_error(&self) -> Option<InterpError> {
         let (elapsed_nanos, budget_ms) = self.wall_deadline_marginal_nanos()?;
         let elapsed = std::time::Duration::from_nanos(elapsed_nanos as u64);
@@ -7288,6 +7196,7 @@ mod entry_sequence {
         }
     }
 
+    #[allow(clippy::disallowed_macros)]
     pub(super) fn declaration(ctx: &InterpContext, node: &Rc<Node>, event: &str) {
         if ACTIVE.get() {
             match ctx.indexes.file_module_paths.get(node.span.file.as_str()) {
@@ -7300,6 +7209,7 @@ mod entry_sequence {
         }
     }
 
+    #[allow(clippy::disallowed_macros)]
     pub(super) fn expression(node: &Node) {
         if ACTIVE.get() {
             let site = &node.span;
@@ -7843,59 +7753,34 @@ fn is_unit_arm(ctx: &InterpContext, module: &str, coproduct: &str, arm: &str) ->
 /// never fires. Measured on the restricted compile route's tree decode (gunbc run, srv1), binding
 /// alone was ~5 us of each interpreted call. The facts are read off the same nodes in the same
 /// way as before; only the number of times they are read changes.
+#[derive(Default)]
 struct FnParamFacts {
-    /// Value parameters in declaration order: the slots a positional actual fills.
-    positional: Vec<String>,
-    positional_syms: Vec<Symbol>,
-    /// Every parameter's authored name, in declaration order.
-    all: Vec<String>,
-    all_syms: Vec<Symbol>,
-    /// Each parameter's default expression, when it declares one.
-    defaults: Vec<Option<Rc<Node>>>,
-    /// A value parameter with no default: a call that does not supply it refuses.
-    required: Vec<bool>,
+    positional: Vec<Symbol>,
+    all: Vec<Symbol>,
+    defaults: Vec<(Symbol, Rc<Node>)>,
+    required: Vec<Symbol>,
 }
 
 impl FnParamFacts {
     fn of(ctx: &InterpContext, fn_node: &Rc<Node>) -> Self {
-        let all: Vec<String> = fn_node
-            .params
-            .iter()
-            .map(|p| authored_name_at(ctx.si(), p.clone()))
-            .collect();
-        let value_param: Vec<bool> = fn_node
-            .params
-            .iter()
-            .enumerate()
-            .map(|(i, p)| match p.children.first() {
-                Some(type_expr) => authored_name_at(ctx.si(), type_expr.clone()) != all[i],
-                None => false,
-            })
-            .collect();
-        let defaults: Vec<Option<Rc<Node>>> = fn_node
-            .params
-            .iter()
-            .map(|p| param_node_default_value(p.clone()))
-            .collect();
-        let required = value_param
-            .iter()
-            .zip(defaults.iter())
-            .map(|(v, d)| *v && d.is_none())
-            .collect();
-        let positional: Vec<String> = all
-            .iter()
-            .zip(value_param.iter())
-            .filter(|(_, v)| **v)
-            .map(|(n, _)| n.clone())
-            .collect();
-        FnParamFacts {
-            positional_syms: positional.iter().map(|n| ctx.sym(n)).collect(),
-            all_syms: all.iter().map(|n| ctx.sym(n)).collect(),
-            positional,
-            all,
-            defaults,
-            required,
+        let mut facts = Self::default();
+        for param in fn_node.params.iter() {
+            let name = ctx.sym(&authored_name_at(ctx.si(), param.clone()));
+            let value_param = param
+                .children
+                .first()
+                .is_some_and(|ty| authored_name_at(ctx.si(), ty.clone()) != name.0);
+            facts.all.push(name);
+            if value_param {
+                facts.positional.push(name);
+            }
+            if let Some(default) = param_node_default_value(param.clone()) {
+                facts.defaults.push((name, default));
+            } else if value_param {
+                facts.required.push(name);
+            }
         }
+        facts
     }
 }
 
@@ -7911,14 +7796,55 @@ fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFact
 
 /// A caller label names a declared parameter when it is that parameter's authored name, or the
 /// parameter is marked unused (`_ctx`, `_spelling`, or bare `_`) and the call writes the name
-/// without the underscore. One rule, one owner; `param_name_matches_declared` is its
-/// many-declared-names form and `formal_binding` reads through it.
+/// without the underscore. Use this rule both at admission and when reading a formal.
 fn caller_label_matches_param(param_name: &str, arg_label: &str) -> bool {
     param_name == arg_label
         || param_name == "_"
         || param_name
             .strip_prefix('_')
             .is_some_and(|stripped| stripped == arg_label)
+}
+
+// Check before interning a caller-supplied label. A tolerated label keeps its
+// own spelling so the binding and the declaration's default behave as before.
+fn argument_label(
+    ctx: &InterpContext,
+    callee: &Node,
+    declared: &[Symbol],
+    label: &str,
+) -> InterpResult<Symbol> {
+    if !declared
+        .iter()
+        .any(|param| caller_label_matches_param(param.0, label))
+    {
+        let names = declared
+            .iter()
+            .map(|param| param.0)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(InterpError::CallContractMismatch {
+            callee: callee.name.clone(),
+            detail: format!("no parameter named '{label}' (declared: [{names}])"),
+        });
+    }
+    Ok(ctx.sym(label))
+}
+
+fn bind_argument(
+    callee: &Node,
+    bindings: &mut EnvBindings,
+    name: Symbol,
+    value: &Value,
+) -> InterpResult<()> {
+    // Anonymous slots may repeat. Still insert them so the required check sees them.
+    if name.0 != "_" && bindings.contains_key(&name) {
+        return Err(InterpError::CallContractMismatch {
+            callee: callee.name.clone(),
+            detail: format!("argument '{}' supplied more than once", name.0),
+        });
+    }
+    bindings.insert(name, value.clone());
+    Ok(())
 }
 
 /// THE named-argument / positional correspondence authority: bind one call's arguments to that
@@ -7938,137 +7864,51 @@ fn bind_call_arguments(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<(Rc<FnParamFacts>, EnvBindings)> {
-    let cached_params = cached_param_facts(ctx, fn_node);
-    let param_names: &Vec<String> = &cached_params.positional;
-    let all_param_names: &Vec<String> = &cached_params.all;
-
+    let facts = cached_param_facts(ctx, fn_node);
     let mut bindings = EnvBindings::new();
-    if !args.is_empty() {
-        let mut positional_idx = 0;
-        for (opt_name, val) in args {
-            if let Some(name) = opt_name {
-                // A caller label naming no declared parameter is a contract mismatch, not an
-                // extra binding: it would shadow nothing while the real parameter stays unbound.
-                // Refuse here (typed, located) rather than fail later as `NoSuchVariable` — or
-                // silently compute when the stray label collides with an in-scope name.
-                // The corpus marks an unused parameter with a leading underscore (`_ctx`,
-                // `_spelling`) or `_`, and call sites label it WITHOUT the underscore
-                // (`bash_fold_stmt_kind_tag_emit_transform(spelling: ..)` against
-                // (`(_spelling: String)`; the fold-step `(acc, _: Edge, child)` labelled `e:`).
-                // Not a mismatch: the body cannot read it, so nothing is dropped. Accept `x`
-                // against a declared `x`, `_x`, or `_` (centralised in param_name_matches_declared
-                // — one authority for the rule, not a second copy per call site).
-                if !param_name_matches_declared(name, all_param_names) {
-                    return Err(InterpError::CallContractMismatch {
-                        callee: fn_node.name.clone(),
-                        detail: format!(
-                            "no parameter named '{}' (declared: [{}])",
-                            name,
-                            all_param_names.join(", ")
-                        ),
-                    });
-                }
-                // A duplicate caller label silently overwrote the earlier binding via
-                // HashMap::insert, losing the earlier value unlocatably (gunbc.design_argument::fail_closed: the
-                // compile-side wall must not report a fact the runtime keeps quiet about).
-                // Refuse instead of taking the last value.
-                //
-                // An anonymous key ("_") is excluded from the collision check but still inserted:
-                // the body cannot read "_", so two anonymous parameters are distinct unreadable
-                // slots, not a collision, and the insert keeps the required-argument "supplied"
-                // check below (`bindings.contains_key`) seeing it as filled (review from parent
-                // session loyal-ant-382, 2026-08-05 — the prior form keyed AND refused every
-                // anonymous param under the literal "_", false-refusing two or more of them).
-                let name_sym = ctx.sym(name);
-                if name != "_" && bindings.contains_key(&name_sym) {
-                    return Err(InterpError::CallContractMismatch {
-                        callee: fn_node.name.clone(),
-                        detail: format!("argument '{}' supplied more than once", name),
-                    });
-                }
-                bindings.insert(name_sym, val.clone());
-            } else if positional_idx < param_names.len() {
-                // A positional actual is keyed by its resolved declared parameter, as the named
-                // branch is — so one filling a parameter an earlier named actual bound
-                // (`two(a: 1, 2)` against `fn two(a, b)`: slot 0 is `a`, already bound) must
-                // refuse the same way, not overwrite last-write-wins (gunbc.design_argument::fail_closed fail-closed;
-                // review 48817).
-                //
-                // An anonymous declared parameter ("_") is excluded from the collision check (see
-                // the named-branch note): two anonymous slots are distinct and unreadable. The
-                // insert still happens so the required-argument check below sees it filled.
-                let pname = &param_names[positional_idx];
-                let pname_sym = cached_params.positional_syms[positional_idx];
-                if pname != "_" && bindings.contains_key(&pname_sym) {
-                    return Err(InterpError::CallContractMismatch {
-                        callee: fn_node.name.clone(),
-                        detail: format!("argument '{}' supplied more than once", pname),
-                    });
-                }
-                bindings.insert(pname_sym, val.clone());
-                positional_idx += 1;
-            } else {
-                // The pre-existing `else if` guard dropped surplus positional arguments on the
-                // floor. Silently discarding an evaluated argument is the gunbc.design_argument::fail_closed absorbing arm.
-                return Err(InterpError::CallContractMismatch {
-                    callee: fn_node.name.clone(),
-                    detail: format!(
-                        "too many positional arguments: {} supplied, {} positional parameter(s) declared",
-                        args.len(),
-                        param_names.len()
-                    ),
-                });
-            }
-        }
-    }
-
-    for (i, default_node) in cached_params.defaults.iter().enumerate() {
-        let psym = cached_params.all_syms[i];
-        if let Some(default_node) = default_node {
-            if !bindings.contains_key(&psym) {
-                // Read where it was written, not where it is called from: `declaring_scope_env`.
-                let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
-                let default_val = eval_declaration_expr(default_node, &default_env, ctx)?;
-                bindings.insert(psym, default_val);
-            }
-        }
-    }
-
-    let param_supplied_at_call = |i: usize| {
-        if bindings.contains_key(&cached_params.all_syms[i]) {
-            return true;
-        }
-        let pname = &all_param_names[i];
-        for (opt_name, _) in args.iter() {
-            if let Some(label) = opt_name {
-                if caller_label_matches_param(pname, label) {
-                    return true;
-                }
-            }
-        }
-        false
-    };
-
-    // A parameter is REQUIRED when it is a value parameter with no default; both facts are the
-    // declaration's (FnParamFacts), so the per-call work is only whether the call supplied it.
-    // The two counts are read by the refusal's text alone, so they are counted only when it fires.
-    for (i, required) in cached_params.required.iter().enumerate() {
-        if *required && !param_supplied_at_call(i) {
-            let required_count = cached_params.required.iter().filter(|r| **r).count();
-            let supplied_required = (0..all_param_names.len())
-                .filter(|j| cached_params.required[*j] && param_supplied_at_call(*j))
-                .count();
-            return Err(InterpError::CallContractMismatch {
+    let mut positional = facts.positional.iter();
+    for (label, value) in args {
+        let name = match label {
+            Some(label) => argument_label(ctx, fn_node, &facts.all, label)?,
+            None => *positional.next().ok_or_else(|| InterpError::CallContractMismatch {
                 callee: fn_node.name.clone(),
                 detail: format!(
-                    "missing required argument '{}' ({} of {} required argument(s) supplied)",
-                    all_param_names[i], supplied_required, required_count
+                    "too many positional arguments: {} supplied, {} positional parameter(s) declared",
+                    args.len(), facts.positional.len()
                 ),
-            });
+            })?,
+        };
+        bind_argument(fn_node, &mut bindings, name, value)?;
+    }
+
+    for (name, default) in &facts.defaults {
+        if !bindings.contains_key(name) {
+            let default_env = declaring_scope_env(ctx, fn_node, default, env);
+            bindings.insert(*name, eval_declaration_expr(default, &default_env, ctx)?);
         }
     }
 
-    Ok((cached_params, bindings))
+    let supplied = |param: &Symbol| {
+        bindings.contains_key(param)
+            || args.iter().any(|(name, _)| {
+                name.as_deref()
+                    .is_some_and(|label| caller_label_matches_param(param.0, label))
+            })
+    };
+    if let Some(missing) = facts.required.iter().find(|name| !supplied(name)) {
+        let count = facts.required.iter().filter(|name| supplied(name)).count();
+        return Err(InterpError::CallContractMismatch {
+            callee: fn_node.name.clone(),
+            detail: format!(
+                "missing required argument '{}' ({} of {} required argument(s) supplied)",
+                missing.0,
+                count,
+                facts.required.len()
+            ),
+        });
+    }
+
+    Ok((facts, bindings))
 }
 
 /// The value a call bound to one of the declaration's formals, read out of the bindings
@@ -8082,8 +7922,8 @@ fn formal_binding(
     args: &[(Option<String>, Value)],
     formal: &str,
 ) -> Option<Value> {
-    let index = facts.all.iter().position(|name| name == formal)?;
-    if let Some(value) = bindings.get(&facts.all_syms[index]) {
+    let name = facts.all.iter().find(|name| name.0 == formal)?;
+    if let Some(value) = bindings.get(name) {
         return Some(value.clone());
     }
     args.iter()
@@ -8093,6 +7933,53 @@ fn formal_binding(
                 .is_some_and(|label| caller_label_matches_param(formal, label))
         })
         .map(|(_, value)| value.clone())
+}
+
+#[cfg(test)]
+#[test]
+fn call_labels_and_positional_slots() {
+    demand_share_tests::with_ctx(
+        &[(
+            "slots.dag",
+            "module slots\nfn probe(x: Int, _y: Int, z: Int = 5) -> Int { x + z }\n",
+        )],
+        |ctx| {
+            let node = ctx.lookup_fn("slots.probe").unwrap();
+            let env = Env::empty();
+            let named = |name: &str| (Some(name.to_owned()), Value::Int(1));
+            let function =
+                |args: &[(Option<String>, Value)]| bind_call_arguments(ctx, node, args, &env);
+            let service =
+                |args: &[(Option<String>, Value)]| build_service_param_env(node, args, &env, ctx);
+            for args in [vec![named("bad")], vec![named("x"), named("x")]] {
+                let Some(InterpError::CallContractMismatch { detail, .. }) = service(&args).err()
+                else {
+                    panic!("service accepted invalid labels")
+                };
+                assert!(
+                    matches!(function(&args), Err(InterpError::CallContractMismatch { detail: other, .. }) if other == detail)
+                );
+            }
+            let mixed = [named("x"), (None, Value::Int(2))];
+            assert!(
+                matches!(function(&mixed), Err(InterpError::CallContractMismatch { detail, .. }) if detail == "argument 'x' supplied more than once")
+            );
+            let bound = service(&mixed).unwrap();
+            assert_eq!(bound.lookup(ctx.sym("_y")), Some(&Value::Int(2)));
+            assert_eq!(bound.lookup(ctx.sym("z")), Some(&Value::Int(5)));
+
+            let reordered = [named("y"), named("x")];
+            let (facts, bindings) = function(&reordered).unwrap();
+            assert_eq!(
+                formal_binding(&facts, &bindings, &reordered, "_y"),
+                Some(Value::Int(1))
+            );
+            assert_eq!(bindings.get(&ctx.sym("z")), Some(&Value::Int(5)));
+            assert!(
+                matches!(function(&[named("x")]), Err(InterpError::CallContractMismatch { detail, .. }) if detail == "missing required argument '_y' (1 of 2 required argument(s) supplied)")
+            );
+        },
+    );
 }
 
 fn call_function_inner(
@@ -8517,7 +8404,7 @@ fn eval_expr(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResul
     if cpu_armed.is_some() || wall_armed {
         let stride = ctx.eval_deadline_stride.get().wrapping_add(1);
         ctx.eval_deadline_stride.set(stride);
-        if stride % 4096 == 0 {
+        if stride.is_multiple_of(4096) {
             if let Some((cpu_baseline_nanos, budget_ms)) = cpu_armed {
                 let raw_cpu_nanos = thread_cpu_nanos();
                 let elapsed_nanos = raw_cpu_nanos
@@ -8607,7 +8494,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         // authority.
         ExprData::ExprBinOp { op, .. } => {
             let left = eval_expr(&binop_left(node.clone()), env, ctx)?;
-            match &*crate::std_operator_realization::operand_demand(op.clone()) {
+            match &*crate::std_operator_realization::operand_demand(op) {
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
                     deciding,
                 } if left.is_truthy() != *deciding => {
@@ -8659,7 +8546,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                 .iter()
                 .map(|child| eval_expr(child, env, ctx))
                 .collect::<InterpResult<_>>()?;
-            Ok(list_value((items)))
+            Ok(list_value(items))
         }
 
         ExprData::ExprLambda => {
@@ -8844,23 +8731,21 @@ fn eval_var(
         // Qualified unit-variant value (module.Variant): the compile-side projection
         // resolved the owning coproduct into this node's inferred — reuse that binding
         // rather than re-looking the name up (single authority; fail-closed otherwise).
-        if let Some(inf) = node.inferred.as_deref() {
-            if let crate::v1_std_core::InferredNode::Resolved { node: ty, .. } = inf {
-                if ty.connective == crate::v1_std_core::Connective::Disj {
-                    let last = name.rsplit('.').next().unwrap_or(&name).to_string();
-                    let arm = ty
-                        .children
-                        .iter()
-                        .find(|c| authored_name_at(ctx.si(), (*c).clone()) == last);
-                    if let Some(arm) = arm {
-                        if arm.children.is_empty() {
-                            let ty_name = authored_name_at(ctx.si(), ty.clone());
-                            return Ok(Value::Variant {
-                                type_name: ctx.sym(&ty_name),
-                                variant_name: ctx.sym(&last),
-                                fields: Rc::new(vec![]),
-                            });
-                        }
+        if let Some(InferredNode::Resolved { node: ty, .. }) = node.inferred.as_deref() {
+            if ty.connective == crate::v1_std_core::Connective::Disj {
+                let last = name.rsplit('.').next().unwrap_or(&name).to_string();
+                let arm = ty
+                    .children
+                    .iter()
+                    .find(|c| authored_name_at(ctx.si(), (*c).clone()) == last);
+                if let Some(arm) = arm {
+                    if arm.children.is_empty() {
+                        let ty_name = authored_name_at(ctx.si(), ty.clone());
+                        return Ok(Value::Variant {
+                            type_name: ctx.sym(&ty_name),
+                            variant_name: ctx.sym(&last),
+                            fields: Rc::new(vec![]),
+                        });
                     }
                 }
             }
@@ -8895,7 +8780,7 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                         return Err(InterpError::StringRealizationStraddle { detail });
                     }
                     result.push(Value::Str(s.clone()));
-                    return Ok(list_value((result)));
+                    return Ok(list_value(result));
                 }
             }
             (Value::Str(s), r) => {
@@ -8908,7 +8793,7 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     }
                     let mut out = vec![Value::Str(s.clone())];
                     out.extend(result);
-                    return Ok(list_value((out)));
+                    return Ok(list_value(out));
                 }
             }
             _ => {
@@ -9715,10 +9600,7 @@ fn char_value(c: char) -> Value {
 fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
     let anchor = Value::Record {
         type_name: ctx.sym("LocusAnchor"),
-        fields: Rc::new(vec![(
-            ctx.sym("at"),
-            str_value("map_lookup_port".to_string()),
-        )]),
+        fields: Rc::new(vec![(ctx.sym("at"), str_value("map_lookup_port"))]),
     };
     let locus = Value::Variant {
         type_name: ctx.sym("Locus"),
@@ -9742,7 +9624,7 @@ fn native_map_absent_diagnostic_value(ctx: &InterpContext) -> Value {
         fields: Rc::new(sorted_fields(vec![
             (ctx.sym("at"), locus),
             (ctx.sym("correction"), correction),
-            (ctx.sym("reason"), str_value("map_key_absent".to_string())),
+            (ctx.sym("reason"), str_value("map_key_absent")),
         ])),
     }
 }
@@ -9933,6 +9815,7 @@ pub(crate) mod witness_frame_host_read {
         "extdeps.filesystem.filesystem_io.filesystem_failure_kind_name";
     pub(crate) const REST_EXCHANGE_RESOLUTION: &str =
         "extdeps.transports.rest.rest_exchange_resolution";
+    #[cfg(test)]
     pub(crate) const ALL: [&str; 8] = [
         MODELED_REALIZATION_ADMITTED_IN,
         OPERATION_REALIZATION_DUPLICATE,
@@ -9961,6 +9844,7 @@ fn record_field(ctx: &InterpContext, value: &Value, name: &str) -> Option<Value>
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn variant_parts(ctx: &InterpContext, value: &Value) -> Option<(String, Rc<Vec<(Symbol, Value)>>)> {
     match value {
         Value::Variant {
@@ -10030,7 +9914,7 @@ fn admit_modeled_realization(
             ref fields,
             ..
         }) if ctx.resolve(variant_name) == "Present" => {
-            ctx.field(&fields, "value").cloned().ok_or_else(|| {
+            ctx.field(fields, "value").cloned().ok_or_else(|| {
                 modeled_refused(
                     "(frame)",
                     "the frame's realization is Present with no value",
@@ -10245,7 +10129,7 @@ fn bound_operation_invocation_value(
                 if resolve_sym(*type_name).rsplit('.').next() == Some("ProcessArgvExpansion") =>
             {
                 let mut words = Vec::new();
-                push_process_argv_expansion(&mut words, &fields)?;
+                push_process_argv_expansion(&mut words, fields)?;
                 variant_value(
                     ctx,
                     "OperationInputValue",
@@ -10269,7 +10153,7 @@ fn bound_operation_invocation_value(
                 ctx,
                 "OperationInputValue",
                 "InputText",
-                vec![("text", str_value(render_input(&other)))],
+                vec![("text", str_value(render_input(other)))],
             ),
         };
         bindings.push(record_value(
@@ -12312,7 +12196,7 @@ fn eval_fold_list_native(
     })?;
     let mut acc = (*empty).clone();
     for item in items {
-        acc = apply_closure(*cons, &[acc, item], env, ctx)?;
+        acc = apply_closure(cons, &[acc, item], env, ctx)?;
     }
     Ok(acc)
 }
@@ -12336,7 +12220,7 @@ fn eval_fold_list_right_native(
     })?;
     let mut acc = (*empty).clone();
     for item in items.into_iter().rev() {
-        acc = apply_closure(*snoc, &[acc, item], env, ctx)?;
+        acc = apply_closure(snoc, &[acc, item], env, ctx)?;
     }
     Ok(acc)
 }
@@ -12853,10 +12737,9 @@ fn eval_recompute_memo_get(
 /// Hash a value the tier is about to serve, once, into the served-instance memo. A value carrying
 /// a closure has no content hash and is simply not carried; every later key derivation then
 /// refuses it exactly as before.
-fn carry_cross_claim_served_hash(ctx: &InterpContext, served: &Value) {
-    let interner = ctx.symbols.borrow();
+fn carry_cross_claim_served_hash(served: &Value) {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|memo| {
-        let _ = eval_recompute_value_hash(&mut memo.borrow_mut(), &interner, served);
+        let _ = eval_recompute_value_hash(&mut memo.borrow_mut(), served);
     });
 }
 
@@ -12866,11 +12749,7 @@ pub fn cross_claim_served_hash_count() -> usize {
     CROSS_CLAIM_SERVED_HASH_MEMO.with(|m| m.borrow().len())
 }
 
-fn eval_recompute_value_hash(
-    memo: &mut EvalRecomputeHashMemo,
-    interner: &SymbolInterner,
-    root: &Value,
-) -> Option<u64> {
+fn eval_recompute_value_hash(memo: &mut EvalRecomputeHashMemo, root: &Value) -> Option<u64> {
     let mut frames: Vec<EvalRecomputeFrame> = Vec::new();
     let mut cursor: Value = root.clone();
     loop {
@@ -12941,11 +12820,11 @@ fn eval_recompute_value_hash(
                     type_name, fields, ..
                 } => {
                     let ptr = Rc::as_ptr(fields) as usize;
-                    let type_hash = eval_recompute_str_hash(interner.resolve(*type_name));
+                    let type_hash = eval_recompute_str_hash(type_name.0);
                     let header = if let Value::Variant { variant_name, .. } = &cursor {
                         eval_recompute_mix(
                             eval_recompute_mix(0xA5A5_0080, type_hash),
-                            eval_recompute_str_hash(interner.resolve(*variant_name)),
+                            eval_recompute_str_hash(variant_name.0),
                         )
                     } else {
                         eval_recompute_mix(0xA5A5_0070, type_hash)
@@ -12957,7 +12836,7 @@ fn eval_recompute_value_hash(
                         _ => {
                             let field_name_hashes = fields
                                 .iter()
-                                .map(|(s, _)| eval_recompute_str_hash(interner.resolve(*s)))
+                                .map(|(s, _)| eval_recompute_str_hash(s.0))
                                 .collect();
                             frames.push(EvalRecomputeFrame {
                                 kind: EvalRecomputeFrameKind::Fields {
@@ -13066,8 +12945,7 @@ fn eval_recompute_extend_push_hash(
         w.constructor_derivations += 1;
         w.evidence_reads += 1;
     });
-    let interner = ctx.symbols.borrow();
-    let Some(item_h) = eval_recompute_value_hash(&mut memo, &interner, item) else {
+    let Some(item_h) = eval_recompute_value_hash(&mut memo, item) else {
         return;
     };
     record_list_evidence_work(|w| w.constructor_element_reads += 1);
@@ -13109,11 +12987,10 @@ fn eval_recompute_extend_range_hash(
         w.constructor_derivations += 1;
         w.evidence_reads += 1;
     });
-    let interner = ctx.symbols.borrow();
     let dropped = start + (len - end);
     let retained = end - start;
     let element_h = |memo: &mut EvalRecomputeHashMemo, i: usize| -> Option<u64> {
-        let h = eval_recompute_value_hash(memo, &interner, &parent[i])?;
+        let h = eval_recompute_value_hash(memo, &parent[i])?;
         record_list_evidence_work(|w| w.constructor_element_reads += 1);
         Some(h)
     };
@@ -13195,8 +13072,7 @@ fn eval_recompute_extend_concat_hash(
         // the paid side, which is what keying the child would cost anyway, and the unpaid side is
         // not entered: only the child, as push enters only its child.
         (Some(l), None) if right.len() <= left.len() => {
-            let interner = ctx.symbols.borrow();
-            let Some(r) = eval_list_evidence_fold(&mut memo, &interner, right) else {
+            let Some(r) = eval_list_evidence_fold(&mut memo, right) else {
                 return;
             };
             record_list_evidence_work(|w| {
@@ -13206,8 +13082,7 @@ fn eval_recompute_extend_concat_hash(
             (l, r)
         }
         (None, Some(r)) if left.len() <= right.len() => {
-            let interner = ctx.symbols.borrow();
-            let Some(l) = eval_list_evidence_fold(&mut memo, &interner, left) else {
+            let Some(l) = eval_list_evidence_fold(&mut memo, left) else {
                 return;
             };
             record_list_evidence_work(|w| {
@@ -13227,12 +13102,11 @@ fn eval_recompute_extend_concat_hash(
 /// caller leaves the child to the ordinary derivation, which refuses it.
 fn eval_list_evidence_fold(
     memo: &mut EvalRecomputeHashMemo,
-    interner: &SymbolInterner,
     items: &RrbVector<Value>,
 ) -> Option<EvalListEvidence> {
     let mut ev = EvalListEvidence::EMPTY;
     for member in items.iter() {
-        let h = eval_recompute_value_hash(memo, interner, member)?;
+        let h = eval_recompute_value_hash(memo, member)?;
         record_list_evidence_work(|w| w.constructor_element_reads += 1);
         ev = ev.pushed(h);
     }
@@ -13278,16 +13152,15 @@ fn eval_recompute_extend_insert_hash(
     let Some(parent_h) = eval_recompute_memo_get(&memo, Rc::as_ptr(parent) as usize) else {
         return;
     };
-    let interner = ctx.symbols.borrow();
     let key_h = eval_recompute_canon_key_hash(key);
     let mut sum = eval_recompute_map_sum_from_hash(parent_h.content_hash());
     if let Some(replaced) = parent.get(key) {
-        let Some(replaced_h) = eval_recompute_value_hash(&mut memo, &interner, replaced) else {
+        let Some(replaced_h) = eval_recompute_value_hash(&mut memo, replaced) else {
             return;
         };
         sum = sum.wrapping_sub(eval_recompute_mix(key_h, replaced_h));
     }
-    let Some(value_h) = eval_recompute_value_hash(&mut memo, &interner, value) else {
+    let Some(value_h) = eval_recompute_value_hash(&mut memo, value) else {
         return;
     };
     sum = sum.wrapping_add(eval_recompute_mix(key_h, value_h));
@@ -13326,7 +13199,6 @@ fn eval_recompute_map_sum_from_hash(h: u64) -> u64 {
 
 fn eval_recompute_arg_key(
     memo: &mut EvalRecomputeHashMemo,
-    interner: &SymbolInterner,
     v: &Value,
 ) -> Option<EvalRecomputeArgKey> {
     match v {
@@ -13340,13 +13212,11 @@ fn eval_recompute_arg_key(
             variant_name,
             fields,
         } if fields.is_empty() => Some(EvalRecomputeArgKey::UnitVariant(
-            eval_recompute_str_hash(interner.resolve(*type_name)),
-            eval_recompute_str_hash(interner.resolve(*variant_name)),
+            eval_recompute_str_hash(type_name.0),
+            eval_recompute_str_hash(variant_name.0),
         )),
         Value::List(xs) if xs.is_empty() => Some(EvalRecomputeArgKey::EmptyList),
-        other => {
-            eval_recompute_value_hash(memo, interner, other).map(EvalRecomputeArgKey::ContentHash)
-        }
+        other => eval_recompute_value_hash(memo, other).map(EvalRecomputeArgKey::ContentHash),
     }
 }
 
@@ -13365,10 +13235,9 @@ fn eval_recompute_key(
         return None;
     }
     let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
-    let interner = ctx.symbols.borrow();
     let mut keys = Vec::with_capacity(args.len());
     for (_, v) in args {
-        keys.push(eval_recompute_arg_key(&mut memo, &interner, v)?);
+        keys.push(eval_recompute_arg_key(&mut memo, v)?);
     }
     Some(EvalRecomputeKey {
         fn_ptr: Rc::as_ptr(fn_node) as usize,
@@ -13685,8 +13554,7 @@ fn allocation_keyed_memo_put(ctx: &InterpContext, k: &AllocationKeyedMemoKey, re
         }
         return;
     }
-    let Some(payload) =
-        portable_value_from_ctx(ctx, &result).map(|v| portable_value_size_bytes(&v))
+    let Some(payload) = portable_value_from_ctx(&result).map(|v| portable_value_size_bytes(&v))
     else {
         #[cfg(test)]
         {
@@ -13947,8 +13815,9 @@ fn extract_field(
                 type_name: ctx.resolve(*type_name).to_string(),
                 field: field.to_string(),
             }),
-        Value::Map(_) => raw_map_lookup(value, &str_value(field.to_string()), env, ctx)
-            .map(RawMapLookup::into_raw),
+        Value::Map(_) => {
+            raw_map_lookup(value, &str_value(field), env, ctx).map(RawMapLookup::into_raw)
+        }
         _ => Err(InterpError::TypeError {
             msg: format!("cannot access field '{}' on {}", field, value.type_label()),
         }),
@@ -14095,7 +13964,7 @@ fn eval_string_interp(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> In
         match part_ref {
             StringPart::Text { value } => result.push_str(value.as_str()),
             StringPart::Interpolation { expr } => {
-                let val = eval_expr(&expr, env, ctx)?;
+                let val = eval_expr(expr, env, ctx)?;
                 result.push_str(&value_to_host_string(&val));
             }
         }
@@ -14589,6 +14458,7 @@ mod cast_scope_index_tests {
 
     #[test]
     #[ignore = "uses the checkout working directory, run with --test-threads=1"]
+    #[allow(clippy::disallowed_macros)]
     fn real_scope_cast_index_matches_the_retired_scan() {
         // Locate the runtime checkout: remote builds can remap CARGO_MANIFEST_DIR to a
         // relative compilation path, which is not a usable execution-time source root.
@@ -15000,7 +14870,7 @@ fn eval_for_each(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpR
         let iter_env = Env::with_binding(env, ctx.sym(&var_name), item.clone());
         results.push(eval_expr(&body_node, &iter_env, ctx)?);
     }
-    Ok(list_value((results)))
+    Ok(list_value(results))
 }
 
 fn eval_index(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
@@ -15110,21 +14980,21 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.map" { "map" } => list_method_with_closure("map", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
                 items
                     .iter()
-                    .map(|item| apply_closure(f, &[item.clone()], $env, $ctx))
+                    .map(|item| apply_closure(f, std::slice::from_ref(item), $env, $ctx))
                     .collect::<InterpResult<Vec<Value>>>()
-                    .map(|v| list_value((v)))
+                    .map(|v| list_value(v))
             }),
 
             arm "method_call.filter" { "filter" } => {
                 list_method_with_closure("filter", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
                     let mut result = Vec::new();
                     for item in items.iter() {
-                        let keep = apply_closure(f, &[item.clone()], $env, $ctx)?;
+                        let keep = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
                         if keep.is_truthy() {
                             result.push(item.clone());
                         }
                     }
-                    Ok(list_value((result)))
+                    Ok(list_value(result))
                 })
             },
 
@@ -15154,7 +15024,7 @@ macro_rules! v1_algebra_method_arms {
                 |items, f, $env, $ctx| {
                     let mut result = Vec::new();
                     for item in items.iter() {
-                        let mapped = apply_closure(f, &[item.clone()], $env, $ctx)?;
+                        let mapped = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
                         if matches!(&mapped, Value::Str(_)) {
                             result.push(mapped);
                         } else {
@@ -15164,13 +15034,13 @@ macro_rules! v1_algebra_method_arms {
                             }
                         }
                     }
-                    Ok(list_value((result)))
+                    Ok(list_value(result))
                 },
             ),
 
             arm "method_call.any" { "any" } => list_method_with_closure("any", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
                 for item in items.iter() {
-                    if apply_closure(f, &[item.clone()], $env, $ctx)?.is_truthy() {
+                    if apply_closure(f, std::slice::from_ref(item), $env, $ctx)?.is_truthy() {
                         return Ok(Value::Bool(true));
                     }
                 }
@@ -15179,7 +15049,7 @@ macro_rules! v1_algebra_method_arms {
 
             arm "method_call.all" { "all" } => list_method_with_closure("all", $receiver, $args, $env, $ctx, |items, f, $env, $ctx| {
                 for item in items.iter() {
-                    if !apply_closure(f, &[item.clone()], $env, $ctx)?.is_truthy() {
+                    if !apply_closure(f, std::slice::from_ref(item), $env, $ctx)?.is_truthy() {
                         return Ok(Value::Bool(false));
                     }
                 }
@@ -15191,7 +15061,7 @@ macro_rules! v1_algebra_method_arms {
                     let mut keyed: Vec<(Value, Value)> = items
                         .iter()
                         .map(|item| {
-                            let key = apply_closure(f, &[item.clone()], $env, $ctx)?;
+                            let key = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
                             Ok((key, item.clone()))
                         })
                         .collect::<InterpResult<_>>()?;
@@ -15399,7 +15269,7 @@ macro_rules! v1_algebra_method_arms {
                         ])),
                     })
                     .collect();
-                Ok(list_value((result)))
+                Ok(list_value(result))
             },
 
             arm "method_call.contains" { "contains" } => match &$receiver {
@@ -15480,19 +15350,19 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.map_keys" { "map_keys" } => {
                 let m = expect_map(&$receiver, "map_keys")?;
                 let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(list_value((keys)))
+                Ok(list_value(keys))
             },
 
             arm "method_call.sorted_map_keys" { "sorted_map_keys" } => {
                 let m = expect_map(&$receiver, "sorted_map_keys")?;
                 let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                Ok(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
+                Ok(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))
             },
 
             arm "method_call.map_values" { "map_values" } => {
                 let m = expect_map(&$receiver, "map_values")?;
                 let vals: Vec<Value> = m.values().cloned().collect();
-                Ok(list_value((vals)))
+                Ok(list_value(vals))
             },
 
             arm "method_call.map_contains_key" { "map_contains_key" | "map_has" } => {
@@ -15556,7 +15426,7 @@ macro_rules! v1_algebra_method_arms {
                 let s = expect_string(&$receiver, "split")?;
                 let sep = expect_str($args.first(), "split")?;
                 let parts: Vec<Value> = s.split(&sep).map(|p| str_value(p.to_string())).collect();
-                Ok(list_value((parts)))
+                Ok(list_value(parts))
             },
 
             arm "method_call.trim" { "trim" } => {
@@ -15626,7 +15496,7 @@ macro_rules! v1_algebra_method_arms {
                 |items, f, $env, $ctx| {
                     let mut m = HamtMap::new();
                     for item in items.iter() {
-                        let key = apply_closure(f, &[item.clone()], $env, $ctx)?;
+                        let key = apply_closure(f, std::slice::from_ref(item), $env, $ctx)?;
                         let ck = CanonKey::new(key).ok_or_else(|| InterpError::TypeError {
                             msg: "index_by key is not a valid map key (closure/fn/NaN)".to_string(),
                         })?;
@@ -15718,7 +15588,7 @@ fn unix_secs_from_clock_value(
     match val {
         Value::Record { fields, .. } => {
             let raw = ctx
-                .field(&fields, "unix_secs")
+                .field(fields, "unix_secs")
                 .map(|v| format!("{v}"))
                 .ok_or(crate::recorded_fixture::FixtureError::ClockUnavailable)?;
             raw.parse::<u64>()
@@ -15773,7 +15643,7 @@ fn wet_env_var(name: &str) -> Option<String> {
 /// own witnesses.
 fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> {
     if ctx.indexes.service_ops.contains_key("shell.Env.Get") {
-        let args = [(Some("name".to_string()), str_value(var_name.to_string()))];
+        let args = [(Some("name".to_string()), str_value(var_name))];
         match eval_service_call(
             "shell.Env",
             "Get",
@@ -15786,7 +15656,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             ExpectationDeclaration::Declared(ExpectedOutcome::ExpectSuccess),
         ) {
             Ok(Value::Record { ref fields, .. }) => {
-                ctx.field(&fields, "value").and_then(|v| match v {
+                ctx.field(fields, "value").and_then(|v| match v {
                     Value::Str(s) if !s.is_empty() => Some(s.to_string()),
                     _ => None,
                 })
@@ -15913,6 +15783,7 @@ fn hermetic_checkout_input_disposition(requested: &str) -> Result<(), String> {
     hermetic_checkout_input_disposition_under(&cwd, requested)
 }
 
+#[allow(clippy::disallowed_macros)]
 fn eval_service_call(
     service_name: &str,
     op_name: &str,
@@ -16278,67 +16149,34 @@ fn build_service_param_env(
     ctx: &InterpContext,
 ) -> InterpResult<Rc<Env>> {
     let mut bindings = EnvBindings::new();
-    // Build the declared parameter name list (mirrors the fn-call path's cached_params).
-    // `all_param_names` includes underscored variants.
-    let all_param_names: Vec<String> = op_node
+    let names: Vec<_> = op_node
         .params
         .iter()
-        .map(|p| param_node_name_at(p.clone(), ctx.si()))
+        .map(|p| ctx.sym(&param_node_name_at(p.clone(), ctx.si())))
         .collect();
 
-    for (opt_name, val) in args {
-        if let Some(name) = opt_name {
-            // Single authority for the name-matching rule (param_name_matches_declared —
-            // shared with the fn-call path). Accept `x` against a declared `x`, `_x`, or `_`.
-            if !param_name_matches_declared(name, &all_param_names) {
-                let detail = format!(
-                    "no parameter named '{}' (declared: [{}])",
-                    name,
-                    all_param_names.join(", ")
-                );
-                return Err(InterpError::CallContractMismatch {
-                    callee: op_node.name.clone(),
-                    detail,
-                });
-            }
-            // Duplicate label guard: same rule as fn-call path. An anonymous key ("_") is
-            // excluded from the collision check: two anonymous parameters are distinct
-            // unreadable slots, and the insert must still happen so the required-argument
-            // contains_key check below sees it filled.
-            if name != "_" && bindings.contains_key(&ctx.sym(name)) {
-                return Err(InterpError::CallContractMismatch {
-                    callee: op_node.name.clone(),
-                    detail: format!("argument '{}' supplied more than once", name),
-                });
-            }
-            bindings.insert(ctx.sym(name), val.clone());
+    // Operations fill the remaining slots after binding named arguments.
+    // Function calls instead consume positional slots in declaration order.
+    for (label, value) in args {
+        if let Some(label) = label {
+            let name = argument_label(ctx, op_node, &names, label)?;
+            bind_argument(op_node, &mut bindings, name, value)?;
         }
     }
-
-    let mut positional_idx = 0;
-    let positional_args: Vec<&Value> = args
-        .iter()
-        .filter(|(name, _)| name.is_none())
-        .map(|(_, v)| v)
-        .collect();
-    for param in op_node.params.iter() {
-        let name = param_node_name_at(param.clone(), ctx.si());
-        if !bindings.contains_key(&ctx.sym(&name)) {
-            if positional_idx < positional_args.len() {
-                bindings.insert(ctx.sym(&name), positional_args[positional_idx].clone());
-                positional_idx += 1;
-            }
+    let mut positional = args.iter().filter(|(name, _)| name.is_none());
+    for &name in &names {
+        if !bindings.contains_key(&name) {
+            let Some((_, value)) = positional.next() else {
+                break;
+            };
+            bindings.insert(name, value.clone());
         }
     }
-
-    for param in op_node.params.iter() {
-        let name = param_node_name_at(param.clone(), ctx.si());
-        if !bindings.contains_key(&ctx.sym(&name)) {
-            if let Some(default_node) = param_node_default_value(param.clone()) {
-                // Read where it was written, not where it is called from: `declaring_scope_env`.
-                let default_env = declaring_scope_env(ctx, op_node, &default_node, env);
-                let default_val = eval_declaration_expr(&default_node, &default_env, ctx)?;
-                bindings.insert(ctx.sym(&name), default_val);
+    for (&name, param) in names.iter().zip(op_node.params.iter()) {
+        if !bindings.contains_key(&name) {
+            if let Some(default) = param_node_default_value(param.clone()) {
+                let default_env = declaring_scope_env(ctx, op_node, &default, env);
+                bindings.insert(name, eval_declaration_expr(&default, &default_env, ctx)?);
             }
         }
     }
@@ -16604,7 +16442,7 @@ fn value_as_host_string(val: &Value) -> Option<String> {
                 let ch = char::from_u32(code as u32)?;
                 out.push(ch);
             }
-            Value::Str(ref s) => out.push_str(&s),
+            Value::Str(ref s) => out.push_str(s),
             _ => return None,
         }
     }
@@ -16962,9 +16800,9 @@ fn operation_ref_value(path: &str, service: &str, operation: &str, ctx: &InterpC
     Value::Record {
         type_name: ctx.sym("OperationRef"),
         fields: Rc::new(sorted_fields(vec![
-            (ctx.sym("path"), str_value(path.to_string())),
-            (ctx.sym("service"), str_value(service.to_string())),
-            (ctx.sym("operation"), str_value(operation.to_string())),
+            (ctx.sym("path"), str_value(path)),
+            (ctx.sym("service"), str_value(service)),
+            (ctx.sym("operation"), str_value(operation)),
         ])),
     }
 }
@@ -17202,7 +17040,7 @@ fn acquired_source_tokens_value(
         projected.push(Value::Record {
             type_name: ctx.sym("Token"),
             fields: Rc::new(sorted_fields(vec![
-                (ctx.sym("class"), str_value(class.to_owned())),
+                (ctx.sym("class"), str_value(class)),
                 (ctx.sym("lexeme"), str_value(lexeme)),
                 (ctx.sym("file"), str_value(span.file.clone())),
                 (ctx.sym("start"), Value::Int(span.start)),
@@ -17716,6 +17554,7 @@ fn neutralize_workflow_commands(text: &str) -> String {
 /// Emit a host-effect trace line under its channel's installed decision:
 /// Suppressed drops it, Condensed prints a dim indented summary, Full prints it
 /// verbatim. The decision is the .dag authority's, not a Rust re-derivation.
+#[allow(clippy::disallowed_macros)]
 fn trace_emit(channel: OutputChannel, line: &str) {
     match output_decision(channel) {
         OutputDecision::Suppressed => {}
@@ -17863,6 +17702,7 @@ fn render_shell_trace(intent: &str) {
 ///
 /// Subject is the typed service.op intent. Failed.error carries `$ <argv> (exit=N)`; empty
 /// stderr still surfaces via the Failed line alone.
+#[allow(clippy::disallowed_macros)]
 fn render_shell_completion_trace(
     expected: ExpectedOutcome,
     exit_code: i32,
@@ -18210,7 +18050,7 @@ fn wait_child_honoring_wall_deadline(
             total.saturating_sub(elapsed)
         });
         let budget = outer_ms.min(leg_ms);
-        let poll = std::time::Duration::from_millis(budget.min(250).max(1));
+        let poll = std::time::Duration::from_millis(budget.clamp(1, 250));
         match rx.recv_timeout(poll) {
             Ok(Ok(output)) => {
                 let _ = worker.join();
@@ -18381,7 +18221,7 @@ fn dispatch_shell(
     };
 
     let (leg_deadline, leg_deadline_value) =
-        declared_shell_leg_ceiling(ctx, &intent, &transport, param_env)?;
+        declared_shell_leg_ceiling(ctx, intent, transport, param_env)?;
 
     use std::io::Write;
     use std::process::Stdio;
@@ -18770,6 +18610,7 @@ fn stdio_path_input(param_env: &Rc<Env>, ctx: &InterpContext, name: &str) -> Int
     }
 }
 
+#[allow(clippy::disallowed_macros)]
 fn render_shell_detached_trace(pid: u32, stdout_path: &str, argv: &[String], intent: &str) {
     let collapsed = shell_argv_collapsed(argv);
     let line = format!(
@@ -18982,13 +18823,9 @@ fn map_shell_outputs(
                 "exit_success" => Value::Bool(result.exit_code == 0),
                 "exit_code" => Value::Int(result.exit_code as i64),
                 "stdout_lines" => {
-                    let lines: Vec<Value> = result
-                        .stdout
-                        .retained_text
-                        .lines()
-                        .map(|l| str_value(l.to_string()))
-                        .collect();
-                    list_value((lines))
+                    let lines: Vec<Value> =
+                        result.stdout.retained_text.lines().map(str_value).collect();
+                    list_value(lines)
                 }
                 _ => Value::Null,
             }),
@@ -20239,7 +20076,7 @@ fn map_file_outputs(
 /// direct base64 dependency; deterministic and total over any byte slice.
 fn base64_encode_std(input: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = *chunk.get(1).unwrap_or(&0) as u32;
@@ -20296,16 +20133,6 @@ fn rest_tls_posture_interp_disposition(posture: &str) -> Result<(), String> {
 /// transport `auth_basic` property. Pure so the conflict rule is execution-witnessable.
 fn rest_auth_authority_conflict(config_auth_resolved: bool, has_auth_basic: bool) -> bool {
     config_auth_resolved && has_auth_basic
-}
-
-/// Whether a caller's named argument `name` matches a declared parameter `p`, following the
-/// fn-call path's convention: accept `x` against a declared `x`, `_x`, or `_`. Single authority
-/// for the rule — one site, shared by the fn-call path and the service-rest binding path
-/// (gunbc.design_argument::single_authority nicknaming: a second copy of one rule at a second call site drifts).
-fn param_name_matches_declared(name: &str, declared: &[String]) -> bool {
-    declared.iter().any(|p| {
-        p == name || p == "_" || p.strip_prefix('_').is_some_and(|stripped| stripped == name)
-    })
 }
 
 /// HAND-RUST GATE explicit deferral (review 46616), covering the REST result/replay bridge
@@ -20559,11 +20386,12 @@ fn rest_uri_value(url: &str, ctx: &InterpContext) -> InterpResult<Value> {
         type_name: ctx.sym("Uri"),
         fields: Rc::new(sorted_fields(vec![
             (ctx.sym("scheme"), rest_variant(ctx, "UriScheme", scheme)),
-            (ctx.sym("locator"), str_value(locator.to_string())),
+            (ctx.sym("locator"), str_value(locator)),
         ])),
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn rest_bound_invocation_value(
     service_node: &Rc<Node>,
     op_node: &Rc<Node>,
@@ -20689,17 +20517,17 @@ fn rest_exchange_selection(
         });
     };
     let envelope =
-        ctx.field(&fields, "envelope")
+        ctx.field(fields, "envelope")
             .cloned()
             .ok_or_else(|| InterpError::TypeError {
                 msg: "witness evaluation frame has no envelope".to_string(),
             })?;
-    let fixtures = ctx
-        .field(&fields, "rest_fixtures")
-        .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: "witness evaluation frame has no REST fixtures".to_string(),
-        })?;
+    let fixtures =
+        ctx.field(fields, "rest_fixtures")
+            .cloned()
+            .ok_or_else(|| InterpError::TypeError {
+                msg: "witness evaluation frame has no REST fixtures".to_string(),
+            })?;
     let resolution = run_in_context_with_args(
         ctx,
         witness_frame_host_read::REST_EXCHANGE_RESOLUTION,
@@ -20723,7 +20551,7 @@ fn rest_exchange_selection(
         "RestRealExchangeRequired" => Ok(RestExchangeSelectionHost::Real),
         "RestReplayExchangeFound" => {
             let observation =
-                ctx.field(&fields, "observation")
+                ctx.field(fields, "observation")
                     .ok_or_else(|| InterpError::TypeError {
                         msg: "REST replay resolution omitted its observation".to_string(),
                     })?;
@@ -20740,12 +20568,12 @@ fn rest_exchange_selection(
             // witness can read the bound value (the second PR removes #16185's explicit Jwt
             // fields once this executed reading shows the default binds).
             let bound_target = ctx
-                .field(&fields, "invocation")
+                .field(fields, "invocation")
                 .and_then(|invocation| record_field(ctx, invocation, "target"))
                 .map(|target| rest_uri_render(ctx, &target))
                 .unwrap_or_else(|| "<unbound target>".to_string());
             let scheme = ctx
-                .field(&fields, "invocation")
+                .field(fields, "invocation")
                 .and_then(|invocation| record_field(ctx, invocation, "auth_identity"))
                 .and_then(|identity| match &identity {
                     Value::Variant { fields, .. } => ctx.field(fields, "scheme").cloned(),
@@ -20760,7 +20588,7 @@ fn rest_exchange_selection(
             })
         }
         "RestReplayExchangeAmbiguous" => {
-            let count = match ctx.field(&fields, "count") {
+            let count = match ctx.field(fields, "count") {
                 Some(Value::Int(count)) => *count,
                 _ => 0,
             };
@@ -21556,7 +21384,7 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
                 name: name.to_string(),
             });
         };
-        filled.push_str(&value_to_host_string(&value));
+        filled.push_str(&value_to_host_string(value));
         rest = &rest[open + close + 1..];
     }
     filled.push_str(rest);
@@ -21566,16 +21394,16 @@ fn fill_path_template(template: &str, env: &Rc<Env>, ctx: &InterpContext) -> Int
 fn map_response_to_value(text: &str, op_node: &Rc<Node>, ctx: &InterpContext) -> Value {
     let return_type = match op_node.inferred.as_deref() {
         Some(crate::v1_std_core::InferredNode::Resolved { node }) => node.clone(),
-        _ => return str_value(text.to_string()),
+        _ => return str_value(text),
     };
     let children = &return_type.children;
     if children.is_empty() {
-        return str_value(text.to_string());
+        return str_value(text);
     }
     let mut fields: Vec<(Symbol, Value)> = Vec::new();
     for child in children.iter() {
         let field_name = authored_name_at(ctx.si(), child.clone());
-        fields.push((ctx.sym(&field_name), str_value(text.to_string())));
+        fields.push((ctx.sym(&field_name), str_value(text)));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
     Value::Record {
@@ -21705,27 +21533,22 @@ fn rest_declared_field_uninhabited_members(
     ctx: &InterpContext,
     out: &mut Vec<RestMemberPath>,
 ) {
-    match field.inferred.as_deref() {
-        Some(InferredNode::Resolved { node }) => {
-            // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
-            let presented = match value {
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
-                } if rest_output_child_is_optional(field)
-                    && ctx.sym_eq(*type_name, "Optional")
-                    && ctx.sym_eq(*variant_name, "Present") =>
-                {
-                    fields.first().map_or(value, |(_, inner)| inner)
-                }
-                _ => value,
-            };
-            rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
-        }
-        // Unresolved: the decoder itself decodes it body-shaped, so nothing is declared about its
-        // members and this authority has nothing to hold the body to.
-        _ => {}
+    if let Some(InferredNode::Resolved { node }) = field.inferred.as_deref() {
+        // A field declared `T?` holds its value wrapped once decoded; the T is what is judged.
+        let presented = match value {
+            Value::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } if rest_output_child_is_optional(field)
+                && ctx.sym_eq(*type_name, "Optional")
+                && ctx.sym_eq(*variant_name, "Present") =>
+            {
+                fields.first().map_or(value, |(_, inner)| inner)
+            }
+            _ => value,
+        };
+        rest_declared_type_uninhabited_members(node, presented, path, ctx, out)
     }
 }
 
@@ -22835,12 +22658,12 @@ fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResu
 
     let (content, success, error) = match result {
         Value::Record { ref fields, .. } => {
-            let success = matches!(ctx.field(&fields, "success"), Some(Value::Bool(true)));
-            let content = match ctx.field(&fields, "content") {
+            let success = matches!(ctx.field(fields, "success"), Some(Value::Bool(true)));
+            let content = match ctx.field(fields, "content") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => String::new(),
             };
-            let error = match ctx.field(&fields, "error") {
+            let error = match ctx.field(fields, "error") {
                 Some(Value::Str(s)) => s.to_string(),
                 _ => String::new(),
             };
@@ -23204,6 +23027,7 @@ fn emit_host_transport_decodes_argv_and_refuses_empty_commands_before_execution(
     }
 }
 
+#[allow(clippy::disallowed_macros)]
 fn eval_emit_host_run_transport_builtin(
     admission_arg: Option<&Value>,
     files_arg: Option<&Value>,
@@ -23513,8 +23337,8 @@ fn run_cached_process_spec(
 /// - **Other relative paths** (e.g. `target/release/foo`) — refused as
 ///   `HostToolRelativePathAmbiguous`: `is_file()` is process-cwd-relative but spawn uses the
 ///   workspace, so check and spawn would disagree.
-/// Bare names are ambient divination; absolute paths are declared intent, but a nonexistent
-/// path still refuses before `Command::new`.
+///   Bare names are ambient divination; absolute paths are declared intent, but a nonexistent
+///   path still refuses before `Command::new`.
 // Both host-tool spawn sites resolve argv[0] to a concrete path and exec THAT path, so a
 // spawn failure is a fact about the resolved file, not the authored spelling. Reporting only
 // the spelling discards the fact discriminating the mechanism -- a rustup shim, a system
@@ -23883,6 +23707,7 @@ fn materialize_emit_host_files(
     Ok(())
 }
 
+#[allow(clippy::disallowed_macros)]
 fn emit_host_run_transport_cached_in_workspace(
     workspace: &std::path::Path,
     process: &EmitHostProcess,
@@ -23999,7 +23824,7 @@ fn emit_host_run_transport_in_workspace(
     for argv in &process.build_argvs {
         let out = logged(argv)?;
         if !out.status.success() {
-            build_log.push(str_value(String::from_utf8_lossy(&out.stderr).to_string()));
+            build_log.push(str_value(String::from_utf8_lossy(&out.stderr)));
             return finish("EmitHostBuildStepFailed", out, build_log);
         }
     }
@@ -24276,7 +24101,7 @@ macro_rules! v1_builtin_arms {
                         (l, Value::Str(s)) => match free_monoid_to_vec(l) {
                             Some(mut result) => {
                                 result.push(Value::Str(s.clone()));
-                                Ok(Some(list_value((result))))
+                                Ok(Some(list_value(result)))
                             }
                             None => Ok(None),
                         },
@@ -24284,7 +24109,7 @@ macro_rules! v1_builtin_arms {
                             Some(result) => {
                                 let mut out = vec![Value::Str(s.clone())];
                                 out.extend(result);
-                                Ok(Some(list_value((out))))
+                                Ok(Some(list_value(out)))
                             }
                             None => Ok(None),
                         },
@@ -24319,7 +24144,7 @@ macro_rules! v1_builtin_arms {
                     Some(items) => {
                         let mut r = items;
                         r.reverse();
-                        Ok(Some(list_value((r))))
+                        Ok(Some(list_value(r)))
                     }
                     None => Ok(None),
                 },
@@ -24596,7 +24421,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.map_keys" { "map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
                     let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                    Ok(Some(list_value((keys))))
+                    Ok(Some(list_value(keys)))
                 }
                 _ => Ok(None),
             },
@@ -24604,7 +24429,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
                     let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
-                    Ok(Some(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))))
+                    Ok(Some(list_value(sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
                 }
                 _ => Ok(None),
             },
@@ -24612,7 +24437,7 @@ macro_rules! v1_builtin_arms {
             arm "free_call.map_values" { "map_values" } => match $positional.first() {
                 Some(Value::Map(m)) => {
                     let vals: Vec<Value> = m.values().cloned().collect();
-                    Ok(Some(list_value((vals))))
+                    Ok(Some(list_value(vals)))
                 }
                 _ => Ok(None),
             },
@@ -25103,7 +24928,7 @@ fn apply_closure_inner(
             let mut bindings = EnvBindings::new();
             for (i, param) in params.iter().enumerate() {
                 let val = args.get(i).cloned().unwrap_or(Value::Null);
-                bindings.insert(param.clone(), val);
+                bindings.insert(*param, val);
             }
             let call_env = Env::extend(closure_env, bindings);
             // The closure body's final expression is a tail position only when THIS application
@@ -25250,7 +25075,7 @@ mod native_len_tests {
 
     #[test]
     fn native_len_str_avoids_free_monoid_materialization() {
-        let big = str_value(&"a".repeat(50_000));
+        let big = str_value("a".repeat(50_000));
         let (calls_before, items_before) = flatten_counters_snapshot();
         let n = native_len(&big).expect("native Str length");
         assert_eq!(n, 50_000);
@@ -25355,51 +25180,9 @@ mod chars_receiver_tests {
     }
 }
 
-// The well-known free-monoid encoding symbols. Pre-interned at context construction
-// (`over_scope_indexes`) so a lookup for any of them can never miss -- see
-// `free_monoid_ctx_syms` for why a miss must not be possible, only detected.
-const FREE_MONOID_WELL_KNOWN_SYMS: [&str; 4] = ["Empty", "Cons", "head", "tail"];
-
-#[track_caller]
-// `free_monoid_to_vec` uses the ambient `active_ctx()` to resolve the well-known
-// Cons/Empty/head/tail symbols. It is reached (via `value_hash`/`CanonKey::hash`, for a Map
-// key that is itself free-monoid) from `eval_recompute_value_hash` while that holds an
-// immutable `ctx.symbols.borrow()` -- so the mutable `ctx.sym()` intern would double-borrow
-// and panic. The fallback takes a read-only lookup, which requires the four symbols already
-// interned. That is NOT "a free-monoid value must already carry them" (no help if IT is
-// about to be constructed, or lookup races an unrelated borrow) -- it is guaranteed by
-// pre-interning at context construction, so a `.get()` miss is an invariant violation, not
-// "not a list". Reporting it as `None` would be gunbc.design_argument::fail_closed's empty-observation narrow
-// (⊥-as-ignorance conflated with ⊥-as-answer), so this panics rather than misreport a
-// Cons/Empty value as not one.
-fn free_monoid_ctx_syms(ctx: &InterpContext) -> Option<(Symbol, Symbol, Symbol, Symbol)> {
-    if let Ok(mut symbols) = ctx.symbols.try_borrow_mut() {
-        return Some((
-            symbols.intern("Empty"),
-            symbols.intern("Cons"),
-            symbols.intern("head"),
-            symbols.intern("tail"),
-        ));
-    }
-    let symbols = ctx
-        .symbols
-        .try_borrow()
-        .expect("free_monoid_ctx_syms: read-only fallback taken only when the mutable borrow failed, so an immutable one must succeed");
-    let get = |name: &str| {
-        symbols.get(name).unwrap_or_else(|| {
-            panic!(
-                "free_monoid_ctx_syms: '{name}' missing from interner -- \
-                 FREE_MONOID_WELL_KNOWN_SYMS pre-interning invariant violated"
-            )
-        })
-    };
-    Some((get("Empty"), get("Cons"), get("head"), get("tail")))
-}
-
 pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
     let mut out = Vec::new();
     let mut cur = val;
-    let monoid_syms = active_ctx().and_then(free_monoid_ctx_syms);
     loop {
         match cur {
             Value::List(items) => out.extend(items.iter().cloned()),
@@ -25409,7 +25192,7 @@ pub(crate) fn free_monoid_to_vec(val: &Value) -> Option<Vec<Value>> {
                 fields,
                 ..
             } => {
-                let (empty, cons, head, tail) = monoid_syms?;
+                let [empty, cons, head, tail] = active_ctx()?.free_monoid_symbols;
                 if *variant_name == cons {
                     out.push(fields_get(fields, head)?.clone());
                     cur = fields_get(fields, tail)?;
@@ -25729,7 +25512,7 @@ fn raw_map_lookup(
             let lookup_sym = ctx.sym("lookup");
             match fields_get(fields, lookup_sym) {
                 Some(lookup @ Value::Closure { .. }) => Ok(RawMapLookup::AlreadyOptional(
-                    apply_closure(lookup, &[key.clone()], env, ctx)?,
+                    apply_closure(lookup, std::slice::from_ref(key), env, ctx)?,
                 )),
                 Some(Value::Fn { node }) => {
                     let named = vec![(None, key.clone())];
@@ -25942,7 +25725,7 @@ mod walkable_root_refusal_tests {
         let file = repo_path("dag/gunbc/auth/approval_broker_serve.dag");
         match refuse_roots_that_are_not_walkable_directories(
             "dependency_resolution_facts",
-            &[file.clone()],
+            std::slice::from_ref(&file),
         ) {
             Err(InterpError::PoolRootContributesNothing {
                 caller,
@@ -27813,17 +27596,14 @@ mod argv_arg_limit_test {
         let ctx = argv_limit_test_context();
         let transport = shell_check_style_transport("true");
         let env = Env::empty();
-        match dispatch_shell(
+        if let Err(InterpError::ArgvExceedsHostArgMax { .. }) = dispatch_shell(
             &transport,
             &env,
             &ctx,
             "shell.Exec.Check",
             ExpectedOutcome::ExpectSuccess,
         ) {
-            Err(InterpError::ArgvExceedsHostArgMax { .. }) => {
-                panic!("small argv must not trip the arg-size wall")
-            }
-            Ok(_) | Err(_) => {}
+            panic!("small argv must not trip the arg-size wall")
         }
     }
 
@@ -28253,7 +28033,7 @@ mod resolve_host_tool_program_tests {
         let root = isolated_probe_root("refuse");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("cargo_home/bin")).expect("cargo_home/bin");
-        std::fs::create_dir_all(&root.join("home")).expect("home");
+        std::fs::create_dir_all(root.join("home")).expect("home");
 
         std::env::set_var("PATH", root.join("empty_path"));
         std::env::set_var("CARGO_HOME", root.join("cargo_home"));
@@ -28793,7 +28573,6 @@ mod sorted_map_keys_order_tests {
 mod evaluator_step_work_measure_tests {
     use super::*;
     use crate::v1_compiler_compile::SourceFile;
-    use std::sync::Arc;
 
     /// One fixture, parameterised by the size of the list it builds, so a work CONTROL is
     /// authorable: the same shape at a different size must produce a different count. Without
@@ -29148,10 +28927,10 @@ mod push_hash_extension_tests {
         InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
     }
 
-    fn full_fold_hash(ctx: &InterpContext, v: &Value) -> u64 {
+    fn full_fold_hash(v: &Value) -> u64 {
         // A fresh memo: the reference is the whole fold, with nothing served from identity.
         let mut fresh = EvalRecomputeHashMemo::default();
-        eval_recompute_value_hash(&mut fresh, &ctx.symbols.borrow(), v).expect("keyable")
+        eval_recompute_value_hash(&mut fresh, v).expect("keyable")
     }
 
     /// THROUGH THE PRODUCTION ARMS, never the helper: `i` selects the free-call arm
@@ -29181,7 +28960,7 @@ mod push_hash_extension_tests {
         let Value::List(ref rc0) = acc.clone() else {
             unreachable!()
         };
-        let child = push(&ctx, &rc0, Value::Int(0), 0);
+        let child = push(&ctx, rc0, Value::Int(0), 0);
         let Value::List(child_rc) = &child else {
             unreachable!()
         };
@@ -29193,7 +28972,7 @@ mod push_hash_extension_tests {
         // Key the root once, then thread the accumulator.
         {
             let mut m = ctx.eval_recompute_hash_memo.borrow_mut();
-            eval_recompute_value_hash(&mut m, &ctx.symbols.borrow(), &acc).unwrap();
+            eval_recompute_value_hash(&mut m, &acc).unwrap();
         }
         for i in 0..64 {
             let Value::List(ref rc) = acc.clone() else {
@@ -29204,7 +28983,7 @@ mod push_hash_extension_tests {
             } else {
                 Value::Int(i)
             };
-            acc = push(&ctx, &rc, item, i);
+            acc = push(&ctx, rc, item, i);
             let Value::List(now) = &acc else {
                 unreachable!()
             };
@@ -29214,7 +28993,7 @@ mod push_hash_extension_tests {
                 .get(&(Rc::as_ptr(now) as usize))
                 .map(|(_, ev)| ev.content_hash())
                 .expect("a keyed lineage is extended on push");
-            assert_eq!(served, full_fold_hash(&ctx, &acc));
+            assert_eq!(served, full_fold_hash(&acc));
         }
     }
 
@@ -29228,7 +29007,7 @@ mod push_hash_extension_tests {
         i: u64,
     ) -> Value {
         let receiver = Value::Map(m.clone());
-        if i % 2 == 0 {
+        if i.is_multiple_of(2) {
             eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
                 .expect("free map_insert evaluates")
                 .expect("free map_insert is a builtin")
@@ -29248,7 +29027,7 @@ mod push_hash_extension_tests {
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
         };
-        let child = insert(&ctx, &rc0, Value::Int(1), Value::Int(1), 0);
+        let child = insert(&ctx, rc0, Value::Int(1), Value::Int(1), 0);
         let Value::Map(child_rc) = &child else {
             unreachable!()
         };
@@ -29260,7 +29039,7 @@ mod push_hash_extension_tests {
         let mut acc = empty;
         {
             let mut m = ctx.eval_recompute_hash_memo.borrow_mut();
-            eval_recompute_value_hash(&mut m, &ctx.symbols.borrow(), &acc).unwrap();
+            eval_recompute_value_hash(&mut m, &acc).unwrap();
         }
         let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut overwrites = 0;
@@ -29269,7 +29048,7 @@ mod push_hash_extension_tests {
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let r = seed >> 33;
-            let key = if r % 5 == 0 {
+            let key = if r.is_multiple_of(5) {
                 str_value(format!("k{}", r % 7))
             } else {
                 Value::Int((r % 16) as i64)
@@ -29285,7 +29064,7 @@ mod push_hash_extension_tests {
             if rc.contains_key(&CanonKey::new(key.clone()).expect("key")) {
                 overwrites += 1;
             }
-            acc = insert(&ctx, &rc, key, value, i);
+            acc = insert(&ctx, rc, key, value, i);
             let Value::Map(now) = &acc else {
                 unreachable!()
             };
@@ -29295,7 +29074,7 @@ mod push_hash_extension_tests {
                 .get(&(Rc::as_ptr(now) as usize))
                 .map(|(_, ev)| ev.content_hash())
                 .expect("a keyed lineage is extended on insert");
-            assert_eq!(served, full_fold_hash(&ctx, &acc), "step {i}");
+            assert_eq!(served, full_fold_hash(&acc), "step {i}");
         }
         assert!(
             overwrites > 32,
@@ -29385,9 +29164,7 @@ mod push_hash_extension_tests {
         let v = variant("V", "A", fields.clone());
         assert!(value_fast_eq(&v, &v));
         let mut memo = EvalRecomputeHashMemo::default();
-        let mut hash = |value: &Value| {
-            eval_recompute_value_hash(&mut memo, &ctx.symbols.borrow(), value).unwrap()
-        };
+        let mut hash = |value: &Value| eval_recompute_value_hash(&mut memo, value).unwrap();
         let key = hash(&v);
         for other in [
             variant("V", "B", Rc::new((*fields).clone())),
@@ -29401,7 +29178,7 @@ mod push_hash_extension_tests {
             assert!(v != other);
             assert!(!value_fast_eq(&v, &other));
             let other_key = hash(&other);
-            assert_eq!(other_key, full_fold_hash(&ctx, &other));
+            assert_eq!(other_key, full_fold_hash(&other));
             assert_ne!(other_key, key);
         }
     }
@@ -29431,9 +29208,8 @@ mod value_depth_walker_tests {
     use im::{vector as im_vec, HashMap};
 
     use super::{
-        cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
-        fresh_ctx, json_to_value, list_value, map_value, optional_absent, value_fast_eq,
-        value_hash, CanonKey, InterpContext, Value,
+        fresh_ctx, json_to_value, list_value, map_value, optional_absent, CanonKey, InterpContext,
+        Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -29669,7 +29445,6 @@ mod value_depth_walker_tests {
 #[cfg(test)]
 mod portable_canonical_order_tests {
     use super::*;
-    use im::vector as im_vec;
 
     /// The value both processes build: a map whose HAMT iteration order follows the process's
     /// `RandomState`, with variant-bearing values.
@@ -29686,14 +29461,7 @@ mod portable_canonical_order_tests {
                 },
             );
         }
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        let ctx = InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic);
-        let portable = portable_value_from_ctx(&ctx, &map_value(entries)).expect("portable");
+        let portable = portable_value_from_ctx(&map_value(entries)).expect("portable");
         format!("{portable:?}")
     }
 
@@ -29768,7 +29536,6 @@ mod portable_canonical_order_tests {
 #[cfg(test)]
 mod canonical_render_order_tests {
     use super::*;
-    use im::vector as im_vec;
     use std::cmp::Ordering;
 
     fn key(v: Value) -> CanonKey {
@@ -29853,7 +29620,7 @@ mod canonical_render_order_tests {
             Value::Bool(false),
             Value::Int(0),
             Value::Float(0.0),
-            str_value("s".to_string()),
+            str_value("s"),
             list_value(vec![Value::Int(1)]),
             map_value(HamtMap::new().update(key(Value::Int(1)), Value::Int(1))),
             Value::Set(Rc::new(OrdSet::unit("m".to_string()))),
@@ -29916,8 +29683,8 @@ mod canonical_render_order_tests {
         out.push(variant("T", "V", 0));
         let inner = map_value(
             HamtMap::new()
-                .update(key(str_value("b".to_string())), Value::Int(2))
-                .update(key(str_value("a".to_string())), Value::Int(1)),
+                .update(key(str_value("b")), Value::Int(2))
+                .update(key(str_value("a")), Value::Int(1)),
         );
         out.push(map_value(
             HamtMap::new()
@@ -29933,17 +29700,10 @@ mod canonical_render_order_tests {
 
     #[test]
     fn value_and_portable_carriers_agree_on_every_pair() {
-        let graph = ResolvedGraph {
-            modules: Rc::new(im_vec![]),
-            item_registry: Rc::new(HashMap::new()),
-            item_leaf_owner_modules: Rc::new(HashMap::new()),
-            diagnostics: Rc::new(im_vec![]),
-        };
-        let ctx = InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic);
         let xs = corpus();
         let ps: Vec<PortableValue> = xs
             .iter()
-            .map(|v| portable_value_from_ctx(&ctx, v).expect("portable"))
+            .map(|v| portable_value_from_ctx(v).expect("portable"))
             .collect();
         for (i, a) in xs.iter().enumerate() {
             for (j, b) in xs.iter().enumerate() {
@@ -29966,7 +29726,7 @@ mod canonical_render_order_tests {
         for x in strs {
             for y in strs {
                 assert_eq!(
-                    cmp(&str_value(x.to_string()), &str_value(y.to_string())),
+                    cmp(&str_value(x), &str_value(y)),
                     x.to_string().cmp(&y.to_string())
                 );
             }
@@ -29995,7 +29755,7 @@ mod canonical_render_order_tests {
             format!("{err:?}").contains("no emitted-Rust ordering"),
             "{err:?}"
         );
-        let mixed = [Value::Int(1), str_value("a".to_string())];
+        let mixed = [Value::Int(1), str_value("a")];
         assert!(admit_emitted_ord_keys(mixed.iter(), "sort_by").is_err());
         let ints = [Value::Int(2), Value::Int(1)];
         assert!(admit_emitted_ord_keys(ints.iter(), "sort_by").is_ok());
@@ -30013,7 +29773,7 @@ mod t9_host_recursion_probes {
     //! Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
     use std::rc::Rc;
 
-    use im::{vector as im_vec, HashMap};
+    use im::vector as im_vec;
 
     use crate::v1_std_core::{no_span, Cardinality, Connective, ExprData, Node};
 
@@ -31514,6 +31274,7 @@ mod suffix_witness_tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
         // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
         // O(1) key-evidence work: a bounded number of constructor derivations, member
@@ -31626,6 +31387,7 @@ mod suffix_witness_tests {
     }
 
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
         // THE RED CONTROL for the concat producer's one-sided arm. `append(acc, items: [h])` is
         // the spelling the git tree-listing decoder grows its accumulators with: the right side is
@@ -31689,7 +31451,7 @@ mod suffix_witness_tests {
         let joined = eval_algebra_method_inner(
             "append",
             paid.clone(),
-            &[fresh_right.clone()],
+            std::slice::from_ref(&fresh_right),
             &Env::empty(),
             &ctx,
         )
@@ -32100,6 +31862,7 @@ mod allocation_keyed_memo_test {
     /// the table holds nothing but dead entries. Counting the refused attempts too brings the
     /// sweep due, the sweep reclaims the dead population, and admission is retried once.
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_dead_entries_is_reclaimed_and_fresh_stores_resume() {
         let node = fn_node("well_formed");
         let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
@@ -32151,6 +31914,7 @@ mod allocation_keyed_memo_test {
     /// one. Every live entry survives, and twenty thousand refusals against about two thousand
     /// live entries run a sweep only once per `max(floor, live)` of them.
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_live_entries_keeps_them_and_refusals_sweep_rarely() {
         let node = fn_node("well_formed");
         let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
@@ -32641,7 +32405,7 @@ mod hash_memo_expiry_tests {
     /// Key one composite through the context's memo, exactly as an argument key does.
     fn key(ctx: &InterpContext, v: &Value) -> u64 {
         let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
-        eval_recompute_value_hash(&mut memo, &ctx.symbols.borrow(), v).expect("keyable")
+        eval_recompute_value_hash(&mut memo, v).expect("keyable")
     }
 
     fn pair(i: i64) -> Value {
@@ -32752,6 +32516,7 @@ mod hash_memo_expiry_tests {
     /// the interval doubles with the live set, so n live entries cost O(log n) sweeps and O(n)
     /// slots scanned in all.
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn an_all_live_memo_keeps_every_entry_and_sweeps_rarely() {
         let ctx = plain_ctx();
         let n = 50_000;
@@ -32790,6 +32555,7 @@ mod hash_memo_expiry_tests {
     /// sweep then drops them and shrinks the table once, so the later small requests scan a table
     /// sized by the floor, not by the burst.
     #[test]
+    #[allow(clippy::disallowed_macros)]
     fn a_large_request_then_small_ones_shrinks_the_table_once() {
         let ctx = plain_ctx();
         let burst = 20_000usize;
