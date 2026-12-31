@@ -393,6 +393,19 @@ fn script_files_line(recipes: std.types.List<extdeps.nvidia.gb200nvl_bmc.RecipeS
   ], "")
 }
 
+fn published_platforms_line(platforms: extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms, manifest: extdeps.nvidia.published_bmc_platforms.GpuOobManifest) -> String {
+  let configured = extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: manifest.machine_override as String)
+  join([
+    "NVIDIA's public OpenBMC tree names a machine ", manifest.machine_override as String, " in its GPU out-of-band recipe, with a manifest of ", to_string(manifest.fpga_entries), " FPGA and ", to_string(manifest.gpu_entries), " GPU entries; its NVIDIA layer holds ",
+    if configured { "a" } else { "no" },
+    " machine configuration of that name, its machine configurations being ", join(map(platforms.nvidia_layer_machine_configurations, c => c as String), ", "),
+    ". Linux ", platforms.kernel_release as String, " holds ", to_string(count(platforms.kernel_device_trees_named_for_nvidia)),
+    if count(platforms.kernel_device_trees_named_for_nvidia) == 1 { " Aspeed device tree named for NVIDIA: " } else { " Aspeed device trees named for NVIDIA: " },
+    join(map(platforms.kernel_device_trees_named_for_nvidia, d => d as String), ", "), ".",
+    if configured { "" } else { " Neither says which scripts a build for that machine runs." },
+  ], "")
+}
+
 type RepeatName {
   first: std.types.NonEmptyStr
   repeat: std.types.NonEmptyStr
@@ -413,15 +426,22 @@ fn fru_names_lines(naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, m
   ], ""))
 }
 
-fn dmi_description_line(printing: extdeps.tools.dmidecode.BaseBoardPrinting, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> String {
-  let types = extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: marks.host_dmi_description.text as String)
+fn dmi_description_line(structure: extdeps.standards.dmtf_smbios.BaseboardStructure, printing: extdeps.tools.dmidecode.BaseBoardPrinting, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> String {
+  let text = marks.host_dmi_description.text as String
+  let by_the_specification = map(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: text), m => join([
+    "the SMBIOS specification's meaning of baseboard board type ", to_string(m.byte_value), " (", structure.document as String, " ", structure.specification_version as String, ", structure type ", to_string(structure.structure_type), ")",
+  ], ""))
+  let by_the_tool = map(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: text), t => join([
+    "dmidecode's text for base board type ", to_string(t.code), ", printed as ", printing.type_attribute as String, " and separate from ", printing.product_name_attribute as String,
+  ], ""))
+  let readings = concat(by_the_specification, by_the_tool)
   join([
-    "Host DMI \"", marks.host_dmi_description.text as String, "\"",
-    if count(types) == 0 {
-      " is not one of dmidecode's base board type texts."
+    "Host DMI \"", text, "\"",
+    if count(readings) == 0 {
+      " is neither a board type meaning of the SMBIOS specification nor one of dmidecode's base board type texts."
     } else {
       join([
-        " is dmidecode's text for base board type ", join(map(types, t => to_string(t.code)), ", "), ", printed as ", printing.type_attribute as String, " and separate from ", printing.product_name_attribute as String, ".",
+        " is ", join(readings, " and "), ".",
         match marks.host_dmi_description.field {
           extdeps.nvidia.ranger_tray.LabelFieldNotReported => join([" The field it was read from is not reported; read from ", printing.type_attribute as String, " it names a class of board, not a product."], ""),
           extdeps.nvidia.ranger_tray.LabelFieldNamed { field } =>
@@ -464,18 +484,59 @@ fn sensor_kind_text(kind: extdeps.bmc.redfish_telemetry.RedfishPointKind) -> Str
   }
 }
 
-fn module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture, controller: extdeps.nvidia.ranger_tray.RangerController) -> std.types.List<String> {
+fn documented_record_rule_names(naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, record: extdeps.nvidia.p3809_bmc_module.DocumentedFruRecord) -> std.types.List<String> {
+  take(map(naming.field_preference, f => match f {
+    extdeps.bmc.openbmc_entity_manager.BoardProductName => record.board_product_name as String,
+    extdeps.bmc.openbmc_entity_manager.ProductProductName => record.product_product_name as String,
+  }), 1)
+}
+
+fn variant_text(variant: extdeps.nvidia.p3809_bmc_module.RootOfTrustVariant) -> String {
+  join([variant.part_number_contains as String, if variant.has_external_root_of_trust { " with ERoT hardware" } else { " without ERoT hardware" }], "")
+}
+
+fn candidate_documentation_lines(chassis: extdeps.nvidia.gh200_redfish_capture.CapturedChassis, documentation: extdeps.nvidia.p3809_bmc_module.P3809Documentation, naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming, marks: extdeps.nvidia.ranger_tray.ControllerReportedMarks) -> std.types.List<String> {
+  let record = documentation.fru_record
+  let is_the_documented_board = match chassis.model {
+    std.optional.Present { value: model } => (model as String) == (record.board_product_name as String),
+    std.optional.Absent => false,
+  }
+  if is_the_documented_board {
+    let rule_names = documented_record_rule_names(naming: naming, record: record)
+    let matching = extdeps.nvidia.p3809_bmc_module.variants_matching(variants: documentation.root_of_trust_variants, part_number: chassis.part_number as String)
+    let reported = filter(marks.fru_object_names, n => (n as String) == (record.fru_object_name as String))
+    [
+      join([
+        "NVIDIA's ", documentation.gh200_package.system as String, " firmware guide names the ", documentation.gh200_package.package_name_contains as String, " package as the one for the ", documentation.gh200_package.updates as String,
+        ". Its ", record.documented_for as String, " documentation shows a ", record.board_product_name as String, " with part number ", record.board_part_number as String, " and tells ",
+        join(map(documentation.root_of_trust_variants, v => variant_text(variant: v)), " from "),
+        "; the capture's ", chassis.part_number as String,
+        if count(matching) == 0 { " matches none of them." } else { join([" is ", join(map(matching, v => variant_text(variant: v)), ", "), "."], "") },
+      ], ""),
+      join([
+        "That documentation holds the ", record.board_product_name as String, "'s record as FRU object ", record.fru_object_name as String,
+        if any(rule_names, n => n == (record.fru_object_name as String)) { ", the name entity-manager's rule gives it" } else { join([", where entity-manager's rule gives ", join(rule_names, ", ")], "") },
+        ". The owner's account names the FRU objects ", join(map(marks.fru_object_names, n => n as String), ", "),
+        if count(reported) == 0 { join([" and none named ", record.fru_object_name as String, ": the reported names do not support the candidate."], "") } else { ", which include it." },
+      ], ""),
+    ]
+  } else {
+    []
+  }
+}
+
+fn module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture, controller: extdeps.nvidia.ranger_tray.RangerController, documentation: extdeps.nvidia.p3809_bmc_module.P3809Documentation, naming: extdeps.bmc.openbmc_entity_manager.FruObjectNaming) -> std.types.List<String> {
   flat_map(module_identity_standings(capture: capture, marks: controller.marks), standing => match standing {
     PartNumberReported { number: _ } => [],
     NoPublicCandidate => [],
-    CandidateByASharedSensorName { sensor, chassis, settled_by } => [join([
+    CandidateByASharedSensorName { sensor, chassis, settled_by } => concat([join([
       sensor.id as String, " is a ", sensor_kind_text(kind: sensor.kind), " sensor of chassis ", chassis.id as String, " in a public GH200 Redfish capture of ", capture.captured_on as String, ", firmware ", capture.manager_firmware as String, ": ",
       match chassis.model {
         std.optional.Present { value: model } => join(["model ", model as String, ", "], ""),
         std.optional.Absent => "",
       },
       "part number ", chassis.part_number as String, ". A candidate for the module in ", extdeps.zt_systems.ranger_front_io_board.front_io_print_at(p: controller.slot), ", not an identification. Settled by the part number in the record chip on controller bus ", to_string(settled_by.controller_bus), " at address ", to_string(settled_by.address), ".",
-    ], "")],
+    ], "")], candidate_documentation_lines(chassis: chassis, documentation: documentation, naming: naming, marks: controller.marks)),
   })
 }
 
@@ -503,6 +564,7 @@ fn public_corroboration_lines() -> std.types.List<String> {
   let public_waits = extdeps.nvidia.gb200nvl_bmc.gb200nvl_polled_waits
   let ranger = extdeps.nvidia.ranger_tray.ranger_controller
   let log = extdeps.nvidia.p4261_k1_chassis.k1_tray_start_log
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
   concat(concat(concat(concat(concat(
     [
       balls_line(package: package, bindings: bindings),
@@ -513,11 +575,12 @@ fn public_corroboration_lines() -> std.types.List<String> {
       announcement_line(controller: controller, public_waits: public_waits, log: log),
       start_unit_line(unit: extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_boot_complete, log: log),
       script_files_line(recipes: extdeps.nvidia.gb200nvl_bmc.nvidia_bmc_recipe_scripts, files: extdeps.nvidia.gracebmc_ranger.ranger_script_files),
+      published_platforms_line(platforms: extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms, manifest: extdeps.nvidia.published_bmc_platforms.ranger_gpu_oob_manifest),
     ]),
-    fru_names_lines(naming: extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming, marks: ranger.marks)),
+    fru_names_lines(naming: naming, marks: ranger.marks)),
     concat(
-      [dmi_description_line(printing: extdeps.tools.dmidecode.dmidecode_base_board, marks: ranger.marks)],
-      module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture, controller: ranger))),
+      [dmi_description_line(structure: extdeps.standards.dmtf_smbios.smbios_baseboard, printing: extdeps.tools.dmidecode.dmidecode_base_board, marks: ranger.marks)],
+      module_identity_lines(capture: extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture, controller: ranger, documentation: extdeps.nvidia.p3809_bmc_module.p3809_documentation, naming: naming))),
     console_uart_lines(
       console: extdeps.nvidia.ranger_tray.module_console,
       controller: controller,

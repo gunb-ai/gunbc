@@ -272,21 +272,47 @@ fn controller_with_marks(marks: extdeps.nvidia.ranger_tray.ControllerReportedMar
   extdeps.nvidia.ranger_tray.RangerController { slot: real.slot, processor: real.processor, marks: marks, standing: real.standing }
 }
 
+fn structure_of_version(version: std.types.NonEmptyStr) -> extdeps.standards.dmtf_smbios.BaseboardStructure {
+  let real = extdeps.standards.dmtf_smbios.smbios_baseboard
+  extdeps.standards.dmtf_smbios.BaseboardStructure { document: real.document, specification_version: version, structure_type: real.structure_type, board_types: real.board_types, standing: real.standing }
+}
+
+fn dmi_text(text: std.types.NonEmptyStr) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  marks_variant(part_number: std.optional.Absent, inventory_label: real.inventory_label.text, dmi_description: text, dmi_field: real.host_dmi_description.field)
+}
+
+fn dmi_field(field: extdeps.nvidia.ranger_tray.LabelField) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  marks_variant(part_number: std.optional.Absent, inventory_label: real.inventory_label.text, dmi_description: real.host_dmi_description.text, dmi_field: field)
+}
+
 test fn the_dmi_description_is_a_board_type_text_and_not_a_product_name() -> Bool {
+  let structure = extdeps.standards.dmtf_smbios.smbios_baseboard
   let printing = extdeps.tools.dmidecode.dmidecode_base_board
   let marks = extdeps.nvidia.ranger_tray.ranger_controller.marks
   count(printing.types) == 13
     && all(printing.types, t => count(filter(printing.types, o => o.code == t.code)) == 1 && t.code >= 1 && t.code <= 13)
+    && count(structure.board_types) == 13
+    && all(structure.board_types, m => count(filter(structure.board_types, o => o.byte_value == m.byte_value)) == 1 && count(filter(printing.types, t => t.code == m.byte_value)) == 1)
+    && count(filter(structure.board_types, m => any(printing.types, t => t.code == m.byte_value && (t.printed_as as String) == (m.meaning as String)))) == 8
+    && count(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: marks.host_dmi_description.text as String)) == 1
+    && all(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: marks.host_dmi_description.text as String), m => m.byte_value == 5)
+    && count(extdeps.standards.dmtf_smbios.baseboard_types_meaning(structure: structure, text: "Motherboard")) == 0
     && count(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: marks.host_dmi_description.text as String)) == 1
     && all(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: marks.host_dmi_description.text as String), t => t.code == 5)
     && count(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: "System Management Board")) == 0
     && all(extdeps.tools.dmidecode.base_board_types_printed_as(printing: printing, text: "Motherboard"), t => t.code == 10)
-    && product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks).contains("Host DMI \"System Management Module\" is dmidecode's text for base board type 5, printed as Type and separate from Product Name.")
-    && product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks).contains("The field it was read from is not reported; read from Type it names a class of board, not a product.")
-    && product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks_variant(part_number: std.optional.Absent, inventory_label: marks.inventory_label.text, dmi_description: marks.host_dmi_description.text, dmi_field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Type" })).contains("It was read from that field, so it names a class of board, not a product.")
-    && product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks_variant(part_number: std.optional.Absent, inventory_label: marks.inventory_label.text, dmi_description: marks.host_dmi_description.text, dmi_field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("It was read from Product Name, a different field.")
-    && !product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks_variant(part_number: std.optional.Absent, inventory_label: marks.inventory_label.text, dmi_description: marks.host_dmi_description.text, dmi_field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("class of board")
-    && product.p4261.ranger_public_corroboration.dmi_description_line(printing: printing, marks: marks_variant(part_number: std.optional.Absent, inventory_label: marks.inventory_label.text, dmi_description: "P3809", dmi_field: marks.host_dmi_description.field)).contains("is not one of dmidecode's base board type texts.")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: marks) == "Host DMI \"System Management Module\" is the SMBIOS specification's meaning of baseboard board type 5 (DSP0134 3.7.1, structure type 2) and dmidecode's text for base board type 5, printed as Type and separate from Product Name. The field it was read from is not reported; read from Type it names a class of board, not a product."
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure_of_version(version: "9.9.9"), printing: printing, marks: marks).contains("(DSP0134 9.9.9, structure type 2)")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Motherboard")).contains("Host DMI \"Motherboard\" is dmidecode's text for base board type 10, printed as Type and separate from Product Name.")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Motherboard")).contains("SMBIOS specification's meaning")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Interconnect board")).contains("Host DMI \"Interconnect board\" is the SMBIOS specification's meaning of baseboard board type 13 (DSP0134 3.7.1, structure type 2).")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "Interconnect board")).contains("dmidecode's text")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Type" })).contains("It was read from that field, so it names a class of board, not a product.")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("It was read from Product Name, a different field.")
+    && !product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_field(field: extdeps.nvidia.ranger_tray.LabelFieldNamed { field: "Product Name" })).contains("class of board")
+    && product.p4261.ranger_public_corroboration.dmi_description_line(structure: structure, printing: printing, marks: dmi_text(text: "P3809")) == "Host DMI \"P3809\" is neither a board type meaning of the SMBIOS specification nor one of dmidecode's base board type texts."
 }
 
 fn capture_with(chassis: std.types.List<extdeps.nvidia.gh200_redfish_capture.CapturedChassis>) -> extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture {
@@ -313,12 +339,47 @@ fn is_no_candidate(standing: product.p4261.ranger_public_corroboration.ModuleIde
   }
 }
 
+fn marks_with_fru_names(names: std.types.List<std.types.NonEmptyStr>) -> extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+  let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  extdeps.nvidia.ranger_tray.ControllerReportedMarks {
+    part_number: real.part_number, fru_object_names: names, inventory_label: real.inventory_label, record_chip: real.record_chip,
+    host_dmi_description: real.host_dmi_description, host_dmi_maker: real.host_dmi_maker, faceplate: real.faceplate,
+  }
+}
+
+fn documentation_with_object_name(name: std.types.NonEmptyStr) -> extdeps.nvidia.p3809_bmc_module.P3809Documentation {
+  let real = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  extdeps.nvidia.p3809_bmc_module.P3809Documentation {
+    fru_record: extdeps.nvidia.p3809_bmc_module.DocumentedFruRecord {
+      documented_for: real.fru_record.documented_for, fru_object_name: name, board_product_name: real.fru_record.board_product_name,
+      board_part_number: real.fru_record.board_part_number, product_product_name: real.fru_record.product_product_name, standing: real.fru_record.standing,
+    },
+    root_of_trust_variants: real.root_of_trust_variants, gh200_package: real.gh200_package,
+  }
+}
+
+fn naming_preferring_the_product_name() -> extdeps.bmc.openbmc_entity_manager.FruObjectNaming {
+  let real = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  extdeps.bmc.openbmc_entity_manager.FruObjectNaming {
+    source_revision_date: real.source_revision_date, field_preference: [extdeps.bmc.openbmc_entity_manager.ProductProductName, extdeps.bmc.openbmc_entity_manager.BoardProductName],
+    repeat_separator: real.repeat_separator, first_repeat_index: real.first_repeat_index, standing: real.standing,
+  }
+}
+
+fn controller_chassis(model: std.types.NonEmptyStr?, part_number: std.types.NonEmptyStr) -> extdeps.nvidia.gh200_redfish_capture.Gh200RedfishCapture {
+  capture_with(chassis: [extdeps.nvidia.gh200_redfish_capture.CapturedChassis { id: "BMC_0", model: model, part_number: part_number }])
+}
+
 test fn a_shared_sensor_name_gives_a_candidate_and_only_a_part_number_identifies() -> Bool {
   let capture = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
   let real = extdeps.nvidia.ranger_tray.ranger_controller.marks
+  let ranger = extdeps.nvidia.ranger_tray.ranger_controller
+  let docs = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
   let standings = product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: real)
   let another_sensor = product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: marks_variant(part_number: std.optional.Absent, inventory_label: "TEMP_PDB", dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field))
   let numbered = marks_variant(part_number: std.optional.Present { value: "fixture-part-number" }, inventory_label: real.inventory_label.text, dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field)
+  let lines = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming)
   count(capture.controller_chassis_sensors) == 25
     && count(capture.chassis_with_part_numbers) == 9
     && count(extdeps.nvidia.gh200_redfish_capture.sensors_with_id(capture: capture, id: real.inventory_label.text as String)) == 1
@@ -330,10 +391,65 @@ test fn a_shared_sensor_name_gives_a_candidate_and_only_a_part_number_identifies
     && all(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture_with(chassis: []), marks: real), s => is_no_candidate(standing: s))
     && count(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture_with(chassis: []), marks: real)) == 1
     && all(product.p4261.ranger_public_corroboration.module_identity_standings(capture: capture, marks: marks_variant(part_number: std.optional.Absent, inventory_label: "TEMP_UNLISTED", dmi_description: real.host_dmi_description.text, dmi_field: real.host_dmi_description.field)), s => is_no_candidate(standing: s))
-    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: extdeps.nvidia.ranger_tray.ranger_controller)) == 1
-    && all(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: extdeps.nvidia.ranger_tray.ranger_controller), l => l.contains("TEMP_DCSCM is a temperature sensor of chassis BMC_0 in a public GH200 Redfish capture of 2024-08-23, firmware GH200-24.05-2: model P3809, part number 699-13809-0401-500.") && l.contains("A candidate for the module in J18 DC-SCM, not an identification.") && l.contains("Settled by the part number in the record chip on controller bus 11 at address 80."))
-    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: controller_with_marks(marks: numbered))) == 0
-    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture_with(chassis: []), controller: extdeps.nvidia.ranger_tray.ranger_controller)) == 0
+    && count(lines) == 3
+    && any(lines, l => l.contains("TEMP_DCSCM is a temperature sensor of chassis BMC_0 in a public GH200 Redfish capture of 2024-08-23, firmware GH200-24.05-2: model P3809, part number 699-13809-0401-500.") && l.contains("A candidate for the module in J18 DC-SCM, not an identification.") && l.contains("Settled by the part number in the record chip on controller bus 11 at address 80."))
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: controller_with_marks(marks: numbered), documentation: docs, naming: naming)) == 0
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture_with(chassis: []), controller: ranger, documentation: docs, naming: naming)) == 0
+}
+
+test fn the_reported_fru_names_are_set_against_nvidias_own_record_of_the_candidate() -> Bool {
+  let capture = extdeps.nvidia.gh200_redfish_capture.gh200_redfish_capture
+  let ranger = extdeps.nvidia.ranger_tray.ranger_controller
+  let docs = extdeps.nvidia.p3809_bmc_module.p3809_documentation
+  let naming = extdeps.bmc.openbmc_entity_manager.entity_manager_fru_object_naming
+  let lines = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming)
+  let named = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: controller_with_marks(marks: marks_with_fru_names(names: ["P4265", "P3809"])), documentation: docs, naming: naming)
+  let renamed = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: documentation_with_object_name(name: "BMC_FRU"), naming: naming)
+  let product_first = product.p4261.ranger_public_corroboration.module_identity_lines(capture: capture, controller: ranger, documentation: docs, naming: naming_preferring_the_product_name())
+  let with_erot = product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Present { value: "P3809" }, part_number: "699-13809-0100-500"), controller: ranger, documentation: docs, naming: naming)
+  (docs.gh200_package.package_name_contains as String) == (docs.fru_record.board_product_name as String)
+    && count(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: docs.fru_record.board_part_number as String)) == 1
+    && all(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: docs.fru_record.board_part_number as String), v => !v.has_external_root_of_trust)
+    && count(extdeps.nvidia.p3809_bmc_module.variants_matching(variants: docs.root_of_trust_variants, part_number: "699-13809-0401-500")) == 0
+    && count(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming, record: docs.fru_record)) == 1
+    && all(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming, record: docs.fru_record), n => n == "P3809")
+    && all(product.p4261.ranger_public_corroboration.documented_record_rule_names(naming: naming_preferring_the_product_name(), record: docs.fru_record), n => n == "P3840")
+    && any(lines, l => l == "NVIDIA's GH200 firmware guide names the P3809 package as the one for the BMC tray. Its IGX documentation shows a P3809 with part number 699-13809-0300-QS2 and tells 13809-0300 without ERoT hardware from 13809-0100 with ERoT hardware; the capture's 699-13809-0401-500 matches none of them.")
+    && any(lines, l => l == "That documentation holds the P3809's record as FRU object P3809, the name entity-manager's rule gives it. The owner's account names the FRU objects P4265, P4265_0 and none named P3809: the reported names do not support the candidate.")
+    && count(named) == 3
+    && any(named, l => l.contains("The owner's account names the FRU objects P4265, P3809, which include it."))
+    && all(named, l => !l.contains("do not support the candidate"))
+    && any(renamed, l => l.contains("as FRU object BMC_FRU, where entity-manager's rule gives P3809.") && l.contains("and none named BMC_FRU: the reported names do not support the candidate."))
+    && any(product_first, l => l.contains("as FRU object P3809, where entity-manager's rule gives P3840."))
+    && any(with_erot, l => l.contains("the capture's 699-13809-0100-500 is 13809-0100 with ERoT hardware."))
+    && all(with_erot, l => !l.contains("matches none of them"))
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Present { value: "P9999" }, part_number: "699-13809-0401-500"), controller: ranger, documentation: docs, naming: naming)) == 1
+    && count(product.p4261.ranger_public_corroboration.module_identity_lines(capture: controller_chassis(model: std.optional.Absent, part_number: "699-13809-0401-500"), controller: ranger, documentation: docs, naming: naming)) == 1
+}
+
+fn platforms_with(machine_configurations: std.types.List<std.types.NonEmptyStr>, device_trees: std.types.List<std.types.NonEmptyStr>) -> extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms {
+  let real = extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms
+  extdeps.nvidia.published_bmc_platforms.PublishedBmcPlatforms {
+    nvidia_layer_machine_configurations: machine_configurations, kernel_release: real.kernel_release,
+    kernel_device_trees_named_for_nvidia: device_trees, standing: real.standing,
+  }
+}
+
+test fn the_public_tree_names_a_ranger_machine_and_holds_no_configuration_for_it() -> Bool {
+  let platforms = extdeps.nvidia.published_bmc_platforms.nvidia_published_bmc_platforms
+  let manifest = extdeps.nvidia.published_bmc_platforms.ranger_gpu_oob_manifest
+  let configured = product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms_with(machine_configurations: ["gb200nvl-bmc", "ranger"], device_trees: ["aspeed-bmc-nvidia-gb200nvl-bmc.dts", "aspeed-bmc-nvidia-fixture.dts"]), manifest: manifest)
+  let filled = extdeps.nvidia.published_bmc_platforms.GpuOobManifest { machine_override: manifest.machine_override, fpga_entries: 2, gpu_entries: 8, standing: manifest.standing }
+  count(platforms.nvidia_layer_machine_configurations) == 6
+    && (manifest.machine_override as String) == "ranger" && manifest.fpga_entries == 0 && manifest.gpu_entries == 0
+    && !extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: manifest.machine_override as String)
+    && extdeps.nvidia.published_bmc_platforms.machine_is_configured(platforms: platforms, machine: "gb200nvl-bmc")
+    && count(platforms.kernel_device_trees_named_for_nvidia) == 1
+    && product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms, manifest: manifest) == "NVIDIA's public OpenBMC tree names a machine ranger in its GPU out-of-band recipe, with a manifest of 0 FPGA and 0 GPU entries; its NVIDIA layer holds no machine configuration of that name, its machine configurations being gb200nvl-bmc-ut3, gb200nvl-bmc, gb200nvl-bmc-dgx, gb200nvl-hmc, gb200nvl-pmc, pcie-gpu-bmc. Linux 6.18 holds 1 Aspeed device tree named for NVIDIA: aspeed-bmc-nvidia-gb200nvl-bmc.dts. Neither says which scripts a build for that machine runs."
+    && configured.contains("its NVIDIA layer holds a machine configuration of that name, its machine configurations being gb200nvl-bmc, ranger.")
+    && configured.contains("Linux 6.18 holds 2 Aspeed device trees named for NVIDIA: aspeed-bmc-nvidia-gb200nvl-bmc.dts, aspeed-bmc-nvidia-fixture.dts.")
+    && !configured.contains("Neither says")
+    && product.p4261.ranger_public_corroboration.published_platforms_line(platforms: platforms, manifest: filled).contains("with a manifest of 2 FPGA and 8 GPU entries;")
 }
 
 fn console_on_uart(uart: std.nat.Nat) -> extdeps.nvidia.ranger_tray.ModuleConsole {

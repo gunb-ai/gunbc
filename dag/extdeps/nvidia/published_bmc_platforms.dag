@@ -1,0 +1,74 @@
+module extdeps.nvidia.published_bmc_platforms
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/tree/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia"
+  }
+}
+
+data gpu_oob_recipe: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/recipes-nvidia/gpuoob/nvidia-gpuoob_git.bb"
+  }
+}
+
+data gpu_oob_ranger_manifest: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/NVIDIA/openbmc/blob/af794c84585b94c86b917b2e04ad64845eadfb6f/meta-nvidia/recipes-nvidia/gpuoob/files/ranger/oob_manifest_pcie_ranger.json"
+  }
+}
+
+data linux_aspeed_device_trees: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/tree/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/arch/arm/boot/dts/aspeed"
+  }
+}
+
+type GpuOobManifest {
+  machine_override: std.types.NonEmptyStr
+  fpga_entries: std.nat.Nat
+  gpu_entries: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type PublishedBmcPlatforms {
+  nvidia_layer_machine_configurations: std.types.List<std.types.NonEmptyStr>
+  kernel_release: std.types.NonEmptyStr
+  kernel_device_trees_named_for_nvidia: std.types.List<std.types.NonEmptyStr>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data ranger_gpu_oob_manifest: GpuOobManifest = GpuOobManifest {
+  machine_override: "ranger",
+  fpga_entries: 0,
+  gpu_entries: 0,
+  standing: extdeps.external_authority.CitedToAuthority { authority: gpu_oob_ranger_manifest },
+}
+
+data nvidia_published_bmc_platforms: PublishedBmcPlatforms = PublishedBmcPlatforms {
+  nvidia_layer_machine_configurations: ["gb200nvl-bmc-ut3", "gb200nvl-bmc", "gb200nvl-bmc-dgx", "gb200nvl-hmc", "gb200nvl-pmc", "pcie-gpu-bmc"],
+  kernel_release: "6.18",
+  kernel_device_trees_named_for_nvidia: ["aspeed-bmc-nvidia-gb200nvl-bmc.dts"],
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.nvidia.published_bmc_platforms",
+      decl_name: "nvidia_published_bmc_platforms",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [gpu_oob_recipe, gpu_oob_ranger_manifest, linux_aspeed_device_trees]
+}
+
+fn machine_is_configured(platforms: PublishedBmcPlatforms, machine: String) -> Bool {
+  any(platforms.nvidia_layer_machine_configurations, m => (m as String) == machine)
+}
