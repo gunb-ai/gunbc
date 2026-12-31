@@ -3909,11 +3909,7 @@ fn plain() -> B<String> { "abc" as B<String> }
             .diagnostics
             .iter()
             .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
         let mut failures = Vec::new();
         for f in ["text", "boxed", "nominal"] {
@@ -4013,11 +4009,7 @@ fn ordinary() -> String { concat(to_string(plain()), keep(x: 1)) }
             "{:?}",
             result.diagnostics
         );
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let mut failures = Vec::new();
         for (f, expected) in [
             ("nested", "abc"),
@@ -4114,11 +4106,7 @@ fn boolean() -> Bool { flag(seed: false) }
         assert!(!result.diagnostics.iter().any(|d| {
             crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
         }));
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let untyped = run_in_context_with_args(&ctx, "pc.m.untyped", &[]);
         let boolean = run_in_context_with_args(&ctx, "pc.m.boolean", &[]);
         assert!(
@@ -4135,11 +4123,7 @@ fn boolean() -> Bool { flag(seed: false) }
             "pc/m.dag",
             "module pc.m\nfn same<T>(x: T) -> T { x as T }\nfn other<T>(x: T) -> T { x }\n".into(),
         );
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let mut work = vec![ctx
             .lookup_fn_node("pc.m.same")
             .unwrap()
@@ -4216,11 +4200,7 @@ fn typed() -> Int {{ annotated(seed: 7) }}
             assert!(!result.diagnostics.iter().any(|d| {
                 crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())
             }));
-            let ctx = InterpContext::new(
-                result.graph.as_ref().unwrap(),
-                result.source_indices.clone(),
-                ExecutionMode::Hermetic,
-            );
+            let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
             let run = |f: &str| run_in_context_with_args(&ctx, &format!("pc.m.{f}"), &[]);
             assert!(matches!(run("without_cast"), Ok(Value::Str(ref s)) if s.as_str() == "abc"));
             assert!(
@@ -4386,11 +4366,7 @@ fn twice() -> pc.b.B { 7.25 as pc.b.B }
             .diagnostics
             .iter()
             .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         for (f, expected) in [
             ("pc.m.number", "Int"),
             ("pc.named.number", "Int"),
@@ -4449,11 +4425,7 @@ service pc.Probe {
             .diagnostics
             .iter()
             .any(|d| crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone())));
-        let ctx = InterpContext::new(
-            result.graph.as_ref().unwrap(),
-            result.source_indices.clone(),
-            ExecutionMode::Wet,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Wet);
         let service = result.graph.as_ref().unwrap().modules[0].items[0].clone();
         let operation = service.children[0].clone();
         let answer = dispatch_rest(
@@ -4504,8 +4476,7 @@ service pc.Probe {
             "fixture/rest_credential.dag",
             credential_rest_fixture(&stub.endpoint(), "/v1/key/{name}", ""),
         );
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        let ctx = super::fixture_context(&result, ExecutionMode::Record);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RecordRefusedCredentialOperation { .. }) => {
                 assert!(!format!("{e}").contains("FAKE-SECRET-MARKER"), "{e}");
@@ -4520,15 +4491,8 @@ service pc.Probe {
     // its absence proves the effect never ran.
     #[test]
     fn record_refuses_a_secret_returning_shell_operation_before_its_effect() {
-        let marker = std::env::temp_dir().join(format!(
-            "gunbc-record-effect-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_file(&marker);
+        let root = crate::cli_run::test_directory();
+        let marker = root.join("record-effect");
         let result = compile_fixture(
             "fixture/record_secret_out.dag",
             format!(
@@ -4536,8 +4500,7 @@ service pc.Probe {
                 marker.display()
             ),
         );
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Record);
+        let ctx = super::fixture_context(&result, ExecutionMode::Record);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(InterpError::RecordRefusedCredentialOperation { operation }) => {
                 assert!(operation.contains("PrintToken"), "{operation}")
@@ -4558,8 +4521,7 @@ service pc.Probe {
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint_for(&stub.endpoint()), path, query),
         );
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
+        let ctx = super::fixture_context(&result, ExecutionMode::Wet);
         match super::run_in_context_with_args(&ctx, "witness", &[]) {
             Err(e @ InterpError::RestUrlRefusedCredentialPosition { .. }) => {
                 let shown = format!("{e}");
@@ -4615,8 +4577,7 @@ service pc.Probe {
             "fixture/rest_credential.dag",
             credential_rest_fixture(&endpoint, "/v1/key/{name}", ", query: { q: name }"),
         );
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(graph, result.source_indices.clone(), ExecutionMode::Wet);
+        let ctx = super::fixture_context(&result, ExecutionMode::Wet);
         // The listener's deadline covers the exchange. Compiling the
         // corpus in a debug build can take longer than that deadline.
         let server = stub.answer_once();
@@ -5319,11 +5280,7 @@ service pc.Probe {
             "module fixture.claims\nfn claim_first() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\nfn claim_second() -> Bool { v2.compiler.parse.prepare_grammar(depth: 400) == 401 }\n"),
         ]);
         let graph = result.graph.as_ref().expect("share fixture graph").clone();
-        let ctx = InterpContext::new(
-            &graph,
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         (graph, ctx)
     }
 
@@ -25414,17 +25371,19 @@ mod wall_deadline_kill_tests {
     /// configured child leads its own process group (pgid == pid), which is what lets
     /// `kill_shell_process_group` reach its descendants. Unarmed, it stays in ours.
     #[cfg(target_os = "linux")]
+    fn pgid_of(pid: u32) -> i32 {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+        let rest = &stat[stat.rfind(')').expect("comm") + 2..];
+        rest.split_whitespace()
+            .nth(2)
+            .expect("pgrp")
+            .parse()
+            .expect("int")
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn armed_wall_deadline_spawns_the_child_as_its_own_process_group_leader() {
-        fn pgid_of(pid: u32) -> i32 {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
-            let rest = &stat[stat.rfind(')').expect("comm") + 2..];
-            rest.split_whitespace()
-                .nth(2)
-                .expect("pgrp")
-                .parse()
-                .expect("int")
-        }
         let armed = wet_ctx();
         let _scope = armed.enter_evaluation_budget("process-group", None, Some(60_000));
         let mut cmd = Command::new("sleep");
@@ -25470,15 +25429,6 @@ mod wall_deadline_kill_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn group_is_armed_only_where_a_ceiling_exists() {
-        fn pgid_of(pid: u32) -> i32 {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
-            let rest = &stat[stat.rfind(')').expect("comm") + 2..];
-            rest.split_whitespace()
-                .nth(2)
-                .expect("pgrp")
-                .parse()
-                .expect("int")
-        }
         // (a) no ceiling at all: the child must remain in OUR group.
         let bare = wet_ctx();
         assert!(
@@ -25744,16 +25694,6 @@ mod wall_deadline_kill_tests {
             kernel_span, make_expr_node, make_field_init_node, make_named_expr_node,
             make_transport_node, no_span, ExprData,
         };
-
-        fn pgid_of(pid: u32) -> i32 {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
-            let rest = &stat[stat.rfind(')').expect("comm") + 2..];
-            rest.split_whitespace()
-                .nth(2)
-                .expect("pgrp")
-                .parse()
-                .expect("int")
-        }
 
         let occ = Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic);
         let ctx = wet_ctx();
@@ -26222,34 +26162,23 @@ mod argv_arg_limit_test {
     // dispatch, not the wait helper with Stdio::null(): a null stdin cannot exhibit the mechanism.
     // The bound assertions are what make them red on an unbounded settle rather than merely slow.
 
-    const ESCAPED_HOLDER_PIDFILE: &str = "/tmp/gunbc_seed_leg_escape.pid";
-
-    /// The escapee: it inherits the leg's stream, writes its own pid for cleanup, then sleeps far
-    /// past every bound in these tests. It is started by the leg's own shell, and the only thing
-    /// that takes it out of the killable group is `setsid` -- the shape an ordinary build script
-    /// leaves behind. `stream_redirect` aims the held stream ("" is stdin, ">&2" is stderr).
-    fn escaped_stream_holder_script(stream_redirect: &str) -> String {
-        format!(
-            "setsid sh -c 'echo $$ > {pid}; exec sleep 120' {redir} & sleep 120",
-            pid = ESCAPED_HOLDER_PIDFILE,
-            redir = stream_redirect
-        )
-    }
-
-    /// The escapee is a real process, so the control cleans it up: its recorded pid is a session
-    /// and process-group leader after `setsid`, so the group is killed as well as the pid.
-    fn kill_escaped_stream_holder() {
-        if let Ok(text) = std::fs::read_to_string(ESCAPED_HOLDER_PIDFILE) {
-            if let Ok(pid) = text.trim().parse::<i64>() {
-                let _ = std::process::Command::new("sh")
-                    .arg("-c")
-                    .arg(format!(
-                        "kill -KILL -{pid} 2>/dev/null; kill -KILL {pid} 2>/dev/null"
-                    ))
-                    .status();
+    // These tests may overlap in the same process. Each stream holder records
+    // its own session leader in a private directory for cleanup.
+    fn escaped_stream_holder_script(stream_redirect: &str) -> (String, impl FnOnce()) {
+        let dir = crate::cli_run::test_directory();
+        let file = dir.join("holder.pid");
+        let path = file.to_str().expect("PID path").replace('\'', r"'\''");
+        let script = format!(
+            "setsid sh -c 'echo $$ > \"$1\"; exec sleep 120' sh '{path}' {stream_redirect} & sleep 120"
+        );
+        let cleanup = move || {
+            if let Ok(text) = std::fs::read_to_string(file) {
+                let pid = text.trim().parse().expect("holder PID");
+                super::kill_shell_process_group(pid).expect("holder PID is signalable");
             }
-        }
-        let _ = std::fs::remove_file(ESCAPED_HOLDER_PIDFILE);
+            drop(dir);
+        };
+        (script, cleanup)
     }
 
     fn synthetic_occ() -> Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity> {
@@ -26301,10 +26230,37 @@ mod argv_arg_limit_test {
         (ceiling_node, env)
     }
 
-    /// `bytes` bytes of stdin payload. Past the 64 KiB pipe capacity is the point: a payload that
-    /// fits never blocks the writer, so an unbounded join looks harmless.
-    fn stdin_payload_node(bytes: usize) -> Rc<Node> {
-        make_text_part_node(synthetic_occ(), "x".repeat(bytes), no_span())
+    // Use a payload larger than the pipe so a blocked writer exposes an unbounded join.
+    fn run_stdin_leg(
+        script: &str,
+        bytes: usize,
+        secs: i64,
+        intent: &str,
+    ) -> (super::InterpResult<super::ShellResult>, std::time::Duration) {
+        let ctx = argv_limit_test_context();
+        let (ceiling, env) = bound_leg_ceiling(&ctx, secs);
+        let transport = shell_transport_node(
+            synthetic_occ(),
+            leg_argv("sh", "-c", script),
+            Rc::new(im_vec![]),
+            Some(make_text_part_node(
+                synthetic_occ(),
+                "x".repeat(bytes),
+                no_span(),
+            )),
+            Some(ceiling),
+            no_span(),
+        );
+        let start = std::time::Instant::now();
+        let result = dispatch_shell(
+            &transport,
+            &env,
+            &ctx,
+            intent,
+            ExpectedOutcome::ExpectSuccess,
+        );
+        let elapsed = start.elapsed();
+        (result, elapsed)
     }
 
     #[test]
@@ -26357,28 +26313,9 @@ mod argv_arg_limit_test {
 
     #[test]
     fn dispatch_shell_stdin_leg_with_escaped_pipe_holder_still_returns_the_typed_overrun() {
-        let ctx = argv_limit_test_context();
-        let script = escaped_stream_holder_script("");
-        let argv = leg_argv("sh", "-c", &script);
-        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 2);
-        let transport = shell_transport_node(
-            synthetic_occ(),
-            argv,
-            Rc::new(im_vec![]),
-            Some(stdin_payload_node(1 << 18)),
-            Some(ceiling_node),
-            no_span(),
-        );
-        let start = std::time::Instant::now();
-        let outcome = dispatch_shell(
-            &transport,
-            &param_env,
-            &ctx,
-            "test stdin leg overrun",
-            ExpectedOutcome::ExpectSuccess,
-        );
-        let elapsed = start.elapsed();
-        kill_escaped_stream_holder();
+        let (script, cleanup) = escaped_stream_holder_script("");
+        let (outcome, elapsed) = run_stdin_leg(&script, 1 << 18, 2, "test stdin leg overrun");
+        cleanup();
         let result = match outcome {
             Ok(result) => result,
             Err(err) => panic!("the stdin-bearing dispatch must return a value, got {err}"),
@@ -26398,26 +26335,8 @@ mod argv_arg_limit_test {
 
     #[test]
     fn dispatch_shell_stdin_leg_under_a_generous_ceiling_completes_with_its_payload_written() {
-        let ctx = argv_limit_test_context();
-        // The green half: a reader that consumes stdin, under a ceiling it never reaches. The
-        // bounded settle must not cost a real leg its payload or its completion.
-        let argv = leg_argv("sh", "-c", "cat > /dev/null");
-        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
-        let transport = shell_transport_node(
-            synthetic_occ(),
-            argv,
-            Rc::new(im_vec![]),
-            Some(stdin_payload_node(1 << 17)),
-            Some(ceiling_node),
-            no_span(),
-        );
-        let result = match dispatch_shell(
-            &transport,
-            &param_env,
-            &ctx,
-            "test stdin leg green",
-            ExpectedOutcome::ExpectSuccess,
-        ) {
+        let (outcome, _) = run_stdin_leg("cat > /dev/null", 1 << 17, 30, "test stdin leg green");
+        let result = match outcome {
             Ok(result) => result,
             Err(err) => panic!("a stdin leg under its ceiling must not be an error: {err}"),
         };
@@ -26431,27 +26350,8 @@ mod argv_arg_limit_test {
 
     #[test]
     fn dispatch_shell_stdin_leg_whose_child_never_reads_is_a_completion_not_an_error() {
-        let ctx = argv_limit_test_context();
-        // The child exits without touching stdin, so the writer dies on a broken pipe. That stays a
-        // completion: the child's exit status is authoritative, and a refused write is ordinary
-        // pipe behaviour -- the bounded settle must not turn it into a refusal.
-        let argv = leg_argv("sh", "-c", "exit 3");
-        let (ceiling_node, param_env) = bound_leg_ceiling(&ctx, 30);
-        let transport = shell_transport_node(
-            synthetic_occ(),
-            argv,
-            Rc::new(im_vec![]),
-            Some(stdin_payload_node(1 << 17)),
-            Some(ceiling_node),
-            no_span(),
-        );
-        let result = match dispatch_shell(
-            &transport,
-            &param_env,
-            &ctx,
-            "test stdin leg broken pipe",
-            ExpectedOutcome::ExpectSuccess,
-        ) {
+        let (outcome, _) = run_stdin_leg("exit 3", 1 << 17, 30, "test stdin leg broken pipe");
+        let result = match outcome {
             Ok(result) => result,
             Err(err) => panic!("a child that exits without reading stdin is a completion: {err}"),
         };
@@ -26468,7 +26368,7 @@ mod argv_arg_limit_test {
         // the same value either way: what this control fixes is that it ARRIVES.
         let ctx = argv_limit_test_context();
         let _scope = ctx.enter_evaluation_budget("outer", None, Some(2000));
-        let script = escaped_stream_holder_script(">&2");
+        let (script, cleanup) = escaped_stream_holder_script(">&2");
         let mut cmd = OsCommand::new("/bin/sh");
         cmd.arg("-c")
             .arg(script)
@@ -26493,7 +26393,7 @@ mod argv_arg_limit_test {
             None,
         );
         let elapsed = start.elapsed();
-        kill_escaped_stream_holder();
+        cleanup();
         let refused = outcome.is_err();
         assert!(
             refused,
@@ -27125,12 +27025,7 @@ mod evaluator_step_work_measure_tests {
         module: &str,
         budget: Option<u64>,
     ) -> u64 {
-        let graph = result.graph.as_ref().expect("fixture graph");
-        let ctx = InterpContext::new(
-            graph,
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         let _scope = ctx.enter_evaluation_budget(module, budget, None);
         let before = evaluator_steps();
         let value = run_in_context_with_args(&ctx, &format!("fixture.{module}.total"), &[])
@@ -30498,12 +30393,7 @@ mod env_frame_scoping_tests {
 
     fn eval_fixture(function: &str, args: &[(Option<String>, Value)]) -> Value {
         let result = resolve_fixture([("workspace/src/env_frame_scoping.dag", SOURCE)]);
-        let graph = result.graph.as_ref().expect("the scoping fixture resolves");
-        let ctx = InterpContext::new(
-            graph,
-            result.source_indices.clone(),
-            ExecutionMode::Hermetic,
-        );
+        let ctx = super::fixture_context(&result, ExecutionMode::Hermetic);
         run_in_context_with_args(&ctx, &format!("fixture.env_frame_scoping.{function}"), args)
             .unwrap_or_else(|e| panic!("fixture.env_frame_scoping.{function} evaluates: {e:?}"))
     }
