@@ -233,6 +233,8 @@ fn altrad8ud_rail_power_observe(report: String) -> std.process.ProcessExit {
   }
 }
 
+data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = map(filter(extdeps.boards.asrock_rack.altrad8ud_sensors_of(subject: extdeps.boards.types.PowerRegulator), r => r.reader == extdeps.boards.types.ReadThroughTheProcessor), r => r.name)
+
 data regulator_temperature_family_path: std.types.NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_*_VRD"
 data observer_clock_source: std.types.NonEmptyStr = "observer clock (gunbc.clock_read clock_now_probed_at)"
 
@@ -359,7 +361,7 @@ fn sample_aborted(s: ThermalSample) -> Bool {
 fn thermal_sample_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession, index: std.nat.Nat, edges: ThermalAbortEdges) -> ThermalSample {
   let batch = sensor_batch_read(session: session)
   let rails = rail_power_from_batch(host: host, batch: batch)
-  let regulators = gunbc.bmc.altrad8ud_fan_program.regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
+  let regulators = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
     sensor: s,
     result: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: temperature_path(sensor_name: s)),
   })

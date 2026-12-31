@@ -257,24 +257,28 @@ test fn w_an_undecided_cooler_is_answered_by_its_worse_candidate() -> Bool {
   }
 }
 
-test fn w_srv3s_case_fans_start_quiet_and_follow_the_memory_the_processor_and_the_regulators() -> Bool {
-  match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { gunbc.bmc.altrad8ud_fan_program.SocBackstopAtThrottle { at: t } => std.measure.celsius_count(t) == 105  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.soc_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) { gunbc.bmc.altrad8ud_fan_program.SocBackstopOperatorThreshold { at: t, read_obligation: _ } => std.measure.celsius_count(t) == 100  _ => false }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
-      std.optional.Absent => false
-      std.optional.Present { value: json } =>
-        json.contains("\"minThermalOutput\": 22")
-          && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 46")
-          && json.contains("\"name\": \"CHASSIS_TEMP_DIMM\"")
-          && json.contains("\"name\": \"CHASSIS_TEMP_SOC\"")
-          && json.contains("\"name\": \"CHASSIS_TEMP_VRD\"")
-          && !json.contains("\"name\": \"CPU_TEMP_DIMM\"")
-          && json.contains("\"name\": \"TEMP_DIMM_A1\"")
-    }
-    && match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
-      std.optional.Absent => false
-      std.optional.Present { value: json } => json.contains("\"name\": \"CHASSIS_TEMP_DIMM\"")
-    }
+test fn w_srv3s_case_fans_stay_at_the_operators_full_speed() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Absent => false
+    std.optional.Present { value: json } =>
+      json.contains("\"minThermalOutput\": 22")
+        && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
+        && !json.contains("\"setpoint\": 46")
+        && !json.contains("\"name\": \"CPU_TEMP_DIMM\"")
+  }
+}
+
+test fn w_butchs_case_fans_start_quiet_and_follow_the_memory_the_processor_the_regulators_and_the_network_chip() -> Bool {
+  match gunbc.bmc.altrad8ud_fan_program.fan_host_program(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    std.optional.Absent => false
+    std.optional.Present { value: json } =>
+      json.contains("\"inputs\": [\"FAN2\", \"FAN3\", \"FAN4\"], \"setpoint\": 46")
+        && json.contains("\"name\": \"CHASSIS_TEMP_DIMM\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_SOC\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_VRD\"")
+        && json.contains("\"name\": \"CHASSIS_TEMP_NETWORK\"")
+        && !json.contains("\"name\": \"CPU_TEMP_DIMM\"")
+  }
 }
 
 fn duties_are(d: gunbc.fleet.fleet_fan_tier_policy.FanGroupDuties?, cpu: std.nat.Nat, chassis: std.nat.Nat) -> Bool {
@@ -400,10 +404,14 @@ test fn w_no_program_is_written_that_would_drive_no_fan() -> Bool {
   }
 }
 
-test fn w_srv1_runs_the_operators_hold_and_no_other_machine_has_one() -> Bool {
+test fn w_srv1_srv3_and_srv4_run_the_operators_hold_and_no_other_machine_has_one() -> Bool {
   duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), cpu: 100, chassis: 100)
-    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 46)
-    && map(gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds, h => h.host as String) == [gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String]
+    && duties_are(d: gunbc.fleet.fleet_fan_tier_policy.host_fan_group_duties(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), cpu: 22, chassis: 100)
+    && map(gunbc.fleet.fleet_fan_tier_policy.operator_interim_fan_duty_holds, h => h.host as String) == [
+      gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
+      gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+      gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String,
+    ]
 }
 
 data witness_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {

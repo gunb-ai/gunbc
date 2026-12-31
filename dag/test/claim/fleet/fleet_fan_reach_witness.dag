@@ -35,6 +35,41 @@ test fn w_fans_may_be_quiet_only_when_every_part_they_cool_is_followed() -> Bool
     && is_nothing(s: gunbc.fleet.fleet_fan_reach.speed_over(parts: [], by: board))
 }
 
+fn case_speed_with(part: gunbc.fleet.fleet_fan_reach.CooledPart) -> gunbc.fleet.fleet_fan_reach.SpeedOverTheParts {
+  gunbc.fleet.fleet_fan_reach.speed_over(parts: gunbc.fleet.fleet_fan_reach.parts_in(extent: gunbc.fleet.fleet_fan_reach.ThroughTheCase, others: [part]), by: gunbc.fleet.fleet_fan_reach.SensorsOfTheBoard)
+}
+
+fn unaccounted_on(host: product.host_identity.HostIdentity, rows: std.types.List<gunbc.fleet.fleet_dimm_slots.HostDimmSlots>) -> std.types.List<String> {
+  flat_map(gunbc.fleet.fleet_fan_reach.memory_not_accounted_for(host: host, rows: rows), p => match p {
+    gunbc.fleet.fleet_fan_reach.MemorySlotNotAccountedFor { slot } => [slot as String]
+    _ => []
+  })
+}
+
+test fn w_a_memory_slot_nobody_read_keeps_the_case_fans_at_full() -> Bool {
+  let bobo = gunbc.fleet.fleet_dimm_slots.bobo_dimm_slots
+  let one_missing = gunbc.fleet.fleet_dimm_slots.HostDimmSlots { host: bobo.host, board: bobo.board, read_on: bobo.read_on, slots: filter(bobo.slots, c => gunbc.fleet.fleet_dimm_slots.slot_name(c: c) != "C1") }
+  unaccounted_on(host: bobo.host, rows: [one_missing]) == ["C1"]
+    && unaccounted_on(host: bobo.host, rows: [bobo]) == []
+    && count(unaccounted_on(host: bobo.host, rows: [])) == 1
+    && is_full(s: case_speed_with(part: gunbc.fleet.fleet_fan_reach.MemorySlotNotAccountedFor { slot: "C1" }))
+    && is_quiet(s: case_speed_with(part: gunbc.fleet.fleet_fan_reach.NetworkControllerInReach))
+}
+
+test fn w_a_card_nobody_identified_keeps_the_case_fans_at_full() -> Bool {
+  let row = gunbc.fleet.host_power_constraints.john_ba61f9_power_constraints
+  let seen = gunbc.fleet.host_power_constraints.HostPowerConstraints { host: row.host, psu: row.psu, non_gpu_draw: row.non_gpu_draw, unidentified_gpus: [
+    gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+      host: row.host, reported: "made-up card" as std.types.NonEmptyStr, count: 1, reading: "seen in the machine" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read it" as std.types.NonEmptyStr },
+      identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+    },
+  ] }
+  let cards = gunbc.fleet.fleet_fan_reach.cards_without_an_identity(host: row.host, rows: [seen])
+  count(cards) == 1 && all(cards, c => is_full(s: case_speed_with(part: c)))
+    && count(gunbc.fleet.fleet_fan_reach.cards_without_an_identity(host: row.host, rows: [row])) == 0
+}
+
 test fn w_every_machine_with_fans_on_record_has_a_row_for_each_group() -> Bool {
   let shapes = gunbc.fleet.fleet_fan_tier_policy.fleet_fan_shapes
   count(shapes) > 0 && all(shapes, s => count(gunbc.fleet.fleet_fan_reach.host_reaches(host: s.host)) == match s.chassis { gunbc.fleet.fleet_fan_tier_policy.FanGroupWithoutFans { evidence: _ } => 1  _ => 2 })
@@ -44,8 +79,29 @@ fn board_of(host: product.host_identity.HostIdentity) -> std.types.List<String> 
   map(gunbc.fleet.fleet_fan_mechanism.host_mechanisms(host: host), m => gunbc.fleet.fleet_fan_mechanism.set_by_text(m: m))
 }
 
-test fn w_the_table_says_who_sets_the_speed_on_each_kind_of_board() -> Bool {
-  let follows = "our program on the board: follows the hottest of these parts"
-  board_of(host: gunbc.fleet.fleet_host_identity.operator_host_021171) == [follows, follows]
-    && board_of(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) == ["the board itself, from the processor's temperature", "one speed held by us: full, because it follows no temperature"]
+fn fans_of(host: product.host_identity.HostIdentity) -> std.types.List<String> {
+  map(gunbc.fleet.fleet_fan_mechanism.host_mechanisms(host: host), m => gunbc.fleet.fleet_fan_mechanism.fans_text(m: m))
+}
+
+test fn w_the_table_says_what_our_program_does_with_the_fans_of_a_board() -> Bool {
+  let follows = " % while all these parts are cool, faster with the hottest of them"
+  let held = "our program on the board: always full, because the operator holds these fans there"
+  board_of(host: gunbc.fleet.fleet_host_identity.operator_host_021171) == [join(["our program on the board: 22", follows], ""), join(["our program on the board: 46", follows], "")]
+    && board_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) == [held, held]
+    && board_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) == [join(["our program on the board: 22", follows], ""), held]
+}
+
+test fn w_the_table_says_who_sets_the_speed_where_our_program_does_not_run() -> Bool {
+  board_of(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) == ["the board itself, from the processor's temperature", "one speed held by us: full, because it follows no temperature"]
+    && board_of(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == [
+      "the board itself, from the processors' temperatures, one speed for all",
+      "the board itself, from the processors' temperatures, one speed for all",
+      "nothing: always full, because their cable has no speed wire",
+    ]
+}
+
+test fn w_the_table_names_the_headers_the_fans_are_plugged_into() -> Bool {
+  fans_of(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) == ["cooler (FAN1)", "case (FANA, FANB)"]
+    && fans_of(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) == ["cooler (FAN7, FAN8)", "case (FAN1, FAN2)", "case (FAN3, FAN4)"]
+    && fans_of(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b) == ["cooler (FAN1)", "case (FAN2, FAN3 chained to FAN2, FAN4)"]
 }

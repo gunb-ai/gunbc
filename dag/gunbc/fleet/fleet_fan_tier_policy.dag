@@ -698,7 +698,16 @@ type FanGroupDutyHold {
 
 data operator_interim_fan_duty_holds: std.types.List<FanGroupDutyHold> = [
   FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cpu: std.optional.Present { value: std.measure.percent(count: 100) }, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
+  FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
+  FanGroupDutyHold { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cpu: std.optional.Absent, chassis: std.optional.Present { value: std.measure.percent(count: 100) } },
 ]
+
+fn group_is_held(host: product.host_identity.HostIdentity, group: FanGroupRole, holds: std.types.List<FanGroupDutyHold>) -> Bool {
+  any(filter(holds, h => product.host_identity.host_identity_eq(a: h.host, b: host)), h => match (match group { CpuCoolerFans => h.cpu  ChassisFans => h.chassis }) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  })
+}
 
 fn held_group_duty(ceiling: std.measure.Percent, hold: std.measure.Percent?) -> std.measure.Percent? {
   match hold {
