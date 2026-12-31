@@ -18,7 +18,7 @@ fn first_identity(a: gunbc.generated_artifact.GeneratedArtifact) -> String {
 }
 
 test fn a_fully_rendered_ledger_is_coherent() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let full = all_rows_rendered(a: a)
   match gunbc.ledger_row_coherence.ledger_row_coherence(a: a, generated_content: full, committed_content: full) {
     gunbc.ledger_row_coherence.LedgerRowsAllRendered => true
@@ -27,7 +27,7 @@ test fn a_fully_rendered_ledger_is_coherent() -> Bool {
 }
 
 test fn a_withheld_row_is_named_as_missing() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   match gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -40,7 +40,7 @@ test fn a_withheld_row_is_named_as_missing() -> Bool {
 }
 
 test fn the_rung_drop_ledger_is_covered_without_a_projection_index() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignRungDropsProjection)
   let id = first_identity(a: a)
   let named = match gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -54,14 +54,14 @@ test fn the_rung_drop_ledger_is_covered_without_a_projection_index() -> Bool {
 }
 
 test fn a_non_ledger_artifact_cannot_report_coherent() -> Bool {
-  match gunbc.ledger_row_coherence.ledger_row_coherence(a: gunbc.generated_artifact.GitignoreArtifact, generated_content: "x", committed_content: "y") {
+  match gunbc.ledger_row_coherence.ledger_row_coherence(a: gunbc.generated_artifact.gitignore_artifact, generated_content: "x", committed_content: "y") {
     gunbc.ledger_row_coherence.NotALedgerArtifact => true
     _ => false
   }
 }
 
 test fn the_gate_diagnostic_names_the_missing_identity() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   let findings = gunbc.generated_artifact_assessment.observation_findings(o: gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
     artifact: a,
@@ -77,7 +77,7 @@ test fn the_gate_diagnostic_names_the_missing_identity() -> Bool {
 }
 
 test fn a_difference_that_drops_no_row_is_not_reported_incoherent() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let full = all_rows_rendered(a: a)
   match gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -90,7 +90,7 @@ test fn a_difference_that_drops_no_row_is_not_reported_incoherent() -> Bool {
 }
 
 test fn a_rendered_declaration_parses_back_to_the_same_identities() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   let c = gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -110,7 +110,7 @@ test fn a_rendered_declaration_parses_back_to_the_same_identities() -> Bool {
 }
 
 test fn a_coherent_artifact_declares_no_repair() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let full = all_rows_rendered(a: a)
   let c = gunbc.ledger_row_coherence.ledger_row_coherence(a: a, generated_content: full, committed_content: full)
   count(gunbc.ledger_row_coherence.parse_ledger_repair_trailers(message: gunbc.ledger_row_coherence.render_ledger_repair_trailers(path: "docs/design-failure-modes.md", c: c))) == 0
@@ -118,7 +118,7 @@ test fn a_coherent_artifact_declares_no_repair() -> Bool {
 }
 
 test fn a_declaration_matching_the_inference_agrees() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   let c = gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -135,7 +135,7 @@ test fn a_declaration_matching_the_inference_agrees() -> Bool {
 }
 
 test fn a_repair_that_under_declares_is_caught_in_the_inferred_direction() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   let c = gunbc.ledger_row_coherence.ledger_row_coherence(
     a: a,
@@ -168,7 +168,7 @@ test fn a_trailer_missing_its_identity_yields_no_declaration() -> Bool {
 }
 
 test fn a_coherent_artifact_still_declares_that_it_was_judged() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let full = all_rows_rendered(a: a)
   let msg = gunbc.ledger_row_coherence.render_ledger_repair_trailers(
     path: "docs/design-failure-modes.md",
@@ -183,7 +183,7 @@ test fn an_absent_declaration_judges_nothing() -> Bool {
 }
 
 test fn a_repairing_declaration_reports_both_numerator_and_denominator() -> Bool {
-  let a = gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }
+  let a = gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)
   let id = first_identity(a: a)
   let msg = concat(
     "chore: regenerate drifted generated artifacts (ci auto-heal)",
@@ -204,14 +204,14 @@ test fn a_repairing_declaration_reports_both_numerator_and_denominator() -> Bool
 test fn an_unjudgeable_ledger_refuses_rather_than_skipping() -> Bool {
   let refusals = gunbc.instruments.generated_artifact_gate.unjudged_ledger_refusals(observations: [
     gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
-      artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection },
+      artifact: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignRungDropsProjection),
       path: "docs/design-rung-drops.md",
-      generated_content: all_rows_rendered(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection }),
-      committed_content: all_rows_rendered(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection }),
+      generated_content: all_rows_rendered(a: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignRungDropsProjection)),
+      committed_content: all_rows_rendered(a: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignRungDropsProjection)),
       extra_validation: true
     },
     gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
-      artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection },
+      artifact: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection),
       path: "docs/design-failure-modes.md",
       cause: "read failed"
     }
@@ -223,14 +223,14 @@ test fn an_unjudgeable_ledger_refuses_rather_than_skipping() -> Bool {
 test fn one_judged_ledger_does_not_license_a_commit_over_an_unjudged_one() -> Bool {
   count(gunbc.instruments.generated_artifact_gate.unjudged_ledger_refusals(observations: [
     gunbc.generated_artifact_assessment.GeneratedArtifactObserved {
-      artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection },
+      artifact: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection),
       path: "docs/design-failure-modes.md",
-      generated_content: all_rows_rendered(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }),
-      committed_content: all_rows_rendered(a: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection }),
+      generated_content: all_rows_rendered(a: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)),
+      committed_content: all_rows_rendered(a: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignFailureModesProjection)),
       extra_validation: true
     },
     gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent {
-      artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection },
+      artifact: gunbc.generated_artifact.docs_artifact(projection: gunbc.generated_artifact.DesignRungDropsProjection),
       path: "docs/design-rung-drops.md",
       detail: "file not present"
     }
@@ -240,12 +240,12 @@ test fn one_judged_ledger_does_not_license_a_commit_over_an_unjudged_one() -> Bo
 test fn an_unjudgeable_non_ledger_artifact_does_not_stop_the_line() -> Bool {
   count(gunbc.instruments.generated_artifact_gate.unjudged_ledger_refusals(observations: [
     gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
-      artifact: gunbc.generated_artifact.GitignoreArtifact,
+      artifact: gunbc.generated_artifact.gitignore_artifact,
       path: ".gitignore",
       cause: "read failed"
     },
     gunbc.generated_artifact_assessment.GeneratedArtifactCommittedAbsent {
-      artifact: gunbc.generated_artifact.GitignoreArtifact,
+      artifact: gunbc.generated_artifact.gitignore_artifact,
       path: ".gitignore",
       detail: "file not present"
     }

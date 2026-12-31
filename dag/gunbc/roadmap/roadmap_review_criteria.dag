@@ -14,13 +14,13 @@ type ReviewCriterion sole_constructor {
   homes: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-fn defect_criterion(part: String, question: String, tells: std.types.List<String>, proposition_id: String) -> ReviewCriterion {
+fn defect_criterion(part: String, answer: gunbc.design_argument.ReviewAnswerAlgebra, question: String, tells: std.types.List<String>, proposition_id: String) -> ReviewCriterion {
   ReviewCriterion {
     key: part,
     ground: GroundedOnDesignProposition { proposition_id: proposition_id },
     question: question,
     tells: tells,
-    answer: gunbc.design_argument.YesIsADefect,
+    answer: answer,
     homes: [],
   }
 }
@@ -38,7 +38,7 @@ fn conformance_criterion_from_domain(domain: gunbc.design_argument.ConformanceDo
 
 data review_criteria: std.types.List<ReviewCriterion> = flat_map(gunbc.design_argument.design_rows, r => match r.review {
   gunbc.design_argument.ReviewableOnChange { parts } => map(parts, part => match part {
-    gunbc.design_argument.DefectReview { part: p, question, tells } => defect_criterion(part: p, question: question, tells: tells, proposition_id: r.proposition.id)
+    gunbc.design_argument.DefectReview { part: p, answer, question, tells } => defect_criterion(part: p, answer: answer, question: question, tells: tells, proposition_id: r.proposition.id)
     gunbc.design_argument.ConformanceReview { domain } => conformance_criterion_from_domain(domain: domain, proposition_id: r.proposition.id)
   })
   gunbc.design_argument.NotReviewableOnChange { reason: _ } => []
@@ -72,6 +72,13 @@ fn review_criterion_by_key(key: String) -> ReviewCriterion? {
   (filter(review_criteria, c => c.key == key)).first()
 }
 
+fn review_criterion_owes_an_account(key: String) -> Bool {
+  match review_criterion_by_key(key: key) {
+    std.optional.Absent => false
+    std.optional.Present { value: c } => c.answer == gunbc.design_argument.YesIsADefectNoIsAccounted
+  }
+}
+
 fn review_criterion_ground_text(g: ReviewCriterionGround) -> String {
   match g {
     GroundedOnTheNodeContract => "the node's own contract"
@@ -92,6 +99,7 @@ fn review_criterion_homes_text(c: ReviewCriterion) -> String {
 fn review_answer_key(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
     gunbc.design_argument.YesIsADefect => "yes-is-a-defect"
+    gunbc.design_argument.YesIsADefectNoIsAccounted => "yes-is-a-defect-no-is-accounted"
     gunbc.design_argument.ConformanceThreeValued => "conformance-three-valued"
   }
 }
@@ -103,6 +111,7 @@ fn review_criterion_identity_text(c: ReviewCriterion) -> String {
 fn review_criterion_tells_heading(a: gunbc.design_argument.ReviewAnswerAlgebra) -> String {
   match a {
     gunbc.design_argument.YesIsADefect => "Tells that the answer is yes:\n"
+    gunbc.design_argument.YesIsADefectNoIsAccounted => "Tells that the answer is yes:\n"
     gunbc.design_argument.ConformanceThreeValued => "Tells that the change diverges:\n"
   }
 }
@@ -120,6 +129,7 @@ fn review_criterion_brief_text(c: ReviewCriterion) -> String {
 fn review_criteria_homes_match_their_algebra() -> Bool {
   all(review_criteria, c => match c.answer {
     gunbc.design_argument.YesIsADefect => count(c.homes) == 0
+    gunbc.design_argument.YesIsADefectNoIsAccounted => count(c.homes) == 0
     gunbc.design_argument.ConformanceThreeValued => count(c.homes) > 0
   })
 }
