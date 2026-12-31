@@ -621,7 +621,7 @@ fn binder_hides_visible_value_diagnostic(binder: v2.std.node.Symbol, at: v2.std.
 
 fn pattern_binders(ctx: ResolveContext, pat: v2.std.node.Node) -> std.types.List<v2.compiler.lexical_scope.PatternBinderCandidate> {
   fold(v2.compiler.lexical_scope.pattern_binder_candidates(pat: pat), init: [], f: fn(acc, c) {
-    if resolve_pattern_atom_names_constructor(ctx: ctx, id: c.name, atom: c.atom) {
+    if v2.compiler.resolve.resolve_pattern_atom_names_constructor(ctx: ctx, id: c.name, atom: c.atom) {
       acc
     } else {
       std.algebra.list_snoc_item(xs: acc, item: c)
@@ -2515,7 +2515,7 @@ fn resolve_path_is_declared_payload(ctx: ResolveContext, path: v2.std.qualified_
 }
 
 fn resolve_pattern_atom_names_constructor(
-  ctx: ResolveContext,
+  ctx: v2.compiler.resolve.ResolveContext,
   id: v2.std.node.Symbol,
   atom: v2.std.node.Node
 ) -> Bool {
@@ -2533,7 +2533,7 @@ fn resolve_pattern_atom_names_constructor(
         v2.std.symbol_index.GlobalBareLookupAmbiguous { paths: paths } =>
           any(xs: paths, predicate: fn(p) { resolve_path_is_declared_payload(ctx: ctx, path: p) })
         v2.std.symbol_index.GlobalBareLookupUnbound =>
-          namespace_has_canonical_symbol(namespace: ctx.namespace, name: id)
+          v2.compiler.resolve.namespace_has_canonical_symbol(namespace: ctx.namespace, name: id)
             && v2.std.grammar.is_grammar_made_atom(head: atom)
       }
   }
