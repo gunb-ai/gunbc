@@ -638,7 +638,7 @@ fn check_deployment(deployment: String) -> std.process.ProcessExit {
 fn request_counts() -> std.process.ProcessExit {
   let rows = map(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => {
     let c = working_count(setup: s)
-    join(["|", s.name as String, "|", gunbc.serving.request_count.answer_text(c: c), "|", gunbc.serving.request_count.tried_text(c: c), "|"], " ")
+    join(["|", s.name as String, "|", gunbc.serving.request_count.answer_text(c: c), "|", gunbc.serving.request_count.sizings_text(c: c), "|"], " ")
   })
-  exit_of(o: save(path: "target/request-counts.md", content: join(concat(["| Setup | Requests at once | Tried |", "|---|---|---|"], concat(rows, [""])), "\n")))
+  exit_of(o: save(path: "target/request-counts.md", content: join(concat(["| Setup | Requests at once | At each number |", "|---|---|---|"], concat(rows, [""])), "\n")))
 }

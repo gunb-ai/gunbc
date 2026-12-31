@@ -29,33 +29,61 @@ fn turns() -> gunbc.serving.request_count.RealTurns {
 }
 
 fn answer(context: std.nat.Nat, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>) -> String {
-  gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.request_count(setup: setup(context: context), cells: gunbc.serving.request_count.measured_of(cells: cells), workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, turns: turns(), slowest: std.measure.tokens_per_second(count: 10)))
+  gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.count_of(setup: setup(context: context), cells: gunbc.serving.request_count.measured_of(cells: cells)))
 }
 
 fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell { cell(context: 900000, prompt: 100400, width: width, first_token_ms: 5000, together: together) }
 
-test fn a_turn_is_its_first_token_and_then_its_reply() -> Bool {
-  gunbc.serving.request_count.turns_per_hour(requests: 1, first_token: std.measure.microsecond(count: 10000000), together: std.measure.milli_tokens_per_second(count: 60000), written: std.measure.token_count(count: 600)) == 180
-    && gunbc.serving.request_count.turns_per_hour(requests: 2, first_token: std.measure.microsecond(count: 10000000), together: std.measure.milli_tokens_per_second(count: 60000), written: std.measure.token_count(count: 600)) == 240
+fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunbc.serving.request_count.SpeedModel {
+  gunbc.serving.request_count.SpeedModel {
+    prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [1, 2],
+    batching: gunbc.serving.request_count.SharesStep { cost: gunbc.serving.request_count.StepCost { once: std.measure.microsecond(count: once_ms * 1000), each: std.measure.microsecond(count: each_ms * 1000) } },
+  }
 }
 
-test fn the_number_that_finishes_most_turns_is_kept() -> Bool {
-  answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 40)]) == "1 (settled)"
-    && answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 80), at(width: 4, together: 60)]) == "2 (settled)"
+fn near(got: std.nat.Nat, want: std.nat.Nat) -> Bool { got <= want && got + 1 >= want }
+
+test fn a_shared_step_splits_into_a_cost_paid_once_and_a_cost_per_request() -> Bool {
+  let speed = fn(n, t) { gunbc.serving.request_count.Speed { requests: n, together: std.measure.milli_tokens_per_second(count: t) } }
+  let c = gunbc.serving.request_count.cost_between(fewer: speed(2, 100000), more: speed(4, 125000))
+  let worse = gunbc.serving.request_count.cost_between(fewer: speed(1, 40000), more: speed(2, 20000))
+  std.measure.microsecond_count(m: c.once) == 8000 && std.measure.microsecond_count(m: c.each) == 6000
+    && std.measure.microsecond_count(m: worse.once) == 0 && std.measure.microsecond_count(m: worse.each) == 50000
 }
 
-test fn more_is_tested_only_while_it_helps_and_fits() -> Bool {
-  answer(context: 900000, cells: [at(width: 1, together: 50)]) == "1 so far; test 2 next"
-    && answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == "2 so far; test 4 next"
-    && answer(context: 229376, cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == "2 (settled)"
-    && answer(context: 150000, cells: [at(width: 1, together: 50)]) == "1 (settled)"
+test fn prompts_are_read_one_at_a_time_and_only_the_writing_is_shared() -> Bool {
+  let m = model(alone: 60, once_ms: 10, each_ms: 5)
+  near(got: gunbc.serving.request_count.turns_per_hour(m: m, requests: 1, written: std.measure.token_count(count: 600)), want: 180)
+    && near(got: gunbc.serving.request_count.turns_per_hour(m: m, requests: 2, written: std.measure.token_count(count: 600)), want: 225)
+}
+
+test fn drafting_alone_can_beat_a_shared_step() -> Bool {
+  let best = fn(m) { gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.request_count(m: m, fit: 2, turns: turns(), slowest: std.measure.tokens_per_second(count: 10))) }
+  best(model(alone: 60, once_ms: 10, each_ms: 10)) == "2" && best(model(alone: 90, once_ms: 10, each_ms: 10)) == "1"
+}
+
+test fn a_number_past_the_tested_ones_is_calculated_and_says_so() -> Bool {
+  answer(context: 900000, cells: [at(width: 1, together: 50), at(width: 2, together: 80), at(width: 4, together: 110)]) == "8 (calculated, not tested)"
+    && answer(context: 229376, cells: [at(width: 1, together: 50), at(width: 2, together: 80)]) == "2"
+    && answer(context: 150000, cells: [at(width: 1, together: 50)]) == "1"
+}
+
+test fn only_a_tested_number_is_put_on_a_machine() -> Bool {
+  let c = gunbc.serving.request_count.count_of(setup: setup(context: 900000), cells: gunbc.serving.request_count.measured_of(cells: [at(width: 1, together: 50), at(width: 2, together: 80)]))
+  gunbc.serving.request_count.settled(c: c) == std.optional.Present { value: 2 }
+}
+
+test fn an_unmeasured_setup_names_the_one_test_it_needs() -> Bool {
+  answer(context: 900000, cells: [at(width: 1, together: 50)]) == "needs a test at 2"
+    && answer(context: 900000, cells: [cell(context: 900000, prompt: 6300, width: 1, first_token_ms: 500, together: 50)]) == "needs a test at 1"
 }
 
 test fn a_number_that_makes_each_reply_too_slow_is_never_kept() -> Bool {
-  answer(context: 900000, cells: [at(width: 1, together: 11), at(width: 2, together: 18)]) == "1 (settled)"
-    && answer(context: 900000, cells: [at(width: 1, together: 9)]) == "too slow at every number tested"
+  answer(context: 229376, cells: [at(width: 1, together: 13), at(width: 2, together: 18)]) == "1"
+    && answer(context: 229376, cells: [at(width: 1, together: 9), at(width: 2, together: 12)]) == "too slow at every number"
 }
 
-test fn figures_for_short_conversations_do_not_answer_for_real_ones() -> Bool {
-  answer(context: 900000, cells: [cell(context: 900000, prompt: 6300, width: 1, first_token_ms: 500, together: 50)]) == "not tested"
+test fn an_engine_that_cannot_batch_takes_one() -> Bool {
+  let version = gunbc.serving.compute_benchmark_coverage.dan_r9700
+  gunbc.serving.request_count.answer_text(c: gunbc.serving.request_count.published(setup: version)) == "1"
 }
