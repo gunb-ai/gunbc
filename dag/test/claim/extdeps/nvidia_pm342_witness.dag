@@ -1,0 +1,145 @@
+module test.claim.extdeps.nvidia_pm342_witness
+
+
+fn role_is_control(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.ControlInterface => true,
+    _ => false,
+  }
+}
+
+fn role_is_serial(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.SerialPort => true,
+    _ => false,
+  }
+}
+
+fn role_is_undetermined(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.RoleNotDetermined => true,
+    _ => false,
+  }
+}
+
+fn role_is_absent(role: extdeps.nvidia.pm342.InterfaceRole) -> Bool {
+  match role {
+    extdeps.nvidia.pm342.NoSuchInterface => true,
+    _ => false,
+  }
+}
+
+fn with_parts(adapter: extdeps.nvidia.pm342.Pm342Automation, library: extdeps.python.pyftdi.PyftdiRelease, control: extdeps.nvidia.pm342.ControlInterfaceLayout, serial_count: std.nat.Nat) -> extdeps.nvidia.pm342.Pm342Automation {
+  extdeps.nvidia.pm342.Pm342Automation {
+    usb: adapter.usb,
+    library: library,
+    control: control,
+    serial: extdeps.nvidia.pm342.SerialPorts { count: serial_count, platform: adapter.serial.platform, authority: adapter.serial.authority },
+    demux: adapter.demux,
+    validated_on: adapter.validated_on,
+    validation_authority: adapter.validation_authority,
+  }
+}
+
+fn control_with(control: extdeps.nvidia.pm342.ControlInterfaceLayout, force_off_pin: std.nat.Nat, rails: std.types.List<extdeps.nvidia.pm342.ExpanderRail>) -> extdeps.nvidia.pm342.ControlInterfaceLayout {
+  extdeps.nvidia.pm342.ControlInterfaceLayout {
+    interface: control.interface,
+    interface_authority: control.interface_authority,
+    expander_address: control.expander_address,
+    buttons: control.buttons,
+    pressed_bit: control.pressed_bit,
+    force_off: extdeps.nvidia.pm342.GpioButton { name: control.force_off.name, pin: force_off_pin },
+    rails: rails,
+    rail_on_bit: control.rail_on_bit,
+    authority: control.authority,
+  }
+}
+
+fn library_with_clock_on(library: extdeps.python.pyftdi.PyftdiRelease, clock: std.nat.Nat) -> extdeps.python.pyftdi.PyftdiRelease {
+  extdeps.python.pyftdi.PyftdiRelease {
+    version: library.version,
+    first_interface: library.first_interface,
+    default_interface: library.default_interface,
+    i2c: extdeps.python.pyftdi.I2cPins { clock: clock, data_out: library.i2c.data_out, data_in: library.i2c.data_in },
+    uart: library.uart,
+    ft4232h: library.ft4232h,
+    standing: library.standing,
+  }
+}
+
+fn writes_bit(writes: std.types.List<extdeps.nvidia.pm342.RegisterBitWrite>, register: std.nat.Nat, bit: std.nat.Nat, value: std.nat.Nat) -> Bool {
+  any(writes, w => w.register == register && w.bit == bit && w.value == value)
+}
+
+fn press_is(name: std.types.NonEmptyStr, config_register: std.nat.Nat, output_register: std.nat.Nat, bit: std.nat.Nat) -> Bool {
+  let writes = extdeps.nvidia.pm342.press_writes(adapter: extdeps.nvidia.pm342.pm342_automation, name: name)
+  count(writes) == 2 && writes_bit(writes: writes, register: config_register, bit: bit, value: 0) && writes_bit(writes: writes, register: output_register, bit: bit, value: 0)
+}
+
+test fn the_first_interface_is_the_control_interface_and_the_other_three_are_serial_ports() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  role_is_control(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 1))
+    && role_is_serial(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 2))
+    && role_is_serial(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 3))
+    && role_is_serial(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 4))
+    && role_is_absent(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 0))
+    && role_is_absent(role: extdeps.nvidia.pm342.interface_role(adapter: a, interface: 5))
+}
+
+test fn a_serial_port_count_that_leaves_an_interface_over_gives_no_role_by_elimination() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  let short = with_parts(adapter: a, library: a.library, control: a.control, serial_count: 2)
+  role_is_control(role: extdeps.nvidia.pm342.interface_role(adapter: short, interface: 1))
+    && role_is_undetermined(role: extdeps.nvidia.pm342.interface_role(adapter: short, interface: 2))
+    && role_is_undetermined(role: extdeps.nvidia.pm342.interface_role(adapter: short, interface: 4))
+}
+
+test fn the_control_interface_is_the_librarys_default_and_one_of_the_two_that_support_mpsse() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  a.control.interface == a.library.default_interface
+    && extdeps.python.pyftdi.interface_supports_mpsse(library: a.library, interface: a.control.interface)
+    && extdeps.python.pyftdi.interface_supports_mpsse(library: a.library, interface: 2)
+    && !extdeps.python.pyftdi.interface_supports_mpsse(library: a.library, interface: 3)
+    && !extdeps.python.pyftdi.interface_supports_mpsse(library: a.library, interface: 4)
+}
+
+test fn a_byte_sent_on_the_control_interface_lands_on_its_bus_clock() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  let elsewhere = with_parts(adapter: a, library: library_with_clock_on(library: a.library, clock: 3), control: a.control, serial_count: a.serial.count)
+  extdeps.nvidia.pm342.transmit_clocks_the_control_bus(adapter: a)
+    && !extdeps.nvidia.pm342.transmit_clocks_the_control_bus(adapter: elsewhere)
+}
+
+test fn a_serial_open_can_drive_the_bus_clock_and_data_in_pins_and_cannot_press_force_off() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  let driven = extdeps.nvidia.pm342.bus_pins_a_serial_open_can_drive(adapter: a)
+  let moved = with_parts(adapter: a, library: a.library, control: control_with(control: a.control, force_off_pin: 4, rails: a.control.rails), serial_count: a.serial.count)
+  count(driven) == 2 && any(driven, p => p == 0) && any(driven, p => p == 2)
+    && a.control.force_off.pin == 6
+    && !extdeps.nvidia.pm342.serial_open_can_press_force_off(adapter: a)
+    && extdeps.nvidia.pm342.serial_open_can_press_force_off(adapter: moved)
+}
+
+test fn each_press_writes_zero_to_one_bit_of_its_config_and_output_registers() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  a.control.expander_address == 116
+    && press_is(name: "power", config_register: 7, output_register: 3, bit: 4)
+    && press_is(name: "reset", config_register: 6, output_register: 2, bit: 3)
+    && press_is(name: "recovery", config_register: 7, output_register: 3, bit: 3)
+    && count(extdeps.nvidia.pm342.press_writes(adapter: a, name: "force-off")) == 0
+}
+
+test fn no_expander_pin_is_claimed_by_two_lines_and_a_colliding_rail_is_found() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  let colliding = with_parts(adapter: a, library: a.library, control: control_with(control: a.control, force_off_pin: a.control.force_off.pin, rails: [extdeps.nvidia.pm342.ExpanderRail { name: "core", config_register: 7, input_register: 1, bit: 4 }]), serial_count: a.serial.count)
+  count(extdeps.nvidia.pm342.expander_pins_claimed_twice(adapter: a)) == 0
+    && count(extdeps.nvidia.pm342.expander_pin_keys(adapter: a)) == 5
+    && count(extdeps.nvidia.pm342.expander_pins_claimed_twice(adapter: colliding)) == 2
+}
+
+test fn the_tool_is_validated_on_the_xavier_and_not_on_the_e4833() -> Bool {
+  let a = extdeps.nvidia.pm342.pm342_automation
+  extdeps.nvidia.pm342.validated_on_platform(adapter: a, platform: "Jetson AGX Xavier")
+    && !extdeps.nvidia.pm342.validated_on_platform(adapter: a, platform: extdeps.nvidia.e4833.e4833.model)
+    && count(extdeps.nvidia.e4833.pm342_wiring_owed(adapter: a)) == 1
+}

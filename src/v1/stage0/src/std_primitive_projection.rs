@@ -27,7 +27,7 @@ pub struct PrimitiveIdentity {
 
 pub fn primitive_identity_slug(name: String) -> Rc<PrimitiveIdentity> {
     Rc::new(PrimitiveIdentity {
-        slug: v1_rt::concat(primitive_identity_slug_prefix(), name.clone()),
+        slug: [(primitive_identity_slug_prefix()).as_str(), (name).as_str()].concat(),
     })
 }
 
@@ -246,13 +246,12 @@ pub fn never_projection_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
 }
 
 pub fn never_type_qualified_path() -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            never_type_declaration().module_path.clone(),
-            ".".to_string(),
-        ),
-        never_type_declaration().decl_name.clone(),
-    )
+    [
+        (never_type_declaration().module_path.clone()).as_str(),
+        ".",
+        (never_type_declaration().decl_name.clone()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn primitive_list_push() -> Rc<PrimitiveIdentity> {

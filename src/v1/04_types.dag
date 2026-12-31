@@ -500,7 +500,7 @@ fn algebra_child_or_placeholder(base: v1.std.core.Node, child_index: Int, placeh
       module_name: "v1.compiler.infer_types"
     )]
   } else { [] }
-  match base.children |> enumerate |> filter(pair => pair.first == child_index) |> map(pair => pair.second) |> first {
+  match get(xs: base.children, index: child_index) {
     Present { value: child } => KernelTypeBuild { ty: child_type_node(ch: child), diagnostics: evidence_diags }
     Absent => KernelTypeBuild { ty: type_variable_node(id: placeholder), diagnostics: evidence_diags }
   }
@@ -655,7 +655,7 @@ fn build_type_substitution(param_templates: List<std.algebra.AlgebraTypeTemplate
     pair.first < (arg_types |> count)
   )
   pairs |> fold(init: base_subst, f: (subst, pair) =>
-    let arg_type = match arg_types |> enumerate |> filter(ap => ap.first == pair.first) |> map(ap => ap.second) |> first {
+    let arg_type = match get(xs: arg_types, index: pair.first) {
       Present { value: a } => a
       Absent => v1.std.core.error_type
     }

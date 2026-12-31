@@ -548,17 +548,16 @@ pub fn generate_idempotency_obligations(
 ) -> Rc<Vec<Rc<IdempotencyTestObligation>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for o in Rc::new({
-            let mut __result = Vec::new();
+        for o in {
+            let mut __result = std::vec::Vec::new();
             for o in ops.iter().cloned() {
                 if is_idempotent_effect(o.shape.clone()) {
                     __result.push(o);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(Rc::new(IdempotencyTestObligation {
                 operation_name: o.operation_name.clone(),

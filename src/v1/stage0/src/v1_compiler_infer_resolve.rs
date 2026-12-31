@@ -63,14 +63,14 @@ match type_arg_kind_inhabitance(arg.clone(), kind_node.clone(), env.clone(), mod
     type_name: type_name.clone(),
     param_name: param_name.clone(),
     kind_name: kind_name.clone(),
-    supplied: v1_rt::concat(v1_rt::concat(v1_rt::concat(type_arg_display_spelling(arg.clone(), env.clone()), " [".to_string()), kind_lookup_trace(kind_decl_for_message(kind_node.clone(), env.clone()), env.clone())), "]".to_string()),
+    supplied: [(type_arg_display_spelling(arg.clone(), env.clone())).as_str(), " [", (kind_lookup_trace(kind_decl_for_message(kind_node.clone(), env.clone()), env.clone())).as_str(), "]"].concat(),
     span: arg.span.clone(),
 }), module_name.clone())]),
     crate::v1_compiler_infer_resolve::KindInhabitance::KindDeclarationUnresolved => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeArgumentKindMismatch {
     type_name: type_name.clone(),
     param_name: param_name.clone(),
     kind_name: kind_name.clone(),
-    supplied: v1_rt::concat(v1_rt::concat("(kind declaration '".to_string(), kind_name.clone()), "' did not resolve, so inhabitance could not be established)".to_string()),
+    supplied: ["(kind declaration '", (kind_name).as_str(), "' did not resolve, so inhabitance could not be established)"].concat(),
     span: arg.span.clone(),
 }), module_name.clone())]),
     crate::v1_compiler_infer_resolve::KindInhabitance::KindScopeUnavailable => Rc::new(vec![]),
@@ -211,10 +211,14 @@ pub fn type_arg_kind_inhabitance(
                                     if {
                                         let mut __found = false;
                                         for c in kind_decl.children.clone().iter().cloned() {
-                                            if (v1_rt::concat(
-                                                v1_rt::concat(owner.clone(), ".".to_string()),
-                                                node_authored_or_own_name(c.clone(), env.clone()),
-                                            ) == arg_name.clone())
+                                            if ([
+                                                (owner).as_str(),
+                                                ".",
+                                                (node_authored_or_own_name(c.clone(), env.clone()))
+                                                    .as_str(),
+                                            ]
+                                            .concat()
+                                                == arg_name.clone())
                                             {
                                                 __found = true;
                                                 break;
@@ -345,31 +349,21 @@ pub fn kind_admissible_inhabitant_name(kind_decl: Rc<Node>, env: Rc<TypeEnv>) ->
 }
 
 pub fn kind_lookup_trace(kind_decl: Rc<Node>, env: Rc<TypeEnv>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "decl='".to_string(),
-                                node_authored_or_own_name(kind_decl.clone(), env.clone()),
-                            ),
-                            "' inferred=".to_string(),
-                        ),
-                        match kind_decl.inferred.clone() {
-                            Some(_) => "present".to_string(),
-                            std::option::Option::None => "absent".to_string(),
-                        },
-                    ),
-                    " resolved_target='".to_string(),
-                ),
-                kind_admissible_inhabitant_name(kind_decl.clone(), env.clone()),
-            ),
-            "' children=".to_string(),
-        ),
-        (kind_decl.children.clone().len() as i64).to_string(),
-    )
+    [
+        "decl='",
+        (node_authored_or_own_name(kind_decl.clone(), env.clone())).as_str(),
+        "' inferred=",
+        (match kind_decl.inferred.clone() {
+            Some(_) => "present".to_string(),
+            std::option::Option::None => "absent".to_string(),
+        })
+        .as_str(),
+        " resolved_target='",
+        (kind_admissible_inhabitant_name(kind_decl.clone(), env.clone())).as_str(),
+        "' children=",
+        ((kind_decl.children.clone().len() as i64).to_string()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn kind_decl_for_message(kind_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
@@ -436,7 +430,7 @@ pub fn applied_arg_is_width_resolution_position(
     std::option::Option::None => false,
     Some(supplied) => ((((supplied.span.file.clone() == arg.span.file.clone()) && (supplied.span.start.clone() == arg.span.start.clone())) && (supplied.span.end.clone() == arg.span.end.clone())) && match crate::v1_std_core::find_property(pair.1.clone().properties.clone(), crate::v1_std_core::type_param_kind_property_name(), env.source_indices.clone()) {
     std::option::Option::None => false,
-    Some(kind_node) => match crate::v1_compiler_infer_env::symbol_index_lookup(env.symbol_index.clone(), v1_rt::concat(v1_rt::concat(declaring_module.clone(), ".".to_string()), crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone()))) {
+    Some(kind_node) => match crate::v1_compiler_infer_env::symbol_index_lookup(env.symbol_index.clone(), [(declaring_module).as_str(), ".", (crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone())).as_str()].concat()) {
     Some(kind_decl) => ((kind_decl.span.file.clone() == width_decl.span.file.clone()) && (kind_decl.span.start.clone() == width_decl.span.start.clone())),
     std::option::Option::None => false,
 },
@@ -1264,13 +1258,13 @@ pub fn resolve_node_bounded(
                 resolved: n.clone(),
                 diagnostics: Rc::new(vec![crate::v1_std_core::make_error_node(
                     Rc::new(CompilerDiagnostic::InternalError {
-                        message: v1_rt::concat(
-                            v1_rt::concat(
-                                "internal: type resolution exceeded depth 100 for '".to_string(),
-                                crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()),
-                            ),
-                            "'".to_string(),
-                        ),
+                        message: [
+                            "internal: type resolution exceeded depth 100 for '",
+                            (crate::v1_compiler_infer_env::authored_name(env.clone(), n.clone()))
+                                .as_str(),
+                            "'",
+                        ]
+                        .concat(),
                         span: n.span.clone(),
                     }),
                     module_name.clone(),
@@ -1805,38 +1799,7 @@ Rc::new(NodeResolveResult {
                                     env.source_indices.clone(),
                                     pair.1.clone(),
                                 );
-                                match Rc::new({
-                                    let mut __result = Vec::new();
-                                    for p in Rc::new({
-                                        let mut __result = Vec::new();
-                                        for p in Rc::new(
-                                            resolved_args
-                                                .clone()
-                                                .iter()
-                                                .cloned()
-                                                .enumerate()
-                                                .map(|(i, v)| (i as i64, v))
-                                                .collect::<Vec<_>>(),
-                                        )
-                                        .iter()
-                                        .cloned()
-                                        {
-                                            if (p.0.clone() == idx.clone()) {
-                                                __result.push(p);
-                                            }
-                                        }
-                                        __result
-                                    })
-                                    .iter()
-                                    .cloned()
-                                    {
-                                        __result.push(p.1.clone());
-                                    }
-                                    __result
-                                })
-                                .first()
-                                .cloned()
-                                {
+                                match resolved_args.clone().get((idx.clone()) as usize).cloned() {
                                     Some(arg) => v1_rt::rc_map_insert(
                                         acc.clone(),
                                         slot_name.clone(),
@@ -3991,8 +3954,8 @@ pub fn fn_type_param_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for p in Rc::new({
-            let mut __result = Vec::new();
+        for p in {
+            let mut __result = std::vec::Vec::new();
             for p in item.params.clone().iter().cloned() {
                 if (crate::v1_std_core::param_node_name_at(p.clone(), source_indices.clone())
                     == crate::v1_std_core::authored_name_at(
@@ -4004,9 +3967,8 @@ pub fn fn_type_param_names(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_std_core::param_node_name_at(
                 p.clone(),
@@ -4020,8 +3982,8 @@ pub fn fn_type_param_names(
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new({
-            let mut __result = Vec::new();
+        for pair in {
+            let mut __result = std::vec::Vec::new();
             for pair in Rc::new(
                 names
                     .clone()
@@ -4054,9 +4016,8 @@ pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String>
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(pair.1.clone());
         }
@@ -4339,7 +4300,7 @@ pub fn cast_reference_reaches_checked_kernel(
         }
         match crate::v1_compiler_infer_env::symbol_index_lookup(
             env.symbol_index.clone(),
-            v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), name.clone()),
+            [(owner).as_str(), ".", (name).as_str()].concat(),
         ) {
             std::option::Option::None => false,
             Some(item) => {
@@ -4434,7 +4395,7 @@ pub fn kernel_spelling_has_scoped_type(
         }
         match crate::v1_compiler_infer_env::symbol_index_lookup(
             env.symbol_index.clone(),
-            v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), name.clone()),
+            [(owner).as_str(), ".", (name).as_str()].concat(),
         ) {
             Some(item) => {
                 (((item.module_item_kind.clone()
@@ -4522,10 +4483,7 @@ pub fn expanded_type_reference(
                 let leaf = crate::v1_std_core::qualified_last_segment(name.clone());
                 match crate::v1_compiler_infer_env::symbol_index_lookup(
                     env.symbol_index.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(scope.module_path.clone(), ".".to_string()),
-                        leaf.clone(),
-                    ),
+                    [(scope.module_path.clone()).as_str(), ".", (leaf).as_str()].concat(),
                 ) {
                     Some(item) => {
                         if ((item.module_item_kind.clone()
@@ -4997,17 +4955,19 @@ pub fn resolve_item_types(
         };
         let collision_diags = match first_duplicate_type_param_name(tp_names.clone()) {
     Some(dup) => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
-    message: v1_rt::concat(v1_rt::concat(v1_rt::concat("the name '".to_string(), dup.clone()), v1_rt::concat("' is bound twice in the header of '".to_string(), crate::v1_std_core::authored_name_at(env.source_indices.clone(), item.clone()))), "': either a type parameter is repeated (`type Pair<T, T>`), or a value parameter shares a type parameter's name (`fn f<T>(T: T)`). A type parameter's identity is (owner, name), so one header may bind a name once. Rename one of them.".to_string()),
+    message: [([(["the name '", (dup).as_str()].concat()).as_str(), (["' is bound twice in the header of '", (crate::v1_std_core::authored_name_at(env.source_indices.clone(), item.clone())).as_str()].concat()).as_str()].concat()).as_str(), "': either a type parameter is repeated (`type Pair<T, T>`), or a value parameter shares a type parameter's name (`fn f<T>(T: T)`). A type parameter's identity is (owner, name), so one header may bind a name once. Rename one of them."].concat(),
     span: item.span.clone(),
 }), module_name.clone())]),
     std::option::Option::None => Rc::new(vec![]),
 };
         let alias_cycle_diags = match v1_rt::map_get(
             &env.symbol_index.alias_cycles.clone(),
-            v1_rt::concat(
-                v1_rt::concat(module_name.clone(), ".".to_string()),
-                crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone()),
-            ),
+            [
+                (module_name).as_str(),
+                ".",
+                (crate::v1_compiler_infer_env::authored_name(env.clone(), item.clone())).as_str(),
+            ]
+            .concat(),
         ) {
             Some(members) => Rc::new(vec![crate::v1_std_core::make_error_node(
                 Rc::new(CompilerDiagnostic::TypeAliasCycle {
