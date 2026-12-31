@@ -4,7 +4,7 @@ module test.claim.serving.serving_capacity_anchor_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ca_policy() -> gunbc.serving.serving_capacity_anchor.ServingConversationPolicy {
-  gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 10), active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }
+  gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), reply: gunbc.serving.reply_limit.fleet_reply_limit, active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }
 }
 
 fn ca_cost() -> gunbc.serving.serving_host_memory.ConversationSnapshotCost {
@@ -238,8 +238,8 @@ test fn inputs_that_make_a_figure_meaningless_refuse() -> Bool {
     && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 9, at: 8, prefill: 1000, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy()))
     && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_anchor(context: 100000, agg: 300, at: 8, prefill: 0, warm: gunbc.serving.serving_capacity_anchor.WarmSwapAbsent), p: ca_policy()))
     && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: gunbc.serving.serving_capacity_anchor.ServingCapacityAnchor { deployment: "fixture" as std.types.NonEmptyStr, grant: gunbc.serving.serving_capacity_anchor.GrantAdmits { conversations: 1000 }, context: std.measure.token_count(count: 100000), throughput: product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: std.measure.tokens_per_second(count: 300), at_concurrency: 8, standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr } }, cold_prefill: std.optional.Absent, cold_prefill_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "fixture" as std.types.NonEmptyStr }, warm_swap: [gunbc.serving.serving_capacity_anchor.WarmSwapAbsent] }, p: ca_policy()))
-    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 0), active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }))
-    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), min_stream_rate: std.measure.tokens_per_second(count: 10), active_share: std.measure.permille(count: 0), max_swap_wait: std.measure.millisecond(count: 5000) }))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), reply: gunbc.serving.reply_limit.ReplyLimit { longest: gunbc.serving.reply_limit.fleet_reply_limit.longest, cut_off_after: std.measure.second(count: 0) }, active_share: std.measure.permille(count: 250), max_swap_wait: std.measure.millisecond(count: 5000) }))
+    && ca_refused(s: gunbc.serving.serving_capacity_anchor.serving_capacity_shape(a: ca_base(), p: gunbc.serving.serving_capacity_anchor.ServingConversationPolicy { anchor_context: std.measure.token_count(count: 100000), reply: gunbc.serving.reply_limit.fleet_reply_limit, active_share: std.measure.permille(count: 0), max_swap_wait: std.measure.millisecond(count: 5000) }))
 }
 
 test fn the_shipped_anchors_derive_the_fleet_shape() -> Bool {

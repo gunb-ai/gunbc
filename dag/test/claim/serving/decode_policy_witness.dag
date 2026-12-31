@@ -1,7 +1,7 @@
 module test.claim.serving.decode_policy_witness
 
 
-data policy: gunbc.serving.decode_policy.DecodePolicy = gunbc.serving.decode_policy.DecodePolicy { improvement: std.measure.permille(count: 50), slowest_reply: std.measure.tokens_per_second(count: 10) }
+data policy: gunbc.serving.decode_policy.DecodePolicy = gunbc.serving.decode_policy.DecodePolicy { improvement: std.measure.permille(count: 50), reply: gunbc.serving.reply_limit.ReplyLimit { longest: std.measure.token_count(count: 1000), cut_off_after: std.measure.second(count: 100) } }
 
 type Guessing {
   name: String
@@ -15,7 +15,7 @@ fn written(g: Guessing) -> std.nat.Nat {
 }
 
 fn point(name: String, requests: std.nat.Nat, together: std.nat.Nat, turns: std.nat.Nat, watts: std.nat.Nat?, tested: Bool) -> gunbc.serving.decode_policy.OperatingPoint {
-  gunbc.serving.decode_policy.OperatingPoint { setup: name as std.types.NonEmptyStr, requests: requests, together: std.measure.milli_tokens_per_second(count: together), slowest: std.measure.milli_tokens_per_second(count: together / requests), turns_per_hour: turns, watts: watts, tested: tested }
+  gunbc.serving.decode_policy.OperatingPoint { setup: name as std.types.NonEmptyStr, requests: requests, together: std.measure.milli_tokens_per_second(count: together), slowest: std.measure.milli_tokens_per_second(count: together / requests), reading: std.measure.microsecond(count: 0), turns_per_hour: turns, watts: watts, tested: tested }
 }
 
 fn measured(name: String, requests: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.decode_policy.OperatingPoint { point(name: name, requests: requests, together: together, turns: together / 100, watts: std.optional.Absent, tested: true) }
@@ -99,6 +99,11 @@ test fn the_deployed_setup_stays_until_another_is_clearly_better() -> Bool {
 
 test fn one_slow_reply_is_enough_to_refuse_a_number() -> Bool {
   let p = measured(name: "a", requests: 1, together: 11196)
-  let uneven = gunbc.serving.decode_policy.OperatingPoint { setup: p.setup, requests: 1, together: p.together, slowest: std.measure.milli_tokens_per_second(count: 8605), turns_per_hour: p.turns_per_hour, watts: p.watts, tested: true }
+  let uneven = gunbc.serving.decode_policy.OperatingPoint { setup: p.setup, requests: 1, together: p.together, slowest: std.measure.milli_tokens_per_second(count: 8605), reading: p.reading, turns_per_hour: p.turns_per_hour, watts: p.watts, tested: true }
   name_of(p: gunbc.serving.decode_policy.confirmed(points: [p], policy: policy)) == "a 1" && name_of(p: gunbc.serving.decode_policy.confirmed(points: [uneven], policy: policy)) == "none"
+}
+
+test fn a_long_reply_must_end_before_the_request_is_cut_off() -> Bool {
+  let ends = fn(requests, read_s, slowest) { gunbc.serving.reply_limit.finishes(requests: requests, reading: std.measure.microsecond(count: read_s * 1000000), slowest: std.measure.milli_tokens_per_second(count: slowest), limit: policy.reply) }
+  ends(1, 0, 10000) && !ends(1, 0, 9999) && ends(1, 50, 20000) && !ends(1, 51, 20000) && ends(2, 25, 20000) && !ends(3, 25, 20000) && !ends(1, 0, 0)
 }

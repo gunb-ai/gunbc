@@ -1,0 +1,43 @@
+module gunbc.serving.reply_limit
+
+
+type ReplyLimit {
+  longest: std.measure.TokenCount
+  cut_off_after: std.measure.Second
+}
+
+type RealReplies {
+  read_from: std.types.NonEmptyStr
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  replies: std.nat.Nat
+  bound: std.measure.TokenCount
+  longer: std.nat.Nat
+}
+
+data real_replies: RealReplies = RealReplies {
+  read_from: "the reply lengths both srv1 engines counted since 2026-12-28" as std.types.NonEmptyStr,
+  read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 31 },
+  replies: 110707,
+  bound: std.measure.token_count(count: 20000),
+  longer: 2,
+}
+
+data fleet_reply_limit: ReplyLimit = ReplyLimit { longest: real_replies.bound, cut_off_after: std.measure.second(count: 3600) }
+
+fn reply_text(r: RealReplies) -> String {
+  join(["A long reply is ", to_string(std.measure.token_count_value(t: r.bound)), " tokens: ", to_string(r.longer), " of ", to_string(r.replies), " were longer, from ", r.read_from as String], "")
+}
+
+fn longest_takes(requests: std.nat.Nat, reading: std.measure.Microsecond, slowest: std.measure.MilliTokensPerSecond, limit: ReplyLimit) -> std.measure.Second? {
+  match std.nat.nat_ceil_div(a: std.measure.token_count_value(t: limit.longest) * 1000, b: std.measure.milli_tokens_per_second_count(r: slowest)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: writing } => std.optional.Present { value: std.measure.second(count: writing + (requests * std.measure.microsecond_count(m: reading) + 999999) / 1000000) }
+  }
+}
+
+fn finishes(requests: std.nat.Nat, reading: std.measure.Microsecond, slowest: std.measure.MilliTokensPerSecond, limit: ReplyLimit) -> Bool {
+  match longest_takes(requests: requests, reading: reading, slowest: slowest, limit: limit) {
+    std.optional.Absent => false
+    std.optional.Present { value: s } => std.measure.second_count(s: s) <= std.measure.second_count(s: limit.cut_off_after)
+  }
+}

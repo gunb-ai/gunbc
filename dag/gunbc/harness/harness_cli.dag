@@ -19,14 +19,7 @@ data harness_default_max_token_count: std.measure.TokenCount = std.measure.token
 
 data harness_default_max_tokens: Int = std.measure.token_count_value(t: harness_default_max_token_count)
 
-data harness_decode_floor_tokens_per_second: Int = 8
-
-data harness_request_prefill_allowance_seconds: Int = 300
-
-data harness_request_deadline: std.measure.Second = std.measure.second(
-  count: (harness_default_max_tokens / harness_decode_floor_tokens_per_second)
-    + harness_request_prefill_allowance_seconds,
-)
+data harness_request_deadline: std.measure.Second = gunbc.serving.reply_limit.fleet_reply_limit.cut_off_after
 
 data harness_seat_release_allowance_seconds: Int = 60
 data harness_seat_policy: product.capacity.lease.LeasePolicy = product.capacity.lease.LeasePolicy {

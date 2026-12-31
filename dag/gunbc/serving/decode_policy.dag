@@ -3,12 +3,12 @@ module gunbc.serving.decode_policy
 
 type DecodePolicy {
   improvement: std.measure.Permille
-  slowest_reply: std.measure.TokensPerSecond
+  reply: gunbc.serving.reply_limit.ReplyLimit
 }
 
 data fleet_policy: DecodePolicy = DecodePolicy {
   improvement: std.measure.permille(count: 100),
-  slowest_reply: gunbc.serving.serving_capacity_anchor.serving_conversation_policy.min_stream_rate,
+  reply: gunbc.serving.reply_limit.fleet_reply_limit,
 }
 
 type OperatingPoint {
@@ -16,6 +16,7 @@ type OperatingPoint {
   requests: std.nat.Nat
   together: std.measure.MilliTokensPerSecond
   slowest: std.measure.MilliTokensPerSecond
+  reading: std.measure.Microsecond
   turns_per_hour: std.nat.Nat
   watts: std.nat.Nat?
   tested: Bool
@@ -48,8 +49,8 @@ fn tokens_per_kilojoule(p: OperatingPoint) -> std.nat.Nat {
   match p.watts { std.optional.Present { value: w } => rate(r: p.together) / std.nat.nat_max(a: w, b: 1), std.optional.Absent => 0 }
 }
 
-fn fast_enough(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> std.types.List<OperatingPoint> {
-  filter(points, p => rate(r: p.slowest) >= std.measure.tokens_per_second_count(r: policy.slowest_reply) * 1000)
+fn in_time(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> std.types.List<OperatingPoint> {
+  filter(points, p => gunbc.serving.reply_limit.finishes(requests: p.requests, reading: p.reading, slowest: p.slowest, limit: policy.reply))
 }
 
 fn most_written(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? {
@@ -58,7 +59,7 @@ fn most_written(points: std.types.List<OperatingPoint>, policy: DecodePolicy) ->
   first(sort_by(leanest, p => p.requests))
 }
 
-fn chosen(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? { most_written(points: fast_enough(points: points, policy: policy), policy: policy) }
+fn chosen(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? { most_written(points: in_time(points: points, policy: policy), policy: policy) }
 
 fn confirmed(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> OperatingPoint? { chosen(points: filter(points, p => p.tested), policy: policy) }
 
@@ -88,6 +89,6 @@ fn held_back(points: std.types.List<OperatingPoint>, policy: DecodePolicy) -> Op
   let tested = filter(points, p => p.tested)
   match most_written(points: tested, policy: policy) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: free } => if any(fast_enough(points: tested, policy: policy), p => p == free) { std.optional.Absent } else { std.optional.Present { value: free } }
+    std.optional.Present { value: free } => if any(in_time(points: tested, policy: policy), p => p == free) { std.optional.Absent } else { std.optional.Present { value: free } }
   }
 }

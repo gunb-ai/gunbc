@@ -38,7 +38,7 @@ fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchm
 
 fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunbc.serving.request_count.SpeedModel {
   gunbc.serving.request_count.SpeedModel {
-    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000), slowest: std.measure.milli_tokens_per_second(count: alone * 1000) }],
+    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), cold: std.measure.microsecond(count: 100000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000), slowest: std.measure.milli_tokens_per_second(count: alone * 1000) }],
     batching: gunbc.serving.request_count.SharesStep { cost: gunbc.serving.request_count.StepCost { once: std.measure.microsecond(count: once_ms * 1000), each: std.measure.microsecond(count: each_ms * 1000) } },
   }
 }
@@ -104,7 +104,7 @@ test fn a_test_whose_replies_never_overlapped_puts_nothing_on_a_machine() -> Boo
 
 fn point(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.decode_policy.OperatingPoint {
   let rate = std.measure.milli_tokens_per_second(count: together * 1000)
-  gunbc.serving.decode_policy.OperatingPoint { setup: setup.key, requests: requests, together: rate, slowest: std.measure.milli_tokens_per_second(count: together * 1000 / requests), turns_per_hour: together, watts: std.optional.Absent, tested: true }
+  gunbc.serving.decode_policy.OperatingPoint { setup: setup.key, requests: requests, together: rate, slowest: std.measure.milli_tokens_per_second(count: together * 1000 / requests), reading: std.measure.microsecond(count: 0), turns_per_hour: together, watts: std.optional.Absent, tested: true }
 }
 
 fn waiting(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>) -> String {

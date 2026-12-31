@@ -80,8 +80,8 @@ test fn one_response_fits_inside_the_working_window() -> Bool {
   gunbc.harness.harness_cli.harness_default_max_tokens < std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_engine_context_window)
 }
 
-test fn the_request_deadline_derives_to_the_expected_seconds() -> Bool {
-  std.measure.second_count(s: gunbc.harness.harness_cli.harness_request_deadline) == 2348
+test fn a_harness_request_lasts_until_the_router_cuts_it_off_and_its_reply_is_within_the_long_one() -> Bool {
+  std.measure.second_count(s: gunbc.harness.harness_cli.harness_request_deadline) == 3600 && gunbc.harness.harness_cli.harness_default_max_tokens <= std.measure.token_count_value(t: gunbc.serving.reply_limit.fleet_reply_limit.longest)
 }
 
 test fn a_max_tokens_stop_is_recognised_as_truncation() -> Bool {
