@@ -5,8 +5,8 @@ data yes: String = "\{\"verdict\":\"accept\",\"missing\":[]\}"
 
 data no: String = "\{\"verdict\":\"reject\",\"missing\":[\"x\"]\}"
 
-fn work(change: String, proof: String, added: std.types.List<gunbc.roadmap.piece_use.NewDeclaration>? = none) -> gunbc.roadmap.piece_reading.Work {
-  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }], added: added }
+fn work(change: String, proof: String) -> gunbc.roadmap.piece_reading.Work {
+  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }] }
 }
 
 fn word(r: gunbc.roadmap.piece_reading.Reading) -> String {
@@ -32,7 +32,7 @@ test fn the_model_decides_only_over_shown_work() -> Bool {
   let too_large = "cannot_tell The change or its tests are empty, or too large for the reading model"
   concluded(w: work(change: "diff", proof: "the test"), text: yes) == "accept" && concluded(w: work(change: "diff", proof: "the test"), text: no) == "reject x"
     && concluded(w: work(change: "", proof: "the test"), text: yes) == too_large && concluded(w: work(change: "diff", proof: ""), text: yes) == too_large
-    && !gunbc.roadmap.piece_reading.sendable(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: [], change: "diff", proof: [], added: none })
+    && !gunbc.roadmap.piece_reading.sendable(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: [], change: "diff", proof: [] })
 }
 
 test fn an_answer_that_never_came_is_not_an_acceptance() -> Bool {
@@ -80,40 +80,35 @@ test fn the_question_about_edits_carries_the_tests_and_the_diff() -> Bool {
   all(["seed test.claim.a::b", "the diff", "still asks at least"], t => std.algebra.string_contains(s: sent, pattern: t))
 }
 
-fn added_to_main(name: String, by: std.types.List<String>) -> gunbc.roadmap.piece_use.NewDeclaration {
-  gunbc.roadmap.piece_use.NewDeclaration { declared: gunbc.roadmap.piece_use.Declared { module_path: "a.b", name: name, file: "dag/a/b.dag" },
-    standing: if count(by) == 0 { gunbc.roadmap.piece_use.UsedByNothing } else { gunbc.roadmap.piece_use.UsedOutside { by: by } } }
-}
-
-fn asked_with(added: std.types.List<gunbc.roadmap.piece_use.NewDeclaration>? = none) -> String {
-  gunbc.roadmap.piece_reading.request(model: "m", work: work(change: "the diff", proof: "the proof", added: added))
-}
-
-test fn the_users_of_added_code_are_asked_about_only_where_the_rule_binds() -> Bool {
-  let bound = asked_with(added: Present { value: [added_to_main(name: "used", by: ["c.d.runs"]), added_to_main(name: "island", by: [])] })
-  let carries = fn(text, t) { std.algebra.string_contains(s: text, pattern: t) }
-  all(["a.b.used", "c.d.runs", "a.b.island", "used by nothing that really runs"], t => carries(bound, t))
-    && !any(["a.b.used", "used by nothing that really runs"], t => carries(asked_with(), t))
-}
-
-fn read_under(rule: gunbc.roadmap.piece_judgement.RuleScan, uses: gunbc.roadmap.piece_use.Reading) -> String {
-  word(r: gunbc.roadmap.piece_judgement.read_work(work: fn(added) { work(change: "diff", proof: "the test", added: added) },
-    added: gunbc.roadmap.piece_judgement.added_code(rule: rule, uses: fn() { uses }),
-    ask: fn(sent) { gunbc.roadmap.piece_reading.Answered { text: if std.algebra.string_contains(s: sent, pattern: "a.b.island") { no } else { yes } } }, model: "m"))
-}
-
-test fn added_code_whose_users_are_unread_leaves_the_piece_unjudged() -> Bool {
-  let binds = gunbc.roadmap.piece_judgement.RuleScan { bound: true, why: "" }
-  let island = gunbc.roadmap.piece_use.UsesRead { declarations: [added_to_main(name: "island", by: [])] }
-  let unread = gunbc.roadmap.piece_use.UsesUnread { reason: "no search" }
-  [read_under(rule: binds, uses: island), read_under(rule: binds, uses: unread),
-    read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "" }, uses: unread),
-    read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "gone" }, uses: island)]
-    == ["reject x", "no_reading who uses the added code could not be read: no search", "accept", "no_reading gone"]
-}
-
 test fn changes_that_cannot_be_compared_are_reported_with_their_own_reason() -> Bool {
   let edits = gunbc.roadmap.piece_judgement.edits_shown(entries: ["f"], text: "diff --git a/f b/f\nBinary files a/f and b/f differ")
   gunbc.roadmap.piece_judgement.tests_still_ask(moved: [gunbc.roadmap.piece_judge.Moved { check: "a whole file", tests: ["t"] }], edits: edits, ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "not asked" } }, model: "m")
     == (gunbc.roadmap.piece_reading.CannotTell { missing: ["Its original test no longer passes, and its changes cannot be compared (git shows a changed file only as a binary difference): t"] })
+}
+
+fn new_code(name: String, mentions: std.types.List<String>) -> gunbc.roadmap.piece_use.NewDeclaration {
+  gunbc.roadmap.piece_use.NewDeclaration { declared: gunbc.roadmap.piece_use.Declared { module_path: "a.b", name: name, file: "dag/a/b.dag" }, mentions: mentions }
+}
+
+fn after(work: gunbc.roadmap.piece_reading.Reading, added: gunbc.roadmap.piece_judgement.AddedCode, answer: String) -> String {
+  word(r: gunbc.roadmap.piece_judgement.work_and_uses(goal: "the goal", change: "the diff", work: work, added: fn() { added },
+    ask: fn(sent) { if all(["the goal", "the diff", "a.b.island", "used by something that runs"], t => std.algebra.string_contains(s: sent, pattern: t)) { gunbc.roadmap.piece_reading.Answered { text: answer } } else { gunbc.roadmap.piece_reading.NotAnswered { why: "asked something else" } } }, model: "m"))
+}
+
+test fn new_code_without_a_shown_use_is_referred_and_never_rejected() -> Bool {
+  let island = gunbc.roadmap.piece_judgement.AddedRead { declarations: [new_code(name: "island", mentions: [])] }
+  let rejected = gunbc.roadmap.piece_reading.Rejects { missing: ["the goal"] }
+  [after(work: gunbc.roadmap.piece_reading.Accepts, added: island, answer: yes), after(work: gunbc.roadmap.piece_reading.Accepts, added: island, answer: no), after(work: rejected, added: island, answer: yes),
+    after(work: gunbc.roadmap.piece_reading.Accepts, added: gunbc.roadmap.piece_judgement.AddedRead { declarations: [] }, answer: no), after(work: gunbc.roadmap.piece_reading.Accepts, added: gunbc.roadmap.piece_judgement.AddedBeforeTheRule, answer: no),
+    after(work: gunbc.roadmap.piece_reading.Accepts, added: gunbc.roadmap.piece_judgement.AddedUnread { why: "no search" }, answer: yes)]
+    == ["accept", "cannot_tell x", "reject the goal", "accept", "accept", "no_reading no search"]
+}
+
+test fn added_code_is_read_only_where_the_rule_binds() -> Bool {
+  [added_under(bound: true, why: ""), added_under(bound: false, why: ""), added_under(bound: false, why: "gone")]
+    == [gunbc.roadmap.piece_judgement.AddedUnread { why: "who uses the added code could not be read: no search" }, gunbc.roadmap.piece_judgement.AddedBeforeTheRule, gunbc.roadmap.piece_judgement.AddedUnread { why: "gone" }]
+}
+
+fn added_under(bound: Bool, why: String) -> gunbc.roadmap.piece_judgement.AddedCode {
+  gunbc.roadmap.piece_judgement.added_code(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: bound, why: why }, uses: fn() { gunbc.roadmap.piece_use.UsesUnread { reason: "no search" } })
 }
