@@ -1,0 +1,31 @@
+What this is: every recording of a part's watts and temperature on the machines, as means over whole ten minutes, made in the same way for every part. gunbc.fleet.part_heat_recordings reads ten-minute-means.csv and computes degrees per watt from it.
+
+ten-minute-means.csv has three kinds of line:
+  fitted,<machine>,<the parts that sat in it, by their names in gunbc.fleet>
+  mean,<machine>,<start of the ten minutes, UTC>,<part>,<mean milliwatts>,<mean temperature in tenths of a degree C>,<highest speed of the card's own fan, per cent; empty if not read>,<counts, or why not>
+  rest,<machine>,<part>,<milliwatts without work>,<what that is>
+A reading counts only as long as the machine holds exactly the parts of its fitted line. "lionel-before-the-drive" is lionel before a drive's adapter card was put in beside its cards.
+
+Which windows count. The two rules of ../card-heat-2026-12-27/readings.txt, applied to each ten minutes of a card: a mean under 20 W does not count, because there the other cards warm it, and neither does a window whose three equal parts disagree by more than 15 % in degrees per watt over an assumed 30 C air. The memory's recording sets no window aside.
+  So nothing counts for gpu-board-06, gpu-board-17, gpu-board-20 and gpu-board-22.
+  gpu-board-19 did no work in either of its windows. They count: it drew 44.7 W throughout and its temperature stood still.
+
+The fan was read on 2026-12-27 on srv1, srv3 and srv4, and on 2026-12-30 on srv1. The twenty minutes on 2026-12-28 did not ask for it. Of the windows that count, one that tells the fan comes before one that does not, and then the one with the most work. dan's two Radeon cards report revolutions, and their full speed is not on file.
+
+The draw without work is the median of a card's readings at 0 % busy on 2026-12-27, where there are at least ten. It differs by machine and not only by model: a T10 draws 45 to 64 W on ken and dan and 12 to 18 W on lionel, where it falls into its low-power state. For lionel's three cards the line holds the 18 W that ../card-heat-2026-12-27/readings.txt gives for a hot card, not the 12 W of the two cards that had been without work for half an hour.
+  Not read: gpu-board-02, gpu-board-03, gpu-board-05 and gpu-board-18, which were hardly ever without work.
+
+Where the figures come from:
+  cards on 2026-12-27: ../card-heat-2026-12-27 (ken, srv1, srv3, srv4, lionel) and ../card-peaks-2026-12-27 (john, dan), one line every 5 s
+  cards on 2026-12-28 from 02:06Z: 20 minutes with nvidia-smi, four lines a second, on ken, srv1, srv3, srv4 and john. Only these means are kept in the repository.
+  cards on 2026-12-30: ../card-heat-2026-12-30 (srv1)
+  memory: ../memory-heat-2026-12-27, one line a minute; watts of the memory's own supply lines, temperature of the hottest module
+Nothing was changed on a machine and no load was started for any of them. The temperature is the GPU's own reading; for the two Radeon cards it is the hottest spot.
+The trial of a clock limit on one Radeon card (../r9700-clock-2026-12-28) is left out: the card ran under a limit it does not have today.
+Processors are not in the file: none was read under load for ten minutes.
+
+How the curve was fitted: watts at work = rated watts x (a + (1 - a) x cube of (clock / rated clock)), cut off at the card's power limit.
+  a = 0.55 is the smallest value in steps of 0.05 at which no card's mean draw lies more than 4 % of its rated watts above the line.
+  curve-points.csv holds the 67 points (card, rated watts, rated MHz, power limit, mean MHz, mean milliwatts), read on ken, srv1, srv3, srv4, john, dan and lionel; one point is the mean draw of one card in a band of 150 MHz while it was busy, long prompts included; 51 of the points lie below 95 % of the rated clock, and only those can move a.
+  Largest distances above the line: RTX PRO 6000 Max-Q 3.4 %, R9700 3.1 %, PG500-216 3.0 % of rated watts.
+  Not covered: a clock below 11 % of the rated one, work other than language models, and single peaks, which a mean does not show.

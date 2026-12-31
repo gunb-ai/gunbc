@@ -178,9 +178,13 @@ fn checkout_branch_for_admission(
 
 fn observe_detached_merge_base(admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
   let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  observe_merge_base_against_admitted(repository_path: std.algebra.trim(s: root.path as String), left: "HEAD" as std.types.GitRef, admitted: admitted)
+}
+
+fn observe_merge_base_against_admitted(repository_path: String, left: std.types.GitRef, admitted: std.types.NonEmptyStr) -> extdeps.git.inspect.MergeBaseOutcome {
   let probe = extdeps.git.inspect.git.Inspect.MergeBase(
-    repository_path: std.algebra.trim(s: root.path as String),
-    left: "HEAD" as std.types.GitRef,
+    repository_path: repository_path,
+    left: left,
     right: origin_tracking_ref(branch: admitted),
     expect: gunbc.output_policy.OutcomeIsData,
   )

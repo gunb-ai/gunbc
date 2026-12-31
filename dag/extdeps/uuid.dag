@@ -44,6 +44,14 @@ fn uuid_canonical_text(t: String) -> Bool {
   uuid_canonical_text_over(t: t, groups: uuid_canonical_group_lengths)
 }
 
+fn holds_an_upper_digit(t: String) -> Bool {
+  any(extdeps.numeric.base16.base16_digit_rows, row => row.lower != row.upper && std.algebra.string_contains(s: t, pattern: row.upper))
+}
+
 fn uuid_of(text: String) -> Uuid? {
-  if uuid_canonical_text(t: text) { std.optional.Present { value: std.unicode.scalar.ascii_lowercase(s: text) as Uuid } } else { none }
+  if uuid_canonical_text(t: text) {
+    std.optional.Present { value: (if holds_an_upper_digit(t: text) { std.unicode.scalar.ascii_lowercase(s: text) } else { text }) as Uuid }
+  } else {
+    none
+  }
 }

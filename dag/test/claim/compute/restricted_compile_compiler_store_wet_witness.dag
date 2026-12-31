@@ -3,7 +3,7 @@ module test.claim.compute.restricted_compile_compiler_store_wet_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn restricted_resolution(root_path: String) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerResolution {
+fn restricted_resolution(root_path: String) -> gunbc.compute.prerequisites.Lookup<gunbc.compute.restricted_compile_serve.RestrictedCompiler> {
   gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: test.claim.compute.attempt_lifecycle_wet_witness.reuse_store(root_path: root_path), build: test.claim.compute.attempt_lifecycle_wet_witness.reuse_request()), identity: "fixture-compiler", build_manifest: test.claim.compute.attempt_lifecycle_wet_witness.fixture_source_digest(tree: test.claim.compute.attempt_lifecycle_wet_witness.reuse_tree()))
 }
 
@@ -18,18 +18,42 @@ test fn a_compiler_the_door_stores_reads_back_verified_and_a_damaged_one_plans_n
   ])
   let first = restricted_resolution(root_path: root_path)
   let served = match first {
-    gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } =>
+    gunbc.compute.prerequisites.Restored { product: compiler } =>
       (gunbc.compute.restricted_compile_serve.restricted_compiler_digest(compiler: compiler).hex as String) == own && own != ""
-        && (match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: first)) { gunbc.compute.restricted_compile_serve.CompilerPlanOperationOnly { supplies_gunbc } => supplies_gunbc  _ => false })
+        && count(test.claim.compute.restricted_compile_compiler_reuse_witness.w_after_lookup(lookup: first, key: "fixture-compiler").ready) == 2
     _ => false
   }
-  let part = match first { gunbc.compute.restricted_compile_serve.RestrictedCompilerStored { compiler } => std.fabric_blob.fabric_blob_reading_path(reading: compiler.gunbc) as String  _ => "" }
+  let part = match first { gunbc.compute.prerequisites.Restored { product: compiler } => std.fabric_blob.fabric_blob_reading_path(reading: compiler.gunbc) as String  _ => "" }
   let damaged = if part == "" { false } else { extdeps.filesystem.filesystem_io.Filesystem.Write(path: part as std.types.FilePath, content: "compiler-bytes-CORRUPTED").success }
   let second = restricted_resolution(root_path: root_path)
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wrote.success
     && (match stored { gunbc.compute.restricted_compile_serve.RestrictedCompileStored => true  _ => false })
     && served && damaged
-    && (match second { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "not rebuilt")  _ => false })
-    && count(gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: second)))) == 0
+    && (match second { gunbc.compute.prerequisites.Refused { detail } => string_contains(s: detail, pattern: "not rebuilt")  _ => false })
+    && count(test.claim.compute.restricted_compile_compiler_reuse_witness.w_after_lookup(lookup: second, key: "fixture-compiler").ready) == 0
+}
+
+test fn shared_producer_admission_reuse_and_failure_preserve_the_graph() -> Bool {
+  let id = gunbc.compute.prerequisites.product_id(key: "fixture")
+  let needs = [gunbc.compute.prerequisites.work_need(key: "one", inputs: [id]), gunbc.compute.prerequisites.work_need(key: "two", inputs: [id])]
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let graph = gunbc.compute.prerequisites.plan(empty: empty, needs: needs)
+  let cold: gunbc.compute.prerequisites.Acquisition<String, String> = gunbc.compute.prerequisites.obtain(engine: graph, id: id, seats: 1,
+    read: _ => gunbc.compute.prerequisites.Missing, produce: _ => gunbc.compute.prerequisites.Produced { value: "artifact", note: "" }, reject: d => d, reused: v => v)
+  let reused = match cold {
+    gunbc.compute.prerequisites.Supplied { engine, note: _ } =>
+      match gunbc.compute.prerequisites.obtain(engine: engine, id: id, seats: 0,
+        read: _ => gunbc.compute.prerequisites.Refused { detail: "unexpected lookup" }, produce: _ => gunbc.compute.prerequisites.Failed { error: "unexpected production" }, reject: d => d, reused: v => v) {
+        gunbc.compute.prerequisites.Supplied { engine: warm, note } => note == "artifact" && gunbc.compute.prerequisites.batch_ready(engine: warm, needs: needs)
+        _ => false
+      }
+    _ => false
+  }
+  let failed: gunbc.compute.prerequisites.Acquisition<String, String> = gunbc.compute.prerequisites.obtain(engine: graph, id: id, seats: 1,
+    read: _ => gunbc.compute.prerequisites.Missing, produce: _ => gunbc.compute.prerequisites.Failed { error: "provider error" }, reject: d => d, reused: v => v)
+  reused && (match failed {
+    gunbc.compute.prerequisites.Stopped { engine, error, note: _ } => error == "provider error" && count(v2.std.demand_engine.demand_engine_all_entries(e: engine) |> filter(e => v2.std.demand_engine.demand_state_is_blocked(s: e.state))) == 2
+    _ => false
+  })
 }

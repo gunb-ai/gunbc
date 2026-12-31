@@ -56,8 +56,8 @@ fn emit_client() -> String {
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the probe entry must reach emission; disposition: {}",
-            run.measurement_line("kernel-spelling-alias-probe")
+            "the probe entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     emission
@@ -165,8 +165,8 @@ fn emit_text_pair() -> (String, String) {
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the text control entry must reach emission; disposition: {}",
-            run.measurement_line("kernel-spelling-text-probe")
+            "the text control entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     let client = emission
@@ -278,8 +278,8 @@ fn emit_alias() -> String {
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the alias control entry must reach emission; disposition: {}",
-            run.measurement_line("kernel-spelling-alias-hop-probe")
+            "the alias control entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     emission
