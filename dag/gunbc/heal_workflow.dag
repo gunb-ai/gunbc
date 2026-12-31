@@ -80,6 +80,8 @@ data heal_check_step_name: String = "Check that the generated files are the cand
 
 data string_data_step_name: String = "Reject changed string data without a reader"
 
+data new_piece_goal_step_name: String = "Reject a new piece that leads to no result"
+
 fn heal_run_step(name: String, target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   v2.std.diagnostic.bind_outcome(
     o: v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, target: target, receipt_rel: none),
@@ -136,6 +138,11 @@ fn heal_workflow_bound_steps() -> std.types.List<HealBoundStep> {
       step: heal_run_step(name: string_data_step_name, target: string_data_gate_target),
       role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: string_data_step_name,
+    },
+    HealBoundStep {
+      step: heal_run_step(name: new_piece_goal_step_name, target: new_piece_goal_gate_target),
+      role: gunbc.workflow_capability_closure.capability_neutral,
+      step_name: new_piece_goal_step_name,
     },
     HealBoundStep {
       step: heal_run_step(name: heal_check_step_name, target: gunbc_ci_heal_check_target),
@@ -392,6 +399,11 @@ data gunbc_ci_heal_check_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget 
 data string_data_gate_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.instruments.prose_row_introduction_gate",
   function: "run_prose_row_introduction_gate",
+)
+
+data new_piece_goal_gate_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.instruments.new_piece_goal_gate",
+  function: "run_new_piece_goal_gate",
 )
 
 fn heal_workflow_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {

@@ -39,7 +39,7 @@ fn remote_build_survey_cannot_serve(candidate: gunbc.compute.remote_build.Remote
 
 fn remote_build_survey<E, A>(
   candidates: std.types.List<gunbc.compute.remote_build.RemoteBuildCandidate>,
-  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
+  refuse: fn(gunbc.compute.remote_build.RemoteBuildCandidate, std.types.EpochSecs?) -> gunbc.compute.remote_build.RemoteBuildHostAnswer?,
   probe: fn(gunbc.compute.remote_build.RemoteBuildCandidate) -> E,
   read: fn(gunbc.compute.remote_build.RemoteBuildCandidate, A) -> RemoteBuildSurveyed,
   surveyed: std.types.List<RemoteBuildSurveyed>,
@@ -48,7 +48,7 @@ fn remote_build_survey<E, A>(
   match candidates {
     std.algebra.Empty => v2.std.demand_walk.WalkDone { result: surveyed, now: now }
     std.algebra.Cons { head: c, tail: rest } =>
-      match refuse(c) {
+      match refuse(c, now) {
         std.optional.Present { value: refused } =>
           remote_build_survey(candidates: rest, refuse: refuse, probe: probe, read: read, surveyed: append(surveyed, items: [SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: c.host, answer: refused } }]), now: now)
         std.optional.Absent => v2.std.demand_walk.WalkCalls { call: probe(c), resume: (answer, at) =>
