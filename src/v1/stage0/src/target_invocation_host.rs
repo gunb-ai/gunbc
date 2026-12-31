@@ -2773,7 +2773,7 @@ impl TestInvocationOptions {
     /// THE FLAGS AS THE MODEL DECLARES THEM: `gunbc.test_admission` `TestModeFlags`, built from what
     /// the caller spelled and nothing else. An omitted store and a blank store stay distinct here,
     /// because which of them may hold which mode is the authority's question, answered once for a
-    /// batch in `TestOperandClasses::admit_execution_mode` on that batch's own route.
+    /// batch in `admit_batch` on that batch's own route.
     fn model_flags(&self) -> Rc<TestModeFlags> {
         let store = self.fixture_store.as_deref().unwrap_or("");
         Rc::new(TestModeFlags {
@@ -2889,27 +2889,8 @@ fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome 
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
-    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1, round 3).
-    // THE RULE: everything refused here is decided WITHOUT the promotion probe, so no answer here
-    // can turn on what the roots hold. The prelude may do real host work -- the user-work re-exec
-    // and the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
-    // state -- and a request that was ALWAYS going to refuse must not pay for it. The body below
-    // repeats every check (defence in depth); what this block guarantees is ORDER.
-    //   * The boundary read, the operand fold and the empty-batch refusal are pure (the fold reads
-    //     only the generated boundary and universes), so their refusals -- including a classification
-    //     refusal, which round 2 found being discarded and re-reported after the prelude -- return
-    //     here, before any host effect.
-    //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
-    //     the body's OWN pure decision (`reading_outcome`: option, mixed-batch, claim-mode,
-    //     blank-root, single-operand) runs here -- every refusal the body
-    //     would reach without the probe, from one enumeration rather than a hand-kept copy (round 4).
-    //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
-    //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
-    //     claim batch AND on a non-claim batch) is still decidable and is refused here; only
-    //     refusals whose answer DEPENDS on the promoted class wait, and the body runs them after the
-    //     prelude and before any producer. The probe itself -- a census walk and module reads in
-    //     `cli_run::demand_acquire`, read-only unless `GUNBC_READ_SET_OUT` asks for a receipt, which
-    //     an ordinary invocation does not -- never runs outside the envelope this line would open.
+    // Refuse decidable requests before re-exec or a cgroup bind. If promotion
+    // can affect the answer, the module lookup must wait for that envelope.
     let classes = match classify_decidable(options) {
         Ok(classes) => classes,
         Err(refused) => return refused,
@@ -2919,11 +2900,6 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         .iter()
         .all(|label| instrument_registry_binds(Rc::clone(label)))
     {
-        // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
-        // claim-mode, blank-root and single-operand refusals all run here,
-        // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
-        // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
-        // body repeats it after the prelude as defence in depth.
         if let Some(refused) = reading_outcome(&classes, options) {
             return refused;
         }
@@ -3439,36 +3415,57 @@ impl TestOperandClasses {
     fn batch_route(&self) -> Rc<TestBatchRoute> {
         admission::test_selection_batch_route(self.selection())
     }
+}
 
-    fn is_claim_selection(&self) -> bool {
-        *self.batch_route() == TestBatchRoute::ClaimBatch
-    }
-
-    /// THE OPTION SURFACE, ADMITTED ONCE FOR THIS BATCH by the authority:
-    /// `gunbc.test_admission` `admit_test_execution_mode`, asked on this batch's OWN route with the
-    /// flags as the model declares them. A caller asserts nothing about which batch it is on, so a
-    /// refusal cannot be dodged by a caller that believes it is on another one.
-    fn admit_execution_mode(
-        &self,
-        options: &TestInvocationOptions,
-    ) -> Rc<TestExecutionModeAdmission> {
-        admission::admit_test_execution_mode(self.batch_route(), options.model_flags())
-    }
-
-    /// THE BOUNDARY, AND NOTHING ELSE: the granted mode, or the sentence the authority's own
-    /// `test_execution_mode_refusal_rendered` gives this denial. No prose and no priority order lives
-    /// on this side of the boundary, so there is no second answer to disagree with the first.
-    fn admitted_execution_mode(
-        &self,
-        options: &TestInvocationOptions,
-    ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
-        match self.admit_execution_mode(options).as_ref() {
-            TestExecutionModeAdmission::TestExecutionModeGranted { mode } => Ok(Some(*mode)),
-            TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled => Ok(None),
-            TestExecutionModeAdmission::TestExecutionModeDenied { cause } => Err(
+// Keep option refusal ahead of mixed-batch and operand-count refusals,
+// both before host effects and when dispatching the resolved selection.
+fn admit_batch(
+    classes: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Result<Option<crate::v1_interpreter::ExecutionMode>, InvocationOutcome> {
+    use TestExecutionModeAdmission::*;
+    let route = classes.batch_route();
+    let admission = admission::admit_test_execution_mode(route.clone(), options.model_flags());
+    let mode = match admission.as_ref() {
+        TestExecutionModeGranted { mode } => Some(*mode),
+        TestExecutionModeGrantedUnspelled => None,
+        TestExecutionModeDenied { cause } => {
+            if let TestExecutionModeRefusal::OptionOnOtherRoute { option } = cause.as_ref() {
+                let reason = if !classes.native.is_empty() {
+                    "the native route compiles and builds under the native compiler's own authority"
+                } else if !classes.exact.is_empty() {
+                    "an instrument subject is one registry binding, run by its own producer"
+                } else {
+                    "no claim was named, so there is no claim evaluation for the option to reach"
+                };
+                return Err(option_on_other_route_refusal(
+                    option, reason,
+                    "the execution mode and the corpus are options on claim evaluation, which is the claim route",
+                ));
+            }
+            return Err(test_option_refusal(
                 admission::test_execution_mode_refusal_rendered(cause.clone()),
-            ),
+            ));
         }
+    };
+    match route.as_ref() {
+        TestBatchRoute::MixedBatch {
+            native,
+            claim,
+            exact,
+        } => Err(mixed_batch_refusal(*native, *claim, *exact)),
+        TestBatchRoute::NativeBatch if classes.native.len() != 1 => Err(
+            single_operand_route_refusal("native test", classes.native.len()),
+        ),
+        TestBatchRoute::InstrumentRegistryBatch { .. } | TestBatchRoute::NoOperandsSelected
+            if classes.exact.len() != 1 =>
+        {
+            Err(single_operand_route_refusal(
+                "instrument registry",
+                classes.exact.len(),
+            ))
+        }
+        _ => Ok(mode),
     }
 }
 
@@ -3568,48 +3565,22 @@ fn classify_decidable(
     Ok(classes)
 }
 
-/// WHAT THE BODY WOULD ANSWER for one finished class reading, refusing or running: `None` means the
-/// reading RUNS (a pure claim batch with an admitted mode, one native pattern, one bound subject).
+// The same batch decision runs again after the promotion probe. Outside the
+// work envelope only a blank root can refuse. Walkability needs the filesystem.
 fn reading_outcome(
     reading: &TestOperandClasses,
     options: &TestInvocationOptions,
 ) -> Option<InvocationOutcome> {
-    if let Some(refused) = claim_route_option_refusal(reading, options) {
+    if let Err(refused) = admit_batch(reading, options) {
         return Some(refused);
     }
-    if let Some(refused) = mixed_batch_refusal_if_mixed(reading) {
-        return Some(refused);
-    }
-    if !reading.claim.is_empty() {
-        if let Err(reason) = reading.admitted_execution_mode(options) {
-            return Some(invocation_refused(format!("gunbc test: {reason}")));
-        }
-        // THE PURE HALF of the root admission, shared with the body's `admitted_source_roots`
-        // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
-        // and never pays for the prelude. Walkability stays with the body, inside the envelope --
-        // it reads the filesystem, which is what the envelope bounds.
-        if let Err(reason) = options.selected_source_roots(&[]) {
-            return Some(root_refusal_outcome(reason));
-        }
+    if reading.claim.is_empty() {
         return None;
     }
-    if !reading.native.is_empty() {
-        return if reading.native.len() != 1 {
-            Some(single_operand_route_refusal(
-                "native test",
-                reading.native.len(),
-            ))
-        } else {
-            None
-        };
-    }
-    if reading.exact.len() != 1 {
-        return Some(single_operand_route_refusal(
-            "instrument registry",
-            reading.exact.len(),
-        ));
-    }
-    None
+    options
+        .selected_source_roots(&[])
+        .err()
+        .map(test_option_refusal)
 }
 
 /// THE UNANIMOUS REFUSAL (round 3, operator-ruled): with an unbound exact label in the batch the
@@ -3657,61 +3628,8 @@ fn unanimous_promotion_refusal(
     })
 }
 
-/// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
-fn root_refusal_outcome(reason: String) -> InvocationOutcome {
+fn test_option_refusal(reason: String) -> InvocationOutcome {
     invocation_refused(format!("gunbc test: {reason}"))
-}
-
-fn claim_route_option_refusal(
-    classes: &TestOperandClasses,
-    options: &TestInvocationOptions,
-) -> Option<InvocationOutcome> {
-    if classes.is_claim_selection() {
-        return None;
-    }
-    // THE DECISION IS THE TYPED JUDGMENT, consumed verbatim (round 3 P1-3): the non-claim arm of
-    // `gunbc.test_admission` `admit_test_execution_mode` is what the native and registry routes
-    // decide on -- production calls THIS function, on this batch's own route as the fold decided it,
-    // so the differential witness over `admit_test_execution_mode` covers what production decides for
-    // those routes, variant to variant, and not a shadow. Only the RENDERING is route-specific here.
-    let cause = match classes.admit_execution_mode(options).as_ref() {
-        TestExecutionModeAdmission::TestExecutionModeDenied { cause } => cause.clone(),
-        _ => return None,
-    };
-    let option = match cause.as_ref() {
-        TestExecutionModeRefusal::OptionOnOtherRoute { option } => option.as_str(),
-        _ => {
-            return Some(invocation_refused(format!(
-                "gunbc test: {}",
-                admission::test_execution_mode_refusal_rendered(cause.clone())
-            )))
-        }
-    };
-    let route = if !classes.native.is_empty() {
-        "the native route compiles and builds under the native compiler's own authority"
-    } else if !classes.exact.is_empty() {
-        "an instrument subject is one registry binding, run by its own producer"
-    } else {
-        "no claim was named, so there is no claim evaluation for the option to reach"
-    };
-    Some(option_on_other_route_refusal(
-        option,
-        route,
-        "the execution mode and the corpus are options on claim evaluation, which is the claim route",
-    ))
-}
-
-/// A mixed batch cannot be answered by one executor. Use the generated
-/// route so a native operand cannot silently discard a registry operand.
-fn mixed_batch_refusal_if_mixed(classes: &TestOperandClasses) -> Option<InvocationOutcome> {
-    match admission::test_selection_batch_route(classes.selection()).as_ref() {
-        admission::TestBatchRoute::MixedBatch {
-            native,
-            claim,
-            exact,
-        } => Some(mixed_batch_refusal(*native, *claim, *exact)),
-        _ => None,
-    }
 }
 
 pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
@@ -3777,53 +3695,28 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         classes
     };
 
-    // THE EMPTY-BATCH REFUSAL lives in `classify_decidable` (it runs before the probe too); the
-    // promotion cannot change `selected`, so there is no second copy to keep honest here.
-
-    // THE ROUTE, DECIDED FROM WHAT THE BATCH CONTAINS. An option that belongs to the claim route is
-    // refused on every other route, because there is no claim evaluation there for it to reach -- and it
-    // is refused BEFORE any producer is selected, so an option cannot be silently dropped on a route
-    // that ignores it and read as honoured.
-    if let Some(refused) = claim_route_option_refusal(&classes, options) {
-        return refused;
-    }
-    if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
-        return refused;
-    }
-    let (exact, native, claim) = (
-        classes.exact.clone(),
-        classes.native.clone(),
-        classes.claim.clone(),
-    );
-    if !claim.is_empty() {
-        let execution_mode = match classes.admitted_execution_mode(options) {
-            Ok(explicit) => {
-                cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
-            }
-            Err(reason) => return invocation_refused(format!("gunbc test: {reason}")),
-        };
+    let explicit = match admit_batch(&classes, options) {
+        Ok(mode) => mode,
+        Err(refused) => return refused,
+    };
+    if !classes.claim.is_empty() {
+        let execution_mode = cli_run::execution_mode_for(explicit, true, options.dry_run);
         let roots = match options.admitted_source_roots(cli_run::witness_layer_roots) {
             Ok(roots) => roots,
-            Err(reason) => return invocation_refused(format!("gunbc test: {reason}")),
+            Err(reason) => return test_option_refusal(reason),
         };
         return run_claim_selection(
-            &claim.iter().cloned().collect::<Vec<_>>(),
+            &classes.claim.iter().cloned().collect::<Vec<_>>(),
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
             options.eval_step_standing,
         );
     }
-    if !native.is_empty() {
-        if native.len() != 1 {
-            return single_operand_route_refusal("native test", native.len());
-        }
-        return run_native_test_route(&native[0]);
+    if let Some(pattern) = classes.native.front() {
+        return run_native_test_route(pattern);
     }
-    if exact.len() != 1 {
-        return single_operand_route_refusal("instrument registry", exact.len());
-    }
-    let key = labels::render_label(exact[0].clone());
+    let key = labels::render_label(classes.exact[0].clone());
     match instrument_registry()
         .into_iter()
         .find(|(candidate, _)| labels::render_label(candidate.clone()) == key)
@@ -5965,16 +5858,12 @@ mod test_batch_admission_controls {
     use super::*;
 
     /// One request, as the CLI would hand it: nothing spelled but the operands.
+    use crate::v1_interpreter::ExecutionMode;
+
     fn request(operands: &[&str]) -> TestInvocationOptions {
         TestInvocationOptions {
-            eval_step_standing: false,
             operands: operands.iter().map(|o| o.to_string()).collect(),
-            hermetic: false,
-            wet: false,
-            record: false,
-            fixture_store: None,
-            source_roots: Vec::new(),
-            dry_run: false,
+            ..Default::default()
         }
     }
 
@@ -6023,22 +5912,19 @@ mod test_batch_admission_controls {
     const CANARY: &str =
         "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
 
-    /// THE BATCH THE OPTIONS DESCRIBE, classified by the same fold production uses, so a row asks the
-    /// authority what a real batch's route is instead of asserting one.
-    fn batch_of(options: &TestInvocationOptions) -> TestOperandClasses {
+    fn classify(operands: &[&str]) -> Result<TestOperandClasses, InvocationOutcome> {
         let (native, claim) = universes();
-        match classify_test_operands(&options.operands, &native, &claim) {
-            Ok(classes) => classes,
-            Err(refused) => panic!("the batch was refused: {}", refused.message),
-        }
+        classify_test_operands(&request(operands).operands, &native, &claim)
     }
 
-    fn classified(operands: &[&str]) -> TestOperandClasses {
-        let (native, claim) = universes();
-        let operands: Vec<String> = operands.iter().map(|o| o.to_string()).collect();
-        match classify_test_operands(&operands, &native, &claim) {
-            Ok(classes) => classes,
-            Err(refused) => panic!("the fold refused: {}", refused.message),
+    pub(super) fn admitted(operands: &[&str]) -> TestOperandClasses {
+        classify(operands).unwrap_or_else(|out| panic!("{}", out.message))
+    }
+
+    fn refused(operands: &[&str]) -> InvocationOutcome {
+        match classify(operands) {
+            Ok(classes) => panic!("unexpectedly selected {} operand(s)", classes.seen.len()),
+            Err(out) => out,
         }
     }
 
@@ -6047,7 +5933,7 @@ mod test_batch_admission_controls {
     #[test]
     fn an_unbound_exact_label_whose_module_resolves_is_a_claim() {
         let routed = admit_resolvable_exact_targets(
-            &classified(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
+            &admitted(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
             &|_| false,
             |label| labels::render_label(label) == CANARY,
         )
@@ -6059,7 +5945,7 @@ mod test_batch_admission_controls {
         );
         assert_eq!(routed.claim.len(), 1);
         assert!(
-            !routed.is_claim_selection(),
+            *routed.batch_route() != TestBatchRoute::ClaimBatch,
             "a batch holding an unknown exact stays mixed"
         );
     }
@@ -6084,7 +5970,7 @@ mod test_batch_admission_controls {
 
     #[test]
     fn an_unbound_exact_label_whose_module_does_not_resolve_stays_unknown() {
-        let routed = admit_resolvable_exact_targets(&classified(&[CANARY]), |_| false, |_| false)
+        let routed = admit_resolvable_exact_targets(&admitted(&[CANARY]), |_| false, |_| false)
             .unwrap_or_else(|r| panic!("{}", r.message));
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
@@ -6092,7 +5978,7 @@ mod test_batch_admission_controls {
     #[test]
     fn a_registry_bound_label_keeps_its_producer_even_when_a_module_resolves() {
         let routed = admit_resolvable_exact_targets(
-            &classified(&["//gunbc/instruments:self-host"]),
+            &admitted(&["//gunbc/instruments:self-host"]),
             &instrument_registry_binds,
             &|_| true,
         )
@@ -6100,182 +5986,103 @@ mod test_batch_admission_controls {
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
 
-    /// The fold, as `test_verb` uses it. `InvocationOutcome` carries no `Debug`, so a refusal is reported
-    /// through the message the caller would have read rather than through a derived dump.
-    pub(super) fn admitted(operands: &[&str]) -> TestOperandClasses {
-        let (native_universe, claim_universe) = universes();
-        classify_test_operands(
-            &operands
-                .iter()
-                .map(|o| o.to_string())
-                .collect::<Vec<String>>(),
-            &native_universe,
-            &claim_universe,
-        )
-        .unwrap_or_else(|refused| panic!("the batch was refused: {}", refused.message))
+    fn granted(options: &TestInvocationOptions, explicit: Option<ExecutionMode>) {
+        let mode = classify_decidable(options)
+            .and_then(|c| admit_batch(&c, options))
+            .unwrap_or_else(|out| panic!("{}", out.message));
+        assert_eq!(mode, explicit);
+        assert_eq!(
+            cli_run::execution_mode_for(mode, true, options.dry_run),
+            explicit.unwrap_or(ExecutionMode::Hermetic)
+        );
     }
 
-    fn refused(operands: &[&str]) -> InvocationOutcome {
-        let (native_universe, claim_universe) = universes();
-        match classify_test_operands(
-            &operands
-                .iter()
-                .map(|o| o.to_string())
-                .collect::<Vec<String>>(),
-            &native_universe,
-            &claim_universe,
-        ) {
-            Ok(classes) => panic!(
-                "the batch was admitted; it had to be refused (selected {} operand(s))",
-                classes.seen.len()
-            ),
-            Err(refused) => refused,
+    fn denied(options: TestInvocationOptions, fragments: &[&str]) {
+        let classes = classify_decidable(&options).unwrap_or_else(|out| panic!("{}", out.message));
+        let out = admit_batch(&classes, &options).expect_err("batch must refuse");
+        assert_eq!(out.termination, InvocationTermination::InvocationRefused);
+        for fragment in fragments {
+            assert!(
+                out.message.contains(fragment),
+                "missing {fragment} in {}",
+                out.message
+            );
         }
     }
 
-    /// THE DEFAULT IS A GRANT, NOT A REFUSAL. `gunbc test //test/claim/x:y` is today's contributor and
-    /// remote-build test command; an admission that demanded a spelled mode would break every one of them,
-    /// so an unspelled mode must reach `execution_mode_for` and come back Hermetic -- the same answer the
-    /// claim path gets today.
     #[test]
     fn an_unspelled_mode_grants_hermetic() {
-        let request = request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]);
-        assert_eq!(
-            batch_of(&request)
-                .admitted_execution_mode(&request)
-                .unwrap(),
-            None
-        );
-        let granted = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect("no mode spelled is not a refusal");
-        assert_eq!(granted, None);
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        granted(&request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]), None);
     }
 
-    /// THE THREE ARMS OF `std.execution_mode` `ExecutionMode`, each reached by the option that names it.
-    /// Record is an arm in its own right -- effects run AND fixtures are written -- which is why it is a
-    /// mode flag and not a modifier on another mode.
+    fn with_store() -> TestInvocationOptions {
+        TestInvocationOptions {
+            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
+            ..request(&["//test/claim/x:y"])
+        }
+    }
+
     #[test]
     fn each_mode_flag_grants_the_mode_it_names() {
-        let hermetic = TestInvocationOptions {
-            hermetic: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&hermetic)
-                    .admitted_execution_mode(&hermetic)
-                    .expect("--hermetic is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
+        let claim = || request(&["//test/claim/x:y"]);
+        granted(
+            &TestInvocationOptions {
+                hermetic: true,
+                ..claim()
+            },
+            Some(ExecutionMode::Hermetic),
         );
-
-        let wet = TestInvocationOptions {
-            wet: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&wet)
-                    .admitted_execution_mode(&wet)
-                    .expect("--wet is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Wet
+        granted(
+            &TestInvocationOptions {
+                wet: true,
+                ..claim()
+            },
+            Some(ExecutionMode::Wet),
         );
-
-        let record = TestInvocationOptions {
-            record: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&record)
-                    .admitted_execution_mode(&record)
-                    .expect("--record with a store is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Record
+        granted(
+            &TestInvocationOptions {
+                record: true,
+                ..with_store()
+            },
+            Some(ExecutionMode::Record),
         );
     }
 
-    /// `--record --wet` IS A CONFLICT, NOT A COMBINATION, and the refusal names both flags as typed: a
-    /// reader who typed two needs to know which two. Under the alternative -- last flag wins -- the same
-    /// argv would silently run a different mode from the one the caller asked for.
     #[test]
     fn two_mode_flags_refuse_naming_both() {
-        let request = TestInvocationOptions {
-            record: true,
-            wet: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("two mode flags are one batch's mode");
-        assert!(
-            reason.contains("--wet") && reason.contains("--record"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                wet: true,
+                record: true,
+                ..with_store()
+            },
+            &["--wet", "--record"],
         );
     }
 
-    /// `--record` WITH NOWHERE TO WRITE REFUSES. A recorded batch whose fixtures go nowhere is a batch that
-    /// reports success while discarding the evidence it exists to produce.
     #[test]
     fn record_without_a_fixture_store_refuses() {
-        let request = TestInvocationOptions {
-            record: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("--record must name a store");
-        assert!(reason.contains("--fixture-store"), "{reason}");
-    }
-
-    /// A FIXTURE STORE NAMES THE MODE IT BELONGS TO: a bare `--fixture-store` does not default a mode, it
-    /// is refused. Defaulting one would let a caller point at a store and get effects (or none) they never
-    /// asked for.
-    #[test]
-    fn a_fixture_store_without_a_mode_refuses() {
-        let request = TestInvocationOptions {
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("a store must name the mode it belongs to");
-        assert!(
-            reason.contains("--record") && reason.contains("--hermetic"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                record: true,
+                ..request(&["//test/claim/x:y"])
+            },
+            &["--fixture-store"],
         );
     }
 
-    /// `--hermetic --fixture-store` IS GRANTED: replay from a store with no effects is a coherent request,
-    /// and refusing it would leave recorded fixtures with no reader.
+    #[test]
+    fn a_fixture_store_without_a_mode_refuses() {
+        denied(with_store(), &["--record", "--hermetic"]);
+    }
+
     #[test]
     fn hermetic_with_a_fixture_store_grants() {
         let request = TestInvocationOptions {
             hermetic: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
+            ..with_store()
         };
-        let granted = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect("--hermetic with a store is one mode plus its argument");
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        granted(&request, Some(ExecutionMode::Hermetic));
         assert!(cli_run::claim_fixture_store_rc(&request.fixture_store_path()).is_some());
     }
 
@@ -6357,35 +6164,22 @@ mod test_batch_admission_controls {
         assert!(reason.contains("--source-root"), "{reason}");
     }
 
-    /// AN OPTION ON A ROUTE THAT CANNOT RECEIVE IT REFUSES, PER ROUTE. The native route builds under the
-    /// native compiler's authority and the registry runs one bound producer: neither evaluates a claim, so
-    /// there is no evaluation for a mode or a corpus to apply to. Dropping the option silently would let a
-    /// caller read a hermetic run as a wet one.
+    fn other_routes() -> [String; 2] {
+        [
+            patterns::render_target_pattern(universes().0),
+            "//gunbc/instruments/registry-absent-subject:x".into(),
+        ]
+    }
+
     #[test]
     fn a_claim_route_option_on_another_route_refuses() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        let cases: Vec<(&str, &str)> = vec![
-            ("native", native_operand.as_str()),
-            ("registry", "//gunbc/instruments/registry-absent-subject:x"),
-        ];
-        for (route, operand) in cases {
-            let classes = admitted(&[operand]);
-            let request = TestInvocationOptions {
-                wet: true,
-                ..request(&[operand])
-            };
-            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
-                panic!("{route} batch must refuse --wet; it cannot be honoured there")
-            });
-            assert_eq!(
-                refused.termination,
-                InvocationTermination::InvocationRefused
-            );
-            assert!(refused.message.contains("--wet"), "{}", refused.message);
-            assert!(
-                refused.message.contains("claim-route option"),
-                "{}",
-                refused.message
+        for operand in other_routes() {
+            denied(
+                TestInvocationOptions {
+                    wet: true,
+                    ..request(&[&operand])
+                },
+                &["--wet", "claim-route option"],
             );
         }
     }
@@ -6395,11 +6189,12 @@ mod test_batch_admission_controls {
     /// mean anything.
     #[test]
     fn a_mixed_batch_refuses_naming_the_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
+        let native_operand = patterns::render_target_pattern(universes().0);
         let classes = admitted(&[native_operand.as_str(), "//test/claim/x:y"]);
         assert_eq!(classes.native.len(), 1);
         assert_eq!(classes.claim.len(), 1);
-        let refused = mixed_batch_refusal_if_mixed(&classes).expect("a mixed batch refuses");
+        let refused = admit_batch(&classes, &request(&[&native_operand, "//test/claim/x:y"]))
+            .expect_err("mixed batch");
         assert_eq!(
             refused.termination,
             InvocationTermination::InvocationRefused
@@ -6423,14 +6218,14 @@ mod test_batch_admission_controls {
     /// combination.
     #[test]
     fn a_native_and_registry_batch_refuses_naming_the_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
+        let native_operand = patterns::render_target_pattern(universes().0);
         let registry_operand = "//gunbc/instruments:v2-native-cli";
         let classes = admitted(&[native_operand.as_str(), registry_operand]);
         assert_eq!(classes.native.len(), 1);
         assert_eq!(classes.exact.len(), 1);
         assert_eq!(classes.claim.len(), 0);
-        let refused = mixed_batch_refusal_if_mixed(&classes)
-            .expect("native + registry is mixed on the .dag route and must refuse");
+        let refused = admit_batch(&classes, &request(&[&native_operand, registry_operand]))
+            .expect_err("mixed batch");
         assert_eq!(
             refused.termination,
             InvocationTermination::InvocationRefused
@@ -6454,7 +6249,7 @@ mod test_batch_admission_controls {
     /// claim count (the promoted counts), or if the qualification disappears.
     #[test]
     fn a_native_and_unbound_exact_batch_refuses_with_hypothetical_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
+        let native_operand = patterns::render_target_pattern(universes().0);
         let unbound_operand = "//test/manual/qc_batch_route_unbound:ghost";
         let options = request(&[native_operand.as_str(), unbound_operand]);
         let classes = admitted(&[native_operand.as_str(), unbound_operand]);
@@ -6493,7 +6288,7 @@ mod test_batch_admission_controls {
     /// above this is the positive-control pair the manager ruled in.
     #[test]
     fn the_route_verdicts_for_every_single_kind_batch() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
+        let native_operand = patterns::render_target_pattern(universes().0);
         let registry_operand = "//gunbc/instruments:v2-native-cli";
         let cases: &[(&[&str], &str)] = &[
             (&[], "NoOperandsSelected"),
@@ -6506,7 +6301,7 @@ mod test_batch_admission_controls {
         ];
         for (argv, want) in cases {
             let classes = admitted(argv);
-            let got = admission::test_selection_batch_route(classes.selection());
+            let got = classes.batch_route();
             let name = match got.as_ref() {
                 admission::TestBatchRoute::NoOperandsSelected => "NoOperandsSelected",
                 admission::TestBatchRoute::ClaimBatch => "ClaimBatch",
@@ -6750,101 +6545,51 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// THE FLAG PROMISES THAT NO SERVICE CALL IS MADE; THOSE TWO MODES ASK FOR REAL ONES.
-    /// `--dry-run --wet` and `--dry-run --record` are refused typed by the same admission that refuses
-    /// two mode flags, and before any producer is selected: a mocked wet claim observes nothing, and a
-    /// mocked record has nothing to write. The plain `--wet` / `--record` admissions are untouched,
-    /// which is what `each_mode_flag_grants_the_mode_it_names` reads.
     #[test]
     fn a_mocked_request_that_asks_for_real_effects_refuses() {
-        let wet = TestInvocationOptions {
-            wet: true,
+        let mocked = || TestInvocationOptions {
             dry_run: true,
             ..request(&["//test/claim/x:y"])
         };
-        let reason = batch_of(&wet)
-            .admitted_execution_mode(&wet)
-            .expect_err("--wet beside --dry-run is no observation");
-        assert!(
-            reason.contains("--dry-run") && reason.contains("--wet"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                wet: true,
+                ..mocked()
+            },
+            &["--dry-run", "--wet"],
         );
-
-        let record = TestInvocationOptions {
-            record: true,
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&record)
-            .admitted_execution_mode(&record)
-            .expect_err("--record beside --dry-run is no observation");
-        assert!(
-            reason.contains("--dry-run") && reason.contains("--record"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                record: true,
+                ..mocked()
+            },
+            &["--dry-run", "--record"],
         );
     }
 
-    /// HONOURED WHERE IT CAN BE: on the claim route with no mode spelled, `--dry-run` is no mode of its
-    /// own -- it reaches `execution_mode_for` and comes back Hermetic, the same answer the claim
-    /// default gives, which is why no existing `gunbc test <label>` changes. `--hermetic --dry-run`
-    /// agrees with itself.
     #[test]
     fn a_mocked_hermetic_claim_batch_is_admitted_as_hermetic() {
-        let unspelled = TestInvocationOptions {
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&unspelled)
-                    .admitted_execution_mode(&unspelled)
-                    .expect("--dry-run is admissible on the claim route"),
-                true,
-                unspelled.dry_run,
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
-
-        let spelled = TestInvocationOptions {
-            hermetic: true,
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&spelled)
-                    .admitted_execution_mode(&spelled)
-                    .expect("--hermetic beside --dry-run is admissible"),
-                true,
-                spelled.dry_run,
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        for hermetic in [false, true] {
+            granted(
+                &TestInvocationOptions {
+                    hermetic,
+                    dry_run: true,
+                    ..request(&["//test/claim/x:y"])
+                },
+                hermetic.then_some(ExecutionMode::Hermetic),
+            );
+        }
     }
 
-    /// AND REFUSED ON THE ROUTES THAT CANNOT RECEIVE IT AT ALL: a native batch builds under the native
-    /// compiler's own authority and a registry operand runs its bound producer; neither evaluates a
-    /// claim, so there is no evaluation for the flag to govern and dropping it silently would let a
-    /// caller read a run that made real calls as a mocked one.
     #[test]
     fn a_mocked_native_or_registry_batch_refuses_the_flag() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        for operand in [
-            native_operand.as_str(),
-            "//gunbc/instruments/registry-absent-subject:x",
-        ] {
-            let classes = admitted(&[operand]);
-            let request = TestInvocationOptions {
-                dry_run: true,
-                ..request(&[operand])
-            };
-            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
-                panic!("{operand} batch must refuse --dry-run; nothing on that route can honour it")
-            });
-            assert!(
-                refused.message.contains("--dry-run"),
-                "the refusal must name what was typed: {:?}",
-                refused.message
+        for operand in other_routes() {
+            denied(
+                TestInvocationOptions {
+                    dry_run: true,
+                    ..request(&[&operand])
+                },
+                &["--dry-run"],
             );
         }
     }
@@ -7246,7 +6991,7 @@ mod admission_differential {
                         argv.extend_from_slice(&pair[..count]);
                     }
                     let classes = super::test_batch_admission_controls::admitted(&argv);
-                    let host = admission::test_selection_batch_route(classes.selection());
+                    let host = classes.batch_route();
                     let authority = judge.batch_route(native, claim, exact);
                     assert_eq!(
                         &authority, host.as_ref(),
