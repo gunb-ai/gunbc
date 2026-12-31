@@ -60,6 +60,12 @@ pub mod bounded_shell_host_drain;
 #[derive(Debug, Clone, Copy, PartialOrd, Ord)]
 pub struct Symbol(&'static str);
 
+impl AsRef<str> for Symbol {
+    fn as_ref(&self) -> &str {
+        self.0
+    }
+}
+
 impl PartialEq for Symbol {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.0, other.0)
@@ -13991,7 +13997,7 @@ pub(crate) fn record_field_wire_key(
     ctx: &InterpContext,
     type_name: &str,
     field: &str,
-    fields: &[String],
+    fields: &[&str],
 ) -> Result<String, String> {
     let si = ctx.si();
     let candidates = wire_type_candidates(ctx, type_name);
@@ -14029,7 +14035,7 @@ pub(crate) fn record_field_wire_key(
 pub(crate) fn unowned_field_wire_key(
     ctx: &InterpContext,
     field: &str,
-    fields: &[String],
+    fields: &[&str],
 ) -> Result<String, String> {
     let cached = ctx.wire_renaming_types.borrow().clone();
     let renaming = match cached {
@@ -14065,7 +14071,7 @@ pub(crate) fn unowned_field_wire_key(
     let owners: Vec<&str> = renaming
         .iter()
         .filter(|(_, members)| {
-            members.get(field) == Some(&true) && fields.iter().all(|f| members.contains_key(f))
+            members.get(field) == Some(&true) && fields.iter().all(|f| members.contains_key(*f))
         })
         .map(|(name, _)| name.as_str())
         .collect();

@@ -24,4 +24,74 @@ type WireGcpPolicy {
   version: Int
 }
 
-fn w_wire_body_encoding_types_anchor(rule: WireRuleParameters, policy: WireGcpPolicy) -> Bool { rule.strict && policy.etag == "" }
+fn sample_policy() -> WireGcpPolicy {
+  WireGcpPolicy {
+    bindings: [
+      WireGcpBinding {
+        role: "roles/secretmanager.secretAccessor"
+        members: ["principalSet://iam.googleapis.com/x"]
+        condition: Absent
+      },
+      WireGcpBinding {
+        role: "roles/secretmanager.viewer"
+        members: ["user:a@example.com"]
+        condition: Present { value: WireIamCondition {
+          title: "expires"
+          expression: "request.time < timestamp(\"2027-01-01T00:00:00Z\")"
+          description: Absent
+        } }
+      }
+    ]
+    etag: "BwYAAAAAAAA="
+    version: 3
+  }
+}
+
+type WireChoice
+  = WireEmpty
+  | WireSingle { text: String }
+  | WireMany { number: Int from "n", other: WireChoice? }
+
+data wire_choice_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.wire_body_encoding_types", decl_name: "WireChoice", field: std.decl_ref.WholeDeclaration }
+  encoding: std.serialization.UntaggedVariant
+}
+
+type WireWrapper = Wrapped { body: WireChoice from "value" } | Bare
+
+data wire_wrapper_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.wire_body_encoding_types", decl_name: "WireWrapper", field: std.decl_ref.WholeDeclaration }
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "kind", naming: std.serialization.SnakeCase }
+}
+
+fn sample_variants() -> std.types.List<WireWrapper> {
+  [
+    Bare,
+    Wrapped { body: WireEmpty },
+    Wrapped { body: WireSingle { text: "one" } },
+    Wrapped { body: WireMany { number: 7, other: Absent } }
+  ]
+}
+
+fn sample_rule() -> WireRuleParameters {
+  WireRuleParameters { strict: false, grouping_strategy: Present { value: "ALLGREEN" } }
+}
+
+type WirePlain = WirePresent { inner: WireChoice } | WireMissing
+
+type WireStatus = IsHealthy | IsInvalid
+
+data wire_status_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.wire_body_encoding_types", decl_name: "WireStatus", field: std.decl_ref.WholeDeclaration }
+  encoding: std.serialization.StringVariant { naming: std.serialization.SnakeCase }
+}
+
+type WireResponse {
+  status: WireStatus
+  plain: WirePlain
+  empty: WireChoice?
+}
+
+fn sample_response() -> WireResponse {
+  WireResponse { status: IsHealthy, plain: WirePresent { inner: WireEmpty }, empty: Present { value: WireEmpty } }
+}
