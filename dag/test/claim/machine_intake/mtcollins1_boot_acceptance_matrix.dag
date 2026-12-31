@@ -1833,7 +1833,7 @@ test fn an_attempt_whose_reply_was_lost_is_watched_and_reported_uncertain_never_
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) >= 2
         && count_named(route: route, name: matrix_cold_reset_chassis_status) == 2
-        && string_contains(s: receipt, pattern: "reset=attempted once; ipmitool exited 124, effect unknown")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "reset=attempted once; ipmitool exited 124, effect unknown")) == 1
         && string_contains(s: receipt, pattern: "UNCERTAIN")
         && string_contains(s: receipt, pattern: matrix_cold_reset_baseline_available_line)
         && string_contains(s: receipt, pattern: matrix_cold_reset_loss_by_no_response)
@@ -1866,7 +1866,7 @@ test fn a_reset_window_answered_only_by_the_read_deadline_at_one_v_is_never_read
       !matrix_cold_reset_exited_success(exit: value)
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) == gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_bounds.drop_polls
-        && string_contains(s: receipt, pattern: "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)\n")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) >= 1
         && string_contains(s: receipt, pattern: "no loss of availability was observed")
         && !string_contains(s: receipt, pattern: "recovered after the attempt")
     }
@@ -1920,7 +1920,7 @@ test fn a_silent_controller_refusing_with_icmp_is_a_missing_response_inside_the_
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && string_contains(s: receipt, pattern: matrix_cold_reset_loss_by_no_response)
         && string_contains(s: receipt, pattern: matrix_cold_reset_verbose_unanswered_record)
-        && !string_contains(s: receipt, pattern: "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)\n")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) == 0
         && string_contains(s: receipt, pattern: "observed=recovered after the attempt and stayed available through the window: available before")
     }
     _ => false
@@ -1938,7 +1938,7 @@ test fn a_slow_controller_that_never_reset_hitting_the_deadline_is_a_failed_prob
       !matrix_cold_reset_exited_success(exit: value)
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) == gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_bounds.drop_polls
-        && string_contains(s: receipt, pattern: "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)\n")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) >= 1
         && string_contains(s: receipt, pattern: "no loss of availability was observed")
         && string_contains(s: receipt, pattern: "last: available, firmware 0.45")
         && !string_contains(s: receipt, pattern: "recovered after the attempt")
@@ -2078,7 +2078,7 @@ test fn a_pacing_sleep_failing_inside_the_window_refuses_on_the_pacing_and_polls
         && count_named(route: route, name: matrix_cold_reset_chassis_status) == 1
         && string_contains(s: receipt, pattern: "a pacing sleep before a poll failed")
         && string_contains(s: receipt, pattern: " answer(s) into the window)")
-        && string_contains(s: receipt, pattern: "poll=pacing sleep failed; no poll taken\n")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=pacing sleep failed; no poll taken")) == 1
         && !string_contains(s: receipt, pattern: "monotonic clock was not established")
     }
     _ => false
