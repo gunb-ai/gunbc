@@ -1237,7 +1237,7 @@ fn wet_slotlist_cell(root: String) -> Bool {
                 std.optional.Present { value: g2 } =>
                   match gunbc.compute.attempt_lifecycle.attempt_terminate(store: stores.slots.slots, reference: test.claim.roadmap.roadmap_worker_end_read_witness.wet_slot_unit(ordinal: 2), expected: g2, verdict: gunbc.compute.attempt_lifecycle.AttemptRecovered, detail: "fixture: closed before it started") {
                     gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } =>
-                      match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: test.claim.roadmap.roadmap_worker_end_read_witness.wet_instance(root: root)) {
+                      match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_in_store(stores: stores) {
                         gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores: _, observed } =>
                           if count(observed) == 3 {
                             let run = gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
@@ -1291,7 +1291,7 @@ fn wet_slotunread_cell(root: String) -> Bool {
           if !planted.success {
             false
           } else {
-            match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: inst) {
+            match gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_in_store(stores: stores) {
               gunbc.roadmap.roadmap_session_placement.SessionSlotsCaptured { stores: _, observed } =>
                 if count(observed) == 2 {
                   let run = gunbc.roadmap.roadmap_belt_actuate.belt_worker_run_observe(
