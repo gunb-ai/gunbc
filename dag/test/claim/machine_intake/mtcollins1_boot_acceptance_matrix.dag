@@ -3093,7 +3093,7 @@ test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport
 }
 
 test fn a_ui_asset_broken_transfer_answering_200_reports_the_asset_refusal_in_the_receipt() -> Bool {
-  match run_ui_claim(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
         && match value {
@@ -3353,7 +3353,7 @@ fn ui_close_session_failing_bound(realization: v2.std.operation_realization.Oper
 }
 
 test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_command_in_the_receipt() -> Bool {
-  match run_ui_claim(realization: ui_close_session_failing_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       count_named(route: route, name: "megarac.Media.CloseSession") >= 1
         && match value {
@@ -3369,7 +3369,7 @@ test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_comma
 }
 
 test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
-  match run_ui_claim(realization: ui_login_failed_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_login_failed_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       match value {
         std.process.ExitFailure { code: _, reason: reason } =>
@@ -3382,7 +3382,7 @@ test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
 }
 
 test fn a_ui_unreadable_token_reports_the_sentinel_closing_command_in_the_receipt() -> Bool {
-  match run_ui_claim(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+  match run_ui_claim_over(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       match value {
         std.process.ExitFailure { code: _, reason: reason } =>
@@ -3395,7 +3395,7 @@ test fn a_ui_unreadable_token_reports_the_sentinel_closing_command_in_the_receip
 }
 
 test fn a_ui_unreadable_token_with_a_failed_closing_command_reports_the_sentinel_command() -> Bool {
-  match run_ui_claim(realization: ui_close_session_failing_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
     v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
       match value {
         std.process.ExitFailure { code: _, reason: reason } =>

@@ -621,7 +621,7 @@ test fn w_a_page_body_carrying_a_cookie_and_token_leaves_nothing_of_them_in_the_
   let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
     lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_line(reading)],
     attempts: [],
-    session_closed: true,
+    close: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.OrdinaryCloseSucceeded,
     reached: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetsTried,
   }
   let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
@@ -1030,7 +1030,7 @@ test fn w_an_alphanumeric_credential_in_an_admissible_script_name_never_reaches_
         let outcome = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.MegaRacUiRunOutcome {
           lines: [gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_page_line(reading: page), gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_asset_line(attempt: attempt)],
           attempts: [attempt],
-          session_closed: true,
+          close: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.OrdinaryCloseSucceeded,
           reached: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.AssetsTried,
         }
         let receipt = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_receipt_text(outcome: outcome, credential_env: "mtcollins1_fan_password_file" as std.types.NonEmptyStr)
@@ -1678,7 +1678,7 @@ test fn w_a_failed_login_reports_its_exit_code_and_reads_nothing() -> Bool {
   join(outcome.lines |> map(l => l as String), "\n")
     == "the login request failed: curl exit 7; the answer is not shown, and whether a session was opened isn't known\nno asset was read and no CloseSession was sent"
     && count(outcome.attempts) == 0
-    && !outcome.session_closed
+    && outcome.close == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.CloseNotAttempted
 }
 
 test fn w_a_sentinel_close_that_succeeded_does_not_count_as_closed() -> Bool {
@@ -1686,7 +1686,7 @@ test fn w_a_sentinel_close_that_succeeded_does_not_count_as_closed() -> Bool {
   join(outcome.lines |> map(l => l as String), "\n")
     == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=1"
     && count(outcome.attempts) == 0
-    && !outcome.session_closed
+    && outcome.close == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.SentinelCloseSucceeded
 }
 
 test fn w_a_sentinel_close_that_failed_does_not_count_as_closed() -> Bool {
@@ -1694,5 +1694,5 @@ test fn w_a_sentinel_close_that_failed_does_not_count_as_closed() -> Bool {
   join(outcome.lines |> map(l => l as String), "\n")
     == "the login request was answered, but no CSRFToken could be read from it; the answer is not shown, and a session may be open on the controller\nCloseSession was sent with a sentinel X-CSRFTOKEN because the token was unreadable; its answer does not prove that the session is gone\nsentinel close transport success=0"
     && count(outcome.attempts) == 0
-    && !outcome.session_closed
+    && outcome.close == gunbc.machine_intake.mtcollins1_ui_status_asset_observation.SentinelCloseFailed
 }
