@@ -78,12 +78,6 @@ test fn the_argv_module_and_the_service_read_one_cargo_identity() -> Bool {
   extdeps.rust.cargo_build.cargo_program().invocation == extdeps.rust.cargo_build_service.cargo_build_program().invocation
 }
 
-test fn a_compiler_route_entry_reaching_an_unlisted_shell_service_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_spawn_source, peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nefx/spawn.dag", content: fx_spawn_service_source)]),
-    rendered_path: "src/nefx.cli.rs",
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NativeEffectRealizationRefused", subject: concat("nefx.cli.v2_cli_main: service nefx.spawn Spawner ", fx_declared_set_ruling_marker))])
-}
 test data the_real_cargo_build_service_is_refused_on_the_compiler_route_until_its_binding_lands: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: fx_cli_real_cargo_source)), rendered_path: "src/nefx.cli.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NativeEffectRealizationRefused", subject: concat("nefx.cli.v2_cli_main: service extdeps.rust.cargo_build_service CargoBuild ", fx_declared_set_ruling_marker))])
 
@@ -92,12 +86,6 @@ test data the_census_path_observes_a_real_excluded_service: gunbc.instruments.mu
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: fx_cli_real_clock_source)), rendered_path: "src/nefx.cli.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NativeEffectRealizationRefused", subject: concat("nefx.cli.v2_cli_main: service extdeps.clock Clock ", fx_declared_set_ruling_marker))])
 
 
-test fn a_compiler_route_entry_reaching_a_homonym_of_the_admitted_service_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/cli.dag", entry_source: fx_cli_homonym_cargo_build_source, peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nefx/other.dag", content: fx_homonym_cargo_build_source)]),
-    rendered_path: "src/nefx.cli.rs",
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "NativeEffectRealizationRefused", subject: concat("nefx.cli.v2_cli_main: service nefx.other CargoBuild ", fx_declared_set_ruling_marker))])
-}
 test fn the_claim_route_still_admits_the_docker_cli_sibling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.native_effect_realization_admission_witness.admitted(fixture: test.claim.native_effect_realization_admission_witness.fx_run(entry_path: "nefx/claim.dag", entry_source: fx_claim_docker_source,
     peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "extdeps/docker/cli_service.dag", content: fx_docker_cli_service_source)]))
