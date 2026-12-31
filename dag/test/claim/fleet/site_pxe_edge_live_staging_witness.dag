@@ -844,7 +844,7 @@ fn staging_find_reply(s: SitePxeEdgeLiveStagingScenario, words: std.types.List<S
   } else if property_probe {
     if as_required { staging_replied(code: 0, out: join([probed, "\n"], ""), err: "") } else { staging_replied(code: 0, out: "", err: "") }
   } else {
-    staging_replied(code: 1, out: "", err: join(["find: '", probed, "': No such file or directory"], ""))
+    staging_replied(code: 0, out: join([probed, "\n"], ""), err: "")
   }
 }
 
@@ -1221,11 +1221,18 @@ fn staging_word_at_or_empty(words: std.types.List<String>, wanted: Int) -> Strin
 }
 
 fn staging_flushed_paths(words: std.types.List<String>) -> std.types.List<String> {
-  filter(
-    xs: words,
-    predicate: w => starts_with(s: w, prefix: "/") && staging_words_contain(words: words, wanted: (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)),
-  )
+  if staging_words_contain(words: words, wanted: (extdeps.tools.gnu_coreutils.sync_end_of_options_operand as String)) {
+    filter(
+      xs: words,
+      predicate: w => starts_with(s: w, prefix: "/")
+        && w != (extdeps.sudo.elevation.sudo_program().invocation as String)
+        && w != (extdeps.tools.gnu_coreutils.sync_program as String),
+    )
+  } else {
+    []
+  }
 }
+
 
 fn staging_exact_files_flush(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
   let flushes: std.types.List<std.types.List<String>> = staging_words_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String), needle: "")
@@ -1411,7 +1418,7 @@ test fn a_temporary_file_changed_before_the_install_leaves_no_image() -> Bool {
   let route = staging_route_of(run: run)
   staging_refused_at(outcome: o, step: "receipt read-back")
     && string_contains(s: staging_refusal_of(outcome: o), pattern: "nothing was linked")
-    && string_contains(s: staging_refusal_of(outcome: o), pattern: staging_stage_path())
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: staging_private_receipt_path())
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: "") == 0
 }
 
@@ -1430,7 +1437,7 @@ test fn a_standing_receipt_without_a_size_is_refused_and_never_read_as_zero() ->
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
   staging_refused_at(outcome: o, step: "standing receipt")
-    && string_contains(s: staging_refusal_of(outcome: o), pattern: "never read as zero")
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: "does not read as the text this run writes for it")
     && length(staging_written_paths(route: route)) == 0
 }
 
@@ -1439,7 +1446,7 @@ test fn a_standing_receipt_naming_another_size_refuses_and_writes_nothing() -> B
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
   staging_refused_at(outcome: o, step: "standing receipt")
-    && string_contains(s: staging_refusal_of(outcome: o), pattern: "never read as zero")
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: "does not read as the text this run writes for it")
     && length(staging_written_paths(route: route)) == 0
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: "") == 0
 }
@@ -1464,12 +1471,13 @@ test fn a_run_that_ended_before_the_link_is_finished_by_the_next_run() -> Bool {
   let sync_tool = staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String)
   let sync_index = staging_index_of(route: route, tool: sync_tool, needle: "")
   let link_index = staging_index_of(route: route, tool: ln_tool, needle: staging_image_path() as String)
-  let record_read_back = staging_index_of(route: route, tool: install_tool, needle: staging_record_path() as String)
-  let receipt_read_back = staging_index_of(route: route, tool: install_tool, needle: staging_receipt_path() as String)
+  let cat_tool = staging_basename(program: extdeps.tools.gnu_coreutils.cat_program().invocation as String)
+  let record_read_back = staging_index_of(route: route, tool: cat_tool, needle: staging_private_record_path())
+  let receipt_read_back = staging_index_of(route: route, tool: cat_tool, needle: staging_private_receipt_path())
   staging_placed(o: o)
     && staging_count_of(route: route, tool: ln_tool, needle: staging_image_path() as String) == 1
-    && staging_count_of(route: route, tool: install_tool, needle: staging_record_path() as String) == 1
-    && staging_count_of(route: route, tool: install_tool, needle: staging_receipt_path() as String) == 1
+    && staging_count_of(route: route, tool: install_tool, needle: staging_private_record_path()) == 1
+    && staging_count_of(route: route, tool: install_tool, needle: staging_private_receipt_path()) == 1
     && sync_index > record_read_back
     && sync_index > receipt_read_back
     && link_index > sync_index
@@ -1483,7 +1491,7 @@ test fn a_flush_that_failed_links_nothing() -> Bool {
   let sync_tool = staging_basename(program: extdeps.tools.gnu_coreutils.sync_program as String)
   let no_image_linked = !staging_placed(o: o)
   no_image_linked
-    && staging_refused_only_at(outcome: o, step: "flush before the link")
+    && staging_refused_only_at(outcome: o, step: "flush before the links")
     && string_contains(s: staging_refusal_of(outcome: o), pattern: "nothing was linked")
     && staging_exact_flush(route: route, tool: sync_tool)
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.ln_program().invocation as String), needle: staging_image_path() as String) == 0
@@ -1527,7 +1535,7 @@ test fn the_space_answer_comes_before_the_first_writing_word() -> Bool {
     && (copy_at < 0 || df_at < copy_at)
     && (upload_at < 0 || df_at < upload_at)
     && (record_install_at < 0 || df_at < record_install_at)
-    && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mkdir_program().invocation as String), needle: "") == 1
+    && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mkdir_program().invocation as String), needle: "") == 2
 }
 
 test fn an_undigestable_copy_reports_instead_of_publishing() -> Bool {
@@ -1853,7 +1861,7 @@ test fn the_copy_is_copied_to_the_name_the_edge_gave_and_linked_from_it() -> Boo
     && length(ask) == 1
     && all(xs: ask, predicate: w => staging_words_contain(words: w, wanted: staging_private_template_asked()))
     && length(copies) == 1 && all(xs: copies, predicate: w => staging_last_word(words: w) == staging_stage_path())
-    && length(links) == 1 && all(xs: links, predicate: w => staging_words_contain(words: w, wanted: asked) && staging_last_word(words: w) == staging_image_file())
+    && length(links) == 1 && all(xs: links, predicate: w => any(xs: w, predicate: x => starts_with(s: x, prefix: concat(asked, "/"))) && staging_last_word(words: w) == staging_image_file())
 }
 
 test fn a_refusal_names_every_copy_an_earlier_run_left_behind() -> Bool {
@@ -1896,13 +1904,14 @@ test fn a_standing_image_without_its_record_is_not_called_complete() -> Bool {
     && length(staging_written_paths(route: route)) == 0
 }
 
-test fn a_source_the_edge_cannot_see_refuses_naming_both_machines() -> Bool {
+test fn a_source_the_edge_cannot_see_refuses_saying_what_was_asked_and_answered() -> Bool {
   let run = staging_run(s: staging_source_invisible(), observe: false)
   let o = staging_outcome_of(run: run)
   let route = staging_route_of(run: run)
   staging_refused_only_at(outcome: o, step: "source on the edge")
     && string_contains(s: staging_refusal_of(outcome: o), pattern: staging_source as String)
-    && string_contains(s: staging_refusal_of(outcome: o), pattern: "not the same machine")
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: "answered that it does not")
+    && string_contains(s: staging_refusal_of(outcome: o), pattern: "the machines differ") == false
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.mktemp_program().invocation as String), needle: staging_private_prefix as String) == 0
     && staging_count_of(route: route, tool: staging_basename(program: extdeps.tools.gnu_coreutils.install_program().invocation as String), needle: "") == 0
 }
@@ -2114,6 +2123,21 @@ fn staging_standing_image() -> SitePxeEdgeLiveStagingScenario {
   staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: true, live_state: "present", cas_state: "present", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String)
 }
 
+fn staging_leftovers_of(o: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome) -> std.types.List<String> {
+  match o {
+    gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: _, record_path: _, receipt_path: _, size: _, leftovers: l, cause: _ } => l
+    _ => []
+  }
+}
+
+fn staging_shell_words(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: route,
+    empty: [],
+    cons: fn(acc, r) { if staging_route_service(record: r) == "shell.Exec" { concat(acc, staging_full_words(record: r)) } else { acc } },
+  )
+}
+
 fn staging_all_words(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
   std.algebra.fold_list(xs: route, empty: [], cons: fn(acc, r) { concat(acc, staging_full_words(record: r)) })
 }
@@ -2155,7 +2179,7 @@ fn staging_receipt_claiming_another_build() -> String {
 test fn every_word_the_run_sends_crosses_the_fleet_word_rule() -> Bool {
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
-  let words = staging_all_words(route: route)
+  let words = staging_shell_words(route: route)
   staging_placed(o: staging_outcome_of(run: run))
     && length(words) > 8
     && staging_words_are_portable(words: words)
@@ -2251,32 +2275,33 @@ test fn a_byte_count_that_cannot_be_read_links_nothing() -> Bool {
 test fn the_content_directory_is_ensured_only_after_the_live_directory() -> Bool {
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
-  let live_at = staging_index_of(route: route, tool: staging_mkdir_tool(), needle: staging_live_dir())
-  let cas_at = staging_index_of(route: route, tool: staging_mkdir_tool(), needle: staging_record_dir())
+  let find_tool = staging_basename(program: extdeps.tools.findutils.find_program().invocation as String)
+  let live_at = staging_index_of(route: route, tool: find_tool, needle: staging_live_dir())
+  let cas_at = staging_index_of(route: route, tool: find_tool, needle: staging_record_dir())
   staging_placed(o: staging_outcome_of(run: run)) && live_at >= 0 && cas_at > live_at
 }
 
 test fn a_live_directory_that_is_a_symlink_refuses_before_any_copy() -> Bool {
   let run = staging_run(s: staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: false, live_state: "symlink", cas_state: "present", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String), observe: false)
-  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: "live directory standing")
+  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: concat("find ", staging_live_dir()))
     && staging_count_of(route: staging_route_of(run: run), tool: staging_install_tool(), needle: "") == 0
 }
 
 test fn a_live_directory_writable_by_others_refuses_before_any_copy() -> Bool {
   let run = staging_run(s: staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: false, live_state: "other_writable", cas_state: "present", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String), observe: false)
-  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: "live directory standing")
+  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: concat("find ", staging_live_dir()))
     && staging_count_of(route: staging_route_of(run: run), tool: staging_install_tool(), needle: "") == 0
 }
 
 test fn a_content_directory_that_is_a_symlink_refuses_before_any_copy() -> Bool {
   let run = staging_run(s: staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: false, live_state: "present", cas_state: "symlink", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String), observe: false)
-  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: "content directory standing")
+  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: concat("find ", staging_record_dir()))
     && staging_count_of(route: staging_route_of(run: run), tool: staging_install_tool(), needle: "") == 0
 }
 
 test fn a_content_directory_writable_by_others_refuses_before_any_copy() -> Bool {
   let run = staging_run(s: staging_base(chmod_fails: false, private_dir_fails: false, record_link_fails: false, receipt_link_fails: false, sync_dir_fails: false, wc_fails: false, swapped_uploads: false, destination_present: false, live_state: "present", cas_state: "other_writable", standing_receipt: staging_standing_as_rendered as String, standing_record: staging_standing_as_rendered as String), observe: false)
-  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: "content directory standing")
+  staging_refused_only_at(outcome: staging_outcome_of(run: run), step: concat("find ", staging_record_dir()))
     && staging_count_of(route: staging_route_of(run: run), tool: staging_install_tool(), needle: "") == 0
 }
 
@@ -2291,7 +2316,7 @@ test fn no_byte_lands_where_a_server_can_reach_it_before_its_checks_are_right() 
   let route = staging_route_of(run: run)
   staging_placed(o: staging_outcome_of(run: run))
     && staging_count_of(route: route, tool: staging_install_tool(), needle: "") == 3
-    && staging_count_of(route: route, tool: staging_install_tool(), needle: staging_private_dir()) == 3
+    && staging_count_asks_under(route: route, tool: staging_install_tool(), dir: staging_private_dir()) == 3
     && staging_count_of(route: route, tool: staging_install_tool(), needle: staging_private_mode_word()) == 3
     && staging_count_of(route: route, tool: staging_mktemp_tool(), needle: staging_private_template_asked()) == 1
 }
@@ -2307,17 +2332,17 @@ test fn the_run_never_asks_for_an_upload_name_it_never_sent() -> Bool {
 
 test fn the_leftovers_a_run_names_are_its_own_private_directory() -> Bool {
   let run = staging_run(s: staging_with_drop_fails(), observe: false)
-  let refusal = staging_refusal_of(outcome: staging_outcome_of(run: run))
-  staging_placed(o: staging_outcome_of(run: run))
-    && string_contains(s: refusal, pattern: staging_private_dir())
-    && staging_count_of(route: staging_route_of(run: run), tool: staging_rm_tool(), needle: staging_private_dir()) == 1
+  let o = staging_outcome_of(run: run)
+  staging_placed(o: o)
+    && staging_words_contain(words: staging_leftovers_of(o: o), wanted: staging_private_dir())
+    && string_contains(s: gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_leftover_text(leftovers: staging_leftovers_of(o: o)), pattern: staging_private_dir())
 }
 
 test fn the_run_removes_only_the_names_it_made_itself() -> Bool {
   let run = staging_run(s: staging_clear(), observe: false)
   let route = staging_route_of(run: run)
   staging_placed(o: staging_outcome_of(run: run))
-    && staging_count_of(route: route, tool: staging_rm_tool(), needle: "") == 1
+    && staging_count_of(route: route, tool: staging_rm_tool(), needle: "") == 3
     && staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_private_dir()) == 1
     && staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_image_name() as String) == 0
     && staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_record_name() as String) == 0
@@ -2370,4 +2395,127 @@ fn staging_with_drop_fails() -> SitePxeEdgeLiveStagingScenario {
     standing_receipt: staging_standing_as_rendered as String,
     standing_record: staging_standing_as_rendered as String,
   }
+}
+
+fn staging_tools_are_writes(tool: String) -> Bool {
+  staging_words_contain(words: [staging_install_tool(), staging_ln_tool(), staging_rm_tool(), staging_mkdir_tool(), staging_mktemp_tool(), staging_sync_tool(), staging_chmod_tool()], wanted: tool)
+}
+
+fn staging_tools_are_reads(tool: String) -> Bool {
+  staging_words_contain(words: [staging_basename(program: extdeps.tools.findutils.find_program().invocation as String), staging_basename(program: extdeps.tools.gnu_coreutils.df_program as String), staging_wc_tool(), staging_sha_tool(), staging_cat_tool(), staging_basename(program: extdeps.tools.gnu_coreutils.ls_program().invocation as String)], wanted: tool)
+}
+
+test fn the_copy_is_measured_before_its_digest_is_asked() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let copy_at = staging_index_of(route: route, tool: staging_install_tool(), needle: staging_stage_path())
+  let size_at = staging_index_of(route: route, tool: staging_wc_tool(), needle: staging_stage_path())
+  let digest_at = staging_index_of(route: route, tool: staging_sha_tool(), needle: staging_stage_path())
+  copy_at >= 0 && size_at > copy_at && digest_at > size_at
+}
+
+test fn the_records_are_written_after_the_digest_and_read_back() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let digest_at = staging_index_of(route: route, tool: staging_sha_tool(), needle: staging_stage_path())
+  let record_at = staging_index_of(route: route, tool: staging_install_tool(), needle: staging_private_record_path())
+  let receipt_at = staging_index_of(route: route, tool: staging_install_tool(), needle: staging_private_receipt_path())
+  let read_record_at = staging_index_of(route: route, tool: staging_cat_tool(), needle: staging_private_record_path())
+  let read_receipt_at = staging_index_of(route: route, tool: staging_cat_tool(), needle: staging_private_receipt_path())
+  digest_at >= 0 && record_at > digest_at && receipt_at > record_at && read_record_at > receipt_at && read_receipt_at > read_record_at
+}
+
+test fn the_files_are_flushed_before_the_links_and_the_image_is_linked_last() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let chmod_at = staging_index_of(route: route, tool: staging_chmod_tool(), needle: staging_stage_path())
+  let files_flush_at = staging_index_of(route: route, tool: staging_sync_tool(), needle: staging_stage_path())
+  let record_link_at = staging_index_of(route: route, tool: staging_ln_tool(), needle: staging_record_path() as String)
+  let receipt_link_at = staging_index_of(route: route, tool: staging_ln_tool(), needle: staging_receipt_path() as String)
+  let dir_flush_at = staging_index_of(route: route, tool: staging_sync_tool(), needle: staging_record_dir())
+  let link_at = staging_index_of(route: route, tool: staging_ln_tool(), needle: staging_image_path() as String)
+  let drop_at = staging_index_of(route: route, tool: staging_rm_tool(), needle: staging_private_dir())
+  chmod_at >= 0 && files_flush_at > chmod_at && record_link_at > files_flush_at && receipt_link_at > record_link_at && dir_flush_at > receipt_link_at && link_at > dir_flush_at && drop_at > link_at
+}
+
+fn staging_count_asks_under(route: std.types.List<v2.std.operation_realization.DispatchRecord>, tool: String, dir: String) -> Int {
+  let prefix: String = concat(dir, "/")
+  length(filter(route, r => staging_tool_of_record(record: r) == tool && any(xs: staging_full_words(record: r), predicate: w => starts_with(s: w, prefix: prefix))))
+}
+
+test fn every_written_file_lands_inside_the_private_directory() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_count_of(route: route, tool: staging_install_tool(), needle: "") == 3
+    && staging_count_asks_under(route: route, tool: staging_install_tool(), dir: staging_private_dir()) == 3
+}
+
+test fn every_private_file_is_written_closed_to_the_servers() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_count_of(route: route, tool: staging_install_tool(), needle: staging_private_mode_word()) == 3
+}
+
+test fn the_private_directory_is_asked_for_by_template() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_count_of(route: route, tool: staging_mktemp_tool(), needle: staging_private_template_asked()) == 1
+}
+
+test fn the_image_is_linked_from_its_private_name() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let links = staging_words_of(route: route, tool: staging_ln_tool(), needle: staging_stage_path())
+  length(links) == 1 && any(xs: links, predicate: w => any(xs: w, predicate: x => starts_with(s: x, prefix: concat(staging_private_dir(), "/")))))
+}
+
+test fn the_run_asks_removals_only_for_names_it_made() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  staging_count_of(route: staging_route_of(run: run), tool: staging_rm_tool(), needle: "") == 3
+}
+
+test fn the_removal_names_the_private_directory_by_its_own_path() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  staging_count_of(route: staging_route_of(run: run), tool: staging_rm_tool(), needle: staging_private_dir()) == 1
+}
+
+test fn no_removal_names_a_published_file() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_image_name() as String) == 0
+    && staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_record_name() as String) == 0
+    && staging_count_of(route: route, tool: staging_rm_tool(), needle: staging_receipt_name() as String) == 0
+}
+
+test fn a_private_directory_left_behind_is_named() -> Bool {
+  let run = staging_run(s: staging_with_drop_fails(), observe: false)
+  let o = staging_outcome_of(run: run)
+  staging_placed(o: o) && staging_words_contain(words: staging_leftovers_of(o: o), wanted: staging_private_dir())
+}
+
+test fn the_private_directory_is_dropped_by_its_own_path() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  staging_count_of(route: staging_route_of(run: run), tool: staging_rm_tool(), needle: staging_private_dir()) == 1
+}
+
+test fn every_word_of_a_writing_ask_crosses_the_fleet_word_rule() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let writes = std.algebra.fold_list(
+    xs: route,
+    empty: [],
+    cons: fn(acc, r) { if staging_tools_are_writes(tool: staging_tool_of_record(record: r)) { concat(acc, staging_full_words(record: r)) } else { acc } },
+  )
+  length(writes) > 8 && staging_words_are_portable(words: writes)
+}
+
+test fn every_word_of_a_reading_ask_crosses_the_fleet_word_rule() -> Bool {
+  let run = staging_run(s: staging_clear(), observe: false)
+  let route = staging_route_of(run: run)
+  let reads = std.algebra.fold_list(
+    xs: route,
+    empty: [],
+    cons: fn(acc, r) { if staging_tools_are_reads(tool: staging_tool_of_record(record: r)) { concat(acc, staging_full_words(record: r)) } else { acc } },
+  )
+  length(reads) > 4 && staging_words_are_portable(words: reads)
 }

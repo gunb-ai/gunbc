@@ -252,10 +252,10 @@ fn publish_size_shell_binding() -> v2.std.operation_realization.OperationBinding
         std.optional.Present { value: a } => a
         std.optional.Absent => []
       }
-      let asks_size: Bool = program == (extdeps.tools.stat.stat_program().invocation as String)
-        && any(xs: args, predicate: a => a == "-c")
-        && any(xs: args, predicate: a => a == "%s")
-      let out: String = if asks_size { concat(to_string(publish_standing_bytes), "\n") } else { "" }
+      let asks_size: Bool = program == (extdeps.tools.wc.wc_program().invocation as String)
+        && any(xs: args, predicate: a => a == "--bytes")
+      let asked_path: String = std.algebra.fold_list(xs: args, empty: "", cons: fn(_acc, a) { a })
+      let out: String = if asks_size { join([to_string(publish_standing_bytes), " ", asked_path, "\n"], "") } else { "" }
       let err: String = if asks_size { "" } else { concat("no modelled answer for ", program) }
       let code: Int = if asks_size { 0 } else { 1 }
       v2.std.operation_realization.OperationObserved {
@@ -284,16 +284,16 @@ fn publish_size_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Stri
   }
 }
 
-fn publish_size_route_is_one_stat(route: std.types.List<v2.std.operation_realization.DispatchRecord>, path: String) -> Bool {
+fn publish_size_route_is_one_byte_count(route: std.types.List<v2.std.operation_realization.DispatchRecord>, path: String) -> Bool {
   length(route) == 1
     && (match route.first() {
          std.optional.Present { value: only } =>
            (match v2.std.operation_realization.operation_input_text(invocation: only.invocation, name: "program") {
-             std.optional.Present { value: pr } => pr == (extdeps.tools.stat.stat_program().invocation as String)
+             std.optional.Present { value: pr } => pr == (extdeps.tools.wc.wc_program().invocation as String)
              std.optional.Absent => false
            })
              && (match v2.std.operation_realization.operation_input_text_list(invocation: only.invocation, name: "arguments") {
-                 std.optional.Present { value: a } => any(xs: a, predicate: w => w == path)
+                 std.optional.Present { value: a } => any(xs: a, predicate: w => w == path) && any(xs: a, predicate: w => w == "--bytes")
                  std.optional.Absent => false
                })
          std.optional.Absent => false
@@ -316,7 +316,7 @@ test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool 
         gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: s } =>
           (p as String) == (expected_path as String)
             && (b.output_digest.path as String) == (p as String)
-            && publish_size_route_is_one_stat(route: route, path: p as String)
+            && publish_size_route_is_one_byte_count(route: route, path: p as String)
             && match s {
               gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } => std.measure.byte_size_count(b: sz) == publish_standing_bytes
               gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
