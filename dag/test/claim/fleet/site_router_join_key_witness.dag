@@ -23,6 +23,7 @@ fn created(tags: std.types.List<String>, reusable: Bool) -> gunbc.tailscale_join
 fn api(rows: std.types.List<extdeps.tailscale.key_api.TailscaleKey>, creation: gunbc.tailscale_join_key.JoinKeyCreation, deletion: std.optional.Optional<String>) -> gunbc.tailscale_join_key.JoinKeyApi {
   gunbc.tailscale_join_key.JoinKeyApi {
     list: fn(_t) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: rows } },
+    list_again: fn(_t, _look) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: rows } },
     create: fn(_t, d) { if d == test.claim.fleet.site_router_join_key_witness.description { creation } else { gunbc.tailscale_join_key.JoinKeyNotCreated { cause: "another description" } } },
     delete: fn(_t, _id) { deletion },
   }
@@ -59,6 +60,28 @@ test fn a_key_counts_as_deleted_only_when_the_answer_and_the_list_agree() -> Boo
     && revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: true)], std.optional.Absent)
     && !revoked([test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)], std.optional.Absent)
     && !revoked([], std.optional.Present { value: "status 500" })
+}
+
+fn listed_from_look(look: Int) -> String {
+  let key = test.claim.fleet.site_router_join_key_witness.listed(id: "kNEW", invalid: false)
+  let shown = fn(looks_left) { gunbc.tailscale_join_key.JoinKeyRowsRead { keys: if looks_left <= look { [key] } else { [] } } }
+  let late = gunbc.tailscale_join_key.JoinKeyApi {
+    list: fn(_t) { shown(gunbc.tailscale_join_key.created_key_looks_again + 1) },
+    list_again: fn(_t, looks_left) { shown(looks_left) },
+    create: fn(_t, _d) { test.claim.fleet.site_router_join_key_witness.created(tags: ["tag:site-router"], reusable: false) },
+    delete: fn(_t, _id) { std.optional.Absent },
+  }
+  match gunbc.tailscale_join_key.make_described_key(api: late, token: "T" as Secret, description: test.claim.fleet.site_router_join_key_witness.description, policy: gunbc.fleet.site_router_join_key.site_router_join_key_policy) {
+    gunbc.tailscale_join_key.JoinKeyMade { key_id: id, material: _ } => id
+    gunbc.tailscale_join_key.JoinKeyNotMade { cause: _ } => "refused"
+    gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: _ } => "unknown"
+  }
+}
+
+test fn a_new_key_that_is_listed_a_little_later_is_found() -> Bool {
+  test.claim.fleet.site_router_join_key_witness.listed_from_look(look: gunbc.tailscale_join_key.created_key_looks_again) == "kNEW"
+    && test.claim.fleet.site_router_join_key_witness.listed_from_look(look: 1) == "kNEW"
+    && test.claim.fleet.site_router_join_key_witness.listed_from_look(look: 0) == "refused"
 }
 
 type FakeTailnet {
