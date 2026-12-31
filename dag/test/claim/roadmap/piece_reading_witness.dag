@@ -5,8 +5,8 @@ data yes: String = "\{\"verdict\":\"accept\",\"missing\":[]\}"
 
 data no: String = "\{\"verdict\":\"reject\",\"missing\":[\"x\"]\}"
 
-fn work(change: String, proof: String) -> gunbc.roadmap.piece_reading.Work {
-  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }] }
+fn work(change: String, proof: String, added: std.types.List<gunbc.roadmap.piece_use.NewDeclaration>? = none) -> gunbc.roadmap.piece_reading.Work {
+  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }], added: added }
 }
 
 fn word(r: gunbc.roadmap.piece_reading.Reading) -> String {
@@ -32,7 +32,7 @@ test fn the_model_decides_only_over_shown_work() -> Bool {
   let too_large = "cannot_tell The change or its tests are empty, or too large for the reading model"
   concluded(w: work(change: "diff", proof: "the test"), text: yes) == "accept" && concluded(w: work(change: "diff", proof: "the test"), text: no) == "reject x"
     && concluded(w: work(change: "", proof: "the test"), text: yes) == too_large && concluded(w: work(change: "diff", proof: ""), text: yes) == too_large
-    && !gunbc.roadmap.piece_reading.sendable(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: [], change: "diff", proof: [] })
+    && !gunbc.roadmap.piece_reading.sendable(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: [], change: "diff", proof: [], added: none })
 }
 
 test fn an_answer_that_never_came_is_not_an_acceptance() -> Bool {
@@ -78,4 +78,36 @@ test fn the_question_about_edits_carries_the_tests_and_the_diff() -> Bool {
   let asked = gunbc.roadmap.piece_reading.edits_question(tests: ["seed test.claim.a::b"], edits: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: "the diff" }])
   let sent = gunbc.roadmap.piece_reading.sent(model: "m", instruction: gunbc.roadmap.piece_reading.test_edits_instruction, question: asked)
   all(["seed test.claim.a::b", "the diff", "still asks at least"], t => std.algebra.string_contains(s: sent, pattern: t))
+}
+
+fn added_to_main(name: String, by: std.types.List<String>) -> gunbc.roadmap.piece_use.NewDeclaration {
+  gunbc.roadmap.piece_use.NewDeclaration { declared: gunbc.roadmap.piece_use.Declared { module_path: "a.b", name: name, file: "dag/a/b.dag" },
+    standing: if count(by) == 0 { gunbc.roadmap.piece_use.UsedByNothing } else { gunbc.roadmap.piece_use.UsedOutside { by: by } } }
+}
+
+fn asked_with(added: std.types.List<gunbc.roadmap.piece_use.NewDeclaration>? = none) -> String {
+  gunbc.roadmap.piece_reading.request(model: "m", work: work(change: "the diff", proof: "the proof", added: added))
+}
+
+test fn the_users_of_added_code_are_asked_about_only_where_the_rule_binds() -> Bool {
+  let bound = asked_with(added: Present { value: [added_to_main(name: "used", by: ["c.d.runs"]), added_to_main(name: "island", by: [])] })
+  let carries = fn(text, t) { std.algebra.string_contains(s: text, pattern: t) }
+  all(["a.b.used", "c.d.runs", "a.b.island", "used by nothing that really runs"], t => carries(bound, t))
+    && !any(["a.b.used", "used by nothing that really runs"], t => carries(asked_with(), t))
+}
+
+fn read_under(rule: gunbc.roadmap.piece_judgement.RuleScan, uses: gunbc.roadmap.piece_use.Reading) -> String {
+  word(r: gunbc.roadmap.piece_judgement.read_work(work: fn(added) { work(change: "diff", proof: "the test", added: added) },
+    added: gunbc.roadmap.piece_judgement.added_code(rule: rule, uses: fn() { uses }),
+    ask: fn(sent) { gunbc.roadmap.piece_reading.Answered { text: if std.algebra.string_contains(s: sent, pattern: "a.b.island") { no } else { yes } } }, model: "m"))
+}
+
+test fn added_code_whose_users_are_unread_leaves_the_piece_unjudged() -> Bool {
+  let binds = gunbc.roadmap.piece_judgement.RuleScan { bound: true, why: "" }
+  let island = gunbc.roadmap.piece_use.UsesRead { declarations: [added_to_main(name: "island", by: [])] }
+  let unread = gunbc.roadmap.piece_use.UsesUnread { reason: "no search" }
+  [read_under(rule: binds, uses: island), read_under(rule: binds, uses: unread),
+    read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "" }, uses: unread),
+    read_under(rule: gunbc.roadmap.piece_judgement.RuleScan { bound: false, why: "gone" }, uses: island)]
+    == ["reject x", "no_reading who uses the added code could not be read: no search", "accept", "no_reading gone"]
 }

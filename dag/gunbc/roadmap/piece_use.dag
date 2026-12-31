@@ -163,19 +163,54 @@ fn search(current: String, patterns: std.types.List<String>, paths: std.types.Li
   found_or_none(ran: gunbc.roadmap.piece_control.raw(dir: current, args: args))
 }
 
+type UsesFound = Found { uses: std.types.List<Use> } | NotFound { reason: String }
+
+fn uses_of(current: String, targets: std.types.List<Declared>, paths: gunbc.roadmap.piece_control.Paths) -> UsesFound {
+  let files = distinct(names: map(targets, d => d.file))
+  let elsewhere = concat(concat(gunbc.roadmap.piece_control.compared_paths(paths: paths), citing_only), map(files, f => concat(":(exclude)", f)))
+  let patterns = distinct(names: flat_map(targets, d => [full_name(d: d), quoted(s: d.name), quoted(s: d.module_path), quoted(s: d.file)]))
+  let ran = gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: patterns, paths: elsewhere), next: outside =>
+    gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: distinct(names: map(targets, d => d.name)), paths: files), next: inside =>
+      gunbc.roadmap.piece_control.Done { text: join([outside, inside], "\n") }))
+  match ran {
+    gunbc.roadmap.piece_control.Done { text } => Found { uses: uses_in(found: text, targets: targets) }
+    gunbc.roadmap.piece_control.Stopped { step: _, reason } => NotFound { reason: reason }
+  }
+}
+
+fn older_users(added: std.types.List<Declared>, shown: std.types.List<NewDeclaration>, uses: std.types.List<Use>) -> std.types.List<Declared> {
+  let none_yet: std.types.List<Declared> = []
+  let named = flat_map(shown, n => match n.standing { UsedByNothing => []  UsedOutside { by } => by })
+  let new_names = map(added, d => full_name(d: d))
+  fold(uses, init: none_yet, f: (acc, u) =>
+    if u.by.name == "" || named_in(names: new_names, d: u.by) || !named_in(names: named, d: u.by) || any(acc, a => full_name(d: a) == full_name(d: u.by)) { acc } else { concat(acc, [u.by]) })
+}
+
+fn without_a_user(users: std.types.List<Declared>, uses: std.types.List<Use>, added: std.types.List<Declared>) -> std.types.List<String> {
+  let new_names = map(added, d => full_name(d: d))
+  map(filter(users, d => !any(uses, u => full_name(d: u.target) == full_name(d: d) && !named_in(names: new_names, d: u.by))), d => full_name(d: d))
+}
+
+fn marked(shown: std.types.List<NewDeclaration>, unused: std.types.List<String>) -> std.types.List<NewDeclaration> {
+  map(shown, n => NewDeclaration { declared: n.declared, standing: match n.standing {
+    UsedByNothing => UsedByNothing
+    UsedOutside { by } => UsedOutside { by: map(by, b => if any(unused, u => u == b) { concat(b, " (no user of its own found)") } else { b }) }
+  } })
+}
+
 fn read(current: String, change: String, paths: gunbc.roadmap.piece_control.Paths) -> Reading {
   let added = added_by(change: change, tests: paths.tests)
   if count(added) == 0 { UsesRead { declarations: [] } }
-  else {
-    let files = distinct(names: map(added, d => d.file))
-    let elsewhere = concat(concat(gunbc.roadmap.piece_control.compared_paths(paths: paths), citing_only), map(files, f => concat(":(exclude)", f)))
-    let patterns = distinct(names: flat_map(added, d => [full_name(d: d), quoted(s: d.name), quoted(s: d.module_path), quoted(s: d.file)]))
-    let ran = gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: patterns, paths: elsewhere), next: outside =>
-      gunbc.roadmap.piece_control.chain(before: search(current: current, patterns: distinct(names: map(added, d => d.name)), paths: files), next: inside =>
-        gunbc.roadmap.piece_control.Done { text: join([outside, inside], "\n") }))
-    match ran {
-      gunbc.roadmap.piece_control.Done { text } => UsesRead { declarations: standings(added: added, uses: uses_in(found: text, targets: added)) }
-      gunbc.roadmap.piece_control.Stopped { step: _, reason } => UsesUnread { reason: reason }
+  else { match uses_of(current: current, targets: added, paths: paths) {
+    NotFound { reason } => UsesUnread { reason: reason }
+    Found { uses } => {
+      let shown = standings(added: added, uses: uses)
+      let older = older_users(added: added, shown: shown, uses: uses)
+      if count(older) == 0 { UsesRead { declarations: shown } }
+      else { match uses_of(current: current, targets: older, paths: paths) {
+        NotFound { reason } => UsesUnread { reason: reason }
+        Found { uses: further } => UsesRead { declarations: marked(shown: shown, unused: without_a_user(users: older, uses: further, added: added)) }
+      } }
     }
-  }
+  } }
 }

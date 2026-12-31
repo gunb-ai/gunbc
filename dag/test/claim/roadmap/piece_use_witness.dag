@@ -52,3 +52,21 @@ test fn an_entry_named_by_its_file_and_function_is_a_user() -> Bool {
   told(change: change, found: concat(found, entry)) == ["used <- c.d.runs", "helper <- a.b.used", "island <- c.e", "shore <- a.b.island", "Shape <- nothing"]
     && told(change: change, found: concat(found, "\ndag/c/e.dag:8:  function: \"island\",")) == ["used <- c.d.runs", "helper <- a.b.used", "island <- nothing", "shore <- nothing", "Shape <- nothing"]
 }
+
+fn chased(further: String) -> std.types.List<String> {
+  let added = gunbc.roadmap.piece_use.added_by(change: change, tests: ["dag/test"])
+  let uses = gunbc.roadmap.piece_use.uses_in(found: found, targets: added)
+  let shown = gunbc.roadmap.piece_use.standings(added: added, uses: uses)
+  let older = gunbc.roadmap.piece_use.older_users(added: added, shown: shown, uses: uses)
+  let unused = gunbc.roadmap.piece_use.without_a_user(users: older, uses: gunbc.roadmap.piece_use.uses_in(found: further, targets: older), added: added)
+  concat(map(older, d => gunbc.roadmap.piece_use.full_name(d: d)), flat_map(gunbc.roadmap.piece_use.marked(shown: shown, unused: unused), n => match n.standing {
+    gunbc.roadmap.piece_use.UsedByNothing => []
+    gunbc.roadmap.piece_use.UsedOutside { by } => by
+  }))
+}
+
+test fn a_user_that_nothing_uses_is_marked() -> Bool {
+  let itself = "dag/c/d.dag:3:fn runs() -> Int {"
+  [chased(further: itself), chased(further: concat(itself, "\ndag/a/b.dag=2=fn used(x: Int) -> Int {\ndag/a/b.dag:3:  c.d.runs()")), chased(further: concat(itself, "\ndag/c/d.dag=9=fn starts() -> Int {\ndag/c/d.dag:10:  runs()"))]
+    == [["c.d.runs", "c.d.runs (no user of its own found)", "a.b.used"], ["c.d.runs", "c.d.runs (no user of its own found)", "a.b.used"], ["c.d.runs", "c.d.runs", "a.b.used"]]
+}
