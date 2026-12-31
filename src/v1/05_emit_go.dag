@@ -201,7 +201,7 @@ fn collect_go_std_imports(has_services: Bool, has_types: Bool, has_functions: Bo
   concat(fmt_import, rt_import, net_imports)
 }
 
-fn emit_go_typed_item(item: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope) -> String {
+fn emit_go_typed_item(item: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope) -> String {
   let env = scope.type_env
   let item_text = v1.compiler.infer_env.authored_name(env: env, node: item)
   match item.module_item_kind {
@@ -319,11 +319,11 @@ fn emit_go_type_alias(name: String, base: v1.std.core.Node, source_indices: Map<
   concat(v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Go).items.type_alias_keyword, " ", name, " = ", v1.compiler.emit.emit_node_type(n: base, target: v1.compiler.artifact.Go, source_indices: source_indices))
 }
 
-fn emit_go_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.core.Node, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope) -> String {
+fn emit_go_fn_def(name: String, params: List<v1.std.core.Node>, inferred: v1.std.core.Node, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope) -> String {
   let si = scope.type_env.source_indices
   let params_str = v1.compiler.emit.emit_params_shared(params: params, target: v1.compiler.artifact.Go, source_indices: si)
   let ret_str = v1.compiler.emit.emit_inferred_shared(inferred: inferred, target: v1.compiler.artifact.Go, source_indices: si)
-  let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: params)
+  let body_scope = v1.compiler.infer_queries.build_params_scope(scope: scope, params: params)
   let use_tco = v1.compiler.emit.is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
     let body_str = v1.compiler.emit.emit_tco_unified(texpr: body, fn_name: name, params: params,
@@ -345,7 +345,7 @@ fn emit_go_func_def(
   uses: List<v1.std.core.Node>,
   body: v1.std.core.Node,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-  scope: v1.compiler.infer.InferScope
+  scope: v1.compiler.infer_queries.InferScope
 ) -> String {
   let service_names = match v1.compiler.emit.lookup_item_by_identity(registry: registry, id: (v1.std.core.DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name })) {
     Present { value: info } => info.service_names
@@ -353,10 +353,10 @@ fn emit_go_func_def(
   }
   let params_str = emit_go_func_params(params: params, uses: uses, service_names: service_names, source_indices: scope.type_env.source_indices)
   let ret_type = v1.compiler.emit.emit_node_type(n: inferred, target: v1.compiler.artifact.Go, source_indices: scope.type_env.source_indices)
-  let body_scope = v1.compiler.infer.build_params_scope(scope: scope, params: params)
+  let body_scope = v1.compiler.infer_queries.build_params_scope(scope: scope, params: params)
   let si = scope.type_env.source_indices
   let body_scope = fold(uses, init: body_scope, f: (s, u) =>
-    v1.compiler.infer.extend_scope(scope: s, name: v1.std.core.resource_use_name_at(n: u, source_indices: si), resolved: v1.std.core.resource_use_resource(n: u), provenance: std.induction.SubValueUnknown)
+    v1.compiler.infer_queries.extend_scope(scope: s, name: v1.std.core.resource_use_name_at(n: u, source_indices: si), resolved: v1.std.core.resource_use_resource(n: u), provenance: std.induction.SubValueUnknown)
   )
   let body_str = v1.compiler.emit.emit_unified_typed_func_body(body: body, target: v1.compiler.artifact.Go, registry: registry, scope: body_scope, depth: 1)
   concat(v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Go).items.func_keyword, " ", go_export_ident(name: name), "(", params_str, ") (", ret_type, ", error) {\n",
@@ -375,7 +375,7 @@ fn emit_go_func_params(params: List<v1.std.core.Node>, uses: List<v1.std.core.No
   all_params |> join(separator: ", ")
 }
 
-fn emit_go_typed_expr(texpr: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, fuel: Int) -> String {
+fn emit_go_typed_expr(texpr: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, fuel: Int) -> String {
   v1.compiler.emit.emit_unified_typed_expr(texpr: texpr, target: v1.compiler.artifact.Go, registry: registry, scope: scope, depth: depth, fuel: fuel,
     render_pattern: pat => v1.compiler.emit.emit_unified_pattern(pattern: pat, target: v1.compiler.artifact.Go, source_indices: scope.type_env.source_indices))
 }
@@ -443,7 +443,7 @@ fn emit_go_capability_method(cap_node: v1.std.core.Node, depth: Int, env: v1.com
   concat(v1.compiler.emit_core_support.make_indent(level: depth), go_export_ident(name: v1.compiler.infer_env.authored_name(env: env, node: cap_node)), "(", params_str, ") (", ret, ", error)")
 }
 
-fn emit_go_data_def(name: String, type_node: v1.std.core.Node, value: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int) -> String {
+fn emit_go_data_def(name: String, type_node: v1.std.core.Node, value: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int) -> String {
   let ty_str = v1.compiler.emit.emit_node_type(n: type_node, target: v1.compiler.artifact.Go, source_indices: scope.type_env.source_indices)
   let val_str = emit_go_typed_expr(texpr: value, registry: registry, scope: scope, depth: depth, fuel: 1024)
   concat("var ", go_export_ident(name: name), " ", ty_str, " = ", val_str)
