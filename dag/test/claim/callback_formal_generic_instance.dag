@@ -189,7 +189,7 @@ fn cgbi_phantom_body() -> v2.std.node.Node {
   v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string("std.constructors.Phantom"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn cgbi_binds(settled: Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol, instance: v2.std.node.Node) -> Bool {
+fn cgbi_binds(settled: std.optional.Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol, instance: v2.std.node.Node) -> Bool {
   match settled {
     std.optional.Absent => false
     std.optional.Present { value: insts } => fold(insts, init: false, f: fn(found, inst) {
@@ -198,14 +198,14 @@ fn cgbi_binds(settled: Optional<List<v2.std.inhabitance.TypeVariableInstance>>, 
   }
 }
 
-fn cgbi_binds_nothing(settled: Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol) -> Bool {
+fn cgbi_binds_nothing(settled: std.optional.Optional<List<v2.std.inhabitance.TypeVariableInstance>>, binder: v2.std.node.Symbol) -> Bool {
   match settled {
     std.optional.Absent => false
     std.optional.Present { value: insts } => fold(insts, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
   }
 }
 
-fn cgbi_settle(formal: v2.std.node.Node, produced: v2.std.node.Node, type_params: List<v2.std.node.Symbol>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex) -> Optional<List<v2.std.inhabitance.TypeVariableInstance>> {
+fn cgbi_settle(formal: v2.std.node.Node, produced: v2.std.node.Node, type_params: List<v2.std.node.Symbol>, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex) -> std.optional.Optional<List<v2.std.inhabitance.TypeVariableInstance>> {
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   match v2.compiler.infer.inferred_facts_from_derived_type(
     node: o_node,

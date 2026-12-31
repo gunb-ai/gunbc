@@ -224,14 +224,9 @@ pub struct ModuleDeclarationRecord {
     /// a genuine reference, because telling those apart is the resolver's job and this index
     /// resolves nothing across files.
     ///
-    /// THE OVER-COLLECTION IS BOUNDED, and the earlier reasoning for leaving it unbounded is
-    /// refuted: that it is SYMMETRIC across the two trees the consumer of the day
-    /// (`namespace_wave_admission`, deleted with the wave-admission wall 2026-09-19; its
-    /// baseline machinery survives as `namespace_baseline`) compares, so a spelling denoting
-    /// nothing on both sides contributes no delta. A symmetric COLLECTOR does not give a
-    /// symmetric VERDICT — the
-    /// supplier set is a function of the CORPUS, so deleting an unrelated declaration moves it
-    /// under every site merely spelling the same word. The measured specimen, the two kinds
+    /// Symmetric collection across revisions can still change the verdict.
+    /// Removing a declaration changes the candidate set at every site that
+    /// spells the same word. The measured specimen, the two kinds
     /// now excluded, and the remaining members of the class are on
     /// `collect_reference_occurrences`.
     ///
@@ -360,7 +355,7 @@ pub fn is_top_level_lens_module(module_path: &str) -> bool {
 }
 
 /// Walk one node's whole subtree, visiting every reachable child edge.
-fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
+pub(super) fn for_each_node(node: &Rc<Node>, visit: &mut impl FnMut(&Rc<Node>)) {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         visit(node);
         for c in node.children.iter() {
@@ -1096,7 +1091,7 @@ pub fn index_insert(index: &mut DeclarationIndex, record: ModuleDeclarationRecor
     if record.module_path.is_empty() {
         return;
     }
-    if let Some(prior) = index.modules.get(&record.module_path) {
+    if let Some(prior) = index_get(index, &record.module_path) {
         index.duplicates.push((
             record.module_path.clone(),
             prior.rel_path.clone(),
@@ -1334,7 +1329,7 @@ fn import_member_kernel_named_count(index: &DeclarationIndex) -> usize {
     let mut n = 0;
     for record in index.modules.values() {
         for claim in &record.imports {
-            let Some(target) = index.modules.get(&claim.target) else {
+            let Some(target) = index_get(index, &claim.target) else {
                 continue;
             };
             for (name, _) in &claim.members {
@@ -1360,7 +1355,7 @@ pub fn import_member_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegr
     let mut out = Vec::new();
     for record in index.modules.values() {
         for claim in &record.imports {
-            let Some(target) = index.modules.get(&claim.target) else {
+            let Some(target) = index_get(index, &claim.target) else {
                 continue;
             };
             for (name, location) in &claim.members {
@@ -1551,46 +1546,9 @@ pub fn citation_debt_findings_named(
     )
 }
 
-/// (2) The cited-symbol wall — gunbc.design_argument::single_authority's cite-the-symbol rule, executing.
-///
-/// A citation resolves against the DECLARED surface of the module it names, never its
-/// re-exports: a citation names where a fact LIVES, and a module merely importing a name is
-/// not its authority (gunbc.design_argument::single_authority).
-///
-/// ONE RESOLUTION, TWO CONSUMERS. The wall and the debt contract both read
-/// `citation_resolution_refusal` — a second predicate agreeing today is a fork disagreeing
-/// later, the objection `v2.lens.cited_symbol_resolution` recorded against a second resolver.
-pub fn cited_symbol_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    cited_symbol_findings_against(index, &[])
-}
-
-/// The citation wall, with the ENROLLED-DEBT roster passed in.
-///
-/// SAME CLASS AS THE DEBT JOIN BELOW, FOUND BY ASKING THE QUESTION ONE LEVEL UP. That arm read
-/// its roster from a constant inside the function; this one suppressed citations against the
-/// same constant, silently, unvariable by any fixture. Suppression is the more dangerous: a
-/// spurious refusal is loud, a spurious SUPPRESSION is a citation the wall quietly declines to
-/// judge — the arm could stop enrolling a whole class with every fixture still passing.
-///
-/// So the roster is a parameter here too, defaulting to EMPTY rather than the production
-/// constant — the denominator argument again: an arbitrary swept tree has no pre-existing
-/// debt, so `index_findings` judges every citation, and only `corpus_findings` — whose subject
-/// IS this repository — passes the roster suppressing this repository's enrolled rows. One
-/// roster, reachable from one place.
-///
-/// THE RULE THE EMPTY DEFAULT ENCODES, stated so a later reader does not flip it back for
-/// convenience: **a policy roster passed as a parameter defaults to the IDENTITY ELEMENT OF
-/// THE JUDGMENT, never to the production value.** Empty means judge everything, the strictest
-/// answer, so a caller forgetting the roster gets MORE refusals. Defaulted to the production
-/// roster, the forgetful caller gets silent suppression — the defect this parameter closes,
-/// reintroduced through the default. That makes this a construction move, not a tidier
-/// signature: the fail-closed direction is a property of the type's default, not of
-/// discipline.
-///
-/// The seam this creates — that `corpus_findings` really passes the production roster — needs
-/// its own evidence, and has it:
-/// `corpus_findings_is_wired_to_the_production_suppression_roster` declares a module the
-/// roster names and requires the same tree refused unenrolled and suppressed enrolled.
+/// A suppression is valid only for the corpus that enrolled it. Fixtures pass
+/// an empty slice and judge every citation. The corpus caller explicitly
+/// supplies the live exemptions and checks every row in the same sweep.
 pub fn cited_symbol_findings_against(
     index: &DeclarationIndex,
     roster: &[CitationSiteRow],
@@ -1718,29 +1676,15 @@ pub fn import_syntax_specimen(path: &str) -> bool {
         || path.starts_with("fixtures/free_call_pool_binding/")
 }
 
-/// Every finding, ordered so the report is stable across runs.
-/// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
-/// that was swept, whatever tree that is.
-///
-/// THE DEBT ARM IS DELIBERATELY NOT HERE — a denominator distinction. The other four arms ask
-/// ABOUT THE SWEPT MODULES (does this import member exist, does this citation resolve, does
-/// this lens carry its authorship fact), answered by the modules in front of them, so
-/// meaningful over any tree. `PRE_EXISTING_CITATION_DEBT` is a fact about ONE SPECIFIC CORPUS
-/// — the repository's own — and joined against another tree it answers a question nobody
-/// asked: a fixture tree of `probe.*` modules makes all 42 rows trivially absent, so the arm
-/// reports 38 spent rows saying nothing about the fixture and drowning every real finding.
-///
-/// That is the failure `review 55817` found: with the debt arm folded in here, every fixture in
-/// `tests/declaration_index_integrity.rs` received 42 findings it did not plant, the
-/// planted-red and positive-control assertions could not pass, and the gunbc.design_argument::guarantee_ladder fixture-boundary
-/// evidence did not execute. The repair is not to gate the arm on a corpus-shape signal — a
-/// smuggled heuristic (gunbc.design_argument::closed_grounded_substrate: a heuristic is never necessary in a closed system) — but to put the
-/// arm where its denominator is, in `corpus_findings` below, with a roster parameter so its
-/// own red stays authorable.
-pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
+/// A fixture supplies its own citation allowances. Only the corpus sweep adds
+/// the live debt, control, and exemption rosters and checks their continued use.
+pub fn index_findings(
+    index: &DeclarationIndex,
+    roster: &[CitationSiteRow],
+) -> Vec<DeclarationIntegrityFinding> {
     let mut out = duplicate_findings(index);
     out.extend(import_member_findings(index));
-    out.extend(cited_symbol_findings(index));
+    out.extend(cited_symbol_findings_against(index, roster));
     out.extend(lens_authorship_findings(index));
     out.sort();
     out
@@ -1770,8 +1714,16 @@ pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFindi
 /// contract, whose subject universe is this corpus. This is what the required run and the
 /// standalone sweep call; nothing else should.
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
-    let mut out = duplicate_findings(index);
-    out.extend(import_member_findings(index));
+    let mut out = index_findings(
+        index,
+        &[
+            &PRE_EXISTING_CITATION_DEBT[..],
+            &PLANTED_CONTROL_CITATIONS[..],
+            &NEXT_RUNG_TRIGGER_CITATIONS[..],
+            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
+        ]
+        .concat()[..],
+    );
     // Source policy for the live corpus. Dedicated grammar fixtures and
     // historical inputs still use the parser and its import-member checks.
     for record in index.modules.values() {
@@ -1790,17 +1742,6 @@ pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFind
             });
         }
     }
-    out.extend(cited_symbol_findings_against(
-        index,
-        &[
-            &PRE_EXISTING_CITATION_DEBT[..],
-            &PLANTED_CONTROL_CITATIONS[..],
-            &NEXT_RUNG_TRIGGER_CITATIONS[..],
-            &FIXTURE_CARRIER_CITATION_EXEMPTIONS[..],
-        ]
-        .concat()[..],
-    ));
-    out.extend(lens_authorship_findings(index));
     out.extend(citation_debt_findings(index));
     out.extend(citation_debt_findings_named(
         index,

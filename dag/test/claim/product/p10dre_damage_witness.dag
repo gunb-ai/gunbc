@@ -1,0 +1,65 @@
+module test.claim.product.p10dre_damage_witness
+
+
+test fn reported_input_link_does_not_identify_a_damaged_pad() -> Bool {
+  let link = product.p10dre.damage.input_link
+  let unresolved = product.p10dre.damage.unresolved_pads(rows: product.p10dre.damage.sites, nets: [link])
+  count(unresolved) == 14 && all(unresolved, a => count(filter(unresolved, b => product.electrical.connectivity.terminal_ref_equal(a: a, b: b))) == 1)
+    && product.electrical.connectivity.net_contains_terminal(net: link.net, t: product.p10dre.damage.point(local: "JPWR1", pad: "12V contact unspecified"))
+    && product.electrical.connectivity.net_contains_terminal(net: link.net, t: product.p10dre.damage.point(local: "JPWR2", pad: "12V contact unspecified"))
+}
+
+test fn only_the_named_pad_leaves_the_unresolved_set() -> Bool {
+  let link = product.p10dre.damage.input_link
+  let pad = product.p10dre.damage.point(local: "F1", pad: "upper right")
+  let fixture = product.p10dre.damage.ReportedConnection {
+    net: product.electrical.connectivity.ElectricalNet { identity: link.net.identity, members: concat(link.net.members, [pad]) },
+    evidence: link.evidence,
+  }
+  let remaining = product.p10dre.damage.unresolved_pads(rows: product.p10dre.damage.sites, nets: [fixture])
+  count(remaining) == 13 && !any(remaining, t => product.electrical.connectivity.terminal_ref_equal(a: t, b: pad))
+}
+
+fn checkable(row: product.p10dre.damage.Site) -> Bool {
+  let citation = product.electrical.photograph.cite(store: product.p10dre.photographs.archive, citation: row.view)
+  match product.electrical.photograph.citation_verdict(standing: citation) {
+    product.electrical.photograph.Checkable => true
+    product.electrical.photograph.Gap => false
+    product.electrical.photograph.Broken => false
+  }
+}
+
+test fn every_site_has_a_source_frame() -> Bool {
+  count(product.p10dre.damage.sites) == 7 && all(product.p10dre.damage.sites, row => checkable(row: row))
+}
+
+test fn a_body_between_two_traces_does_not_join_them() -> Bool {
+  let top = product.p10dre.damage.point(local: "K4", pad: "top")
+  let bottom = product.p10dre.damage.point(local: "K4", pad: "bottom")
+  let paths = product.p10dre.damage.visible_paths
+  count(filter(paths, p => product.electrical.connectivity.net_contains_terminal(net: p.path, t: top))) == 1
+    && count(filter(paths, p => product.electrical.connectivity.net_contains_terminal(net: p.path, t: bottom))) == 1
+    && !any(paths, p => product.electrical.connectivity.net_contains_terminal(net: p.path, t: top) && product.electrical.connectivity.net_contains_terminal(net: p.path, t: bottom))
+}
+
+fn location_class(row: product.p10dre.damage.Site) -> String {
+  match product.p10dre.damage.registration(row: row) {
+    product.p10dre.damage.QuarterTurnCounterclockwise { destination: _ } => "bank"
+    product.p10dre.damage.UnorderedPair { first: _, second: _ } => "corners"
+    product.p10dre.damage.OppositeFace => "front"
+    product.p10dre.damage.Unlocated => "unknown"
+  }
+}
+
+test fn overview_does_not_mirror_the_connector_onto_the_rear() -> Bool {
+  let rows = product.p10dre.damage.sites
+  count(filter(rows, r => location_class(row: r) == "bank")) == 2
+    && count(filter(rows, r => location_class(row: r) == "corners")) == 4
+    && count(filter(rows, r => location_class(row: r) == "front")) == 1
+}
+
+test fn the_photographed_board_has_one_registered_host() -> Bool {
+  let unit = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_identity.unit1
+  all(product.p10dre.photographs.archive, photo => product.placement_supply.physical_asset_identity_eq(a: photo.board, b: unit.asset))
+    && count(filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (unit.host as String))) == 1
+}

@@ -8,33 +8,35 @@
 //! `run_demand_acquire_seed_growth_justification`.
 
 use super::entry_resolve::{
-    new_multi_entry_index_acquired, EntryResolveRefusal, ReferenceSelectionTier, ResolveFailure,
+    build_import_adjacency, new_multi_entry_index_acquired, EntryResolveRefusal, ResolveFailure,
 };
 use super::format_error_node;
 use super::provider_acquire::{BatchFrontend, ParsedSource, ParsedSources};
 use super::source_layout_lookup::module_storage_relative;
 use super::{
-    extract_module_path, workspace_relative_repo_path, workspace_root, ImportResolutionFactRaw,
-    ModuleDeclarationFactRaw, ModuleGraphFactsLive, ModuleSourceIndex, MultiEntryIndex,
+    extract_module_path, workspace_relative_repo_path, workspace_root, ModuleSourceIndex,
+    MultiEntryIndex,
 };
 use crate::source_layout_seed_projection_generated::{
     layout_root_is_governed, LAYOUT_DEFAULT_TREE_DIRECTORY, LAYOUT_GOVERNED_ROOTS,
 };
+use crate::std_types::SourceSpan;
 use crate::v1_compiler_compile::{
     self, CompilePipelineOptions, ResolvedPipelineResult, SourceFile,
 };
 use crate::v1_compiler_infer;
+use crate::v1_compiler_infer_demand_key as demand;
 use crate::v1_std_core::{
     is_error_diagnostic, is_interpreter_blocking_diagnostic, ErrorNode, NewlineIndex,
 };
 use im::HashMap;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
 
 // THE READ-SET RECEIPT: the one seed addition the operator admitted for the planning fast lane
-// (#gunbc.design_ruling::seed_read_set_receipt_is_admitted). Every filesystem fact demand acquisition
+// (#gunbc.design_ruling.seed_read_set_receipt_is_admitted). Every filesystem fact demand acquisition
 // consumes is recorded: a file it read, a path it probed and found absent (or could not admit), and a
 // directory it enumerated. A change to any recorded path -- or under any recorded directory -- can change
 // what this process acquires; a change to no recorded path cannot. When `GUNBC_READ_SET_OUT` names a file,
@@ -303,10 +305,6 @@ pub fn resolve_entry_graph_demand_acquired(
     resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &[])
 }
 
-/// The same settle, owing bodies only for what `requested` functions transitively demand
-/// (`DeclarationScope::ReachableFrom`); an empty `requested` is `EveryDeclaration`, the whole-closure
-/// typecheck. Signatures of every function still resolve, so imports and names refuse as before;
-/// only the bodies of declarations no requested function can reach go uninferred.
 #[allow(clippy::type_complexity)]
 pub fn resolve_entry_graph_demand_acquired_scoped(
     source_roots: &[String],
@@ -320,8 +318,9 @@ pub fn resolve_entry_graph_demand_acquired_scoped(
     String,
 > {
     let acquisition = DemandAcquisition::for_entry(source_roots, CustomRootDuplicate::Refuse)?;
+    let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     let entry = acquisition
-        .resolve_path(entry_file, requested)
+        .resolve(&module, &source, requested)
         .map_err(|e| e.message().to_string())?;
     Ok((entry.graph, entry.source_indices))
 }
@@ -338,70 +337,42 @@ fn pre_typecheck_errors<'a>(
 }
 
 pub(super) struct ResolvedEntry {
+    pub omitted: crate::v1_interpreter::OmittedDeclarations,
     pub sources: Vec<Rc<SourceFile>>,
     pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
-fn resolved_entry(
+pub(super) fn resolved_entry(
     sources: Vec<Rc<SourceFile>>,
     resolved: Rc<ResolvedPipelineResult>,
 ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-    let graph = match resolved.graph.clone() {
-        Some(graph) => graph,
-        // No settled graph: a front-end failure (parse / resolve / occurrence). Reproduce the lossy
-        // parse / resolve refusal text. Rebuild the source-index map from the front-end's newline
-        // indices so locations still carry line:column even with no graph.
-        None => {
-            let source_indices = Rc::new(
-                resolved
-                    .newline_indices
-                    .iter()
-                    .map(|nl| (nl.file.clone(), nl.clone()))
-                    .collect::<HashMap<String, Rc<NewlineIndex>>>(),
-            );
-            return Err(EntryResolveRefusal::ClosureDiagnostics {
-                message: super::format_error_nodes(&resolved.diagnostics, &source_indices),
-            });
-        }
-    };
-    // The pipeline carries a `std` source-index map; the run contract carries an `im` map, as before.
-    let source_indices: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new(
-        resolved
-            .source_indices
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect::<HashMap<String, Rc<NewlineIndex>>>(),
-    );
-    // Resolve / normalize / front-end errors: settled diagnostics that are errors but are NOT part of
-    // the typed graph (front-end + normalize diags live only on the pipeline result). The lossy core
-    // refused these with `is_error_diagnostic` BEFORE its typed stage -- reproduce that ordering.
-    let pre_typed: Vec<_> = pre_typecheck_errors(&resolved, &graph).collect();
-    if !pre_typed.is_empty() {
-        return Err(EntryResolveRefusal::ClosureDiagnostics {
-            message: pre_typed
-                .iter()
-                .map(|d| format_error_node(d, &source_indices))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        });
-    }
-    // Typed stage: the interpreter-blocking typecheck diagnostics -- exactly the lossy typed branch
-    // (filter `is_interpreter_blocking_diagnostic`, one `format_error_node` each, joined).
-    let typed_blocking: Vec<String> = graph
-        .diagnostics
-        .iter()
-        .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+    let source_indices = resolved.source_indices.clone();
+    let graph = resolved
+        .graph
+        .clone()
+        .ok_or_else(|| EntryResolveRefusal::ClosureDiagnostics {
+            message: super::format_error_nodes(&resolved.diagnostics, &source_indices),
+        })?;
+    let mut errors: Vec<_> = pre_typecheck_errors(&resolved, &graph)
         .map(|d| format_error_node(d, &source_indices))
         .collect();
-    if !typed_blocking.is_empty() {
+    if errors.is_empty() {
+        errors.extend(
+            graph
+                .diagnostics
+                .iter()
+                .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                .map(|d| format_error_node(d, &source_indices)),
+        );
+    }
+    if !errors.is_empty() {
         return Err(EntryResolveRefusal::ClosureDiagnostics {
-            message: typed_blocking.join("\n"),
+            message: errors.join("\n"),
         });
     }
-    // No blocking diagnostic (clean, or advisory-only): run may evaluate -- it re-gates on
-    // `graph.diagnostics` downstream, which now carries the full typed set the interpreter enforces.
     Ok(ResolvedEntry {
+        omitted: Default::default(),
         sources,
         graph,
         source_indices,
@@ -428,13 +399,54 @@ pub(crate) fn demand_acquired_entry_resolved(
     let acquisition = DemandAcquisition::for_entry(source_roots, duplicates)?;
     let (module, source) = read_entry(entry_file).map_err(|e| e.message().to_string())?;
     acquisition
-        .settle(&module, &source, options)
+        .settle(&module, &source, options, None)
         .map_err(ResolveFailure::into_message)
+}
+
+/// Observe attempts at their call sites, including repeats and failed probes.
+/// The manifest records distinct facts and cannot reconstruct their order.
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_load(action: &str, subject: &str) {
+    if observing_load() {
+        eprintln!("[load-sequence] {action} {subject}");
+    }
+}
+
+#[cfg(feature = "interp_test_witness")]
+fn observing_load() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("GUNBC_LOAD_SEQUENCE").as_deref() == Ok("1"))
+}
+
+/// These are ordered stage inputs and outputs. A typed item is an output of
+/// the checker, not a count of how often inference visited its expression.
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_items(
+    action: &str,
+    module: &crate::v1_std_core::Node,
+    items: &im::Vector<Rc<crate::v1_std_core::Node>>,
+) {
+    if observing_load() {
+        for item in items {
+            eprintln!("[load-sequence] {action} {}.{}", module.name, item.name);
+        }
+    }
+}
+
+#[cfg(feature = "interp_test_witness")]
+pub(super) fn observe_graph(action: &str, graph: &v1_compiler_compile::ResolvedGraph) {
+    if observing_load() {
+        for module in graph.modules.iter() {
+            observe_items(action, &module.module, &module.items);
+        }
+    }
 }
 
 /// A missing path can acquire a binding later. A located, unreadable source refuses.
 pub(super) fn read_source_snapshot(path: &Path, rel: &str) -> std::io::Result<Option<String>> {
     use std::io::{Error, ErrorKind};
+    #[cfg(feature = "interp_test_witness")]
+    observe_load("snapshot", rel);
     let link = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -488,6 +500,7 @@ type LayoutRead<'a> =
     &'a dyn Fn(&str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
 
 /// The parsed imports of the source snapshots that supplied this index.
+#[derive(Default, Clone)]
 struct AcquiredLayoutClosure {
     syntax: ParsedSources,
     sources: ModuleSourceIndex,
@@ -506,6 +519,559 @@ struct AcquiredLayoutClosure {
     /// admission order. The running-program closure resolves edge targets
     /// through THIS table only; a target absent from it was never admitted.
     admitted: Vec<(String, String)>,
+}
+
+type Members = BTreeMap<String, BTreeSet<String>>;
+
+// Selecting a module counts as visiting it
+// (gunbc.design_ruling.selecting_a_module_visits_its_import_lines_2026_12_28). An empty
+// selection is not refused: `DeclarationWork::extend` queues the entry source on its first visit,
+// so the entry's own import lines are demanded -- a whole import at header grain, a named import
+// by that name -- even when no declaration of it is named.
+fn selected_roots(scope: &Rc<v1_compiler_infer::DeclarationScope>) -> Option<Members> {
+    if matches!(
+        &**scope,
+        v1_compiler_infer::DeclarationScope::EveryDeclaration
+    ) {
+        return None;
+    }
+    let mut roots = Members::new();
+    enqueue_reads(&mut roots, &demand::named_roots(scope.clone()));
+    Some(roots)
+}
+
+// A list literal, for example, can produce a declared type the author never
+// spelled. Use the checker's exact results, including synthesized calls. An
+// undetermined call, a type parameter, or a primitive is not a declaration.
+fn inferred_reads(
+    graph: &v1_compiler_compile::ResolvedGraph,
+    excluded: BTreeMap<(String, String), Rc<SourceSpan>>,
+    mut read: impl FnMut(&str, &str, &Rc<SourceSpan>),
+) {
+    for ((owner, name), span) in excluded {
+        read(&owner, &name, &span);
+    }
+    for module in graph.modules.iter() {
+        for item in module.items.iter() {
+            super::declaration_index::for_each_node(item, &mut |node| {
+                for binding in demand::checked_reads(Rc::clone(node)).iter() {
+                    if let Some(member) = &binding.decl_name {
+                        read(&binding.module_path, member, &node.span);
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn enqueue_reads(targets: &mut Members, reads: &im::Vector<Rc<demand::SourceDemand>>) {
+    for request in reads {
+        targets
+            .entry(request.module_path.clone())
+            .or_default()
+            .extend(request.decl_name.clone());
+    }
+}
+
+struct LookupFile {
+    owner: String,
+    tree: Rc<crate::v1_std_core::Node>,
+    indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+}
+
+impl LookupFile {
+    // A miss may concern a borrowed parameter in a different file. The
+    // parser orders declarations by start, but their spans need not cover
+    // the body. Use the same extent as test_marker, up to the next head.
+    fn binds(&self, name: &str, start: i64) -> bool {
+        let items = &self.tree.children;
+        let index = match items.binary_search_by_key(&start, |item| item.span.start) {
+            Ok(i) => i,
+            Err(0) => return false,
+            Err(i) => i - 1,
+        };
+        let item = &items[index];
+        if !item.params.is_empty()
+            && crate::v1_compiler_infer_env::borrowed_generic_param_names(
+                item.params.clone(),
+                self.indices.clone(),
+            )
+            .contains_key(name)
+        {
+            return true;
+        }
+        Self::binds_field(item, name, start)
+    }
+
+    // The resolver walks the children of resolved type arguments, including
+    // labels. In a parsed product (also a variant payload or an anonymous
+    // result) field_to_child_node puts the type under inferred. Only the
+    // label itself binds here, never a type use of the same spelling.
+    fn binds_field(item: &Rc<crate::v1_std_core::Node>, name: &str, start: i64) -> bool {
+        use crate::v1_std_core::{Connective, InferredNode};
+        let mut found = false;
+        super::declaration_index::for_each_node(item, &mut |n| {
+            if !found && n.connective == Connective::Conj {
+                found = n.children.iter().any(|field| {
+                    field.inferred.is_some()
+                        && field.name == name
+                        && field
+                            .ident_span
+                            .as_ref()
+                            .is_some_and(|span| span.start == start)
+                });
+            }
+            if !found {
+                if let Some(InferredNode::Resolved { node }) = n.inferred.as_deref() {
+                    found = Self::binds_field(node, name, start);
+                }
+            }
+        });
+        found
+    }
+}
+
+// This is evidence for a failed consultation only. Headers never supply
+// bindings. A subsequent pass of the ordinary checker must read the body.
+#[derive(Default)]
+struct TypeLookups {
+    headers: BTreeMap<String, BTreeMap<String, String>>,
+    files: BTreeMap<String, LookupFile>,
+    selected: BTreeMap<String, Rc<demand::ModuleSelection>>,
+    excluded: BTreeMap<(String, String), Rc<SourceSpan>>,
+    absent: BTreeMap<(String, i64), String>,
+}
+
+impl TypeLookups {
+    fn index(
+        &mut self,
+        owner: &str,
+        tree: &Rc<crate::v1_std_core::Node>,
+        selection: &demand::ModuleSelection,
+        si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    ) {
+        use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
+        self.files.insert(
+            tree.span.file.clone(),
+            LookupFile {
+                owner: owner.to_owned(),
+                tree: tree.clone(),
+                indices: si.clone(),
+            },
+        );
+        for (name, indices) in selection.bindings.iter() {
+            for index in indices.iter() {
+                let item = &tree.children[*index as usize];
+                if item.module_item_kind == ModuleItemTypeDeclaration {
+                    self.headers.entry(name.clone()).or_default().insert(
+                        owner.to_owned(),
+                        crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
+                    );
+                }
+            }
+        }
+    }
+
+    fn miss(&mut self, owner: String, name: String, start: i64, file: String) {
+        if owner.is_empty() && file == crate::v1_std_core::kernel_span(name.clone()).file {
+            return;
+        }
+        let site = self.files.get(&file);
+        if owner.is_empty() && site.is_some_and(|origin| origin.binds(&name, start)) {
+            return;
+        }
+        let Some(headers) = self.headers.get(&name) else {
+            if owner.is_empty() {
+                self.absent.entry((file, start)).or_insert(name);
+            }
+            return;
+        };
+        let exact = if owner.is_empty() {
+            site.map(|origin| &origin.owner)
+                .filter(|module| headers.contains_key(*module))
+        } else {
+            Some(&owner)
+        };
+        for (module, declaration) in headers {
+            if exact.is_some_and(|expected| expected != module) {
+                continue;
+            }
+            if demand::declaration_was_excluded(self.selected[module].clone(), declaration.clone())
+            {
+                self.excluded
+                    .entry((module.clone(), declaration.clone()))
+                    .or_insert_with(|| {
+                        Rc::new(SourceSpan {
+                            file: file.clone(),
+                            start,
+                            end: start + 1,
+                        })
+                    });
+            }
+        }
+    }
+}
+
+struct Selection {
+    state: Rc<demand::ModuleSelection>,
+    // These names are values in a declared reader table. A missing binding
+    // must be diagnosed at that table, before the host can consult it.
+    keyed_reads: BTreeMap<(String, String), Rc<crate::std_types::SourceSpan>>,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            state: demand::empty_selection(),
+            keyed_reads: BTreeMap::new(),
+        }
+    }
+}
+
+impl Selection {
+    fn request(&mut self, names: BTreeSet<String>) -> bool {
+        self.state =
+            demand::request_members(self.state.clone(), Rc::new(names.into_iter().collect()));
+        !self.state.pending.is_empty()
+    }
+}
+
+// The provider fixed point can ask for a declaration in an already
+// admitted module. Keep the same worklist state between rounds. The inputs
+// compiled in the previous round are immutable projections of these parses.
+#[derive(Default)]
+struct DeclarationWork {
+    type_lookups: Rc<RefCell<TypeLookups>>,
+    candidates: RefCell<BTreeMap<String, LayoutReadAnswer>>,
+    selections: BTreeMap<String, Selection>,
+    edges: HashSet<(String, String)>,
+    acquired: AcquiredLayoutClosure,
+    wire: Option<Rc<demand::WireDemands>>,
+}
+
+impl DeclarationWork {
+    fn lookup(&self, name: &str, read: LayoutRead) -> LayoutReadAnswer {
+        self.candidates
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_insert_with(|| read(name))
+            .clone()
+    }
+
+    fn verify_keyed_reads(&self) -> Result<(), ResolveFailure> {
+        for (module, selection) in &self.selections {
+            for ((owner, name), site) in &selection.keyed_reads {
+                let present = self.selections.get(owner).is_some_and(|target| {
+                    demand::declaration_was_selected(target.state.clone(), name.clone())
+                });
+                if !present {
+                    let lines = &self.acquired.syntax[&self.acquired.sources[module].path].lines;
+                    let at = crate::v1_std_core::render_span_location(
+                        site.clone(),
+                        Rc::new(im::hashmap! {
+                            lines.file.clone() => lines.clone()
+                        }),
+                    );
+                    return Err(ResolveFailure::Diagnostics(format!(
+                        "{at}: declared runtime lookup requires '{owner}.{name}' outside the selected declarations"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn extend(
+        &mut self,
+        entry: &str,
+        source: &Rc<SourceFile>,
+        roots: &Members,
+        acquisition: &DemandAcquisition,
+        frontend: &mut BatchFrontend,
+    ) -> Result<AcquiredLayoutClosure, ResolveFailure> {
+        let mut queue = VecDeque::new();
+        let read: LayoutRead = &|name| acquisition.read(name);
+        if self.acquired.sources.is_empty() {
+            self.acquired
+                .sources
+                .insert(entry.to_owned(), source.clone());
+            self.selections.entry(entry.to_owned()).or_default();
+            queue.push_back(entry.to_owned());
+        }
+        for (module, names) in roots {
+            if !self.acquired.sources.contains_key(module) {
+                let Some(snapshot) = self.lookup(module, read)? else {
+                    return Err(format!("no source for selected module '{module}'").into());
+                };
+                self.acquired.sources.insert(module.clone(), snapshot);
+            }
+            if self
+                .selections
+                .entry(module.clone())
+                .or_default()
+                .request(names.clone())
+                && !queue.contains(module)
+            {
+                queue.push_back(module.clone());
+            }
+        }
+        let mut known: HashSet<_> = self.acquired.sources.keys().cloned().collect();
+        let mut queued: HashSet<_> = queue.iter().cloned().collect();
+        let mut changed = BTreeSet::new();
+        while let Some(module) = queue.pop_front() {
+            queued.remove(&module);
+            let source = self.acquired.sources[&module].clone();
+            let first = !self.acquired.syntax.contains_key(&source.path);
+            let parsed = frontend.parse(&source);
+            let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            let mut targets = Members::new();
+            let si = Rc::new(im::hashmap! { parsed.lines.file.clone() => parsed.lines.clone() });
+            let scope = self.selections.get_mut(&module).unwrap();
+            if first {
+                scope.state = demand::bind_module_headers(
+                    scope.state.clone(),
+                    module.clone(),
+                    tree.children.clone(),
+                    si.clone(),
+                );
+                self.type_lookups
+                    .borrow_mut()
+                    .index(&module, &tree, &scope.state, si.clone());
+                self.acquired
+                    .admitted
+                    .push((module.clone(), source.path.clone()));
+                self.acquired
+                    .syntax
+                    .insert(source.path.clone(), parsed.clone());
+            }
+            let step = demand::next_declaration_batch(scope.state.clone());
+            scope.state = step.selection.clone();
+            self.type_lookups
+                .borrow_mut()
+                .selected
+                .insert(module.clone(), scope.state.clone());
+            let batch = &step.indices;
+            if first || !batch.is_empty() {
+                changed.insert(module.clone());
+            }
+            let mut references = im::Vector::new();
+            let local_names = scope.state.bindings.clone();
+            if first {
+                self.acquired.imports.extend(
+                    tree.params
+                        .iter()
+                        .map(|i| (source.path.clone(), i.name.clone())),
+                );
+            }
+            let mut wire = Rc::new(im::Vector::new());
+            if !batch.is_empty() {
+                let items = batch
+                    .iter()
+                    .map(|&i| {
+                        let item = &tree.children[i as usize];
+                        #[cfg(feature = "interp_test_witness")]
+                        observe_load("expand", &format!("{module}.{}", item.name));
+                        item.clone()
+                    })
+                    .collect();
+                let part = parsed
+                    .with_items(items)
+                    .map_err(ResolveFailure::Diagnostics)?;
+                let refs = part
+                    .references(&module, &known)
+                    .map_err(ResolveFailure::Diagnostics)?;
+                let reads = demand::declaration_reads(
+                    module.clone(),
+                    part.tree()
+                        .map_err(ResolveFailure::Diagnostics)?
+                        .children
+                        .clone(),
+                    Rc::new(refs.positions.callees.iter().cloned().collect()),
+                    Rc::new(refs.cast_targets.iter().cloned().collect()),
+                    si.clone(),
+                );
+                enqueue_reads(&mut targets, &reads.sources);
+                wire = reads.wire.clone();
+                for op in reads.operations.iter() {
+                    if let Some(owner) = acquisition.operation_owner(&op.path)? {
+                        targets.entry(owner).or_default().extend(op.service.clone());
+                    }
+                }
+                references = refs
+                    .bare
+                    .iter()
+                    .chain(refs.authored_types.iter())
+                    .chain(refs.positions.undotted.iter())
+                    .chain(refs.positions.dotted_heads.iter())
+                    .cloned()
+                    .collect();
+                let declared = local_names.keys().cloned().collect();
+                super::for_each_reference_target(
+                    &refs,
+                    &declared,
+                    |name| known.contains(name) || !matches!(self.lookup(name, read), Ok(None)),
+                    |owner, tail| {
+                        let Some(owner) = owner else {
+                            targets
+                                .entry(module.clone())
+                                .or_default()
+                                .insert(tail.join("."));
+                            return;
+                        };
+                        let names = targets.entry(owner).or_default();
+                        for end in 1..=tail.len() {
+                            names.insert(tail[..end].join("."));
+                        }
+                    },
+                );
+                // A local key does not form a module edge. It still names
+                // a declaration, exactly as a handler at a full path does.
+                for key in &refs.declared_keys {
+                    let (owner, member) = key.name.rsplit_once('.').unwrap_or((&module, &key.name));
+                    targets
+                        .entry(owner.to_owned())
+                        .or_default()
+                        .insert(member.to_owned());
+                    self.selections
+                        .get_mut(&module)
+                        .unwrap()
+                        .keyed_reads
+                        .insert((owner.to_owned(), member.to_owned()), key.span.clone());
+                }
+            }
+            if first || !wire.is_empty() {
+                let batch = demand::wire_reads(
+                    self.wire.take().unwrap_or_else(demand::empty_wire_demands),
+                    module.clone(),
+                    if first {
+                        tree.children.clone()
+                    } else {
+                        Rc::new(im::Vector::new())
+                    },
+                    wire,
+                    si.clone(),
+                );
+                self.wire = Some(batch.index.clone());
+                enqueue_reads(&mut targets, &batch.sources);
+            }
+            let visible = demand::visible_reads(
+                module.clone(),
+                tree.params.clone(),
+                first,
+                local_names,
+                Rc::new(references),
+                step.forwarded.clone(),
+                si,
+            );
+            enqueue_reads(&mut targets, &visible);
+            for (owner, members) in targets {
+                let fresh = !known.contains(&owner);
+                if fresh {
+                    let Some(snapshot) = self.lookup(&owner, read)? else {
+                        continue;
+                    };
+                    known.insert(owner.clone());
+                    self.acquired.sources.insert(owner.clone(), snapshot);
+                }
+                if owner != module
+                    && !tree.params.iter().any(|i| i.name == owner)
+                    && self.edges.insert((source.path.clone(), owner.clone()))
+                {
+                    self.acquired
+                        .reference_demands
+                        .push((source.path.clone(), owner.clone()));
+                }
+                let requested = self
+                    .selections
+                    .entry(owner.clone())
+                    .or_default()
+                    .request(members);
+                if (fresh || requested) && queued.insert(owner.clone()) {
+                    queue.push_back(owner);
+                }
+            }
+        }
+        self.verify_keyed_reads()?;
+        for module in changed {
+            let source = &self.acquired.sources[&module];
+            let parsed = frontend.parse(source);
+            let tree = parsed.tree().map_err(ResolveFailure::Diagnostics)?;
+            let items = demand::project_declarations(
+                self.selections[&module].state.clone(),
+                tree.children.clone(),
+            );
+            self.acquired.syntax.insert(
+                source.path.clone(),
+                parsed
+                    .with_items((*items).clone())
+                    .map_err(ResolveFailure::Diagnostics)?,
+            );
+        }
+        Ok(self.acquired.clone())
+    }
+}
+
+// The equivalence fixtures supply a resolved, in-memory population. Reuse the
+// entry loader for the slice and keep the original nodes for the comparison.
+#[cfg(test)]
+pub(super) fn fixture_projection(
+    modules: &im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>,
+    requested: &[&str],
+    indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>> {
+    use crate::v1_std_core::authored_name_at;
+    let session = DemandAcquisition::for_entry(&[], CustomRootDuplicate::Refuse).unwrap();
+    let mut roots = Members::new();
+    for resolved in modules {
+        let node = &resolved.module;
+        let owner = authored_name_at(indices.clone(), node.clone());
+        let file = &node.span.file;
+        let source = Rc::new(SourceFile {
+            path: file.clone(),
+            content: indices[file]
+                .char_codes
+                .iter()
+                .map(|c| char::from_u32(*c as u32).unwrap())
+                .collect(),
+        });
+        session
+            .reads
+            .borrow_mut()
+            .insert(owner.clone(), (Ok(Some(source)), ReadFacts::default()));
+        for item in node.children.iter() {
+            let name = authored_name_at(indices.clone(), item.clone());
+            if requested.contains(&name.as_str())
+                || requested.contains(&format!("{owner}.{name}").as_str())
+            {
+                roots.entry(owner.clone()).or_default().insert(name);
+            }
+        }
+    }
+    let mut work = DeclarationWork::default();
+    let entry = roots.keys().next().expect("a fixture needs a root");
+    let source = session.read(entry).unwrap().unwrap();
+    work.extend(
+        entry,
+        &source,
+        &roots,
+        &session,
+        &mut session.frontend.borrow_mut(),
+    )
+    .unwrap_or_else(|e| panic!("{}", e.into_message()));
+    Rc::new(
+        modules
+            .iter()
+            .filter_map(|resolved| {
+                let owner = authored_name_at(indices.clone(), resolved.module.clone());
+                let selection = work.selections.get(&owner)?;
+                let mut projected = resolved.clone();
+                let node = Rc::make_mut(&mut Rc::make_mut(&mut projected).module);
+                node.children =
+                    demand::project_declarations(selection.state.clone(), node.children.clone());
+                Some(projected)
+            })
+            .collect(),
+    )
 }
 
 fn close_over_layout(
@@ -569,8 +1135,28 @@ fn close_over_layout(
     })
 }
 
+/// A requested name read through `std.decl_ref` `requested_declaration`: a bare name is a
+/// declaration of the entry module, a dotted name splits at its last dot, and an empty component
+/// refuses with the rule's own text.
+fn requested_declaration(
+    module: &str,
+    name: &str,
+) -> Result<Rc<crate::std_decl_ref::DeclarationRef>, EntryResolveRefusal> {
+    use crate::std_decl_ref::RequestedDeclarationReading;
+    match &*crate::std_decl_ref::requested_declaration(module.to_owned(), name.to_owned()) {
+        RequestedDeclarationReading::RequestedDeclarationNamed { reference } => {
+            Ok(reference.clone())
+        }
+        RequestedDeclarationReading::RequestedDeclarationRefused { refusal } => {
+            Err(EntryResolveRefusal::ClosureDiagnostics {
+                message: crate::std_decl_ref::requested_declaration_refusal_text(refusal.clone()),
+            })
+        }
+    }
+}
+
 /// Layout answers and parse work live for one invocation. Each entry still resolves in its own closure.
-pub(crate) struct DemandAcquisition {
+pub struct DemandAcquisition {
     source_roots: Vec<String>,
     duplicates: CustomRootDuplicate,
     population: CustomRootPopulation,
@@ -626,7 +1212,7 @@ impl DemandAcquisition {
         Self::new(roots, duplicates, CustomRootPopulation::Modules)
     }
 
-    pub(crate) fn for_claims(roots: &[String]) -> Result<Self, String> {
+    pub fn for_claims(roots: &[String]) -> Result<Self, String> {
         Self::new(
             &super::claim_route_admitted_roots(roots)?,
             CustomRootDuplicate::Refuse,
@@ -634,7 +1220,66 @@ impl DemandAcquisition {
         )
     }
 
+    /// An OperationRef supplies a file, not a module. Read its declared
+    /// name and check the layout in the usual direction. Custom files
+    /// already supplied their owners when the root was admitted.
+    fn operation_owner(&self, file: &str) -> Result<Option<String>, String> {
+        if let Some((owner, _)) = self.custom.iter().find(|(_, src)| src.path == file) {
+            return Ok(Some(owner.clone()));
+        }
+        let path = Path::new(file);
+        if !file.ends_with(".dag")
+            || file.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || !LAYOUT_GOVERNED_ROOTS
+                .iter()
+                .any(|root| path.starts_with(root))
+        {
+            return Ok(None);
+        }
+        let abs = workspace_root().join(path);
+        if !self.source_roots.iter().any(|root| {
+            source_root_is_governed_layout(root)
+                && under_source_roots(std::slice::from_ref(root), &abs)
+        }) {
+            return Ok(None);
+        }
+        for (owner, (answer, facts)) in self.reads.borrow().iter() {
+            if matches!(answer, Ok(Some(source)) if source.path == file) {
+                read_set_replay(facts);
+                return Ok(Some(owner.clone()));
+            }
+        }
+        let (snapshot, facts) = with_read_facts(|| read_source_snapshot(&abs, file));
+        let Some(content) =
+            snapshot.map_err(|err| format!("cannot read operation file {file}: {err}"))?
+        else {
+            return Ok(None);
+        };
+        let owner = extract_module_path(&content)
+            .ok_or_else(|| format!("operation file {file} declares no module"))?;
+        if module_storage_relative(&owner)? != file {
+            return Err(format!(
+                "operation file {file} declares a misplaced module {owner}"
+            ));
+        }
+        // Preserve custom-root precedence and duplicate checking. In the
+        // unambiguous case, share this very snapshot with normal acquisition.
+        if !self.custom.contains_key(&owner) {
+            let source = Rc::new(SourceFile {
+                path: file.into(),
+                content,
+            });
+            self.reads
+                .borrow_mut()
+                .entry(owner.clone())
+                .or_insert((Ok(Some(source)), facts));
+        }
+        Ok(Some(owner))
+    }
+
     pub(crate) fn read(&self, name: &str) -> LayoutReadAnswer {
+        #[cfg(feature = "interp_test_witness")]
+        observe_load("lookup", name);
         let cached = self.reads.borrow().get(name).cloned();
         if let Some((answer, facts)) = cached {
             read_set_replay(&facts);
@@ -668,19 +1313,6 @@ impl DemandAcquisition {
         &self.source_roots
     }
 
-    pub(super) fn read_fixture_module(&self, module: &str) -> LayoutReadAnswer {
-        let fresh = !self.reads.borrow().contains_key(module);
-        let source = self.read(module)?;
-        if fresh {
-            if let Some(source) = &source {
-                use std::sync::atomic::Ordering::Relaxed;
-                super::CENSUS_COST_DISK_READS.fetch_add(1, Relaxed);
-                super::CENSUS_COST_DISK_READ_BYTES.fetch_add(source.content.len() as u64, Relaxed);
-            }
-        }
-        Ok(source)
-    }
-
     fn build_demand_acquired_index(
         &self,
         module: &str,
@@ -710,6 +1342,13 @@ impl DemandAcquisition {
             super::pre_entry_phase::PhaseScale::Closure,
             || close_over_layout(seeds, read, &mut self.frontend.borrow_mut()),
         )?;
+        self.index_from_closure(closure)
+    }
+
+    fn index_from_closure(
+        &self,
+        closure: AcquiredLayoutClosure,
+    ) -> Result<Rc<MultiEntryIndex>, ResolveFailure> {
         super::pre_entry_phase::record_demand_acquired_modules(closure.sources.len());
         *self.layout_reference_edges.borrow_mut() = closure.reference_demands.clone();
         *self.layout_admitted.borrow_mut() = closure
@@ -722,14 +1361,20 @@ impl DemandAcquisition {
             .iter()
             .map(|(_, path)| path.clone())
             .collect();
-        let facts =
-            module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
+        let facts = build_import_adjacency(
+            closure
+                .sources
+                .iter()
+                .map(|(module, source)| (module.as_str(), source.path.as_str())),
+            closure
+                .imports
+                .iter()
+                .map(|(path, target)| (path.as_str(), target.as_str())),
+        );
         Ok(Rc::new(new_multi_entry_index_acquired(
             closure.sources,
-            &self.source_roots,
             facts,
             closure.syntax,
-            self.frontend.borrow().symbols.clone(),
         )))
     }
 
@@ -823,18 +1468,26 @@ impl DemandAcquisition {
         super::extend_sources_to_both_closure_fixpoint(seeds, &index)
     }
 
-    fn settle(
+    pub(super) fn settle(
         &self,
         module: &str,
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
+        mut reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
             module,
             source,
             &options,
             |_| {},
-            |sources, options| self.frontend.borrow_mut().compile(sources, options),
+            |sources, options, syntax| {
+                self.frontend.borrow().compile_reusing(
+                    sources,
+                    options,
+                    syntax,
+                    reuse.as_deref_mut(),
+                )
+            },
         )
     }
 
@@ -870,7 +1523,11 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         options: &Rc<CompilePipelineOptions>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
-        resolve: impl FnMut(&[Rc<SourceFile>], Rc<CompilePipelineOptions>) -> Rc<ResolvedPipelineResult>,
+        resolve: impl FnMut(
+            &[Rc<SourceFile>],
+            Rc<CompilePipelineOptions>,
+            &ParsedSources,
+        ) -> Rc<ResolvedPipelineResult>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         use super::entry_resolve::provider_closure_of;
         use super::provider_acquire::PoolAnswer;
@@ -882,8 +1539,29 @@ impl DemandAcquisition {
         // evaluating an authored placeholder (P1-4 of
         // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated).
         let entry_path = source.path.clone();
+        let roots = selected_roots(&options.declaration_scope);
+        let mut work = DeclarationWork::default();
+        let type_lookups = work.type_lookups.clone();
+        let extend = |work: &mut DeclarationWork, roots: &Members| {
+            super::pre_entry_phase::mark_demand_acquired_path();
+            let closure = super::pre_entry_phase::timed(
+                "demand_layout_acquire",
+                super::pre_entry_phase::PhaseScale::Closure,
+                || work.extend(module, source, roots, self, &mut self.frontend.borrow_mut()),
+            )?;
+            self.index_from_closure(closure)
+        };
+        let index = RefCell::new(super::pre_entry_phase::timed(
+            "closure_load",
+            super::pre_entry_phase::PhaseScale::Closure,
+            || match &roots {
+                Some(roots) => extend(&mut work, roots),
+                None => self.build_demand_acquired_index(module, source, &[]),
+            },
+        )?);
         let mut resolve = resolve;
-        let resolve_round = move |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
+        let mut inferred = BTreeSet::<String>::new();
+        let resolve_round = |files: &[Rc<SourceFile>]| -> Rc<ResolvedPipelineResult> {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
@@ -897,12 +1575,157 @@ impl DemandAcquisition {
                     })
                 }
             };
-            resolve(files, options)
+            let run = || resolve(files, options, &index.borrow().acquired_syntax);
+            if roots.is_some() {
+                let lookups = type_lookups.clone();
+                crate::v1_rt::with_type_lookup_receiver(
+                    Rc::new(move |owner, name, start, file| {
+                        lookups.borrow_mut().miss(owner, name, start, file)
+                    }),
+                    run,
+                )
+            } else {
+                run()
+            }
         };
-        let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
-        let sources = provider_closure_of(&index.borrow(), module)
-            .map_err(|e| format!("entry {module}: {e:?}"))?;
+        let entry_files = |acquired: &MultiEntryIndex| {
+            if roots.is_some() {
+                // The queue already followed implicit as well as authored edges.
+                // A second walk through imports would drop implicit-only providers.
+                let mut files: Vec<_> = acquired.source_files.values().cloned().collect();
+                files.sort_by(|a, b| a.path.cmp(&b.path));
+                Ok(files)
+            } else {
+                provider_closure_of(acquired, module).map_err(|e| format!("entry {module}: {e:?}"))
+            }
+        };
+        let sources = entry_files(&index.borrow())?;
         observe_authored(&sources);
+        // Provider demands are already declaration references. Extend only
+        // for fresh identities. The existing judge diagnoses a missing or
+        // refused provider once no requested declaration can be added.
+        let extend_scoped =
+            |demands: &super::provider_acquire::ProviderDemands,
+             graph: &v1_compiler_compile::ResolvedGraph| {
+                if roots.is_none() {
+                    return Ok(None);
+                }
+                let mut extra = Members::new();
+                // Every retry adds an exact, previously unrequested identity.
+                // Record the site before extending. A second miss must refuse
+                // there, never widen the request or spin the provider loop.
+                let mut missing = None;
+                let (excluded, absent) = {
+                    let mut lookups = type_lookups.borrow_mut();
+                    (
+                        std::mem::take(&mut lookups.excluded),
+                        std::mem::take(&mut lookups.absent),
+                    )
+                };
+                inferred_reads(graph, excluded, |owner, name, span| {
+                    if let Some(selection) = work.selections.get(owner) {
+                        if !demand::declaration_was_excluded(
+                            selection.state.clone(),
+                            name.to_owned(),
+                        ) {
+                            return;
+                        }
+                    }
+                    // A kernel-backed type can be synthesized even in a
+                    // standalone source root with no declaration provider.
+                    // Establish absence through the same recorded layout
+                    // lookup. A failed read is never evidence of absence.
+                    else {
+                        match work.lookup(owner, &|module| self.read(module)) {
+                            Ok(None) => return,
+                            Err(error) => {
+                                missing.get_or_insert(error);
+                                return;
+                            }
+                            Ok(Some(_)) => {}
+                        }
+                    }
+                    let key = format!("{owner}.{name}");
+                    if inferred.contains(&key) {
+                        missing.get_or_insert_with(|| {
+                            let si = work.acquired.syntax.get(&span.file)
+                                .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
+                                .unwrap_or_default();
+                            let location = crate::v1_std_core::render_span_location(span.clone(), Rc::new(si));
+                            format!("{location}: inference requires excluded declaration '{key}'")
+                        });
+                    } else {
+                        extra
+                            .entry(owner.to_owned())
+                            .or_default()
+                            .insert(name.to_owned());
+                    }
+                });
+                if let Some(cause) = missing {
+                    return Err(ResolveFailure::Diagnostics(cause));
+                }
+                for (owner, names) in &extra {
+                    for name in names {
+                        let key = format!("{owner}.{name}");
+                        #[cfg(feature = "interp_test_witness")]
+                        observe_load("inferred", &key);
+                        inferred.insert(key);
+                    }
+                }
+                for demand in demands.iter() {
+                    let owner = &demand.declaration.module_path;
+                    let member = &demand.declaration.decl_name;
+                    if let Some(selection) = work.selections.get(owner) {
+                        if !demand::needs_generated_provider(
+                            selection.state.clone(),
+                            member.clone(),
+                        ) {
+                            continue;
+                        }
+                    } else if !matches!(work.lookup(owner, &|name| self.read(name)), Ok(Some(_))) {
+                        continue;
+                    }
+                    extra
+                        .entry(owner.clone())
+                        .or_default()
+                        .insert(member.clone());
+                }
+                if extra.is_empty() {
+                    if let Some(((file, start), name)) = absent.into_iter().next() {
+                        // Keep the checker's own refusal, including any other diagnostics.
+                        if !graph
+                            .diagnostics
+                            .iter()
+                            .any(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()))
+                        {
+                            let si = work.acquired.syntax.get(&file)
+                                .map(|parsed| im::hashmap!{parsed.lines.file.clone() => parsed.lines.clone()})
+                                .unwrap_or_default();
+                            let span = Rc::new(SourceSpan {
+                                file,
+                                start,
+                                end: start + 1,
+                            });
+                            let error = crate::v1_std_core::make_error_node(
+                                Rc::new(crate::v1_std_core::CompilerDiagnostic::UnresolvedType {
+                                    name,
+                                    span,
+                                }),
+                                module.to_owned(),
+                            );
+                            return Err(ResolveFailure::Diagnostics(format_error_node(
+                                &error,
+                                &Rc::new(si),
+                            )));
+                        }
+                    }
+                    return Ok(None);
+                }
+                let fresh = extend(&mut work, &extra)?;
+                let sources = entry_files(&fresh)?;
+                *index.borrow_mut() = fresh;
+                Ok(Some(sources))
+            };
         let providers = RefCell::new(Vec::new());
         let pool = |name: &str| {
             if index.borrow().source_files.contains_key(name) {
@@ -915,6 +1738,13 @@ impl DemandAcquisition {
             }
         };
         let rebuild = |outside: &[String], previous: &[Rc<SourceFile>]| {
+            if roots.is_some() {
+                return Err(format!(
+                    "provider outside the selected declarations: {}",
+                    outside.join(", ")
+                )
+                .into());
+            }
             let mut providers = providers.borrow_mut();
             let before = providers.len();
             for name in outside {
@@ -926,8 +1756,7 @@ impl DemandAcquisition {
                 return Err("generated provider acquisition made no progress: every requested provider is already in the index".to_string().into());
             }
             let fresh = self.build_demand_acquired_index(module, source, &providers)?;
-            let mut sources = provider_closure_of(&fresh, module)
-                .map_err(|e| format!("entry {module}: {e:?}"))?;
+            let mut sources = entry_files(&fresh)?;
             for name in providers.iter() {
                 let closure = provider_closure_of(&fresh, name)
                     .map_err(|e| format!("acquired provider {name}: {e:?}"))?;
@@ -949,6 +1778,7 @@ impl DemandAcquisition {
         super::provider_acquire::compile_to_provider_fixed_point_with(
             sources,
             resolve_round,
+            extend_scoped,
             &pool,
             &|name| provider_closure_of(&index.borrow(), name),
             &rebuild,
@@ -961,18 +1791,49 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        let scope = if functions.is_empty() {
+        self.resolve_checking(module, source, functions, None)
+    }
+
+    pub(super) fn resolve_checking(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        functions: &[impl AsRef<str>],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let roots = functions
+            .iter()
+            .map(|f| requested_declaration(module, f.as_ref()))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.resolve_roots(module, source, &roots, reuse)
+    }
+
+    fn resolve_roots(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        roots: &[Rc<crate::std_decl_ref::DeclarationRef>],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        let scope = if roots.is_empty() {
             v1_compiler_infer::DeclarationScope::EveryDeclaration
         } else {
             v1_compiler_infer::DeclarationScope::ReachableFrom {
-                requested: Rc::new(
-                    functions
-                        .iter()
-                        .map(|f| f.as_ref().rsplit('.').next().unwrap_or_default().to_owned())
-                        .collect(),
-                ),
+                requested: Rc::new(roots.iter().cloned().collect()),
             }
         };
+        #[cfg(feature = "interp_test_witness")]
+        match &scope {
+            v1_compiler_infer::DeclarationScope::EveryDeclaration => observe_load("all", module),
+            v1_compiler_infer::DeclarationScope::ReachableFrom { requested } => {
+                for root in requested.iter() {
+                    observe_load(
+                        "root",
+                        &crate::std_decl_ref::declaration_ref_dotted_path(root.clone()),
+                    );
+                }
+            }
+        }
         // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE on every settle
         // route (manager ruling 2026-12-07, P1-1 of the node): `settle_with` derives
         // it from this acquisition's admitted layout edges per round -- the claim
@@ -982,9 +1843,17 @@ impl DemandAcquisition {
                 module,
                 source,
                 v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
+                reuse,
             )
             .map_err(EntryResolveRefusal::from)?;
-        resolved_entry(sources, resolved)
+        let mut entry = resolved_entry(sources, resolved)?;
+        if !roots.is_empty() {
+            self.frontend
+                .borrow()
+                .record_omissions(&mut entry, |file| self.operation_owner(file))
+                .map_err(|message| EntryResolveRefusal::ClosureDiagnostics { message })?;
+        }
+        Ok(entry)
     }
 
     pub(super) fn resolve_path(
@@ -992,8 +1861,32 @@ impl DemandAcquisition {
         path: &str,
         functions: &[impl AsRef<str>],
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
+        self.resolve_path_checking(path, functions, None)
+    }
+
+    pub(super) fn resolve_path_checking(
+        &self,
+        path: &str,
+        functions: &[impl AsRef<str>],
+        reuse: Option<&mut super::provider_acquire::CheckReuse>,
+    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
-        self.resolve(&module, &source, functions)
+        self.resolve_checking(&module, &source, functions, reuse)
+    }
+
+    // Only data declarations can supply a live-tree disposition or a wire row.
+    // If the full parse failed, keep discovery's head and diagnostic path.
+    pub(super) fn needs_source_policy(&self, source: &Rc<SourceFile>) -> bool {
+        self.frontend
+            .borrow_mut()
+            .parse(source)
+            .tree()
+            .map_or(true, |tree| {
+                tree.children.iter().any(|item| {
+                    item.module_item_kind
+                        == crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
+                })
+            })
     }
 
     pub(super) fn marked_decls(
@@ -1023,14 +1916,18 @@ impl DemandAcquisition {
             String,
             Rc<v1_compiler_compile::SourceFile>,
         > = std::collections::BTreeMap::new();
+        // Labels select distinct functions later. Source requests have
+        // only two identities per module: its file and its descendants.
+        let mut files = HashSet::new();
+        let mut subtrees = HashSet::new();
         for scope in scopes {
             let name = scope.module_segments.join(".");
-            if !name.is_empty() {
+            if !name.is_empty() && files.insert(&scope.module_segments) {
                 if let Some(source) = self.read(&name)? {
                     admit_claim_candidate(&mut candidates, name.clone(), source)?;
                 }
             }
-            if scope.beneath {
+            if scope.beneath && subtrees.insert(&scope.module_segments) {
                 for (module, source) in layout_modules_beneath(&self.source_roots, &name)? {
                     admit_claim_candidate(&mut candidates, module, source)?;
                 }
@@ -1495,55 +2392,6 @@ pub(super) fn under_source_roots(source_roots: &[String], abs: &Path) -> bool {
         };
         abs.starts_with(&root_abs)
     })
-}
-
-fn module_graph_facts_from_acquired(
-    source_files: &ModuleSourceIndex,
-    imports: Vec<(String, String)>,
-    source_roots: &[String],
-) -> ModuleGraphFactsLive {
-    let mut nodes: Vec<ModuleDeclarationFactRaw> = source_files
-        .iter()
-        .map(|(module, source)| ModuleDeclarationFactRaw {
-            module: module.clone(),
-            path: source.path.clone(),
-        })
-        .collect();
-    nodes.sort_by(|a, b| a.module.cmp(&b.module));
-    let edges: Vec<ImportResolutionFactRaw> = imports
-        .into_iter()
-        .map(|(path, import_module)| {
-            let target_declared = source_files.contains_key(&import_module);
-            ImportResolutionFactRaw {
-                path,
-                import_module,
-                target_declared,
-            }
-        })
-        .collect();
-    let adjacency = super::entry_resolve::build_import_adjacency(&edges, &nodes);
-    let declared_paths: std::collections::HashSet<String> = nodes
-        .iter()
-        .map(|n| workspace_relative_repo_path(&n.path))
-        .collect();
-    let path_to_module: HashMap<String, String> = nodes
-        .iter()
-        .map(|n| (workspace_relative_repo_path(&n.path), n.module.clone()))
-        .collect();
-    let selection = Rc::new(ReferenceSelectionTier::new(
-        source_roots.to_vec(),
-        edges,
-        &nodes,
-    ));
-    ModuleGraphFactsLive {
-        build_id: crate::cli_run::next_facts_build_id(),
-        nodes,
-        adjacency,
-        declared_paths,
-        selection,
-        path_to_module,
-        read_refusals: Vec::new(),
-    }
 }
 
 #[cfg(test)]
@@ -2093,8 +2941,6 @@ mod tests {
         roots: &[String],
         path: &str,
     ) -> Result<super::ResolvedEntry, String> {
-        // The whole-tree resolver's typecheck_module requests the collection-key census.
-        // Request it on this arm too so the control compares every diagnostic.
         let mut options = v1_compiler_compile::run_settle_compile_options(Rc::new(
             crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
         ));
@@ -2123,8 +2969,6 @@ mod tests {
         }
     }
 
-    /// Each resolve models a separate CLI invocation. Its thread owns the route flags and
-    /// the shared index, including cached diagnostics from earlier entries.
     #[test]
     fn demand_matches_whole_tree_resolve_on_selected_entries() {
         let root = repo_root();
@@ -2164,28 +3008,33 @@ mod tests {
             "GUNBC_EQ_ENTRY matched no probe entry"
         );
         let run_arm = |rel: &str, arm: &str| {
-            std::thread::scope(|scope| {
-                scope
-                    .spawn(|| {
-                        let entry = root.join(rel).to_string_lossy().into_owned();
-                        let started = std::time::Instant::now();
-                        let resolved = match arm {
-                            "demand" => demand_entry_with_equality_census(&roots, &entry)
-                                .map(|e| (e.graph, e.source_indices)),
-                            "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
-                            _ => panic!("unknown equivalence arm: {arm}"),
-                        };
-                        let answer = resolved
-                            .map(|(g, s)| (diag_msgs(&g), function_result(&g, s, function)));
-                        eprintln!(
-                            "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
-                            started.elapsed().as_secs_f64()
-                        );
-                        answer
-                    })
-                    .join()
-                    .unwrap()
-            })
+            let entry = root.join(rel).to_string_lossy().into_owned();
+            let started = std::time::Instant::now();
+            let resolve = || {
+                let resolved = match arm {
+                    "demand" => demand_entry_with_equality_census(&roots, &entry)
+                        .map(|e| (e.graph, e.source_indices)),
+                    "tree" => crate::cli_run::resolve_entry_graph(&roots, &entry),
+                    _ => panic!("unknown equivalence arm: {arm}"),
+                };
+                resolved.map(|(g, s)| {
+                    (
+                        acquired_module_names(&g),
+                        diag_msgs(&g),
+                        function_result(&g, s, function),
+                    )
+                })
+            };
+            let answer = if arm == "demand" {
+                std::thread::scope(|scope| scope.spawn(resolve).join().unwrap())
+            } else {
+                resolve()
+            };
+            eprintln!(
+                "eq_arm {arm} {rel} elapsed_s={:.3} {answer:?}",
+                started.elapsed().as_secs_f64()
+            );
+            answer
         };
         let single_arm = std::env::var("GUNBC_EQ_ARM").ok();
         for entry in selected {
@@ -2400,7 +3249,7 @@ mod tests {
                 &source,
                 &options,
                 |_| {},
-                |files, options| {
+                |files, options, _| {
                     let names: Vec<_> = files
                         .iter()
                         .map(|f| super::extract_module_path(&f.content).unwrap())
@@ -2845,7 +3694,10 @@ mod tests {
         for item in entry_module.items.iter() {
             nodes_with_declaration(item, 0, &mut stamped);
         }
-        let variant: Vec<_> = stamped.iter().filter(|(name, _)| name == "Color").collect();
+        let variant: Vec<_> = stamped
+            .iter()
+            .filter(|(name, _)| name == "qp.lib.Color.Red")
+            .collect();
         assert!(
             !variant.is_empty(),
             "the qualified variant reference carries a declaration: {:?}",
@@ -2858,6 +3710,8 @@ mod tests {
             .get("qp.lib.Color.Red")
             .expect("the index holds the variant key");
         for (_, d) in variant {
+            assert_eq!(d.module_path, "qp.lib");
+            assert_eq!(d.decl_name, "Color");
             assert!(
                 modules.iter().any(|m| m == &d.module_path),
                 "the stamped owner {}.{} names no module: {modules:?}",

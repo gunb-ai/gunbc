@@ -17,14 +17,6 @@ type BmcFirmwareVersionStanding
   = BmcFirmwareVersionEstablished { firmware: extdeps.bmc.capability.BmcFirmwareVersion }
   | BmcFirmwareVersionUnestablished { endpoint: extdeps.bmc.endpoint.BmcEndpoint }
 
-fn bmc_firmware_evidence_endpoint(evidence: BmcFirmwareEvidence) -> extdeps.bmc.endpoint.BmcEndpoint {
-  match evidence {
-    BmcFirmwareEvidenceObserved { observation: o } => o.endpoint
-    BmcFirmwareEvidenceAttested { attestation: a } => a.endpoint
-    BmcFirmwareEvidenceUnobserved { endpoint: e } => e
-  }
-}
-
 fn bmc_firmware_evidence_version(evidence: BmcFirmwareEvidence) -> BmcFirmwareVersionStanding {
   match evidence {
     BmcFirmwareEvidenceObserved { observation: o } =>
@@ -61,7 +53,7 @@ fn bmc_firmware_capability_standing(
 }
 
 data srv1_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestation {
-  endpoint: gunbc.fleet.fleet_intent.srv1_baseboard.bmc,
+  endpoint: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.1.183", protocol: extdeps.bmc.endpoint.Redfish },
   firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: extdeps.bmc.endpoint.OpenBmc,
     version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
@@ -71,7 +63,7 @@ data srv1_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestat
 }
 
 data srv2_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestation {
-  endpoint: gunbc.fleet.fleet_intent.srv2_baseboard.bmc,
+  endpoint: extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.1.184", protocol: extdeps.bmc.endpoint.Redfish },
   firmware: extdeps.bmc.capability.BmcFirmwareVersion {
     family: extdeps.bmc.endpoint.OpenBmc,
     version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),

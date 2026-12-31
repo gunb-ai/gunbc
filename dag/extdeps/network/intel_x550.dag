@@ -1,0 +1,17 @@
+module extdeps.network.intel_x550
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "cdrdv2-public.intel.com/333369/333369_X550_Datasheet_Rev2.7.pdf"
+  }
+}
+
+data intel_x550_mng_veto: extdeps.network.management_link.ManagementLinkHold = extdeps.network.management_link.ManagementLinkHold {
+  register: "MMNGC.MNG_VETO",
+  enabled_by: "NVM word 0x38 bit 2 (Keep_PHY_Link_Up_En)",
+  holds_through: [extdeps.network.management_link.HostPcieReset, extdeps.network.management_link.HostPowerStateChange],
+  does_not_hold_through: [extdeps.network.management_link.MainPowerLoss, extdeps.network.management_link.PhyResetBySoftware, extdeps.network.management_link.AuxiliaryPowerLoss],
+  citation: "X550 datasheet 333369-009, pages 196, 197 and 1059: PCIe resets and D-state changes do not reach the PHY while the bit is set and NVM word 0x38 bit 2, on by default, enables it; it is meaningless once MAIN_PWR_OK falls, and a software PHY reset still acts",
+}

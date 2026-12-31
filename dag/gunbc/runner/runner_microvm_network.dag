@@ -1212,10 +1212,16 @@ fn parse_converged_slot_network(text: String, candidates: std.types.List<gunbc.b
   }
 }
 
+fn host_line_read(lines: std.types.List<String>) -> std.list.SoleMatch<String> {
+  std.list.sole_where(xs: lines, keep: l => std.algebra.trim(s: l).starts_with(prefix: "host="))
+}
+
 fn parse_converged_body(lines: std.types.List<String>, candidates: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> ConvergedSlotNetworkParse {
-  match wire_value(lines: lines, key: "host") {
-    Absent => ConvergedSlotNetworkMalformed { cause: "no host= line" as std.types.NonEmptyStr }
-    Present { value: host } =>
+  match gunbc.runner.runner_microvm_network.host_line_read(lines: lines) {
+    std.list.SoleMatchNone => gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: "no host= line" as std.types.NonEmptyStr }
+    std.list.SoleMatchRepeated { occurrences: _ } => gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: "the receipt names its host more than once" as std.types.NonEmptyStr }
+    std.list.SoleMatchOne { value: host_line } =>
+      let host = gunbc.runner.runner_microvm_network.drop_prefix(s: std.algebra.trim(s: host_line), prefix: "host=")
       match wire_value(lines: lines, key: "generation") {
         Absent => ConvergedSlotNetworkMalformed { cause: "no generation= line" as std.types.NonEmptyStr }
         Present { value: generation } =>
@@ -1297,16 +1303,23 @@ fn parse_converged_slots(
     }
   )
   if length(parsed) != length(raw) {
-    ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as std.types.NonEmptyStr }
+    gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed { cause: "a slot line named a slot this host does not own, or disagreed with the address this fleet derives for it" as std.types.NonEmptyStr }
   } else {
-    ConvergedSlotNetworkParsed {
-      receipt: ConvergedSlotNetwork {
-        host: host as product.host_identity.HostIdentity,
-        generation: generation as ConvergeGeneration,
-        slots: parsed,
-        helpers: helpers,
-        nft_digest: digest,
-      },
+    match gunbc.hostname_allocation.observed_host_identity(observed: host) {
+      gunbc.hostname_allocation.ObservedHostIdentityResolved { host: resolved } =>
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkParsed {
+          receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
+            host: resolved,
+            generation: generation as gunbc.runner.runner_microvm_network.ConvergeGeneration,
+            slots: parsed,
+            helpers: helpers,
+            nft_digest: digest,
+          },
+        }
+      gunbc.hostname_allocation.ObservedHostIdentityRefused { refusal: refusal } =>
+        gunbc.runner.runner_microvm_network.ConvergedSlotNetworkMalformed {
+          cause: gunbc.hostname_allocation.observed_host_identity_refusal_text(refusal: refusal) as std.types.NonEmptyStr,
+        }
     }
   }
 }

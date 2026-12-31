@@ -1,0 +1,243 @@
+module gunbc.serving.compute_benchmark
+
+
+type PhaseRequest {
+  round: std.nat.Nat
+  active: std.nat.Nat
+  prompt: std.nat.Nat
+  reused: std.nat.Nat
+  generated: std.nat.Nat
+  started: std.nat.Nat
+  first_token: std.nat.Nat
+  completed: std.nat.Nat
+}
+
+type ComputeGap
+  = RequestUnanswered { round: std.nat.Nat, session: std.nat.Nat }
+  | RequestReadingMissing { round: std.nat.Nat, session: std.nat.Nat }
+  | RequestTimesUnordered { round: std.nat.Nat, session: std.nat.Nat }
+  | SetupNotIdentified { gap: gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkGap }
+  | WidthNotReached { round: std.nat.Nat, declared: std.nat.Nat, observed: std.nat.Nat }
+  | PhaseNotObserved { phase: extdeps.gpu_bench.request_v2.GpuBenchPhase }
+
+type ColdRead
+  = ColdReadMeasured { requests: std.nat.Nat, prompt_median: std.measure.TokenCount, rate: std.measure.MilliTokensPerSecond, first_token_median: std.measure.Microsecond, first_token_p95: std.measure.Microsecond }
+  | ColdReadFoundWarmCache { reused: std.measure.TokenCount }
+  | ColdReadOnlyAt { active: std.nat.Nat }
+
+type ResumedRead
+  = ResumedReadMeasured { requests: std.nat.Nat, reused_median: std.measure.TokenCount, new_median: std.measure.TokenCount, first_token_median: std.measure.Microsecond, first_token_p95: std.measure.Microsecond }
+  | ResumedReadMissedCache { requests: std.nat.Nat, missed: std.nat.Nat }
+
+type DecodeFigure {
+  generated: std.measure.TokenCount
+  per_request_median: std.measure.MilliTokensPerSecond
+  aggregate: std.measure.MilliTokensPerSecond
+  every_round: std.measure.MilliTokensPerSecond
+  together_percent: std.nat.Nat
+  rounds_counted: std.nat.Nat
+  rounds: std.nat.Nat
+}
+
+type ComputeLevel {
+  active: std.nat.Nat
+  resumed: ResumedRead
+  decode: DecodeFigure
+}
+
+type ComputeRunAdmission
+  = ComputeRunAdmitted { cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity, cold: ColdRead, levels: std.types.List<ComputeLevel> }
+  | ComputeRunRefused { gaps: std.types.List<ComputeGap> }
+
+type PhaseRequestRead
+  = PhaseRequestRead { request: PhaseRequest }
+  | PhaseRequestGap { gap: ComputeGap }
+
+fn at_percent(values: std.types.List<std.nat.Nat>, percent: std.nat.Nat) -> std.nat.Nat {
+  let sorted = sort_by(values, v => v)
+  let rank = (count(sorted) * percent + 99) / 100
+  match get(xs: sorted, index: if rank == 0 { 0 } else { rank - 1 }) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0
+  }
+}
+
+fn milli_rate(tokens: std.nat.Nat, over: std.nat.Nat) -> std.measure.MilliTokensPerSecond {
+  std.measure.milli_tokens_per_second(count: if over == 0 { 0 } else { (tokens * 1000000000) / over })
+}
+
+fn since(origin: std.decimal.ExactDecimal, t: std.decimal.ExactDecimal) -> std.nat.Nat? {
+  match gunbc.serving.serving_benchmark_run_receipt.micros_since(origin: origin, t: t) {
+    std.optional.Present { value: m } => std.optional.Present { value: std.measure.microsecond_count(m: m) }
+    std.optional.Absent => none
+  }
+}
+
+fn phase_request(r: extdeps.gpu_bench.request_v4.GpuBenchRequestV4, origin: std.decimal.ExactDecimal) -> PhaseRequestRead {
+  let missing = PhaseRequestGap { gap: RequestReadingMissing { round: r.round, session: r.session } }
+  let unordered = PhaseRequestGap { gap: RequestTimesUnordered { round: r.round, session: r.session } }
+  match r.status {
+    extdeps.gpu_bench.request_v2.GpuBenchRequestError { detail: _ } => PhaseRequestGap { gap: RequestUnanswered { round: r.round, session: r.session } }
+    extdeps.gpu_bench.request_v2.GpuBenchRequestOk => match r.prompt_tokens { std.optional.Absent => missing, std.optional.Present { value: prompt } =>
+      match r.completion_tokens { std.optional.Absent => missing, std.optional.Present { value: generated } =>
+      match r.cached_tokens { std.optional.Absent => missing, std.optional.Present { value: reused } =>
+      match r.t_first { std.optional.Absent => missing, std.optional.Present { value: first } =>
+      match since(origin: origin, t: r.t_start) { std.optional.Absent => unordered, std.optional.Present { value: started } =>
+      match since(origin: r.t_start, t: first) { std.optional.Absent => unordered, std.optional.Present { value: waited } =>
+      match since(origin: first, t: r.t_end) { std.optional.Absent => unordered, std.optional.Present { value: decoding } =>
+        PhaseRequestRead { request: PhaseRequest {
+          round: r.round, active: r.n_active, prompt: std.measure.token_count_value(t: prompt), reused: std.measure.token_count_value(t: reused), generated: std.measure.token_count_value(t: generated),
+          started: started, first_token: started + waited, completed: started + waited + decoding,
+        } }
+      } } } } } } }
+  }
+}
+
+fn reads_of(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase) -> std.types.List<PhaseRequestRead> {
+  match gunbc.serving.serving_benchmark_run_receipt.earliest_start(requests: requests) {
+    std.optional.Absent => []
+    std.optional.Present { value: origin } => map(filter(requests, r => r.phase == phase), r => phase_request(r: r, origin: origin))
+  }
+}
+
+fn measured(reads: std.types.List<PhaseRequestRead>) -> std.types.List<PhaseRequest> {
+  flat_map(reads, r => match r {
+    PhaseRequestRead { request: q } => [q]
+    PhaseRequestGap { gap: _ } => [] as std.types.List<PhaseRequest>
+  })
+}
+
+fn unread(reads: std.types.List<PhaseRequestRead>) -> std.types.List<ComputeGap> {
+  flat_map(reads, r => match r {
+    PhaseRequestRead { request: _ } => [] as std.types.List<ComputeGap>
+    PhaseRequestGap { gap: g } => [g]
+  })
+}
+
+fn total(xs: std.types.List<std.nat.Nat>) -> std.nat.Nat { fold(xs, init: 0, f: (acc, x) => acc + x) }
+
+fn distinct(xs: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> {
+  fold(xs, init: [] as std.types.List<std.nat.Nat>, f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+}
+
+fn span(starts: std.types.List<std.nat.Nat>, ends: std.types.List<std.nat.Nat>) -> std.nat.Nat {
+  at_percent(values: ends, percent: 100) - at_percent(values: starts, percent: 0)
+}
+
+fn rounds_span(requests: std.types.List<PhaseRequest>, from: fn(PhaseRequest) -> std.nat.Nat, to: fn(PhaseRequest) -> std.nat.Nat) -> std.nat.Nat {
+  total(xs: map(distinct(xs: map(requests, q => q.round)), n => {
+    let own = filter(requests, q => q.round == n)
+    span(starts: map(own, q => from(q)), ends: map(own, q => to(q)))
+  }))
+}
+
+fn first_token_at(requests: std.types.List<PhaseRequest>, percent: std.nat.Nat) -> std.measure.Microsecond {
+  std.measure.microsecond(count: at_percent(values: map(requests, q => q.first_token - q.started), percent: percent))
+}
+
+fn cold_read(requests: std.types.List<PhaseRequest>) -> ColdRead {
+  let reused = total(xs: map(requests, q => q.reused))
+  let read = total(xs: map(requests, q => q.prompt))
+  if reused * 100 >= read && reused > 0 { ColdReadFoundWarmCache { reused: std.measure.token_count(count: reused) } } else {
+    ColdReadMeasured {
+      requests: count(requests),
+      prompt_median: std.measure.token_count(count: at_percent(values: map(requests, q => q.prompt), percent: 50)),
+      rate: milli_rate(tokens: read - reused, over: rounds_span(requests: requests, from: q => q.started, to: q => q.first_token)),
+      first_token_median: first_token_at(requests: requests, percent: 50),
+      first_token_p95: first_token_at(requests: requests, percent: 95),
+    }
+  }
+}
+
+fn cold_read_at(requests: std.types.List<PhaseRequest>, active: std.nat.Nat) -> ColdRead {
+  let own = filter(requests, q => q.active == active)
+  if count(own) == 0 { ColdReadOnlyAt { active: at_percent(values: map(requests, q => q.active), percent: 100) } } else { cold_read(requests: own) }
+}
+
+fn resumed_read(requests: std.types.List<PhaseRequest>) -> ResumedRead {
+  let missed = count(filter(requests, q => q.reused == 0))
+  if missed > 0 { ResumedReadMissedCache { requests: count(requests), missed: missed } } else {
+    ResumedReadMeasured {
+      requests: count(requests),
+      reused_median: std.measure.token_count(count: at_percent(values: map(requests, q => q.reused), percent: 50)),
+      new_median: std.measure.token_count(count: at_percent(values: map(requests, q => if q.prompt > q.reused { q.prompt - q.reused } else { 0 }), percent: 50)),
+      first_token_median: first_token_at(requests: requests, percent: 50),
+      first_token_p95: first_token_at(requests: requests, percent: 95),
+    }
+  }
+}
+
+fn after_first(q: PhaseRequest) -> std.nat.Nat { if q.generated == 0 { 0 } else { q.generated - 1 } }
+
+fn together_percent(requests: std.types.List<PhaseRequest>) -> std.nat.Nat {
+  at_percent(values: map(distinct(xs: map(requests, q => q.round)), n => {
+    let own = filter(requests, q => q.round == n)
+    let all_started = at_percent(values: map(own, q => q.first_token), percent: 100)
+    let first_done = at_percent(values: map(own, q => q.completed), percent: 0)
+    let whole = span(starts: map(own, q => q.first_token), ends: map(own, q => q.completed))
+    if whole == 0 || first_done <= all_started { 0 } else { (first_done - all_started) * 100 / whole }
+  }), percent: 0)
+}
+
+fn rounds_together(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -> std.types.List<PhaseRequest> {
+  let kept = filter(requests, q => together_percent(requests: filter(requests, r => r.round == q.round)) >= floor)
+  if count(kept) == 0 { requests } else { kept }
+}
+
+fn decode_rate(requests: std.types.List<PhaseRequest>) -> std.measure.MilliTokensPerSecond {
+  milli_rate(tokens: total(xs: map(requests, q => after_first(q: q))), over: rounds_span(requests: requests, from: q => q.first_token, to: q => q.completed))
+}
+
+fn decode_figure(requests: std.types.List<PhaseRequest>, floor: std.nat.Nat) -> DecodeFigure {
+  let counted = rounds_together(requests: requests, floor: floor)
+  let shared = together_percent(requests: counted)
+  DecodeFigure {
+    generated: std.measure.token_count(count: total(xs: map(counted, q => q.generated))),
+    per_request_median: std.measure.milli_tokens_per_second(count: at_percent(values: map(counted, q => std.measure.milli_tokens_per_second_count(r: milli_rate(tokens: after_first(q: q), over: q.completed - q.first_token))), percent: 50)),
+    aggregate: decode_rate(requests: counted),
+    every_round: decode_rate(requests: requests),
+    together_percent: shared,
+    rounds_counted: if shared >= floor { count(distinct(xs: map(counted, q => q.round))) } else { 0 },
+    rounds: count(distinct(xs: map(requests, q => q.round))),
+  }
+}
+
+fn peak_active(requests: std.types.List<PhaseRequest>) -> std.nat.Nat {
+  fold(requests, init: 0, f: (acc, a) => std.nat.nat_max(a: acc, b: count(filter(requests, b => b.started <= a.started && a.started < b.completed))))
+}
+
+fn width_gaps(requests: std.types.List<PhaseRequest>) -> std.types.List<ComputeGap> {
+  flat_map(distinct(xs: map(requests, q => q.round)), n => {
+    let own = filter(requests, q => q.round == n)
+    let declared = at_percent(values: map(own, q => q.active), percent: 100)
+    let observed = peak_active(requests: own)
+    if observed < declared { [WidthNotReached { round: n, declared: declared, observed: observed }] } else { [] as std.types.List<ComputeGap> }
+  })
+}
+
+fn absent_phase(reads: std.types.List<PhaseRequestRead>, phase: extdeps.gpu_bench.request_v2.GpuBenchPhase) -> std.types.List<ComputeGap> {
+  if count(reads) == 0 { [PhaseNotObserved { phase: phase }] } else { [] as std.types.List<ComputeGap> }
+}
+
+fn run_gaps(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<ComputeGap> {
+  let cold = reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime)
+  let warm = reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)
+  let phases = concat(absent_phase(reads: cold, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime), absent_phase(reads: warm, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm))
+  concat(phases, concat(unread(reads: cold), concat(unread(reads: warm), width_gaps(requests: measured(reads: warm)))))
+}
+
+fn admit_compute_run(cell: gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> ComputeRunAdmission {
+  let turns = measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm))
+  let identity = map(gunbc.serving.serving_benchmark_run_receipt.setup_identity_gaps(cell: cell), g => SetupNotIdentified { gap: g })
+  let gaps = concat(identity, run_gaps(requests: requests))
+  if count(gaps) > 0 { ComputeRunRefused { gaps: gaps } } else {
+    ComputeRunAdmitted {
+      cell: cell,
+      cold: cold_read(requests: measured(reads: reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime))),
+      levels: map(distinct(xs: map(turns, q => q.active)), n => {
+        let own = filter(turns, q => q.active == n)
+        ComputeLevel { active: n, resumed: resumed_read(requests: own), decode: decode_figure(requests: own, floor: 0) }
+      }),
+    }
+  }
+}

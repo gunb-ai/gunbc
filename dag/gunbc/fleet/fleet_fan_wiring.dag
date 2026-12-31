@@ -42,8 +42,27 @@ type DrivenFanCountStanding
 
 type PositiveFanCount = Int where range(min: 1)
 
+type FanSupply
+  = SupplyThroughTheHeader
+  | SupplyFromTheMachinesPowerSupply { observation: std.decl_ref.DeclarationRef }
+
+type FanAdapterConductors
+  = AdapterConductorsRead { carried: std.types.List<extdeps.fans.types.FanConnectorPin>, supply: FanSupply }
+  | AdapterConductorsUnread { read_obligation: std.types.NonEmptyStr }
+
+type FanAdapterCable {
+  catalog: std.decl_ref.DeclarationRef
+  conductors: FanAdapterConductors
+}
+
+type FanLead
+  = LeadObservedToCarryDuty { observation: std.decl_ref.DeclarationRef }
+  | LeadThroughAdapter { adapter: FanAdapterCable }
+  | LeadUnread
+
 type FanHeaderWiring {
   header: std.types.NonEmptyStr
+  lead: FanLead
   driven_fan_count: DrivenFanCountStanding
   model: InstalledFanModelStanding
   tach_source: FanTachSourceStanding
@@ -94,6 +113,209 @@ type HostFanWiring {
   headers: std.types.List<FanHeaderWiring>
 }
 
+type FanControlOutput {
+  output: std.types.NonEmptyStr
+  headers: std.types.List<std.types.NonEmptyStr>
+}
+
+type HeaderDutyReach
+  = DutyReachesFan
+  | DutyDoesNotReachFan
+  | FanPowerPathUnproven { missing: std.types.List<extdeps.fans.types.FanConnectorPin> }
+  | DutyReachUnread
+
+fn conductor_carried(carried: std.types.List<extdeps.fans.types.FanConnectorPin>, pin: extdeps.fans.types.FanConnectorPin) -> Bool {
+  any(carried, p => p == pin)
+}
+
+fn power_conductors_missing(carried: std.types.List<extdeps.fans.types.FanConnectorPin>, supply: FanSupply) -> std.types.List<extdeps.fans.types.FanConnectorPin> {
+  match supply {
+    SupplyFromTheMachinesPowerSupply { observation: _ } => []
+    SupplyThroughTheHeader => filter([extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V], p => !conductor_carried(carried: carried, pin: p))
+  }
+}
+
+fn header_duty_reach(lead: FanLead) -> HeaderDutyReach {
+  match lead {
+    LeadObservedToCarryDuty { observation: _ } => DutyReachesFan
+    LeadUnread => DutyReachUnread
+    LeadThroughAdapter { adapter } => match adapter.conductors {
+      AdapterConductorsUnread { read_obligation: _ } => DutyReachUnread
+      AdapterConductorsRead { carried, supply } => {
+        let missing = power_conductors_missing(carried: carried, supply: supply)
+        if count(missing) > 0 {
+          FanPowerPathUnproven { missing: missing }
+        } else if conductor_carried(carried: carried, pin: extdeps.fans.types.FanPwm) {
+          DutyReachesFan
+        } else {
+          DutyDoesNotReachFan
+        }
+      }
+    }
+  }
+}
+
+data fan_without_a_pwm_signal_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "that a powered 4-wire fan with no PWM signal turns at full speed is taken from search summaries of Intel's 4-Wire PWM Controlled Fans specification (rev 1.2, section 3.3) and of Noctua's PWM specifications white paper (noctua.at/pub/media/wysiwyg/Noctua_PWM_specifications_white_paper.pdf), whose site refused the one read tried on 2026-12-27: read one of the two, and read the fitted fan's tachometer with pin 4 open",
+}
+
+type DutyAtFan
+  = FanFollowsHeaderDuty { duty: std.measure.Percent }
+  | FanAtFullSpeedWithoutSignal { standing: extdeps.external_authority.CitedFigureStanding }
+  | FanWithoutProvenPower { missing: std.types.List<extdeps.fans.types.FanConnectorPin> }
+  | DutyAtFanUnread
+
+fn duty_at_fan(lead: FanLead, header_duty: std.measure.Percent) -> DutyAtFan {
+  match header_duty_reach(lead: lead) {
+    DutyReachesFan => FanFollowsHeaderDuty { duty: header_duty }
+    DutyDoesNotReachFan => FanAtFullSpeedWithoutSignal { standing: fan_without_a_pwm_signal_standing }
+    FanPowerPathUnproven { missing } => FanWithoutProvenPower { missing: missing }
+    DutyReachUnread => DutyAtFanUnread
+  }
+}
+
+fn tach_source_through_lead(binding: FanHeaderWiring) -> FanTachSourceStanding {
+  match binding.lead {
+    LeadThroughAdapter { adapter } => match adapter.conductors {
+      AdapterConductorsRead { carried, supply } =>
+        if !conductor_carried(carried: carried, pin: extdeps.fans.types.FanTach) {
+          TachNotCarried
+        } else if count(power_conductors_missing(carried: carried, supply: supply)) > 0 {
+          tach_source_unless_absent(source: binding.tach_source)
+        } else {
+          binding.tach_source
+        }
+      AdapterConductorsUnread { read_obligation: _ } => tach_source_unless_absent(source: binding.tach_source)
+    }
+    _ => binding.tach_source
+  }
+}
+
+fn tach_source_unless_absent(source: FanTachSourceStanding) -> FanTachSourceStanding {
+  match source {
+    TachNotCarried => TachNotCarried
+    _ => TachSourceUnobserved
+  }
+}
+
+type FanGroupMembership
+  = EachCableTraced { observation: std.decl_ref.DeclarationRef }
+  | NamedOnTheBoardDrawing { drawing: std.decl_ref.DeclarationRef, page: Int, read_obligation: std.types.NonEmptyStr }
+
+type FanGroup {
+  name: std.types.NonEmptyStr
+  headers: std.types.List<std.types.NonEmptyStr>
+  membership: FanGroupMembership
+}
+
+type FanGroupDrive {
+  group: std.types.NonEmptyStr
+  outputs: std.types.List<std.types.NonEmptyStr>
+  at_fixed_speed: std.types.List<std.types.NonEmptyStr>
+}
+
+type FanGroupSeparation
+  = EachGroupHasItsOwnOutput { groups: std.types.List<FanGroupDrive> }
+  | OneGroupRunsAtAFixedSpeed { fixed: FanGroupDrive, controlled: FanGroupDrive }
+  | NoGroupHasAnOutput { groups: std.types.List<FanGroupDrive> }
+  | GroupsShareOutputs { outputs: std.types.List<std.types.NonEmptyStr> }
+  | GroupSeparationUnread { headers: std.types.List<std.types.NonEmptyStr> }
+  | GroupFansWithoutProvenPower { headers: std.types.List<std.types.NonEmptyStr> }
+  | GroupHeadersUnread { groups: std.types.List<std.types.NonEmptyStr> }
+  | HeaderRowsDisagree { headers: std.types.List<std.types.NonEmptyStr> }
+
+type FanGroupSeparationStanding
+  = SeparationWithCablesTraced { separation: FanGroupSeparation }
+  | SeparationIfCablesFollowTheDrawing { separation: FanGroupSeparation, assumed: std.types.List<FanGroup> }
+
+fn header_reaches(wiring: std.types.List<FanHeaderWiring>, header: std.types.NonEmptyStr) -> std.types.List<HeaderDutyReach> {
+  map(filter(wiring, b => b.header == header), b => header_duty_reach(lead: b.lead))
+}
+
+fn every_row_reads(wiring: std.types.List<FanHeaderWiring>, header: std.types.NonEmptyStr, reach: HeaderDutyReach) -> Bool {
+  let reaches = header_reaches(wiring: wiring, header: header)
+  (count(reaches) > 0) && all(reaches, r => r == reach)
+}
+
+fn header_without_proven_power(wiring: std.types.List<FanHeaderWiring>, header: std.types.NonEmptyStr) -> Bool {
+  any(header_reaches(wiring: wiring, header: header), r => match r {
+    FanPowerPathUnproven { missing: _ } => true
+    _ => false
+  })
+}
+
+fn headers_whose_rows_disagree(wiring: std.types.List<FanHeaderWiring>) -> std.types.List<std.types.NonEmptyStr> {
+  fold(wiring, init: [], f: (acc, b) =>
+    if list_contains_header(headers: acc, header: b.header) || all(wiring, o => (o.header != b.header) || (o == b)) {
+      acc
+    } else {
+      concat(acc, [b.header])
+    })
+}
+
+fn fan_group_drive(wiring: std.types.List<FanHeaderWiring>, outputs: std.types.List<FanControlOutput>, group: FanGroup) -> FanGroupDrive {
+  let reached = filter(group.headers, h => every_row_reads(wiring: wiring, header: h, reach: DutyReachesFan))
+  FanGroupDrive {
+    group: group.name,
+    outputs: map(filter(outputs, o => any(reached, h => list_contains_header(headers: o.headers, header: h))), o => o.output),
+    at_fixed_speed: filter(group.headers, h => every_row_reads(wiring: wiring, header: h, reach: DutyDoesNotReachFan)),
+  }
+}
+
+fn headers_unread(wiring: std.types.List<FanHeaderWiring>, outputs: std.types.List<FanControlOutput>, headers: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  filter(headers, h =>
+    !header_without_proven_power(wiring: wiring, header: h)
+      && !every_row_reads(wiring: wiring, header: h, reach: DutyDoesNotReachFan)
+      && !(every_row_reads(wiring: wiring, header: h, reach: DutyReachesFan) && any(outputs, o => list_contains_header(headers: o.headers, header: h))))
+}
+
+fn separation_of_listed_groups(wiring: std.types.List<FanHeaderWiring>, outputs: std.types.List<FanControlOutput>, processor: FanGroup, chassis: FanGroup) -> FanGroupSeparation {
+  let headers = concat(processor.headers, chassis.headers)
+  let disagreeing = headers_whose_rows_disagree(wiring: wiring)
+  let without_headers = filter([processor, chassis], g => count(g.headers) == 0)
+  let of_processor = fan_group_drive(wiring: wiring, outputs: outputs, group: processor)
+  let of_chassis = fan_group_drive(wiring: wiring, outputs: outputs, group: chassis)
+  let shared = filter(of_processor.outputs, o => list_contains_header(headers: of_chassis.outputs, header: o))
+  let without_power = filter(headers, h => header_without_proven_power(wiring: wiring, header: h))
+  let unread = headers_unread(wiring: wiring, outputs: outputs, headers: headers)
+  if count(disagreeing) > 0 {
+    HeaderRowsDisagree { headers: disagreeing }
+  } else if count(without_headers) > 0 {
+    GroupHeadersUnread { groups: map(without_headers, g => g.name) }
+  } else if count(shared) > 0 {
+    GroupsShareOutputs { outputs: shared }
+  } else if count(without_power) > 0 {
+    GroupFansWithoutProvenPower { headers: without_power }
+  } else if count(unread) > 0 {
+    GroupSeparationUnread { headers: unread }
+  } else if (count(of_processor.outputs) == 0) && (count(of_chassis.outputs) == 0) {
+    NoGroupHasAnOutput { groups: [of_processor, of_chassis] }
+  } else if count(of_processor.outputs) == 0 {
+    OneGroupRunsAtAFixedSpeed { fixed: of_processor, controlled: of_chassis }
+  } else if count(of_chassis.outputs) == 0 {
+    OneGroupRunsAtAFixedSpeed { fixed: of_chassis, controlled: of_processor }
+  } else {
+    EachGroupHasItsOwnOutput { groups: [of_processor, of_chassis] }
+  }
+}
+
+fn cables_traced(group: FanGroup) -> Bool {
+  match group.membership {
+    EachCableTraced { observation: _ } => true
+    NamedOnTheBoardDrawing { drawing: _, page: _, read_obligation: _ } => false
+  }
+}
+
+fn fan_group_separation(wiring: std.types.List<FanHeaderWiring>, outputs: std.types.List<FanControlOutput>, processor: FanGroup, chassis: FanGroup) -> FanGroupSeparationStanding {
+  let separation = separation_of_listed_groups(wiring: wiring, outputs: outputs, processor: processor, chassis: chassis)
+  let assumed = filter([processor, chassis], g => !cables_traced(group: g))
+  if count(assumed) == 0 {
+    SeparationWithCablesTraced { separation: separation }
+  } else {
+    SeparationIfCablesFollowTheDrawing { separation: separation, assumed: assumed }
+  }
+}
+
 type FanHeaderIdentity {
   host: product.host_identity.HostIdentity
   header: std.types.NonEmptyStr
@@ -128,7 +350,7 @@ type TachReadbackEndpointDerivation
 
 fn tach_readback_endpoint_derivation(wiring: HostFanWiring) -> TachReadbackEndpointDerivation {
   let unobserved = map(
-    filter(wiring.headers, binding => tach_source_unobserved(standing: binding.tach_source)),
+    filter(wiring.headers, binding => tach_source_unobserved(standing: tach_source_through_lead(binding: binding))),
     binding => FanHeaderIdentity { host: wiring.host, header: binding.header },
   )
   if unobserved.length() > 0 {
@@ -136,7 +358,7 @@ fn tach_readback_endpoint_derivation(wiring: HostFanWiring) -> TachReadbackEndpo
   } else {
     TachReadbackEndpointsEstablished {
       endpoints: map(
-        filter(wiring.headers, binding => tach_carries_readback(standing: binding.tach_source)),
+        filter(wiring.headers, binding => tach_carries_readback(standing: tach_source_through_lead(binding: binding))),
         binding => FanHeaderIdentity { host: wiring.host, header: binding.header },
       ),
     }
@@ -164,7 +386,7 @@ fn represented_fan_count_for_header(
       rows,
       init: HeaderAbsentFromWiring { header: header },
       f: (acc, binding) =>
-        match binding.tach_source {
+        match tach_source_through_lead(binding: binding) {
           TachNotCarried => HeaderTachNotCarried { header: header }
           TachSourceUnobserved => RepresentedFanCountUnobserved { header: header }
           TachCarriedByDrivenFan { representation } =>
@@ -368,6 +590,7 @@ data dynatron_df126025bu_pwmh_ref: std.decl_ref.DeclarationRef = std.decl_ref.De
 fn chassis_bay_wiring(header: std.types.NonEmptyStr) -> FanHeaderWiring {
   FanHeaderWiring {
     header: header,
+    lead: LeadUnread,
     driven_fan_count: DrivenFanCountUnobserved,
     model: FanModelUnobserved,
     tach_source: TachCarriedByDrivenFan { representation: TachRepresentationUnobserved },
@@ -377,6 +600,7 @@ fn chassis_bay_wiring(header: std.types.NonEmptyStr) -> FanHeaderWiring {
 fn chassis_bay_wiring_2u(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> FanHeaderWiring {
   FanHeaderWiring {
     header: header,
+    lead: LeadUnread,
     driven_fan_count: DrivenFanCountUnobserved,
     model: match gunbc.operator_fan_declaration.declaration_reach(
       declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration,
@@ -396,6 +620,7 @@ data srv1_fan_wiring: HostFanWiring = HostFanWiring {
   headers: [
     FanHeaderWiring {
       header: "FAN1",
+      lead: LeadUnread,
       driven_fan_count: DrivenFanCountDerivedFromAssembly {
         expected_count: 2,
         specification: noctua_nh_d9_amp_4926_bundled_fan,
@@ -415,6 +640,7 @@ data srv2_fan_wiring: HostFanWiring = HostFanWiring {
   headers: [
     FanHeaderWiring {
       header: "FAN1",
+      lead: LeadUnread,
       driven_fan_count: DrivenFanCountDerivedFromAssembly {
         expected_count: 2,
         specification: noctua_nh_d9_amp_4926_bundled_fan,
@@ -422,10 +648,6 @@ data srv2_fan_wiring: HostFanWiring = HostFanWiring {
       model: FanModelDerivedFromAssembly { specification: noctua_nh_d9_amp_4926_bundled_fan },
       tach_source: TachCarriedByDrivenFan { representation: TachRepresentationUnobserved },
     },
-    chassis_bay_wiring(header: "FAN2"),
-    chassis_bay_wiring(header: "FAN3"),
-    chassis_bay_wiring(header: "FAN4"),
-    chassis_bay_wiring(header: "FAN5"),
   ],
 }
 
@@ -434,6 +656,7 @@ data srv3_fan_wiring: HostFanWiring = HostFanWiring {
   headers: [
     FanHeaderWiring {
       header: "FAN1",
+      lead: LeadUnread,
       driven_fan_count: DrivenFanCountDerivedFromAssembly {
         expected_count: 1,
         specification: dynatron_w1_bundled_fan,
@@ -454,6 +677,7 @@ data srv4_fan_wiring: HostFanWiring = HostFanWiring {
   headers: [
     FanHeaderWiring {
       header: "FAN1",
+      lead: LeadUnread,
       driven_fan_count: DrivenFanCountDerivedFromAssembly {
         expected_count: 1,
         specification: dynatron_w1_bundled_fan,

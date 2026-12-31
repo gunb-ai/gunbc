@@ -52,13 +52,13 @@ fn fold_nbd_proxy_os_install_preflight_verdict(
   payload: extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallPayload,
   disk: TargetDiskState,
 ) -> OsInstallPreflightVerdict {
-  if !payload.fully_automated {
+  if !payload.document.fully_automated {
     NotUnattendedByPolicy
   } else {
     match payload.delivery {
       extdeps.os.ubuntu_autoinstall.NoCloudNet { seed_url: _ } => IncompleteSeedDelivery
       extdeps.os.ubuntu_autoinstall.NoCloudLocal =>
-        match payload.storage_policy {
+        match payload.document.storage_policy {
           extdeps.os.ubuntu_autoinstall.StoragePolicyDirectLayout { target: _ } => CompleteForUnattended
           extdeps.os.ubuntu_autoinstall.StoragePolicyAbsent =>
             match disk {

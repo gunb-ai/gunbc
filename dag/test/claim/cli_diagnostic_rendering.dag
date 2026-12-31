@@ -1,0 +1,58 @@
+module test.claim.cli_diagnostic_rendering
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn decodes(hard: Bool, location: String, message: String) -> Bool {
+  let rendered = gunbc.cli_diagnostic.diagnostic_text(hard: hard, location: location, message: message, excerpt: "")
+  match gunbc.emit_diagnostic_observation.emit_line_read(line: rendered) {
+    gunbc.emit_diagnostic_observation.EmitLineOther => false
+    gunbc.emit_diagnostic_observation.EmitLineDiagnostic { diagnostic: d } =>
+      gunbc.emit_diagnostic_observation.gunbc_diagnostic_is_blocking(d: d) == hard
+        && d.location == location && d.message == message
+  }
+}
+
+test fn messages_round_trip_with_and_without_locations() -> Bool {
+  decodes(hard: true, location: "m.dag:2:3", message: "missing type")
+    && decodes(hard: true, location: "", message: "malformed [entry]: expected a module")
+    && decodes(hard: false, location: "m.dag: (no position: no source index for this file)", message: "unlisted [import]: T")
+    && decodes(hard: false, location: "", message: "unlisted import")
+    && gunbc.cli_diagnostic.diagnostic_text(hard: false, location: "m", message: "note", excerpt: "") == "advisory[m]: note"
+}
+
+test fn a_cross_line_diagnostic_stops_at_the_last_character_of_its_first_line() -> Bool {
+  let excerpt = gunbc.cli_diagnostic.diagnostic_excerpt(text: " éy", line: 2, column: 2, end_line: 3, end_column: 1)
+  gunbc.cli_diagnostic.diagnostic_text(hard: true, location: "m.dag:2:2", message: "unknown", excerpt: excerpt)
+    == "error[m.dag:2:2]: unknown\n   |\n 2 |  éy\n   |  ^^"
+}
+
+test fn an_empty_span_marks_one_character_when_there_is_one() -> Bool {
+  gunbc.cli_diagnostic.diagnostic_excerpt(text: " éy", line: 12, column: 3, end_line: 12, end_column: 3)
+    == "\n    |\n 12 |  éy\n    |   ^"
+    && gunbc.cli_diagnostic.diagnostic_excerpt(text: "é", line: 1, column: 2, end_line: 1, end_column: 2)
+      == "\n   |\n 1 | é\n   |  "
+}
+
+fn summary_decodes(total: Int, blocking: Int, written: Bool) -> Bool {
+  let text = gunbc.cli_diagnostic.diagnostic_summary(total: total, blocking: blocking, write_advisories: written)
+  match gunbc.emit_diagnostic_observation.emit_severity_of_line(line: text) {
+    gunbc.emit_diagnostic_observation.EmitSeverityRead { blocking: hard, advisory: advice } =>
+      hard == blocking && advice == total - blocking
+    gunbc.emit_diagnostic_observation.EmitSeverityMalformed { line: _ } => false
+    gunbc.emit_diagnostic_observation.EmitSeverityNotFound => false
+    gunbc.emit_diagnostic_observation.EmitSeverityDuplicated { count: _ } => false
+  }
+}
+
+test fn a_suppressed_advisory_stays_in_the_summary() -> Bool {
+  let hidden = gunbc.cli_diagnostic.diagnostic_summary(total: 2, blocking: 1, write_advisories: false)
+  let visible = gunbc.cli_diagnostic.diagnostic_summary(total: 2, blocking: 1, write_advisories: true)
+  visible == "1 blocking error(s), 1 advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)"
+    && hidden == concat(visible, "; the advisories were not written: the installed output policy suppresses advisory diagnostics")
+    && summary_decodes(total: 2, blocking: 1, written: true)
+    && summary_decodes(total: 2, blocking: 1, written: false)
+    && summary_decodes(total: 2, blocking: 0, written: false)
+    && summary_decodes(total: 3, blocking: 3, written: true)
+    && gunbc.cli_diagnostic.diagnostic_summary(total: 0, blocking: 0, write_advisories: true) == ""
+}

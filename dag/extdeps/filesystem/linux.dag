@@ -41,6 +41,7 @@ type LinuxFilesystemKind
   | LinuxSquashFs
   | LinuxJffs2
   | LinuxMemoryOnlyFs { filesystem: LinuxMemoryOnlyFilesystem }
+  | LinuxKernelInterfaceFs { filesystem: LinuxKernelInterfaceFilesystem }
   | OtherLinuxFilesystem { mount_type: std.types.NonEmptyStr }
 
 type LinuxMemoryOnlyFilesystem
@@ -176,12 +177,37 @@ data linux_memory_only_filesystems: std.types.List<LinuxMemoryOnlyFilesystem> = 
   LinuxBinfmtMisc,
 ]
 
+type LinuxKernelInterfaceFilesystem
+  = LinuxAutofs
+  | LinuxNsfs
+  | LinuxPstore
+  | LinuxEfivarfs
+
+type LinuxKernelInterfaceFilesystemRow {
+  mount_type: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn linux_kernel_interface_filesystem_row(filesystem: LinuxKernelInterfaceFilesystem) -> LinuxKernelInterfaceFilesystemRow {
+  match filesystem {
+    LinuxAutofs => LinuxKernelInterfaceFilesystemRow { mount_type: "autofs", standing: linux_memory_only_cited(locator: "docs.kernel.org/filesystems/autofs.html") }
+    LinuxNsfs => LinuxKernelInterfaceFilesystemRow { mount_type: "nsfs", standing: linux_memory_only_cited(locator: "github.com/torvalds/linux/blob/v6.8/fs/nsfs.c") }
+    LinuxPstore => LinuxKernelInterfaceFilesystemRow { mount_type: "pstore", standing: linux_memory_only_cited(locator: "docs.kernel.org/trace/pstore.html") }
+    LinuxEfivarfs => LinuxKernelInterfaceFilesystemRow { mount_type: "efivarfs", standing: linux_memory_only_cited(locator: "docs.kernel.org/filesystems/efivarfs.html") }
+  }
+}
+
+data linux_kernel_interface_filesystems: std.types.List<LinuxKernelInterfaceFilesystem> = [
+  LinuxAutofs, LinuxNsfs, LinuxPstore, LinuxEfivarfs,
+]
+
 fn linux_filesystem_mount_type(kind: LinuxFilesystemKind) -> std.types.NonEmptyStr {
   match kind {
     LinuxOverlayFs => "overlay" as std.types.NonEmptyStr
     LinuxSquashFs => "squashfs" as std.types.NonEmptyStr
     LinuxJffs2 => "jffs2" as std.types.NonEmptyStr
     LinuxMemoryOnlyFs { filesystem: f } => linux_memory_only_filesystem_row(filesystem: f).mount_type
+    LinuxKernelInterfaceFs { filesystem: f } => linux_kernel_interface_filesystem_row(filesystem: f).mount_type
     OtherLinuxFilesystem { mount_type: t } => t
   }
 }
@@ -198,6 +224,7 @@ fn linux_filesystem_persistence(kind: LinuxFilesystemKind) -> LinuxFilesystemPer
         std.optional.Absent => LinuxFilesystemKeepsNothing { filesystem: f }
         std.optional.Present { value: o } => LinuxFilesystemPersistenceUncited { filesystem: f, read_obligation: o }
       }
+    LinuxKernelInterfaceFs { filesystem: _ } => LinuxFilesystemMayPersist
     LinuxOverlayFs => LinuxFilesystemMayPersist
     LinuxSquashFs => LinuxFilesystemMayPersist
     LinuxJffs2 => LinuxFilesystemMayPersist
@@ -223,6 +250,14 @@ fn linux_filesystem_kind_from_other_mount_type(
     LinuxSquashFs
   } else if mount_type == "jffs2" {
     LinuxJffs2
+  } else if mount_type == "autofs" {
+    LinuxKernelInterfaceFs { filesystem: LinuxAutofs }
+  } else if mount_type == "nsfs" {
+    LinuxKernelInterfaceFs { filesystem: LinuxNsfs }
+  } else if mount_type == "pstore" {
+    LinuxKernelInterfaceFs { filesystem: LinuxPstore }
+  } else if mount_type == "efivarfs" {
+    LinuxKernelInterfaceFs { filesystem: LinuxEfivarfs }
   } else {
     OtherLinuxFilesystem { mount_type: mount_type }
   }

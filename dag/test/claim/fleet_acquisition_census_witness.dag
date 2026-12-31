@@ -20,6 +20,8 @@ fn population_is(evidence: std.types.List<product.inventory.InventoryLotEvidence
   }
 }
 
+data not_received: std.nat.Nat = sum_lot_quantities(evidence: gunbc.fleet.fleet_acquisition_census.bought_october_november_2026_ledgers)
+
 data without_mt_collins: std.types.List<product.inventory.InventoryLotEvidence> = gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers.filter(
   e => !product.inventory.inventory_lot_identity_eq(left: e.lot.identity, right: gunbc.fleet.fleet_acquisition_census.mt_collins_lot_identity)
 )
@@ -27,7 +29,7 @@ data without_mt_collins: std.types.List<product.inventory.InventoryLotEvidence> 
 test fn w_joined_lots_derive_one_population() -> Bool {
   let q = sum_lot_quantities(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers)
   gunbc.fleet.fleet_acquisition_census.fleet_tax_join_covers_every_ledger()
-    && population_is(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers, acquired: q, received: q, owned: q)
+    && population_is(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers, acquired: q, received: q - not_received, owned: q)
     && match gunbc.fleet.fleet_acquisition_census.fleet_acquisition_census_standing {
       gunbc.fleet.fleet_acquisition_census.CensusFloor { close_by: c } => (c as String).length() > 0
       gunbc.fleet.fleet_acquisition_census.CensusClosed => false
@@ -37,13 +39,19 @@ test fn w_joined_lots_derive_one_population() -> Bool {
 test fn w_omitting_the_mt_collins_lot_changes_the_derived_population() -> Bool {
   let q = sum_lot_quantities(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers)
   let omitted = gunbc.fleet.fleet_acquisition_census.mt_collins_twenty_lot.quantity_acquired
-  population_is(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers, acquired: q, received: q, owned: q)
+  population_is(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers, acquired: q, received: q - not_received, owned: q)
     && population_is(
       evidence: without_mt_collins,
       acquired: q - omitted,
-      received: q - omitted,
+      received: q - omitted - not_received,
       owned: q - omitted,
     )
+}
+
+test fn w_a_bought_lot_is_not_counted_as_received() -> Bool {
+  let q = sum_lot_quantities(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers)
+  not_received > 0
+    && !population_is(evidence: gunbc.fleet.fleet_acquisition_census.fleet_acquisition_ledgers, acquired: q, received: q, owned: q)
 }
 
 test fn w_q80_and_boards_are_independent_of_spark() -> Bool {

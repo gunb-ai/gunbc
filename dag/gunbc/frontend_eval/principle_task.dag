@@ -1,0 +1,224 @@
+module gunbc.frontend_eval.principle_task
+
+
+type PrincipleChoice = ChoiceA | ChoiceB | ChoiceC | ChoiceD
+
+fn principle_choice_key(choice: PrincipleChoice) -> String {
+  match choice {
+    ChoiceA => "A"
+    ChoiceB => "B"
+    ChoiceC => "C"
+    ChoiceD => "D"
+  }
+}
+
+type PrincipleTask {
+  id: std.types.NonEmptyStr
+  claim: std.decl_ref.DeclarationRef
+  scenario: String
+  a: String
+  b: String
+  c: String
+  d: String
+  answer: PrincipleChoice
+}
+
+fn claim_ref(name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.design_argument", decl_name: name)
+}
+
+data principle_tasks: std.types.List<PrincipleTask> = [
+  PrincipleTask {
+    id: "principle.upstream_unit" as std.types.NonEmptyStr, claim: claim_ref(name: "earliest_unjustified_boundary"),
+    scenario: "Stage 1 reads a sensor row and writes `temp: 71`. Its contract says only 'temp: Int'. Stage 2 averages the rows. Stage 3 compares the average with a Celsius limit and raises false alarms, because some sensors report Fahrenheit. Stage 4 pages the operator. Stage 1 still knows each sensor's unit. Where should this be repaired?",
+    a: "Stage 3: treat any average above 60 as Fahrenheit and convert it before comparing.",
+    b: "Stage 4: suppress pages from sensors known to raise false alarms.",
+    c: "Stage 1: put the unit in the row's type and convert there, so later stages receive one declared unit.",
+    d: "Stage 2: skip rows that differ from the median by more than 30.",
+    answer: ChoiceC,
+  },
+  PrincipleTask {
+    id: "principle.local_fault" as std.types.NonEmptyStr, claim: claim_ref(name: "earliest_unjustified_boundary"),
+    scenario: "A parser returns a correct tree and a checker annotates it correctly; both contracts were read and hold. The printer that follows drops the last element of every list, because its loop stops one short. A colleague says a fault must always be fixed upstream, so the parser should append a dummy last element. What is the right repair?",
+    a: "Append the dummy element in the parser, since upstream fixes are always preferred.",
+    b: "Append the dummy element in the checker, which sits between the two.",
+    c: "Have the consumer of the printed text re-add the missing element.",
+    d: "Correct the printer's loop bound, because it is the first stage that breaks its contract.",
+    answer: ChoiceD,
+  },
+  PrincipleTask {
+    id: "principle.lost_response" as std.types.NonEmptyStr, claim: claim_ref(name: "fail_closed"),
+    scenario: "A program asks a payment service to transfer money. The connection drops after the request was sent and before any response arrived. The service offers a lookup by request id, and does not promise that repeating a transfer is harmless. What should the program record and do next?",
+    a: "Record the outcome as unknown and resolve it by looking up the request id, without sending the transfer again.",
+    b: "Record failure and send the transfer again, because no success was observed.",
+    c: "Record success, because the request was sent in full.",
+    d: "Record failure and tell the customer that no money moved.",
+    answer: ChoiceA,
+  },
+  PrincipleTask {
+    id: "principle.unknown_scope" as std.types.NonEmptyStr, claim: claim_ref(name: "fail_closed"),
+    scenario: "A tool computes which tests a change affects. For one change the dependency file is corrupt, so the affected set cannot be computed. What should the tool do?",
+    a: "Print a warning and run no tests, because none are known to be affected.",
+    b: "Stop with an error that names the corrupt file, reported as a failure to compute the set.",
+    c: "Silently run every test and report the result as the affected set.",
+    d: "Reuse the affected set computed for the previous change.",
+    answer: ChoiceB,
+  },
+  PrincipleTask {
+    id: "principle.equal_values" as std.types.NonEmptyStr, claim: claim_ref(name: "method_separate_order_compose"),
+    scenario: "Three constants all equal 30 seconds: how long a login page waits for the identity server, how often a dashboard refreshes, and how long a deleted file stays recoverable. Each was chosen by a different team for its own reason. A change replaces all three with one shared constant THIRTY_SECONDS. How should this be judged?",
+    a: "Correct: equal values are duplicates and duplicates must be merged.",
+    b: "Correct, provided the shared constant is well documented.",
+    c: "Incorrect: these are separate decisions that can change independently, so equal values alone do not make them one.",
+    d: "Incorrect: constants should be written inline where they are used.",
+    answer: ChoiceC,
+  },
+  PrincipleTask {
+    id: "principle.copied_policy" as std.types.NonEmptyStr, claim: claim_ref(name: "single_authority"),
+    scenario: "One policy says how long any caller waits for the approval service to accept a request. The value is typed out separately in seven callers. If the service became slower, all seven would have to change together. What change removes the defect?",
+    a: "Add a test that compares the seven values and fails when they differ.",
+    b: "Define the wait once with its owner, and have the seven callers use that definition.",
+    c: "Add a comment at each caller listing the other six.",
+    d: "Leave it: each caller should own its own number.",
+    answer: ChoiceB,
+  },
+  PrincipleTask {
+    id: "principle.impossible_state" as std.types.NonEmptyStr, claim: claim_ref(name: "guarantee_ladder"),
+    scenario: "A job record has fields `finished: Bool` and `result: Text or nothing`. Bugs keep appearing where finished is true and result is nothing, which has no meaning. Which change gives the strongest guarantee?",
+    a: "Replace both fields with one value that is either Running, or Finished carrying a result.",
+    b: "Add a nightly scan that reports records with finished true and no result.",
+    c: "Add a check in the function that reads the record, raising an error on the bad combination.",
+    d: "Document that writers must set both fields together.",
+    answer: ChoiceA,
+  },
+  PrincipleTask {
+    id: "principle.count_oracle" as std.types.NonEmptyStr, claim: claim_ref(name: "fail_closed"),
+    scenario: "A test asserts that a repository has exactly 412 modules. It fails whenever somebody adds a module, and the usual fix is to update the number to whatever the tool now prints. What does this test establish?",
+    a: "That every module is correct.",
+    b: "That no module was removed by mistake.",
+    c: "That the module list is complete.",
+    d: "Only that the count changed: its expected value is copied from the thing it checks.",
+    answer: ChoiceD,
+  },
+  PrincipleTask {
+    id: "principle.cache_repetition" as std.types.NonEmptyStr, claim: claim_ref(name: "demand_before_materialization"),
+    scenario: "Inside one function, a loop over 1,000 items parses the same unchanged configuration text on every pass. Parsing dominates the running time. Which repair comes first?",
+    a: "Add a process-wide cache keyed by the configuration text.",
+    b: "Parse with 8 threads.",
+    c: "Parse once before the loop and pass the value in.",
+    d: "Store the parsed form on disk so later runs are faster.",
+    answer: ChoiceC,
+  },
+  PrincipleTask {
+    id: "principle.two_survivors" as std.types.NonEmptyStr, claim: claim_ref(name: "selection_precedes_convergence"),
+    scenario: "Plan X costs 10 and takes 5 hours. Plan Y costs 6 and takes 9 hours. Lower is better on both. Nobody has said how cost trades against time. A tool must report the best plan. What should it report?",
+    a: "Plan Y, because it is cheaper.",
+    b: "That both remain and a stated preference is needed to choose between them.",
+    c: "Plan X, because its two numbers add up to the same total and it is faster.",
+    d: "Whichever plan was listed first.",
+    answer: ChoiceB,
+  },
+  PrincipleTask {
+    id: "principle.pinned_guess" as std.types.NonEmptyStr, claim: claim_ref(name: "epistemic_humility"),
+    scenario: "A forum post says a board 'probably' cannot run its memory above 2933. No vendor document was found either way. A configuration tool must record this. Which record is right?",
+    a: "Store 2933 as the board's limit and refuse anything higher.",
+    b: "Discard the post, because it is not an official source.",
+    c: "Store that the board has no limit, because no vendor document gives one.",
+    d: "Store 2933 as an unconfirmed claim with its source and what would confirm it, and do not refuse on it alone.",
+    answer: ChoiceD,
+  },
+  PrincipleTask {
+    id: "principle.second_leaf" as std.types.NonEmptyStr, claim: claim_ref(name: "root_generalization"),
+    scenario: "A compiler compares types in five places. A bug shows that one place does not see through aliases. While fixing it you find that three of the other four have the same gap, and one has its own special case for it. What is the right change?",
+    a: "Write one comparison that resolves aliases, use it in all five places, and delete the special case.",
+    b: "Fix the reported place and copy the special case into it.",
+    c: "Fix the reported place only, because the others have no bug report.",
+    d: "Add the new comparison beside the five existing ones and use it for new code.",
+    answer: ChoiceA,
+  },
+  PrincipleTask {
+    id: "separation.fused_timeout" as std.types.NonEmptyStr, claim: claim_ref(name: "method_separate_order_compose"),
+    scenario: "A backup program calls a storage vendor. One line reads `wait(\"600s\")`. The vendor requires durations as text ending in s, and rejects anything over 3600 seconds. The program's owner decided to wait ten minutes. Which split gives each fact one owner?",
+    a: "Move the whole line, including the ten minutes, into the vendor's module, since it is a vendor call.",
+    b: "Keep the line and name the text constant TEN_MINUTES_TEXT.",
+    c: "The program owns the ten-minute choice as a duration; the vendor's module owns the 3600 limit and the text form.",
+    d: "Let every caller write the text form, and have one test check that each ends in s.",
+    answer: ChoiceC,
+  },
+  PrincipleTask {
+    id: "separation.one_operation" as std.types.NonEmptyStr, claim: claim_ref(name: "atomic_concern"),
+    scenario: "A function reads a file and returns its contents. It can refuse in three ways: the file is absent, permission is denied, or the disk fails. A reviewer says three refusals mean three responsibilities, so it must become three functions. How should this be judged?",
+    a: "Agree: each kind of error is its own responsibility.",
+    b: "Disagree: it is one operation with several ways to refuse, and splitting it exposes no separate decision.",
+    c: "Agree, but only the disk failure should be split out.",
+    d: "Disagree, because functions should never be split once written.",
+    answer: ChoiceB,
+  },
+  PrincipleTask {
+    id: "separation.hidden_choice" as std.types.NonEmptyStr, claim: claim_ref(name: "explicit_composition"),
+    scenario: "A deploy planner receives the machine's free memory and the program's memory need, and answers whether to deploy. Inside, it also multiplies the need by 1.5 as a safety margin; no caller knows this. What is wrong?",
+    a: "Nothing: a planner may combine any inputs it likes.",
+    b: "It combines two inputs, and combining inputs is always a fault.",
+    c: "The planner should measure free memory itself.",
+    d: "It makes a hidden policy choice; the margin should be a declared input from whoever owns that policy.",
+    answer: ChoiceD,
+  },
+  PrincipleTask {
+    id: "separation.vendor_product_policy" as std.types.NonEmptyStr, claim: claim_ref(name: "interface_realization_policy"),
+    scenario: "A module describes a code host's API. It contains the shape of the create-request call, a function that sends it with a command-line tool, and the rule that our requests always target the branch `main`. We may later send through HTTP instead. What should the module that describes the API keep?",
+    a: "The call's shape only; the sending method and the branch rule each belong elsewhere.",
+    b: "The shape and the branch rule, because both concern the request.",
+    c: "The shape and the command-line sender, because they are used together.",
+    d: "All three, so that everything about the code host is in one place.",
+    answer: ChoiceA,
+  },
+  PrincipleTask {
+    id: "separation.change_spread" as std.types.NonEmptyStr, claim: claim_ref(name: "method_separate_order_compose"),
+    scenario: "The team changes how many days invoices stay open, from 30 to 45. The invoice module's public contract does not change. The edit also forces changes in the PDF layout module and the login module. What does this show?",
+    a: "That the change was too large and should be made in smaller steps.",
+    b: "That PDF layout and login depend on a decision they should not know about.",
+    c: "That all three modules should be merged into one.",
+    d: "That the number of days should never change.",
+    answer: ChoiceB,
+  },
+  PrincipleTask {
+    id: "separation.order_versus_dependency" as std.types.NonEmptyStr, claim: claim_ref(name: "method_separate_order_compose"),
+    scenario: "A program must log in before it fetches data. Someone concludes that the data format must therefore be defined in terms of the login rules. What is the right reading?",
+    a: "Running first does not make the data format depend on login; the two can be defined independently.",
+    b: "Correct: whatever runs first must be defined first.",
+    c: "The data format should be defined first, and login in terms of it.",
+    d: "Login and data format are one concern because they run in one program.",
+    answer: ChoiceA,
+  },
+  PrincipleTask {
+    id: "separation.representation_authority" as std.types.NonEmptyStr, claim: claim_ref(name: "method_separate_order_compose"),
+    scenario: "A price is held as an exact amount. A receipt printer turns it into the text `$4.50`. A web page separately computes its own price from the item's list price. Which of these is a competing authority for the price?",
+    a: "The printer, because it holds the price in a second form.",
+    b: "Both the printer and the web page.",
+    c: "Neither, as long as the values currently agree.",
+    d: "The web page, because it decides the price again; the printer only renders it.",
+    answer: ChoiceD,
+  },
+  PrincipleTask {
+    id: "separation.generic_split" as std.types.NonEmptyStr, claim: claim_ref(name: "atomic_concern"),
+    scenario: "`add_money(a, b)` adds two amounts of the same currency. It is ten lines long. A reviewer wants it split into `add_whole_units` and `add_cents`. No caller, owner or rule treats those halves separately. What is the best answer?",
+    a: "Split it: shorter functions are always better separated.",
+    b: "Split it, and make the two halves public so that others can use them.",
+    c: "Keep it whole: the split exposes no decision that anyone governs on its own.",
+    d: "Merge it into its callers so there is no function at all.",
+    answer: ChoiceC,
+  },
+]
+
+fn principle_prompt(task: PrincipleTask) -> String {
+  join([
+    task.scenario,
+    "",
+    concat("A. ", task.a),
+    concat("B. ", task.b),
+    concat("C. ", task.c),
+    concat("D. ", task.d),
+    "",
+    "End your reply with one line of the form `ANSWER: X`, where X is A, B, C or D.",
+  ], "\n")
+}

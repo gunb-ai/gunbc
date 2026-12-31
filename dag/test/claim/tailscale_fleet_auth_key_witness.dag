@@ -2,29 +2,16 @@ module test.claim.tailscale_fleet_auth_key_witness
 
 
 
-test fn w_secret_is_the_named_pinned_version() -> Bool {
-  (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref.secret as String)
-    == (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_id as String)
-    && (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_id as String) == "tailscale-fleet-auth-key"
-    && (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref.version as String) == "2"
-    && (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref.project as String)
-      == (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_expected_project as String)
-}
-
-test fn w_pin_is_not_latest() -> Bool {
-  (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref.version as String) != "latest"
-}
-
-test fn w_key_is_reusable_approval_absent_single_tag_30_days() -> Bool {
+test fn w_key_is_one_off_approval_absent_single_tag_one_day() -> Bool {
   gunbc.tailscale_fleet_auth_key.tailscale_fleet_device_approval_enabled == false
     && match gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy {
       policy =>
         match policy.kind {
-          extdeps.tailscale.join.AuthKeyReusable =>
+          extdeps.tailscale.join.AuthKeyOneOff =>
             match policy.approval {
               std.optional.Absent =>
                 policy.key_tags.count() == 1
-                  && std.measure.second_count(policy.expires_after) == 30 * std.measure.seconds_per_day()
+                  && std.measure.second_count(policy.expires_after) == std.measure.seconds_per_day()
                   && extdeps.tailscale.join.tailscale_auth_key_expiry_window_is_upstream(
                     expires_after: policy.expires_after,
                   )
@@ -53,113 +40,6 @@ test fn w_key_wires_are_the_upstream_words() -> Bool {
   extdeps.tailscale.join.tailscale_auth_key_kind_wire(kind: extdeps.tailscale.join.AuthKeyReusable) == "reusable"
     && extdeps.tailscale.join.tailscale_auth_key_approval_wire(approval: extdeps.tailscale.join.AuthKeyPreApproved) == "pre-approved"
     && extdeps.tailscale.join.tailscale_auth_key_approval_wire(approval: extdeps.tailscale.join.AuthKeyApprovalRequired) == "approval-required"
-}
-
-test fn w_expiry_window_is_derived_and_agrees_with_console() -> Bool {
-  let policy_seconds = std.measure.second_count(gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_policy.expires_after)
-  let policy_days = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_expiry_days()
-  policy_days * std.measure.seconds_per_day() == policy_seconds
-    && match gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_generated_on {
-      std.optional.Absent => false
-      std.optional.Present { value: generated } =>
-        generated.year == 2026
-          && generated.month == 11
-          && generated.day == 19
-          && match gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_expires_on() {
-            std.optional.Absent => false
-            std.optional.Present { value: expires } =>
-              extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: expires.year, m: expires.month, d: expires.day) -
-                extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: generated.year, m: generated.month, d: generated.day) ==
-                policy_days
-                && match gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_console_observed_expiry {
-                  std.optional.Absent => false
-                  std.optional.Present { value: observed } =>
-                    observed.year == expires.year
-                      && observed.month == expires.month
-                      && observed.day == expires.day
-                }
-          }
-    }
-}
-
-test fn w_expiry_boundary_is_inclusive_then_refusing() -> Bool {
-  let expiry_day_count = extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: 2026, m: 12, d: 31)
-  let expiry = extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: expiry_day_count)
-  match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(expires_on: expiry, today: expiry) {
-    extdeps.tailscale.join.AuthKeyStillValid =>
-      match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(
-        expires_on: expiry,
-        today: extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: expiry_day_count + 1),
-      ) {
-        extdeps.tailscale.join.AuthKeyExpiredOn { on: refused } =>
-          refused == expiry
-            && match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(
-              expires_on: expiry,
-              today: extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: expiry_day_count + 183),
-            ) {
-              extdeps.tailscale.join.AuthKeyExpiredOn { on: also_refused } => also_refused == expiry
-              _ => false
-            }
-        _ => false
-      }
-    _ => false
-  }
-}
-
-test fn w_the_real_route_reads_the_real_expiry() -> Bool {
-  let expires = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_expires_on()
-  let expires_successor = match expires {
-    std.optional.Present { value: day } => std.optional.Present {
-      value: extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: extdeps.units.iso8601_calendar.iso8601_days_from_civil(y: day.year, m: day.month, d: day.day) + 1),
-    }
-    std.optional.Absent => std.optional.Absent
-  }
-  match expires {
-    std.optional.Absent => false
-    std.optional.Present { value: day } =>
-      match expires_successor {
-        std.optional.Absent => false
-        std.optional.Present { value: successor } =>
-          gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_usable_on(today: std.optional.Present { value: day })
-            && !gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_usable_on(today: std.optional.Present { value: successor })
-            && !gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_usable_on(today: std.optional.Absent)
-      }
-  }
-}
-
-test fn w_raw_literal_date_verifies_unverifiable_never_valid() -> Bool {
-  let bogus_expires = extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 13, day: 40 }
-  let bogus_today = extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 2, day: 30 }
-  let good_expires = match gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_expires_on() {
-    std.optional.Present { value: d } => d
-    std.optional.Absent => extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2027, month: 2, day: 13 }
-  }
-  let good_today = extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2026, month: 11, day: 16)
-  let bad_matches = match good_today {
-    std.optional.Present { value: t } =>
-      match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(expires_on: bogus_expires, today: t) {
-        extdeps.tailscale.join.AuthKeyExpiryUnverifiable { detail: _ } => true
-        extdeps.tailscale.join.AuthKeyStillValid => false
-        extdeps.tailscale.join.AuthKeyExpiredOn { on: _ } => false
-      }
-      && match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(expires_on: good_expires, today: bogus_today) {
-        extdeps.tailscale.join.AuthKeyExpiryUnverifiable { detail: _ } => true
-        extdeps.tailscale.join.AuthKeyStillValid => false
-        extdeps.tailscale.join.AuthKeyExpiredOn { on: _ } => false
-      }
-    std.optional.Absent => false
-  }
-  let good_matches = match good_today {
-    std.optional.Present { value: t } =>
-      match extdeps.tailscale.join.tailscale_auth_key_expiry_verdict(expires_on: good_expires, today: t) {
-        extdeps.tailscale.join.AuthKeyStillValid => true
-        extdeps.tailscale.join.AuthKeyExpiredOn { on: _ } => false
-        extdeps.tailscale.join.AuthKeyExpiryUnverifiable { detail: _ } => false
-      }
-    std.optional.Absent => false
-  }
-  bad_matches && good_matches
-    && !gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_usable_on(today: std.optional.Present { value: bogus_today })
 }
 
 test fn w_key_reaches_up_only_as_a_file_reference() -> Bool {
@@ -196,10 +76,11 @@ test fn w_no_join_argv_carries_key_material() -> Bool {
   )
 }
 
-test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
+test fn w_custody_row_is_root_only_and_names_no_stored_secret() -> Bool {
   match gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.TailscaleFleetAuthKey) {
     row =>
-      row.secret == gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref
+      row.secret == Absent
+        && !any(gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster, c => c == gunbc.fleet.host_credential_custody_roster.TailscaleFleetAuthKey)
         && row.path == gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_host_path
         && match row.file_mode {
           gunbc.fleet.host_credential_custody_roster.CustodyFileOwnerRead => true
@@ -210,7 +91,7 @@ test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
           _ => false
         }
         && match row.host_scope {
-          gunbc.fleet.host_credential_custody_roster.CustodyAnyRunnerHost => true
+          gunbc.fleet.host_credential_custody_roster.CustodyAnyEnrolledHost => true
           _ => false
         }
         && match row.medium {
@@ -221,58 +102,15 @@ test fn w_custody_row_is_root_only_and_names_the_pinned_secret() -> Bool {
   }
 }
 
-test fn w_new_custody_credential_is_rostered_exactly_once() -> Bool {
-  fold(
-    gunbc.fleet.host_credential_custody_roster.host_custody_credential_roster,
-    init: 0,
-    f: fn(acc, c) {
-      acc + match c {
-        gunbc.fleet.host_credential_custody_roster.TailscaleFleetAuthKey => 1
-        _ => 0
-      }
-    }
-  ) == 1
-}
-
-test fn w_new_accessor_row_is_rostered_exactly_once() -> Bool {
-  fold(
-    gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant_roster,
-    init: 0,
-    f: fn(acc, r) {
-      acc + if (r.target.secret as String) == (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_id as String) {
-        1
-      } else {
-        0
-      }
-    }
-  ) == 1
-    && fold(
-      gunbc.auth.fleet_secret_accessor_roster.fleet_accessor_grant_roster,
-      init: 0,
-      f: fn(acc, r) {
-        acc + if r.lane == gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.lane
-          && r.target.project == gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.target.project
-          && r.target.secret == gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.target.secret
-          && r.target.version == gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.target.version {
-          1
-        } else {
-          0
-        }
-      }
-    ) == 1
-    && (gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.target.secret as String)
-      == (gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_secret_ref.secret as String)
-    && (gunbc.auth.fleet_secret_accessor_roster.tailscale_fleet_auth_key_accessor_row.target.version as String) == "2"
-}
-
 test fn w_new_argv_admissions_are_alive() -> Bool {
   match extdeps.tailscale.join.tailscale_ping_command(spec: extdeps.tailscale.join.tailscale_ping_spec_of(
     destination: "host.example" as std.types.NonEmptyStr,
     count: 1,
     timeout: std.measure.second(count: 5),
+    until_direct: false,
   )) {
     extdeps.tailscale.join.TailscalePingCommandBuilt { command: command } =>
-      command.arguments.count() == 4
+      command.arguments == ["ping", "-c=1", "--timeout=5s", "--until-direct=false", "host.example"]
         && match command.arguments {
           Cons { head: head, tail: _ } => head == "ping"
           Empty => false
@@ -323,86 +161,26 @@ test fn w_wet_entry_selection_admits_only_the_population() -> Bool {
       acc && match gunbc.tailscale_join_converge.tailscale_join_host_selection(supplied: h as String) {
         gunbc.tailscale_join_converge.JoinHostSelected { host: selected } => product.host_identity.host_identity_eq(a: selected, b: h)
         gunbc.tailscale_join_converge.JoinHostUnrostered { supplied: _ } => false
+        gunbc.tailscale_join_converge.JoinHostUnnamed { cause: _ } => false
       }
     },
   )
     && match gunbc.tailscale_join_converge.tailscale_join_host_selection(supplied: "not-a-fleet-host") {
       gunbc.tailscale_join_converge.JoinHostUnrostered { supplied: s } => s == "not-a-fleet-host"
+      gunbc.tailscale_join_converge.JoinHostUnnamed { cause: _ } => false
       gunbc.tailscale_join_converge.JoinHostSelected { host: _ } => false
     }
 }
 
-test fn w_wet_entry_clock_today_parses_or_refuses() -> Bool {
-  match gunbc.tailscale_join_converge.tailscale_join_today_from_clock(reading: (std.optional.Present { value: "2026-11-16T06:37:28Z" as std.types.NonEmptyStr })) {
-    std.optional.Present { value: d } => d.year == 2026 && d.month == 11 && d.day == 16
-    std.optional.Absent => false
-  }
-    && match gunbc.tailscale_join_converge.tailscale_join_today_from_clock(reading: (std.optional.Present { value: "16/11/2026 06:37" as std.types.NonEmptyStr })) {
-      std.optional.Present { value: _ } => false
-      std.optional.Absent => true
-    }
-    && match gunbc.tailscale_join_converge.tailscale_join_today_from_clock(reading: std.optional.Absent) {
-      std.optional.Present { value: _ } => false
-      std.optional.Absent => true
-    }
-    && match gunbc.tailscale_join_converge.tailscale_join_today_from_clock(reading: (std.optional.Present { value: "2027-02-13T00:00:00Z" as std.types.NonEmptyStr })) {
-      std.optional.Present { value: d } => d.year == 2027 && d.month == 2 && d.day == 13
-      std.optional.Absent => false
-    }
-}
-
-test fn w_wet_entry_expiry_refusal_is_loud_and_key_free() -> Bool {
-  match first(gunbc.tailscale_join_converge.tailscale_join_population()) {
-    std.optional.Absent => false
-    std.optional.Present { value: host } => {
-      let expired_line = gunbc.tailscale_join_converge.tailscale_join_expiry_refusal_wire(
-        host: host,
-        today: extdeps.units.iso8601_calendar.iso8601_civil_date(year: 2027, month: 2, day: 13),
-      )
-      let clock_line = gunbc.tailscale_join_converge.tailscale_join_expiry_refusal_wire(host: host, today: std.optional.Absent)
-      std.algebra.string_contains(s: expired_line, pattern: "REFUSED")
-        && std.algebra.string_contains(s: expired_line, pattern: "expired on")
-        && std.algebra.string_contains(s: expired_line, pattern: "year=2027")
-        && std.algebra.string_contains(s: expired_line, pattern: "regenerate")
-        && !std.algebra.string_contains(s: expired_line, pattern: "tskey-")
-        && std.algebra.string_contains(s: clock_line, pattern: "clock")
-        && !std.algebra.string_contains(s: clock_line, pattern: "expired on")
-    }
-  }
-}
-
-test fn w_wet_entry_outcome_receipts_tell_the_truth() -> Bool {
-  match first(gunbc.tailscale_join_converge.tailscale_join_population()) {
-    std.optional.Absent => false
-    std.optional.Present { value: host } => {
-      let residue_outcome = gunbc.tailscale_join_converge.JoinConverged {
-        host: host,
-        tailnet_name: "srv3.tailnet.example" as std.types.NonEmptyStr,
-        installed: true,
-        placement_action: "placed",
-        key_removed: false,
-        removal_cause: std.optional.Present { value: "rm exit 1" },
-      }
-      let noop_outcome = gunbc.tailscale_join_converge.JoinConvergedNoop {
-        host: host,
-        tailnet_name: "srv3.tailnet.example" as std.types.NonEmptyStr,
-      }
-      let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: host, cause: "key expired" }
-      let residue = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: residue_outcome)
-      let noop = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: noop_outcome)
-      let refused = gunbc.tailscale_join_converge.tailscale_join_outcome_receipt(outcome: refused_outcome)
-      std.algebra.string_contains(s: residue, pattern: "key_removed=false")
-        && std.algebra.string_contains(s: residue, pattern: "rm exit 1")
-        && gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: residue_outcome)
-        && std.algebra.string_contains(s: noop, pattern: "outcome=noop")
-        && std.algebra.string_contains(s: noop, pattern: "key=never_read")
-        && gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: noop_outcome)
-        && std.algebra.string_contains(s: refused, pattern: "outcome=refused")
-        && std.algebra.string_contains(s: refused, pattern: "key expired")
-        && !std.algebra.string_contains(s: refused, pattern: "tskey-")
-        && !gunbc.tailscale_join_converge.tailscale_join_run_settled(outcome: refused_outcome)
-    }
-  }
+test fn w_a_refused_outcome_is_named_and_never_settles() -> Bool {
+  let refused_outcome = gunbc.tailscale_join_converge.JoinRefused { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: "tailscale up exit=1", device: gunbc.tailscale_join_converge.DeviceWasNotRead }
+  let run = gunbc.tailscale_join_converge.TailscaleJoinRun { outcome: refused_outcome, key_copy: gunbc.tailscale_join_converge.tailscale_join_key_copy_of(readings: map(gunbc.tailscale_join_converge.tailscale_join_key_paths(), p => gunbc.fleet.host_credential_custody_converge.CustodyRetired { path: p })), key_access: gunbc.tailscale_join_converge.KeyAccessNotAsked }
+  let refused = gunbc.tailscale_join_converge.tailscale_join_run_receipt(run: run)
+  std.algebra.string_contains(s: refused, pattern: "outcome=refused")
+    && std.algebra.string_contains(s: refused, pattern: "tailscale up exit=1")
+    && std.algebra.string_contains(s: refused, pattern: "key_copy=gone")
+    && !std.algebra.string_contains(s: refused, pattern: "tskey-")
+    && !gunbc.tailscale_join_converge.tailscale_join_run_settled(run: run)
 }
 
 test fn w_population_and_tags_are_consistent() -> Bool {

@@ -1,0 +1,216 @@
+module test.claim.roadmap.piece_judge_witness
+
+
+data entry: String = "dag/test/claim/roadmap/w.dag"
+
+fn one() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/w:b", entry: entry, whole: false } }
+
+fn whole() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/w:all", entry: entry, whole: true } }
+
+fn said(name: String, verdict: gunbc.target_invocation.ClaimRouteVerdict, outcome: String? = none) -> gunbc.compute.remote_build_client.RemoteTestClaim {
+  gunbc.compute.remote_build_client.RemoteTestClaim { measurement: none, entry: entry, label: concat("//test/claim/roadmap/w:", name), verdict: verdict, outcome: outcome, eval_step_standing: none }
+}
+
+fn held(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimHeld, outcome: Present { value: "Pass" }) }
+fn broke(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimDidNotHold, outcome: Present { value: "Fail" }) }
+fn ended(name: String, outcome: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimUnobserved, outcome: Present { value: outcome }) }
+fn lost(name: String) -> gunbc.compute.remote_build_client.RemoteTestClaim { said(name: name, verdict: gunbc.target_invocation.ClaimUnobserved) }
+
+fn answer(at: String, reading: gunbc.compute.remote_build_client.RemoteTestReading) -> gunbc.compute.remote_build_client.RemoteTestModuleReading {
+  gunbc.compute.remote_build_client.RemoteTestModuleReading { entry: at, reading: reading }
+}
+
+fn claims(cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> gunbc.compute.remote_build_client.RemoteTestReading {
+  gunbc.compute.remote_build_client.RemoteTestClaimsRead { claims: cs }
+}
+
+fn word(r: gunbc.roadmap.piece_judge.TestRead) -> String {
+  match r { gunbc.roadmap.piece_judge.Passed { ran: _ } => "pass"  gunbc.roadmap.piece_judge.Failed { ran: _ } => "fail"  gunbc.roadmap.piece_judge.Unread { why: _ } => "unread"  gunbc.roadmap.piece_judge.NotSent { why: _ } => "not sent" }
+}
+
+fn of(target: gunbc.roadmap.piece_judge.Target, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> String {
+  word(r: gunbc.roadmap.piece_judge.read(target: target, asked: target, modules: [answer(at: entry, reading: claims(cs: cs))]))
+}
+
+fn silent(reading: gunbc.compute.remote_build_client.RemoteTestReading) -> String {
+  word(r: gunbc.roadmap.piece_judge.read(target: one(), asked: one(), modules: [answer(at: entry, reading: reading)]))
+}
+
+fn refused(refusal: String, cause: String) -> gunbc.compute.remote_build_client.RemoteTestReading {
+  gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: entry, refusal: refusal, cause: cause }
+}
+
+fn finding(f: gunbc.roadmap.piece_judge.Finding) -> String {
+  match f {
+    gunbc.roadmap.piece_judge.Proven { tests: _ } => "proven"
+    gunbc.roadmap.piece_judge.Rejected { tests: _, missing } => concat("rejected ", join(missing, "; "))
+    gunbc.roadmap.piece_judge.Unclear { tests: _, missing } => concat("unclear ", join(missing, "; "))
+    gunbc.roadmap.piece_judge.NotJudged { missing } => concat("not judged ", join(missing, "; "))
+  }
+}
+
+fn judged(main: gunbc.roadmap.piece_judge.TestRead, control: gunbc.roadmap.piece_judge.TestRead) -> String {
+  finding(f: gunbc.roadmap.piece_judge.assess(pairs: [gunbc.roadmap.piece_judge.Pair { name: "t", main: main, control: control }]))
+}
+
+fn pass(ran: std.types.List<String>) -> gunbc.roadmap.piece_judge.TestRead { gunbc.roadmap.piece_judge.Passed { ran: ran } }
+fn fail(ran: std.types.List<String>) -> gunbc.roadmap.piece_judge.TestRead { gunbc.roadmap.piece_judge.Failed { ran: ran } }
+
+fn label_of(check: String) -> String {
+  match gunbc.roadmap.piece_judge.target(check: check) { Present { value: t } => concat(t.label, concat(" ", t.entry))  Absent => "none" }
+}
+
+test fn a_test_is_read_by_its_verdict() -> Bool {
+  of(target: one(), cs: [held(name: "b")]) == "pass" && of(target: one(), cs: [broke(name: "b")]) == "fail"
+    && of(target: whole(), cs: [held(name: "b"), held(name: "c")]) == "pass" && of(target: whole(), cs: [held(name: "b"), broke(name: "c")]) == "fail"
+}
+
+test fn a_test_that_does_not_compile_has_failed() -> Bool {
+  of(target: one(), cs: [ended(name: "b", outcome: "ClosureDiagnostics")]) == "fail"
+    && silent(reading: refused(refusal: "claim-module-made-no-observation", cause: "x cause=FloorDiscoveryTestMarkersUnreadable y")) == "fail"
+}
+
+test fn a_missing_result_is_never_a_failure() -> Bool {
+  map(["HostEffectRefused", "TimedOut"], o => of(target: one(), cs: [ended(name: "b", outcome: o)])) == ["unread", "unread"]
+    && map([
+      refused(refusal: "claim-module-made-no-observation", cause: "another cause"),
+      refused(refusal: "another-refusal", cause: "x cause=FloorDiscoveryTestMarkersUnreadable y"),
+      gunbc.compute.remote_build_client.RemoteTestOverTimeGrant { entry: entry, cause: "c" },
+      gunbc.compute.remote_build_client.RemoteTestTooBigForMemory { entry: entry, cause: "c" },
+      gunbc.compute.remote_build_client.RemoteTestNotRun { entry: entry, killed: "k" },
+      gunbc.compute.remote_build_client.RemoteTestNoReading { detail: "d" },
+      claims(cs: []),
+    ], r => silent(reading: r)) == ["unread", "unread", "unread", "unread", "unread", "unread", "unread"]
+}
+
+test fn a_failure_beside_a_missing_result_proves_nothing() -> Bool {
+  map(["HostEffectRefused", "TimedOut", "ClosureDiagnostics"], o => of(target: whole(), cs: [broke(name: "b"), ended(name: "c", outcome: o)])) == ["unread", "unread", "unread"]
+}
+
+test fn an_answer_for_another_test_proves_nothing() -> Bool {
+  of(target: one(), cs: [broke(name: "c")]) == "unread" && of(target: one(), cs: [broke(name: "b"), broke(name: "c")]) == "unread"
+    && of(target: whole(), cs: [held(name: "b"), held(name: "b")]) == "unread"
+    && word(r: gunbc.roadmap.piece_judge.read(target: one(), asked: one(), modules: [answer(at: "dag/test/claim/roadmap/other.dag", reading: claims(cs: [broke(name: "b")]))])) == "unread"
+    && word(r: gunbc.roadmap.piece_judge.read(target: one(), asked: one(), modules: [answer(at: entry, reading: claims(cs: [broke(name: "b")])), answer(at: entry, reading: claims(cs: [broke(name: "b")]))])) == "unread"
+    && word(r: gunbc.roadmap.piece_judge.read(target: one(), asked: one(), modules: [])) == "unread"
+}
+
+test fn a_required_test_becomes_one_exact_label() -> Bool {
+  label_of(check: "seed test.claim.roadmap.w::holds") == "//test/claim/roadmap/w:holds dag/test/claim/roadmap/w.dag"
+    && label_of(check: "seed owed test.claim.roadmap.w") == "//test/claim/roadmap/w:all dag/test/claim/roadmap/w.dag"
+    && map(["native v2.test.x::y", "seed test.claim.w", "seed gunbc.roadmap.w::x", "seed owed test.claim.../x", "seed test.claim.w::", "approval x"], c => label_of(check: c)) == ["none", "none", "none", "none", "none", "none"]
+}
+
+test fn only_a_pass_on_main_and_a_failure_without_the_work_is_proof() -> Bool {
+  judged(main: pass(ran: ["b"]), control: fail(ran: ["b"])) == "proven" && judged(main: pass(ran: ["b"]), control: fail(ran: [])) == "proven"
+    && judged(main: fail(ran: ["b"]), control: fail(ran: ["b"])) == "rejected Does not pass on main: t"
+    && judged(main: pass(ran: ["b"]), control: pass(ran: ["b"])) == "unclear Also passes without the work: t"
+    && judged(main: gunbc.roadmap.piece_judge.Unread { why: "full" }, control: fail(ran: ["b"])) == "unclear No result on main: t (full)"
+    && judged(main: pass(ran: ["b"]), control: gunbc.roadmap.piece_judge.Unread { why: "full" }) == "unclear No result without the work: t (full)"
+    && finding(f: gunbc.roadmap.piece_judge.assess(pairs: [])) == "unclear The piece names no test"
+}
+
+test fn both_sides_must_run_the_same_tests() -> Bool {
+  judged(main: pass(ran: ["b", "c"]), control: fail(ran: ["b"])) == "unclear No result without the work: t (it ran different tests than on main)"
+}
+
+test fn a_test_that_was_never_sent_leaves_the_piece_unjudged() -> Bool {
+  let unsent = gunbc.roadmap.piece_judge.NotSent { why: "no host" }
+  judged(main: unsent, control: fail(ran: ["b"])) == "not judged Not sent: t (no host)" && judged(main: pass(ran: ["b"]), control: unsent) == "not judged Not sent: t (no host)"
+    && judged(main: fail(ran: ["b"]), control: unsent) == "rejected Does not pass on main: t"
+}
+
+fn other() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/w:c", entry: entry, whole: false } }
+
+fn from_file(target: gunbc.roadmap.piece_judge.Target, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>) -> String {
+  word(r: gunbc.roadmap.piece_judge.read(target: target, asked: whole(), modules: [answer(at: entry, reading: claims(cs: cs))]))
+}
+
+test fn tests_from_one_file_are_asked_for_once() -> Bool {
+  map(gunbc.roadmap.piece_judge.requests(targets: [one(), other()]), t => t.label) == ["//test/claim/roadmap/w:all"]
+    && map(gunbc.roadmap.piece_judge.requests(targets: [one()]), t => t.label) == ["//test/claim/roadmap/w:b"]
+}
+
+test fn each_test_is_read_from_the_whole_files_answer_alone() -> Bool {
+  let both = [held(name: "b"), broke(name: "c"), lost(name: "d")]
+  from_file(target: one(), cs: both) == "pass" && from_file(target: other(), cs: both) == "fail" && from_file(target: other(), cs: [held(name: "b")]) == "unread"
+}
+
+fn ran_as(name: String) -> gunbc.roadmap.piece_judge.TestRead {
+  if name == "pass" { gunbc.roadmap.piece_judge.Passed { ran: ["old name"] } } else if name == "fail" { gunbc.roadmap.piece_judge.Failed { ran: ["old name"] } }
+  else if name == "unsent" { gunbc.roadmap.piece_judge.NotSent { why: "busy" } } else { gunbc.roadmap.piece_judge.Unread { why: "x" } }
+}
+
+fn at_merge(with_work: String, without: String, kept: String = "pass") -> String {
+  at_merge_kept(with_work: with_work, without: without, kept: ran_as(name: kept))
+}
+
+fn at_merge_kept(with_work: String, without: String, kept: gunbc.roadmap.piece_judge.TestRead) -> String {
+  let control = gunbc.roadmap.piece_judge.without_work(with_work: ran_as(name: with_work), without: ran_as(name: without), kept: kept)
+  match gunbc.roadmap.piece_judge.assess(pairs: [gunbc.roadmap.piece_judge.Pair { name: "t", main: gunbc.roadmap.piece_judge.Passed { ran: ["old name", "added since"] }, control: control }]) {
+    gunbc.roadmap.piece_judge.Proven { tests: _ } => "proven"
+    gunbc.roadmap.piece_judge.Rejected { tests: _, missing: _ } => "rejected"
+    gunbc.roadmap.piece_judge.Unclear { tests: _, missing: _ } => "unclear"
+    gunbc.roadmap.piece_judge.NotJudged { missing: _ } => "not judged"
+  }
+}
+
+test fn work_undone_at_its_merge_counts_only_when_its_tests_passed_there() -> Bool {
+  [at_merge(with_work: "pass", without: "fail"), at_merge(with_work: "pass", without: "pass"), at_merge(with_work: "fail", without: "fail"), at_merge(with_work: "gone", without: "fail"), at_merge(with_work: "unsent", without: "fail"), at_merge(with_work: "pass", without: "unsent")]
+    == ["proven", "unclear", "unclear", "unclear", "not judged", "not judged"]
+}
+
+test fn work_main_has_since_broken_is_never_proven_by_a_changed_test() -> Bool {
+  map(["pass", "fail", "gone", "unsent"], k => at_merge(with_work: "pass", without: "fail", kept: k)) == ["proven", "unclear", "unclear", "not judged"]
+    && at_merge_kept(with_work: "pass", without: "fail", kept: gunbc.roadmap.piece_judge.Passed { ran: [] }) == "unclear"
+}
+
+fn file_answer(asked: gunbc.roadmap.piece_judge.Target, names: std.types.List<String>, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, unfound: std.types.List<String> = []) -> String {
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: asked, asked: asked, answer: gunbc.roadmap.piece_judge.Sent {
+    modules: if count(cs) == 0 { [] } else { [answer(at: entry, reading: claims(cs: cs))] }, unfound: unfound, marked: [gunbc.compute.test_selection.MarkedFile { path: entry, names: names }] }))
+}
+
+test fn a_whole_file_is_proof_only_when_every_name_in_it_has_a_result() -> Bool {
+  file_answer(asked: whole(), names: ["b", "c"], cs: [held(name: "b"), held(name: "c")]) == "pass"
+    && file_answer(asked: whole(), names: ["b", "all"], cs: [held(name: "b")]) == "unread"
+    && file_answer(asked: whole(), names: ["b", "c"], cs: [broke(name: "b")]) == "unread"
+    && file_answer(asked: whole(), names: ["b", "b"], cs: [held(name: "b")]) == "unread"
+    && file_answer(asked: one(), names: ["b", "c"], cs: [broke(name: "b")]) == "fail"
+}
+
+test fn a_test_is_missing_only_when_its_file_never_names_it() -> Bool {
+  file_answer(asked: one(), names: ["c"], cs: [], unfound: [one().label]) == "fail" && file_answer(asked: one(), names: ["b"], cs: [], unfound: [one().label]) == "unread"
+    && file_answer(asked: whole(), names: [], cs: [], unfound: [whole().label]) == "fail" && file_answer(asked: whole(), names: ["b"], cs: [], unfound: [whole().label]) == "unread"
+}
+
+fn starts(base: String, merges: std.types.List<String>, earlier: std.types.List<String>) -> Bool {
+  gunbc.roadmap.piece_recorder.control_base(base: base, commit: "main", merges: merges, before: sha => any(earlier, e => e == sha))
+}
+
+test fn a_control_starts_from_main_or_the_works_last_merge() -> Bool {
+  starts(base: "main", merges: ["a", "b"], earlier: []) && starts(base: "b", merges: ["a", "b"], earlier: ["a", "b"])
+    && !starts(base: "a", merges: ["a", "b"], earlier: ["a"]) && !starts(base: "c", merges: ["a", "b"], earlier: ["a", "b", "c"])
+}
+
+fn elsewhere() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/v:x", entry: "dag/test/claim/roadmap/v.dag", whole: false } }
+
+fn from_answer(target: gunbc.roadmap.piece_judge.Target) -> String {
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], marked: [] }))
+}
+
+test fn one_request_answers_each_file_and_a_missing_test_fails() -> Bool {
+  from_answer(target: one()) == "pass" && from_answer(target: elsewhere()) == "fail"
+}
+
+fn read_as(verdict: gunbc.target_invocation.ClaimRouteVerdict, outcome: String?) -> String { of(target: one(), cs: [said(name: "b", verdict: verdict, outcome: outcome)]) }
+
+test fn a_verdict_that_disagrees_with_its_outcome_proves_nothing() -> Bool {
+  [read_as(verdict: gunbc.target_invocation.ClaimDidNotHold, outcome: Present { value: "HostEffectRefused" }), read_as(verdict: gunbc.target_invocation.ClaimDidNotHold, outcome: none), read_as(verdict: gunbc.target_invocation.ClaimHeld, outcome: Present { value: "Fail" }),
+    read_as(verdict: gunbc.target_invocation.ClaimHeld, outcome: Present { value: "" }), read_as(verdict: gunbc.target_invocation.ClaimUnobserved, outcome: Present { value: "Pass" }), read_as(verdict: gunbc.target_invocation.ClaimDidNotHold, outcome: Present { value: "ExitFailure" })]
+    == ["unread", "unread", "unread", "unread", "unread", "fail"]
+}
+
+test fn a_stored_pass_carries_no_outcome_and_still_counts() -> Bool {
+  of(target: one(), cs: [said(name: "b", verdict: gunbc.target_invocation.ClaimHeld, outcome: none)]) == "pass"
+}
+

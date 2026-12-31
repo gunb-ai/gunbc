@@ -1,0 +1,406 @@
+module gunbc.fleet.fleet_dimm_slots
+
+
+type StickAsRead {
+  slot: std.types.NonEmptyStr
+  part: std.types.NonEmptyStr
+}
+
+type SlotContents
+  = StickRead { stick: product.installed_bom_reconcile.ObservedDimmSlot, as_read: StickAsRead }
+  | SlotSeenEmpty { slot: product.installed_bom_reconcile.DimmSlotLocator, seen: std.types.NonEmptyStr }
+  | SlotContentsUnread { slot: product.installed_bom_reconcile.DimmSlotLocator, because: std.types.NonEmptyStr, ask: std.types.NonEmptyStr }
+
+type BoardDimmSlots
+  = BoardSlotsNamed { slots: std.types.List<std.types.NonEmptyStr> }
+  | BoardSlotsUnread { read_obligation: std.types.NonEmptyStr }
+
+type HostDimmSlots {
+  host: product.host_identity.HostIdentity
+  board: BoardDimmSlots
+  read_on: std.types.NonEmptyStr
+  slots: std.types.List<SlotContents>
+}
+
+fn board_slot(read_at: std.types.NonEmptyStr) -> product.installed_bom_reconcile.DimmSlotLocator {
+  std.host_text.replace(s: std.host_text.replace(s: std.host_text.replace(s: read_at as String, from: "DDR4_", to: ""), from: "DIMM", to: ""), from: "_", to: "-") as product.installed_bom_reconcile.DimmSlotLocator
+}
+
+fn stick(read_at: std.types.NonEmptyStr, part: std.types.NonEmptyStr, catalog: extdeps.memory.types.DramModuleCatalogRow, serial: std.types.NonEmptyStr) -> SlotContents {
+  StickRead {
+    stick: product.installed_bom_reconcile.ObservedDimmSlot {
+      locator: board_slot(read_at: read_at),
+      identity: product.installed_bom_reconcile.ObservedDimmCataloged { catalog: catalog },
+      serial: Present { value: serial },
+    },
+    as_read: StickAsRead { slot: read_at, part: part },
+  }
+}
+
+fn stick_without_a_catalogue_row(read_at: std.types.NonEmptyStr, part: std.types.NonEmptyStr, serial: std.types.NonEmptyStr) -> SlotContents {
+  StickRead {
+    stick: product.installed_bom_reconcile.ObservedDimmSlot {
+      locator: board_slot(read_at: read_at),
+      identity: product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: part },
+      serial: Present { value: serial },
+    },
+    as_read: StickAsRead { slot: read_at, part: part },
+  }
+}
+
+fn slot_seen_empty(slot: std.types.NonEmptyStr, seen: std.types.NonEmptyStr) -> SlotContents {
+  SlotSeenEmpty { slot: slot as product.installed_bom_reconcile.DimmSlotLocator, seen: seen }
+}
+
+fn slots_seen_empty(slots: std.types.List<std.types.NonEmptyStr>) -> std.types.List<SlotContents> {
+  map(slots, slot => slot_seen_empty(slot: slot, seen: december_31_empty_slots))
+}
+
+fn slot_unread(slot: std.types.NonEmptyStr, because: std.types.NonEmptyStr, ask: std.types.NonEmptyStr) -> SlotContents {
+  SlotContentsUnread { slot: slot as product.installed_bom_reconcile.DimmSlotLocator, because: because, ask: ask }
+}
+
+data altrad8ud_board_slots: BoardDimmSlots = match extdeps.cited_field.row_field_value(field: extdeps.boards.asrock_rack.asrock_altrad8ud_dimm_slot_rows) {
+  std.optional.Present { value: rows } => BoardSlotsNamed { slots: flat_map(rows, r => r.slots) }
+  std.optional.Absent => BoardSlotsUnread { read_obligation: "read the ALTRAD8UD's memory slot names from its manual" as std.types.NonEmptyStr }
+}
+
+data h11ssl_board_slots: BoardDimmSlots = BoardSlotsNamed { slots: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_dimm_slots }
+
+data h8dg6_board_slots: BoardDimmSlots = BoardSlotsNamed {
+  slots: std.list.distinct_by_key(xs: flat_map(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_two_processor_populations, p => p.slots), key: n => n as String),
+}
+
+data december_17_census: std.types.NonEmptyStr = "2026-12-17, dmidecode -t memory on the machine (artifacts/host-observations/fleet-memory-and-fan-census-2026-12-17/census.json)" as std.types.NonEmptyStr
+
+data december_31_empty_slots: std.types.NonEmptyStr = "2026-12-31, dmidecode -t 17 on the machine: the firmware lists this slot with no module installed, and the memory it gives the system is that of the listed sticks (artifacts/host-observations/empty-memory-slots-2026-12-31)" as std.types.NonEmptyStr
+
+data srv1_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0301D616" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FD63" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_C1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0301CEC7" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_D1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDCD" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "03032397" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FE4F" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_G1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FE1E" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030323CE" as std.types.NonEmptyStr),
+  ],
+}
+
+data srv2_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "8184CA7B" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "51E93ED1" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_C1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "716CABC5" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_D1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "716CAAFB" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "81EE66FF" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "716CAB5E" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_G1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "8184CA6E" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "HMA82GR7AFR8N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr8n_vk_catalog, serial: "92EB350D" as std.types.NonEmptyStr),
+  ],
+}
+
+data srv3_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "03032158" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDFA" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_C1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDF3" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_D1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDB3" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FD2F" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FE00" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_G1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0301CEB5" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "03028C10" as std.types.NonEmptyStr),
+  ],
+}
+
+data srv4_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "026B6F84" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "026B6F96" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_C1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDF4" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_D1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0301D610" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "026B6F7D" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0281F719" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_G1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "03032399" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0301D622" as std.types.NonEmptyStr),
+  ],
+}
+
+data bobo_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: concat([
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030E030A" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "026B6F77" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030323B4" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030323AA" as std.types.NonEmptyStr),
+  ], slots_seen_empty(slots: ["C1" as std.types.NonEmptyStr, "D1" as std.types.NonEmptyStr, "G1" as std.types.NonEmptyStr, "H1" as std.types.NonEmptyStr])),
+}
+
+data butch_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: concat([
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8K40B22-CWD" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, serial: "40CE1048" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "M393A8K40B22-CWD" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, serial: "40CE0C2B" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8K40B22-CWD" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, serial: "40CFFBAA" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "M393A8K40B22-CWD" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8k40b22_cwd_catalog, serial: "40CE0D1F" as std.types.NonEmptyStr),
+  ], slots_seen_empty(slots: ["C1" as std.types.NonEmptyStr, "D1" as std.types.NonEmptyStr, "G1" as std.types.NonEmptyStr, "H1" as std.types.NonEmptyStr])),
+}
+
+data dan_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
+  board: h11ssl_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DIMMA1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1A2" as std.types.NonEmptyStr, catalog: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog, serial: "S802C0C1546110852E4" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMB1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1A2" as std.types.NonEmptyStr, catalog: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog, serial: "S802C0F15120F0E6F05" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMC1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80AD01150180907B75" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMD1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80AD01150180907C19" as std.types.NonEmptyStr),
+    stick(read_at: "DIMME1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1A2" as std.types.NonEmptyStr, catalog: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog, serial: "S802C0F160811E39643" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMF1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80AD01151330EA016A" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMG1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80AD01151330E9E6E6" as std.types.NonEmptyStr),
+    slot_unread(slot: "H1" as std.types.NonEmptyStr, because: "a stick is fitted, and the firmware leaves the slot disabled (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing)" as std.types.NonEmptyStr, ask: "What does the label on the stick in dan's slot H1 say?" as std.types.NonEmptyStr),
+  ],
+}
+
+data john_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
+  board: h11ssl_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick(read_at: "DIMMA1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "420EDC31" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMB1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "51E93E99" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMC1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "51E93E3D" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMD1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "4AB7EF41" as std.types.NonEmptyStr),
+    stick(read_at: "DIMME1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "4AC7EF1A" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMF1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "8184CA7D" as std.types.NonEmptyStr),
+    stick(read_at: "DIMMG1" as std.types.NonEmptyStr, part: "HMA82GR7AFR4N-VK" as std.types.NonEmptyStr, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, serial: "8184CA79" as std.types.NonEmptyStr),
+    slot_unread(slot: "H1" as std.types.NonEmptyStr, because: "H1 is the one slot of eight for which no stick is listed, and the start prints 'Memory PMU Training error at Socket 0 Channel 4 DIMM 0' (gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt); whether a stick is fitted was not looked at" as std.types.NonEmptyStr, ask: "Is a stick fitted in john's slot H1, and what does its label say?" as std.types.NonEmptyStr),
+  ],
+}
+
+data john_tok_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick_without_a_catalogue_row(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80907BEA" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_B1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "250E323D" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_C1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "25775B1C" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_D1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "250F48B7" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "250E31FD" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_F1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "250F4900" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_G1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "26B7CB77" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DDR4_H1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "28449133" as std.types.NonEmptyStr),
+  ],
+}
+
+data ken_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+  board: h11ssl_board_slots,
+  read_on: december_17_census,
+  slots: [
+    stick_without_a_catalogue_row(read_at: "DIMMA1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "28448FB2" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMB1" as std.types.NonEmptyStr, part: "HMA42GR7AFR4N-TF" as std.types.NonEmptyStr, serial: "26B7CB74" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMC1" as std.types.NonEmptyStr, part: "HMA42GR7MFR4N-TF" as std.types.NonEmptyStr, serial: "80907BEC" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMD1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1B1" as std.types.NonEmptyStr, serial: "12B6368C" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMME1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1B1" as std.types.NonEmptyStr, serial: "12B63687" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMF1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1B1" as std.types.NonEmptyStr, serial: "12B63685" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMG1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1B1" as std.types.NonEmptyStr, serial: "12B6368F" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "DIMMH1" as std.types.NonEmptyStr, part: "36ASF2G72PZ-2G1B1" as std.types.NonEmptyStr, serial: "12B6363D" as std.types.NonEmptyStr),
+  ],
+}
+
+data sam_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+  board: altrad8ud_board_slots,
+  read_on: december_17_census,
+  slots: concat([
+    stick(read_at: "DDR4_A1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "0303FDAD" as std.types.NonEmptyStr),
+    stick(read_at: "DDR4_E1" as std.types.NonEmptyStr, part: "M393A8G40D40-CRB" as std.types.NonEmptyStr, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, serial: "030323C2" as std.types.NonEmptyStr),
+  ], slots_seen_empty(slots: ["B1" as std.types.NonEmptyStr, "C1" as std.types.NonEmptyStr, "D1" as std.types.NonEmptyStr, "F1" as std.types.NonEmptyStr, "G1" as std.types.NonEmptyStr, "H1" as std.types.NonEmptyStr])),
+}
+
+data lionel_dimm_slots: HostDimmSlots = HostDimmSlots {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c33c42,
+  board: h8dg6_board_slots,
+  read_on: "2026-12-27, dmidecode -t memory on lionel (artifacts/host-observations/lionel-memory-2026-12-27/dmidecode-memory.txt); its eight A slots read the same as on 2026-12-26 (artifacts/host-observations/lionel-memory-2026-12-26/facts-memory.txt)" as std.types.NonEmptyStr,
+  slots: [
+    stick_without_a_catalogue_row(read_at: "P1_DIMM1A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "361198E0" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM1B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869C54DD" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM2A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688EB23" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM2B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869DE2C8" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM3A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688ED3C" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM3B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "87A56D48" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM4A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "361198DC" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P1_DIMM4B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "87A4FC6F" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM1A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688ED40" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM1B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869DE33C" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM2A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688EB65" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM2B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869DE2DB" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM3A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688EB9F" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM3B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869D9A56" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM4A" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "3688EB22" as std.types.NonEmptyStr),
+    stick_without_a_catalogue_row(read_at: "P2_DIMM4B" as std.types.NonEmptyStr, part: "M393B2G70BH0-YH9" as std.types.NonEmptyStr, serial: "869D68EE" as std.types.NonEmptyStr),
+  ],
+}
+
+data fleet_dimm_slots: std.types.List<HostDimmSlots> = [
+  srv1_dimm_slots,
+  srv2_dimm_slots,
+  srv3_dimm_slots,
+  srv4_dimm_slots,
+  bobo_dimm_slots,
+  butch_dimm_slots,
+  dan_dimm_slots,
+  john_dimm_slots,
+  john_tok_dimm_slots,
+  ken_dimm_slots,
+  sam_dimm_slots,
+  lionel_dimm_slots,
+]
+
+fn slot_name(c: SlotContents) -> String {
+  match c {
+    StickRead { stick: s, as_read: _ } => s.locator as String
+    SlotSeenEmpty { slot: l, seen: _ } => l as String
+    SlotContentsUnread { slot: l, because: _, ask: _ } => l as String
+  }
+}
+
+fn slots_not_answered_once(s: HostDimmSlots, board: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  board.filter(b => s.slots.filter(c => slot_name(c: c) == (b as String)).length() != 1)
+}
+
+fn slots_the_board_does_not_name(s: HostDimmSlots, board: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  map(s.slots.filter(c => !any(board, b => (b as String) == slot_name(c: c))), c => slot_name(c: c) as std.types.NonEmptyStr)
+}
+
+fn sticks_read(s: HostDimmSlots) -> std.types.List<product.installed_bom_reconcile.ObservedDimmSlot> {
+  flat_map(s.slots, c => match c {
+    StickRead { stick: k, as_read: _ } => [k]
+    SlotSeenEmpty { slot: _, seen: _ } => [] as std.types.List<product.installed_bom_reconcile.ObservedDimmSlot>
+    SlotContentsUnread { slot: _, because: _, ask: _ } => [] as std.types.List<product.installed_bom_reconcile.ObservedDimmSlot>
+  })
+}
+
+type PartSpelling {
+  read_as: std.types.NonEmptyStr
+  catalog: extdeps.memory.types.DramModuleCatalogRow
+  because: std.types.NonEmptyStr
+}
+
+data firmware_part_spellings: std.types.List<PartSpelling> = [
+  PartSpelling {
+    read_as: "M393A8G40D40-CRB" as std.types.NonEmptyStr,
+    catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog,
+    because: "Samsung's number has two more characters at its end, 0Q, which this firmware does not print. Inferred: the label on a stick settles it" as std.types.NonEmptyStr,
+  },
+  PartSpelling {
+    read_as: "36ASF2G72PZ-2G1A2" as std.types.NonEmptyStr,
+    catalog: extdeps.memory.micron.mta36asf2g72pz_2g1a2_catalog,
+    because: "Micron's number has the prefix MTA, which this firmware does not print. Inferred: the label on a stick settles it" as std.types.NonEmptyStr,
+  },
+]
+
+fn modules_named_by(read: String, row: extdeps.memory.types.DramModuleCatalogRow, spellings: std.types.List<PartSpelling>) -> std.types.List<extdeps.memory.types.DramModuleCatalogRow> {
+  concat(
+    if read == (row.part_number as String) { [row] } else { [] as std.types.List<extdeps.memory.types.DramModuleCatalogRow> },
+    map(spellings.filter(p => (p.read_as as String) == read), p => p.catalog),
+  )
+}
+
+fn misread_part(r: StickAsRead, identity: product.installed_bom_reconcile.ObservedDimmIdentity, spellings: std.types.List<PartSpelling>) -> std.types.List<std.types.NonEmptyStr> {
+  let read = r.part as String
+  if read == "" { [join([r.slot as String, " read no part number;"], "") as std.types.NonEmptyStr] } else {
+    match identity {
+      product.installed_bom_reconcile.ObservedDimmUncataloged { part_number: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      product.installed_bom_reconcile.ObservedDimmCataloged { catalog: row } => {
+        let named = modules_named_by(read: read, row: row, spellings: spellings)
+        if named.length() > 1 {
+          [join([r.slot as String, " read ", read, ", which stands for more than one catalogue row (", join(map(named, m => m.part_number as String), ", "), ");"], "") as std.types.NonEmptyStr]
+        } else if any(named, m => m == row) {
+          [] as std.types.List<std.types.NonEmptyStr>
+        } else {
+          [join([r.slot as String, " read ", read, " and not ", row.part_number as String, ";"], "") as std.types.NonEmptyStr]
+        }
+      }
+    }
+  }
+}
+
+fn sticks_misread(s: HostDimmSlots, spellings: std.types.List<PartSpelling>) -> std.types.List<std.types.NonEmptyStr> {
+  flat_map(s.slots, c => match c {
+    StickRead { stick: k, as_read: r } => misread_part(r: r, identity: k.identity, spellings: spellings)
+    SlotSeenEmpty { slot: _, seen: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    SlotContentsUnread { slot: _, because: _, ask: _ } => [] as std.types.List<std.types.NonEmptyStr>
+  })
+}
+
+fn sticks_read_as_another_part(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> { sticks_misread(s: s, spellings: firmware_part_spellings) }
+
+fn slots_not_accounted_for(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> {
+  match s.board {
+    BoardSlotsUnread { read_obligation: _ } => ["every slot of a board whose slots are not named"]
+    BoardSlotsNamed { slots: board } => concat(slots_not_answered_once(s: s, board: board), flat_map(s.slots, c => match c {
+      SlotContentsUnread { slot: l, because: _, ask: _ } => [l as String as std.types.NonEmptyStr]
+      StickRead { stick: _, as_read: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      SlotSeenEmpty { slot: _, seen: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }))
+  }
+}
+
+fn unread_slot_asks(s: HostDimmSlots) -> std.types.List<std.types.NonEmptyStr> {
+  std.list.distinct_by_key(
+    xs: flat_map(s.slots, c => match c {
+      SlotContentsUnread { slot: _, because: _, ask: a } => [a]
+      StickRead { stick: _, as_read: _ } => [] as std.types.List<std.types.NonEmptyStr>
+      SlotSeenEmpty { slot: _, seen: _ } => [] as std.types.List<std.types.NonEmptyStr>
+    }),
+    key: a => a as String,
+  )
+}
+
+fn no_dimm_observation(s: HostDimmSlots, why: String, about: std.types.List<std.types.NonEmptyStr>) -> product.installed_bom_reconcile.HostDimmObservation {
+  product.installed_bom_reconcile.DimmObservationAbsent { host: s.host, cause: join([why, join(map(about, a => a as String), " ")], "") as std.types.NonEmptyStr }
+}
+
+fn dimm_observation(s: HostDimmSlots) -> product.installed_bom_reconcile.HostDimmObservation {
+  match s.board {
+    BoardSlotsUnread { read_obligation: o } => no_dimm_observation(s: s, why: "the board's slots are not named: ", about: [o])
+    BoardSlotsNamed { slots: board } => {
+      let wrong = concat(slots_not_answered_once(s: s, board: board), slots_the_board_does_not_name(s: s, board: board))
+      let owed = unread_slot_asks(s: s)
+      let other_part = sticks_read_as_another_part(s: s)
+      if wrong.length() > 0 {
+        no_dimm_observation(s: s, why: "these slots are missing, doubled or not on the board: ", about: wrong)
+      } else if other_part.length() > 0 {
+        no_dimm_observation(s: s, why: "the part that was read is not the catalogue row's: ", about: other_part)
+      } else if owed.length() > 0 {
+        no_dimm_observation(s: s, why: "not every slot is read: ", about: owed)
+      } else {
+        product.installed_bom_reconcile.DimmSlotsObserved { host: s.host, slots: sticks_read(s: s) }
+      }
+    }
+  }
+}
+
+data fleet_dimm_slots_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: the rows of srv1, srv2, srv3 and srv4 are read today through dimm_observation by gunbc.fleet.fleet_physical_inventory, whose observations gunbc.fleet.fleet_hardware_standing_panel shows on gunbc.roadmap.roadmap_page. Whether every slot of a machine is accounted for is read by gunbc.fleet.fleet_fan_reach, and the sticks of the ALTRAD8UD machines by gunbc.bmc.altrad8ud_fan_program. The parts and serials of the other eight machines have no production reader yet. TRIGGER: gunbc.planning.piece.host_cooling_inventory_at_onboarding lands, whose onboarding run records the module in each slot on extdeps.memory.types HostMemoryPopulation and starts from fleet_dimm_slots for the machines already read. as_read keeps the slot and the part number as the firmware printed them: the catalogue row beside it has exactly that number, or firmware_part_spellings names it for that spelling and says why, and dimm_observation refuses every other reading, an empty or shortened one included. SUFFICIENT FOR: every row of fleet_dimm_slots has a production reader. THEN gunbc.planning.piece.dimm_density_informs_the_envelope_selection, which needs that piece, judges adjacent dense modules from the slots." as std.types.NonEmptyStr
+)

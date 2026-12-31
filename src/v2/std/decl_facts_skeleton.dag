@@ -52,18 +52,18 @@ fn skeleton_edge_is_authored_string_literal(e: v2.std.node.Edge) -> Bool {
   v2.std.node.labeled_named_is(x: e, label_of: v2.std.node.edge_label_of, wanted: authored_string_literal_edge_name)
 }
 
-fn node_skeleton_marshal_atom_lexemes(node: v2.std.node.Node) -> std.types.List<SkeletonMarshalAtomLexeme> {
+fn node_skeleton_marshal_atom_lexemes(node: v2.std.node.Node) -> std.types.List<v2.std.decl_facts_skeleton.SkeletonMarshalAtomLexeme> {
   skeleton_atom_lexeme_census_fold(n: node).all_atom_lexemes
 }
 
-fn skeleton_contains_marshal_atom_lexeme(node: v2.std.node.Node, lexeme: SkeletonMarshalAtomLexeme) -> Bool {
+fn skeleton_contains_marshal_atom_lexeme(node: v2.std.node.Node, lexeme: v2.std.decl_facts_skeleton.SkeletonMarshalAtomLexeme) -> Bool {
   std.algebra.count_where(
     xs: node_skeleton_marshal_atom_lexemes(node: node),
     predicate: fn(lex) { lex == lexeme }
   ) > 0
 }
 
-fn skeleton_marshal_atom_lexeme_count(node: v2.std.node.Node, lexeme: SkeletonMarshalAtomLexeme) -> Int {
+fn skeleton_marshal_atom_lexeme_count(node: v2.std.node.Node, lexeme: v2.std.decl_facts_skeleton.SkeletonMarshalAtomLexeme) -> Int {
   std.algebra.count_where(
     xs: node_skeleton_marshal_atom_lexemes(node: node),
     predicate: fn(lex) { lex == lexeme }
@@ -72,14 +72,14 @@ fn skeleton_marshal_atom_lexeme_count(node: v2.std.node.Node, lexeme: SkeletonMa
 
 fn skeleton_contains_outer_record_constructor_lexeme(
   node: v2.std.node.Node,
-  lexeme: OuterRecordConstructorLexeme
+  lexeme: v2.std.decl_facts_skeleton.OuterRecordConstructorLexeme
 ) -> Bool {
   skeleton_contains_marshal_atom_lexeme(node: node, lexeme: lexeme)
 }
 
 fn skeleton_outer_record_constructor_lexeme_count(
   node: v2.std.node.Node,
-  lexeme: OuterRecordConstructorLexeme
+  lexeme: v2.std.decl_facts_skeleton.OuterRecordConstructorLexeme
 ) -> Int {
   skeleton_marshal_atom_lexeme_count(node: node, lexeme: lexeme)
 }
@@ -274,7 +274,7 @@ fn skeleton_occurrence_in_list(occ: std.occurrence_identity.NodeOccurrenceIdenti
   std.algebra.count_where(xs: list, predicate: fn(o) { skeleton_occurrence_equal(a: occ, b: o) }) > 0
 }
 
-fn node_skeleton_authored_non_construction_atom_lexemes(node: v2.std.node.Node) -> std.types.List<SkeletonMarshalAtomLexeme> {
+fn node_skeleton_authored_non_construction_atom_lexemes(node: v2.std.node.Node) -> std.types.List<v2.std.decl_facts_skeleton.SkeletonMarshalAtomLexeme> {
   let census = skeleton_atom_lexeme_census_fold(n: node)
   let excl_lexemes = census.construction_spelling_lexemes
   let excl_occurrences = census.construction_spelling_occurrences

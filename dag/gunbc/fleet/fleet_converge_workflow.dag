@@ -10,7 +10,7 @@ module gunbc.fleet.fleet_converge_workflow
 
 
 
-data fleet_converge_enrolled_host_options: std.types.List<String> = map(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => h as String)
+data fleet_converge_executor_host_options: std.types.List<String> = map(gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), h => h as String)
 
 data fleet_converge_subject_host_options: std.types.List<String> = map(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host as String)
 
@@ -49,6 +49,7 @@ type FleetConvergeWorkflowMode
   | RunnerHostFileObserve
   | HostMemoryObserve
   | AdministratorAccessObserve
+  | HostPowerLimitsObserve
   | HostTruthReadObserve
   | MicrovmSlotReserve
   | MicrovmSlotStart
@@ -56,6 +57,8 @@ type FleetConvergeWorkflowMode
   | HostPrimaryNetworkObserve
   | HostPrimaryNetworkConverge
   | BoardFunctionConverge
+  | OperatingPointConverge
+  | AdministratorAccessConverge
   | RunnerHostWithdraw
   | RunnerHostRestore
   | SitePxeEdgeObserve
@@ -127,6 +130,7 @@ type FleetConvergeModeFacts {
   release_product: FleetConvergeModeReleaseProduct,
   ssh_key_demand: FleetSshKeyDemand,
   mutation_domain: FleetMutationDomain,
+  needs: std.types.List<gunbc.fleet.fleet_converge_executor.ExecutorNeed>,
   subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SplitSubjectRule,
   job_id: std.types.NonEmptyStr,
   is_spark_target: Bool,
@@ -138,30 +142,30 @@ fn lift_steps(xs: std.types.List<extdeps.github.actions.Step>) -> std.types.List
 
 fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeModeFacts {
   match mode {
-    FullHostPlan => FleetConvergeModeFacts { wire: "plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.FullHost }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    LaunchEnvironmentPlan => FleetConvergeModeFacts { wire: "launch_environment_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.LaunchEnvironment }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    AllocationStorePlan => FleetConvergeModeFacts { wire: "allocation_store_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceCommissioningPlan => FleetConvergeModeFacts { wire: "workspace_commissioning_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.WorkspaceSlotCommissioningOnly }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceAllocationPlan => FleetConvergeModeFacts { wire: "workspace_allocation_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly }, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceImageBuild => FleetConvergeModeFacts { wire: "workspace_image_build", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RevisionJobImageBuild => FleetConvergeModeFacts { wire: "revision_job_image_build", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    FleetApply => FleetConvergeModeFacts { wire: "apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    OrgActionsObserve => FleetConvergeModeFacts { wire: "org_actions_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    AppControlPlaneObserve => FleetConvergeModeFacts { wire: "app_control_plane_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    AppKeyVersionVerify => FleetConvergeModeFacts { wire: "app_key_version_verify", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmHostConverge => FleetConvergeModeFacts { wire: "microvm_host_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmNetworkObserve => FleetConvergeModeFacts { wire: "microvm_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmNetworkApply => FleetConvergeModeFacts { wire: "microvm_network_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    GuestImageObserve => FleetConvergeModeFacts { wire: "guest_image_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    GuestImageConverge => FleetConvergeModeFacts { wire: "guest_image_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmBootProbe => FleetConvergeModeFacts { wire: "microvm_boot_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    SparkGrants => FleetConvergeModeFacts { wire: "spark_grants", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkBootstrap => FleetConvergeModeFacts { wire: "spark_bootstrap", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkServingApply => FleetConvergeModeFacts { wire: "spark_serving_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: gunbc.fleet.fleet_workflow_steps.fleet_srv1_control_plane_mutation_group }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkNativeServingApply => FleetConvergeModeFacts { wire: "spark_native_serving_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: gunbc.fleet.fleet_workflow_steps.fleet_arm_mutation_group_glm_group_b_native }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkRuntimeImageProbe => FleetConvergeModeFacts { wire: "spark_runtime_image_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkWirelessLinkConverge => FleetConvergeModeFacts { wire: "spark_wireless_link_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
-    SparkGrantsObserve => FleetConvergeModeFacts { wire: "spark_grants_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    FullHostPlan => FleetConvergeModeFacts { wire: "plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.FullHost }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    LaunchEnvironmentPlan => FleetConvergeModeFacts { wire: "launch_environment_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.LaunchEnvironment }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    AllocationStorePlan => FleetConvergeModeFacts { wire: "allocation_store_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceCommissioningPlan => FleetConvergeModeFacts { wire: "workspace_commissioning_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.WorkspaceSlotCommissioningOnly }, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceAllocationPlan => FleetConvergeModeFacts { wire: "workspace_allocation_plan", scope: std.optional.Present { value: gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly }, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceImageBuild => FleetConvergeModeFacts { wire: "workspace_image_build", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RevisionJobImageBuild => FleetConvergeModeFacts { wire: "revision_job_image_build", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    FleetApply => FleetConvergeModeFacts { wire: "apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    OrgActionsObserve => FleetConvergeModeFacts { wire: "org_actions_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    AppControlPlaneObserve => FleetConvergeModeFacts { wire: "app_control_plane_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    AppKeyVersionVerify => FleetConvergeModeFacts { wire: "app_key_version_verify", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmHostConverge => FleetConvergeModeFacts { wire: "microvm_host_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmNetworkObserve => FleetConvergeModeFacts { wire: "microvm_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmNetworkApply => FleetConvergeModeFacts { wire: "microvm_network_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GuestImageObserve => FleetConvergeModeFacts { wire: "guest_image_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GuestImageConverge => FleetConvergeModeFacts { wire: "guest_image_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmBootProbe => FleetConvergeModeFacts { wire: "microvm_boot_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    SparkGrants => FleetConvergeModeFacts { wire: "spark_grants", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkBootstrap => FleetConvergeModeFacts { wire: "spark_bootstrap", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkServingApply => FleetConvergeModeFacts { wire: "spark_serving_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: gunbc.fleet.fleet_workflow_steps.fleet_srv1_control_plane_mutation_group }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkNativeServingApply => FleetConvergeModeFacts { wire: "spark_native_serving_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: gunbc.fleet.fleet_workflow_steps.fleet_arm_mutation_group_glm_group_b_native }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkRuntimeImageProbe => FleetConvergeModeFacts { wire: "spark_runtime_image_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkWirelessLinkConverge => FleetConvergeModeFacts { wire: "spark_wireless_link_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
+    SparkGrantsObserve => FleetConvergeModeFacts { wire: "spark_grants_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: true },
     Srv1RootMutation(mode) => FleetConvergeModeFacts {
       wire: gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_wire(mode: mode),
       scope: match mode {
@@ -173,87 +177,91 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
       release_product: SixteenBinaryPack,
       ssh_key_demand: FleetSshKeyConsumed,
       mutation_domain: ExecutorDomain,
+      needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess],
       subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable,
       job_id: gunbc.fleet.srv1_root_mutation_mode.srv1_root_mutation_mode_job_id(mode: mode) as std.types.NonEmptyStr,
       is_spark_target: false,
     },
-    RlmLaunchDeploymentReceipt => FleetConvergeModeFacts { wire: "rlm_launch_deployment_receipt", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "rlm-launch-deployment-receipt" as std.types.NonEmptyStr, is_spark_target: false },
-    HostResetReturn => FleetConvergeModeFacts { wire: "host_reset_return", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "host-reset-return" as std.types.NonEmptyStr, is_spark_target: false },
-    HostnameConverge => FleetConvergeModeFacts { wire: gunbc.host.host_hostname_converge.hostname_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: gunbc.host.host_hostname_converge.hostname_converge_target_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: "hostname-converge" as std.types.NonEmptyStr, is_spark_target: false },
-    RunnerHostFileObserve => FleetConvergeModeFacts { wire: "runner_host_file_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HostMemoryObserve => FleetConvergeModeFacts { wire: "host_memory_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    AdministratorAccessObserve => FleetConvergeModeFacts { wire: "administrator_access_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HostTruthReadObserve => FleetConvergeModeFacts { wire: "host_truth_read_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmSlotReserve => FleetConvergeModeFacts { wire: "microvm_slot_reserve", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmSlotStart => FleetConvergeModeFacts { wire: "microvm_slot_start", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerHostFileConverge => FleetConvergeModeFacts { wire: "runner_host_file_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HostPrimaryNetworkObserve => FleetConvergeModeFacts { wire: "host_primary_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HostPrimaryNetworkConverge => FleetConvergeModeFacts { wire: "host_primary_network_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    BoardFunctionConverge => FleetConvergeModeFacts { wire: "board_function_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerHostWithdraw => FleetConvergeModeFacts { wire: "runner_host_withdraw", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerHostRestore => FleetConvergeModeFacts { wire: "runner_host_restore", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    SitePxeEdgeObserve => FleetConvergeModeFacts { wire: "site_pxe_edge_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    SitePxeEdgeConverge => FleetConvergeModeFacts { wire: "site_pxe_edge_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerPasswordSessionToolConverge => FleetConvergeModeFacts { wire: "runner_password_session_tool_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerBrowserToolchainConverge => FleetConvergeModeFacts { wire: "runner_browser_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerUserSessionConverge => FleetConvergeModeFacts { wire: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_mode_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    RunnerGpuContainerToolchainConverge => FleetConvergeModeFacts { wire: "runner_gpu_container_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HostCredentialCustodyConverge => FleetConvergeModeFacts { wire: gunbc.fleet.host_credential_custody_converge.host_credential_custody_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    TailscaleJoinConverge => FleetConvergeModeFacts { wire: gunbc.tailscale_join_converge.tailscale_join_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2MintPreflight => FleetConvergeModeFacts { wire: "r2_mint_preflight", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2BucketEnsure => FleetConvergeModeFacts { wire: "r2_bucket_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2BucketAdminMint => FleetConvergeModeFacts { wire: "r2_bucket_admin_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2ObjectWriteMint => FleetConvergeModeFacts { wire: "r2_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2WorkspaceObjectReadMint => FleetConvergeModeFacts { wire: "r2_workspace_object_read_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2WorkspaceObjectWriteMint => FleetConvergeModeFacts { wire: "r2_workspace_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2CacheObjectReadMint => FleetConvergeModeFacts { wire: "r2_cache_object_read_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    HetznerCloudServerRead => FleetConvergeModeFacts { wire: "hetzner_cloud_server_read", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ExportHostReaderConverge => FleetConvergeModeFacts { wire: "export_host_reader_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    BootMediumReaderProbe => FleetConvergeModeFacts { wire: "boot_medium_reader_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    FleetKeypairMint => FleetConvergeModeFacts { wire: "fleet_keypair_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_fleet_keypair_mint_job_id, is_spark_target: false },
-    FleetHostKeyScan => FleetConvergeModeFacts { wire: "fleet_host_key_scan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    FlexPass => FleetConvergeModeFacts { wire: "flex_pass", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_flex_vast_account_group }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    FlexTemplateEnsure => FleetConvergeModeFacts { wire: "flex_template_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_flex_vast_account_group }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    BranchRunGrant => FleetConvergeModeFacts { wire: "branch_run_grant", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "gcp-iam-converge" as std.types.NonEmptyStr, is_spark_target: false },
-    QualificationFloor => FleetConvergeModeFacts { wire: "qualification_floor", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: gunbc.runner.runner_qualification_floor_job.qualification_floor_job_id, is_spark_target: false },
-    QualificationAttempt => FleetConvergeModeFacts { wire: "qualification_attempt", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2CacheObjectWriteMint => FleetConvergeModeFacts { wire: "r2_cache_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    R2ConditionalPutRaceProbe => FleetConvergeModeFacts { wire: "r2_conditional_put_race_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "r2-conditional-put-race-probe" }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceSourcePack => FleetConvergeModeFacts { wire: "workspace_source_pack", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    GunbcClientPublish => FleetConvergeModeFacts { wire: "gunbc_client_publish", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    GunbcClientInstall => FleetConvergeModeFacts { wire: "gunbc_client_install", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceCheckpointMeasure => FleetConvergeModeFacts { wire: "workspace_checkpoint_measure", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceCheckpointRestore => FleetConvergeModeFacts { wire: "workspace_checkpoint_restore", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    WorkspaceTranscriptRateObserve => FleetConvergeModeFacts { wire: "workspace_transcript_rate_observe", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ApprovalKeyringConverge => FleetConvergeModeFacts { wire: "approval_keyring_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1Boot => FleetConvergeModeFacts { wire: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_boot_mode_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
-    MtCollins1PxeMacDiscovery => FleetConvergeModeFacts { wire: "mtcollins1_pxe_mac_discovery", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
-    MtCollins1BmcColdReset => FleetConvergeModeFacts { wire: "mtcollins1_bmc_cold_reset", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
-    MtCollins1FanObserve => FleetConvergeModeFacts { wire: "mtcollins1_fan_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1KvmObserverObserve => FleetConvergeModeFacts { wire: "mtcollins1_kvm_observer_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    FabricWriterIdentityObserve => FleetConvergeModeFacts { wire: "fabric_writer_identity_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1CensusImagePublish => FleetConvergeModeFacts { wire: "mtcollins1_census_image_publish", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1RunnerImagePublish => FleetConvergeModeFacts { wire: "mtcollins1_runner_image_publish", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1CensusMemberReadback => FleetConvergeModeFacts { wire: "mtcollins1_census_member_readback", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1CensusQemuHostObserve => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_host_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MtCollins1CensusQemuToolchainConverge => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    MicrovmRunnerGroupEnsure => FleetConvergeModeFacts { wire: "microvm_runner_group_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    TailnetPolicyPlan => FleetConvergeModeFacts { wire: "tailnet_policy_plan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    TailnetPolicyApply => FleetConvergeModeFacts { wire: "tailnet_policy_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    TailnetDeviceTagsPlan => FleetConvergeModeFacts { wire: "tailnet_device_tags_plan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    TailnetDeviceTagsApply => FleetConvergeModeFacts { wire: "tailnet_device_tags_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ServiceRunnerLostBootSweep => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ServiceRunnerLostBootSweepDryRun => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep_dry_run", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    JitDeadRegistrationSweep => FleetConvergeModeFacts { wire: "jit_dead_registration_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    JitDeadRegistrationSweepDryRun => FleetConvergeModeFacts { wire: "jit_dead_registration_sweep_dry_run", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    ServiceSlotStart => FleetConvergeModeFacts { wire: "service_slot_start", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    OrgRunnerRosterObserve => FleetConvergeModeFacts { wire: "org_runner_roster_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    GcpIamConverge => FleetConvergeModeFacts { wire: "gcp_iam_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "gcp-iam-converge" as std.types.NonEmptyStr, is_spark_target: false },
-    NamecheapObserve => FleetConvergeModeFacts { wire: "namecheap_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "namecheap-observe" as std.types.NonEmptyStr, is_spark_target: false },
-    ReviewSheetConverge => FleetConvergeModeFacts { wire: "review_sheet_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: review_sheet_converge_mutation_group }, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "review-sheet-converge" as std.types.NonEmptyStr, is_spark_target: false },
-    ArrivalConverge => FleetConvergeModeFacts { wire: "arrival_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "arrival-converge" as std.types.NonEmptyStr, is_spark_target: false },
-    PrinterWorkflow => FleetConvergeModeFacts { wire: "printer", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "printer" as std.types.NonEmptyStr, is_spark_target: false },
-    ManagedHostNetworkInstall => FleetConvergeModeFacts { wire: "managed_host_network_install", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RlmLaunchDeploymentReceipt => FleetConvergeModeFacts { wire: "rlm_launch_deployment_receipt", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "rlm-launch-deployment-receipt" as std.types.NonEmptyStr, is_spark_target: false },
+    HostResetReturn => FleetConvergeModeFacts { wire: "host_reset_return", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "host-reset-return" as std.types.NonEmptyStr, is_spark_target: false },
+    HostnameConverge => FleetConvergeModeFacts { wire: gunbc.host.host_hostname_converge.hostname_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: gunbc.host.host_hostname_converge.hostname_converge_target_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: "hostname-converge" as std.types.NonEmptyStr, is_spark_target: false },
+    RunnerHostFileObserve => FleetConvergeModeFacts { wire: "runner_host_file_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostMemoryObserve => FleetConvergeModeFacts { wire: "host_memory_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    AdministratorAccessObserve => FleetConvergeModeFacts { wire: "administrator_access_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostPowerLimitsObserve => FleetConvergeModeFacts { wire: "host_power_limits_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostTruthReadObserve => FleetConvergeModeFacts { wire: "host_truth_read_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmSlotReserve => FleetConvergeModeFacts { wire: "microvm_slot_reserve", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmSlotStart => FleetConvergeModeFacts { wire: "microvm_slot_start", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerHostFileConverge => FleetConvergeModeFacts { wire: "runner_host_file_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectDrainedAroundTheExecutorsSlot, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostPrimaryNetworkObserve => FleetConvergeModeFacts { wire: "host_primary_network_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostPrimaryNetworkConverge => FleetConvergeModeFacts { wire: "host_primary_network_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    BoardFunctionConverge => FleetConvergeModeFacts { wire: "board_function_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    OperatingPointConverge => FleetConvergeModeFacts { wire: "operating_point_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess, gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    AdministratorAccessConverge => FleetConvergeModeFacts { wire: "administrator_access_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess, gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerHostWithdraw => FleetConvergeModeFacts { wire: "runner_host_withdraw", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerHostRestore => FleetConvergeModeFacts { wire: "runner_host_restore", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach, gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    SitePxeEdgeObserve => FleetConvergeModeFacts { wire: "site_pxe_edge_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    SitePxeEdgeConverge => FleetConvergeModeFacts { wire: "site_pxe_edge_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerPasswordSessionToolConverge => FleetConvergeModeFacts { wire: "runner_password_session_tool_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerBrowserToolchainConverge => FleetConvergeModeFacts { wire: "runner_browser_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerUserSessionConverge => FleetConvergeModeFacts { wire: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_mode_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    RunnerGpuContainerToolchainConverge => FleetConvergeModeFacts { wire: "runner_gpu_container_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HostCredentialCustodyConverge => FleetConvergeModeFacts { wire: gunbc.fleet.host_credential_custody_converge.host_credential_custody_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ChosenRowHostDomain { field: gunbc.fleet.host_credential_custody_converge.host_custody_credential_input_name, rows: gunbc.fleet.host_credential_custody_converge.host_custody_fixed_targets() }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailscaleJoinConverge => FleetConvergeModeFacts { wire: gunbc.tailscale_join_converge.tailscale_join_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2MintPreflight => FleetConvergeModeFacts { wire: "r2_mint_preflight", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2BucketEnsure => FleetConvergeModeFacts { wire: "r2_bucket_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-buckets" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2BucketAdminMint => FleetConvergeModeFacts { wire: "r2_bucket_admin_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-buckets" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2ObjectWriteMint => FleetConvergeModeFacts { wire: "r2_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-object-write-token" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2WorkspaceObjectReadMint => FleetConvergeModeFacts { wire: "r2_workspace_object_read_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-workspace-object-read-token" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2WorkspaceObjectWriteMint => FleetConvergeModeFacts { wire: "r2_workspace_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-workspace-object-write-token" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2CacheObjectReadMint => FleetConvergeModeFacts { wire: "r2_cache_object_read_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-cache-object-read-token" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    HetznerCloudServerRead => FleetConvergeModeFacts { wire: "hetzner_cloud_server_read", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ExportHostReaderConverge => FleetConvergeModeFacts { wire: "export_host_reader_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    BootMediumReaderProbe => FleetConvergeModeFacts { wire: "boot_medium_reader_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: concat(gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) }, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    FleetKeypairMint => FleetConvergeModeFacts { wire: "fleet_keypair_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.OutsideTheFleet], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_fleet_keypair_mint_job_id, is_spark_target: false },
+    FleetHostKeyScan => FleetConvergeModeFacts { wire: "fleet_host_key_scan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    FlexPass => FleetConvergeModeFacts { wire: "flex_pass", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_flex_vast_account_group }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    FlexTemplateEnsure => FleetConvergeModeFacts { wire: "flex_template_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_flex_vast_account_group }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    BranchRunGrant => FleetConvergeModeFacts { wire: "branch_run_grant", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "gcp-iam-converge" as std.types.NonEmptyStr, is_spark_target: false },
+    QualificationFloor => FleetConvergeModeFacts { wire: "qualification_floor", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.SlotUnderQualification], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: gunbc.runner.runner_qualification_floor_job.qualification_floor_job_id, is_spark_target: false },
+    QualificationAttempt => FleetConvergeModeFacts { wire: "qualification_attempt", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2CacheObjectWriteMint => FleetConvergeModeFacts { wire: "r2_cache_object_write_mint", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-cloudflare-r2-cache-object-write-token" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    R2ConditionalPutRaceProbe => FleetConvergeModeFacts { wire: "r2_conditional_put_race_probe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "r2-conditional-put-race-probe" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceSourcePack => FleetConvergeModeFacts { wire: "workspace_source_pack", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GunbcClientPublish => FleetConvergeModeFacts { wire: "gunbc_client_publish", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-client-publish" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GunbcClientInstall => FleetConvergeModeFacts { wire: "gunbc_client_install", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, needs: [gunbc.fleet.fleet_converge_executor.FleetSshReach], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceCheckpointMeasure => FleetConvergeModeFacts { wire: "workspace_checkpoint_measure", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceCheckpointRestore => FleetConvergeModeFacts { wire: "workspace_checkpoint_restore", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    WorkspaceTranscriptRateObserve => FleetConvergeModeFacts { wire: "workspace_transcript_rate_observe", scope: none, release_product: CompilerPairOnly, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ApprovalKeyringConverge => FleetConvergeModeFacts { wire: "approval_keyring_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1Boot => FleetConvergeModeFacts { wire: gunbc.machine_intake.mtcollins1_boot_receipts.mtcollins1_boot_mode_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
+    MtCollins1PxeMacDiscovery => FleetConvergeModeFacts { wire: "mtcollins1_pxe_mac_discovery", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
+    MtCollins1BmcColdReset => FleetConvergeModeFacts { wire: "mtcollins1_bmc_cold_reset", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "mtcollins1-boot" as std.types.NonEmptyStr, is_spark_target: false },
+    MtCollins1FanObserve => FleetConvergeModeFacts { wire: "mtcollins1_fan_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: fleet_converge_mtcollins1_boot_concurrency_group }, needs: [gunbc.fleet.fleet_converge_executor.MtCollinsUnitHoldStore], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1KvmObserverObserve => FleetConvergeModeFacts { wire: "mtcollins1_kvm_observer_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    FabricWriterIdentityObserve => FleetConvergeModeFacts { wire: "fabric_writer_identity_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1CensusImagePublish => FleetConvergeModeFacts { wire: "mtcollins1_census_image_publish", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1RunnerImagePublish => FleetConvergeModeFacts { wire: "mtcollins1_runner_image_publish", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1CensusMemberReadback => FleetConvergeModeFacts { wire: "mtcollins1_census_member_readback", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1CensusQemuHostObserve => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_host_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MtCollins1CensusQemuToolchainConverge => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    MicrovmRunnerGroupEnsure => FleetConvergeModeFacts { wire: "microvm_runner_group_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-github-runner-groups" }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetPolicyPlan => FleetConvergeModeFacts { wire: "tailnet_policy_plan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetPolicyApply => FleetConvergeModeFacts { wire: "tailnet_policy_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-tailnet-policy" }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetDeviceTagsPlan => FleetConvergeModeFacts { wire: gunbc.fleet.fleet_converge_mode_wires.tailnet_device_tags_plan_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetDeviceTagsApply => FleetConvergeModeFacts { wire: gunbc.fleet.fleet_converge_mode_wires.tailnet_device_tags_apply_wire, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-tailnet-device-tags" }, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ServiceRunnerLostBootSweep => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ServiceRunnerLostBootSweepDryRun => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep_dry_run", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: OwnRunConfined, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    JitDeadRegistrationSweep => FleetConvergeModeFacts { wire: "jit_dead_registration_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: "gunbc-github-runner-registrations" }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    JitDeadRegistrationSweepDryRun => FleetConvergeModeFacts { wire: "jit_dead_registration_sweep_dry_run", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    ServiceSlotStart => FleetConvergeModeFacts { wire: "service_slot_start", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    OrgRunnerRosterObserve => FleetConvergeModeFacts { wire: "org_runner_roster_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    GcpIamConverge => FleetConvergeModeFacts { wire: "gcp_iam_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "gcp-iam-converge" as std.types.NonEmptyStr, is_spark_target: false },
+    NamecheapObserve => FleetConvergeModeFacts { wire: "namecheap_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: OwnRunConfined, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "namecheap-observe" as std.types.NonEmptyStr, is_spark_target: false },
+    ReviewSheetConverge => FleetConvergeModeFacts { wire: "review_sheet_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: SubjectDomain { group: review_sheet_converge_mutation_group }, needs: [], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "review-sheet-converge" as std.types.NonEmptyStr, is_spark_target: false },
+    ArrivalConverge => FleetConvergeModeFacts { wire: "arrival_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.ArrivalStore], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "arrival-converge" as std.types.NonEmptyStr, is_spark_target: false },
+    PrinterWorkflow => FleetConvergeModeFacts { wire: "printer", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.PrinterAccess, gunbc.fleet.fleet_converge_executor.ApprovalBrokerAccess], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: "printer" as std.types.NonEmptyStr, is_spark_target: false },
+    ManagedHostNetworkInstall => FleetConvergeModeFacts { wire: "managed_host_network_install", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, needs: [gunbc.fleet.fleet_converge_executor.DispatchedMachine], subject_rule: gunbc.fleet.fleet_converge_executor_subject_split.SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
   }
 }
 
@@ -269,7 +277,7 @@ fn fleet_converge_spark_target_description() -> String {
   ], "")
 }
 
-data fleet_converge_workflow_modes: std.types.List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalNtfyRetire), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, GunbcClientPublish, GunbcClientInstall, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: std.types.List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.DashboardDeploy), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalNtfyRetire), Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, AdministratorAccessObserve, HostPowerLimitsObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, OperatingPointConverge, AdministratorAccessConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, GunbcClientPublish, GunbcClientInstall, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
 type FleetConvergeModeReleaseProduct = SixteenBinaryPack | CompilerPairOnly
 
 fn fleet_converge_mode_release_product(mode: FleetConvergeWorkflowMode) -> FleetConvergeModeReleaseProduct {
@@ -342,6 +350,16 @@ data fleet_converge_fleet_ssh_key_step_if: String = fleet_converge_any_mode_step
 
 
 data fleet_identity_step_id: String = "wif_auth"
+
+data fleet_converge_checkout_step_id: String = "checkout"
+
+data fleet_converge_managed_host_network_install_entry_step_id: String = gunbc.host.network_install_ci_step.managed_host_network_install_step_id
+
+data fleet_converge_managed_host_network_install_preflight_step_id: String = "managed_host_network_install_preflight"
+
+data fleet_converge_managed_host_network_install_fallback_step_id: String = "managed_host_network_install_receipt_fallback"
+
+data fleet_converge_managed_host_network_install_upload_step_id: String = "managed_host_network_install_receipt_upload"
 
 data fleet_identity_output_property: String = "outputs"
 
@@ -686,7 +704,7 @@ fn fleet_converge_host_reset_return_receipt_upload_step() -> extdeps.github.acti
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "host-reset-return",
       path: gunbc.host.host_reset_return.host_reset_return_receipt_path as String,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -700,7 +718,7 @@ fn fleet_converge_host_reset_return_receipt_upload_step() -> extdeps.github.acti
 fn fleet_runner_expression_body(input: String) -> String {
   join([
     "fromJSON(format('[\"self-hosted\",\"linux\",\"arm64\",\"{0}\"]', ",
-    gunbc.runner.runner_machine_name.runner_dispatch_selector(hosts: gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), input: input),
+    gunbc.runner.runner_machine_name.runner_dispatch_selector(hosts: gunbc.fleet.fleet_runner_connectivity.machines_with_runners(), input: input),
     "))",
   ], "")
 }
@@ -1072,6 +1090,7 @@ data fleet_converge_runner_host_file_observe_step_if: String = fleet_converge_mo
 
 data fleet_converge_host_memory_observe_step_if: String = fleet_converge_mode_step_if(mode: HostMemoryObserve)
 data fleet_converge_administrator_access_observe_step_if: String = fleet_converge_mode_step_if(mode: AdministratorAccessObserve)
+data fleet_converge_host_power_limits_observe_step_if: String = fleet_converge_mode_step_if(mode: HostPowerLimitsObserve)
 data fleet_converge_host_truth_read_observe_step_if: String = fleet_converge_mode_step_if(mode: HostTruthReadObserve)
 
 data fleet_converge_fleet_host_key_scan_step_if: String = fleet_converge_mode_step_if(mode: FleetHostKeyScan)
@@ -1092,6 +1111,9 @@ data fleet_converge_host_primary_network_any_step_if: String = fleet_converge_an
 
 data fleet_converge_board_function_converge_step_if: String = fleet_converge_mode_step_if(mode: BoardFunctionConverge)
 
+data fleet_converge_operating_point_converge_step_if: String = fleet_converge_mode_step_if(mode: OperatingPointConverge)
+data fleet_converge_administrator_access_converge_step_if: String = fleet_converge_mode_step_if(mode: AdministratorAccessConverge)
+
 data fleet_converge_site_pxe_edge_observe_step_if: String = fleet_converge_mode_step_if(mode: SitePxeEdgeObserve)
 
 data fleet_converge_site_pxe_edge_converge_step_if: String = fleet_converge_mode_step_if(mode: SitePxeEdgeConverge)
@@ -1110,7 +1132,7 @@ fn fleet_converge_runner_password_session_tool_receipt_upload_step() -> extdeps.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-password-session-tool-converge-receipt",
       path: "target/runner-password-session-tool-converge-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1133,7 +1155,7 @@ fn fleet_converge_runner_gpu_container_toolchain_receipt_upload_step() -> extdep
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-gpu-container-toolchain-converge-receipt",
       path: "target/runner-gpu-container-toolchain-converge-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1152,7 +1174,7 @@ fn fleet_converge_runner_browser_toolchain_receipt_upload_step() -> extdeps.gith
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-browser-toolchain-converge-receipt",
       path: "target/runner-browser-toolchain-converge-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1171,10 +1193,96 @@ data fleet_converge_spark_serving_apply_step_if: String = fleet_converge_mode_st
 
 data fleet_converge_spark_native_serving_apply_step_if: String = fleet_converge_mode_step_if(mode: SparkNativeServingApply)
 
+fn fleet_converge_mode_placement(mode: FleetConvergeWorkflowMode) -> gunbc.fleet.fleet_converge_executor.ExecutorPlacement {
+  gunbc.fleet.fleet_converge_executor.executor_placement(needs: fleet_converge_mode_facts(mode: mode).needs)
+}
+
+type FleetConvergeModePlacement {
+  mode: FleetConvergeWorkflowMode
+  placement: gunbc.fleet.fleet_converge_executor.ExecutorPlacement
+}
+
+fn fleet_converge_mode_placements() -> std.types.List<FleetConvergeModePlacement> {
+  map(fleet_converge_workflow_modes, m => FleetConvergeModePlacement { mode: m, placement: fleet_converge_mode_placement(mode: m) })
+}
+
+fn fleet_converge_placement_refusal_of(placements: std.types.List<FleetConvergeModePlacement>) -> String? {
+  let refused = std.algebra.list_flat_map(placements, p => match p.placement {
+    gunbc.fleet.fleet_converge_executor.ExecutorPlacementRefused { cause: c } => [join([fleet_converge_workflow_mode_wire(mode: p.mode), ": ", c as String], "")]
+    _ => []
+  })
+  if count(refused) == 0 { std.optional.Absent } else {
+    std.optional.Present { value: join(["REFUSED gunbc.fleet.fleet_converge_workflow: no machine can be derived for mode(s): ", join(refused, "; "), ". No workflow yaml was emitted."], "") }
+  }
+}
+
+fn fleet_converge_machine_runner_spec(host: product.host_identity.HostIdentity) -> extdeps.github.actions.RunnerSpec {
+  extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: host as std.types.NonEmptyStr)] }
+}
+
+fn fleet_converge_mode_runner_spec(mode: FleetConvergeWorkflowMode) -> extdeps.github.actions.RunnerSpec {
+  match fleet_converge_mode_placement(mode: mode) {
+    gunbc.fleet.fleet_converge_executor.AnyFleetRunner => gunbc.runner.runner_spec_from_offer.gunbc_ci_runner_spec()
+    gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => fleet_converge_machine_runner_spec(host: h)
+    gunbc.fleet.fleet_converge_executor.DispatchChoosesMachine => fleet_converge_host_pinned_runner_spec()
+    gunbc.fleet.fleet_converge_executor.GithubHostedMachine => extdeps.github.actions.HostedRunner { label: extdeps.github.actions.Ubuntu2404Arm }
+    gunbc.fleet.fleet_converge_executor.ExecutorPlacementRefused { cause: c } => extdeps.github.actions.SelfHosted { labels: [c as String] }
+  }
+}
+
+fn fleet_converge_mode_executor_host(mode: FleetConvergeWorkflowMode, dispatched: String) -> String {
+  match fleet_converge_mode_placement(mode: mode) {
+    gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => h as String
+    _ => dispatched
+  }
+}
+
+fn fleet_converge_mode_executor_host_value(mode: FleetConvergeWorkflowMode) -> String {
+  fleet_converge_mode_executor_host(mode: mode, dispatched: "${{ github.event.inputs.host }}")
+}
+
+fn fleet_converge_executor_host_value_of(modes: std.types.List<FleetConvergeWorkflowMode>) -> String {
+  let clauses = std.algebra.list_flat_map(modes, m => match fleet_converge_mode_placement(mode: m) {
+    gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => [join([fleet_converge_mode_step_if(mode: m), " && '", h as String, "' || "], "")]
+    _ => []
+  })
+  join(["${{ ", join(clauses, ""), "github.event.inputs.host }}"], "")
+}
+
+fn fleet_converge_runner_clause(modes: std.types.List<FleetConvergeWorkflowMode>, spec: extdeps.github.actions.RunnerSpec) -> String {
+  match spec {
+    extdeps.github.actions.SelfHosted { labels: ls } =>
+      if count(modes) == 0 { "" } else {
+        join(["(", fleet_converge_any_mode_step_if(modes: modes), ") && fromJSON('[", join(map(ls, l => join(["\"", l, "\""], "")), ","), "]') || "], "")
+      }
+    _ => ""
+  }
+}
+
+fn fleet_converge_shared_job_runner_expression() -> String {
+  let shared = filter(fleet_converge_mode_placements(), p => fleet_converge_mode_facts(mode: p.mode).job_id == fleet_converge_shared_job_id)
+  let floating = filter(shared, p => match p.placement { gunbc.fleet.fleet_converge_executor.AnyFleetRunner => true _ => false })
+  let clauses = map(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => fleet_converge_runner_clause(
+    modes: map(filter(shared, p => match p.placement { gunbc.fleet.fleet_converge_executor.DerivedMachine { host: d } => (d as String) == (h as String) _ => false }), p => p.mode),
+    spec: fleet_converge_machine_runner_spec(host: h),
+  ))
+  join([
+    "${{ ",
+    fleet_converge_runner_clause(modes: map(floating, p => p.mode), spec: gunbc.runner.runner_spec_from_offer.gunbc_ci_runner_spec()),
+    join(clauses, ""),
+    fleet_converge_host_runner_expression_body, " }}",
+  ], "")
+}
+
+fn fleet_converge_shared_job_runner_spec() -> extdeps.github.actions.RunnerSpec {
+  extdeps.github.actions.RunsOnExpression { expression: fleet_converge_shared_job_runner_expression() }
+}
+
 type FleetMutationDomain
   = SubjectDomain { group: String }
   | ExecutorDomain
   | TargetHostDomain { field: std.types.NonEmptyStr }
+  | ChosenRowHostDomain { field: std.types.NonEmptyStr, rows: std.types.List<gunbc.fleet.host_credential_custody_converge.CustodyFixedTarget> }
   | OwnRunConfined
 
 fn fleet_converge_mode_mutation_domain(mode: FleetConvergeWorkflowMode) -> FleetMutationDomain {
@@ -1186,8 +1294,12 @@ data fleet_own_run_group_prefix: String = "gunbc-own-run-"
 fn fleet_converge_mutation_group_for(mode: FleetConvergeWorkflowMode, host: String, target: String, run_id: String) -> String {
   match fleet_converge_mode_mutation_domain(mode: mode) {
     SubjectDomain { group: g } => g
-    ExecutorDomain => join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, host], "")
+    ExecutorDomain => join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, fleet_converge_mode_executor_host(mode: mode, dispatched: host)], "")
     TargetHostDomain { field: _ } => join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, target], "")
+    ChosenRowHostDomain { field: _, rows: rs } => join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, match first(filter(rs, r => r.wire == target)) {
+      std.optional.Present { value: r } => r.host as String
+      std.optional.Absent => host
+    }], "")
     OwnRunConfined => join([fleet_own_run_group_prefix, run_id], "")
   }
 }
@@ -1210,7 +1322,11 @@ fn fleet_converge_arm_domain_clause(mode: FleetConvergeWorkflowMode) -> String {
   let when = join(["github.event.inputs.mode == '", fleet_converge_workflow_mode_wire(mode: mode), "' && "], "")
   match fleet_converge_mode_mutation_domain(mode: mode) {
     SubjectDomain { group: g } => join([when, "'", g, "' || "], "")
-    ExecutorDomain => ""
+    ExecutorDomain => match fleet_converge_mode_placement(mode: mode) {
+      gunbc.fleet.fleet_converge_executor.DerivedMachine { host: h } => join([when, "'", gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, h as String, "' || "], "")
+      _ => ""
+    }
+    ChosenRowHostDomain { field: f, rows: rs } => join(map(rs, r => join([when, "github.event.inputs.", f as String, " == '", r.wire, "' && '", gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, r.host as String, "' || "], "")), "")
     TargetHostDomain { field: f } =>
       join([when, extdeps.github.expressions.serialize_expression(expression: fleet_converge_host_mutation_group_expression(field: f)), " || "], "")
     OwnRunConfined => join([when, "format('", fleet_own_run_group_prefix, "{0}', github.run_id) || "], "")
@@ -1252,7 +1368,7 @@ fn fleet_converge_plan_upload_step() -> extdeps.github.actions.Step {
       value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: gunbc.fleet.fleet_converge_plan_revision.gunbc_fleet_converge_plan_artifact_name,
         path: fleet_converge_plan_artifact_dir_env_expression,
-        retention_days: std.optional.Present { value: 30 },
+        retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
         compression_level: std.optional.Present { value: 0 },
         absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
@@ -1526,7 +1642,7 @@ fn fleet_converge_receipt_upload_step(id: String, name: String, artifact: String
       value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: artifact,
         path: path,
-        retention_days: std.optional.Present { value: 90 },
+        retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
         compression_level: std.optional.Present { value: 0 },
         absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
@@ -1584,7 +1700,7 @@ fn fleet_converge_guest_image_receipt_upload_step() -> extdeps.github.actions.St
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-guest-image-standing",
       path: "target/runner-guest-image-standing.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1649,7 +1765,7 @@ fn fleet_converge_microvm_network_observe_receipt_upload_step() -> extdeps.githu
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-microvm-network-observe-receipt",
       path: "target/microvm-network-observe.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1692,7 +1808,7 @@ fn fleet_converge_microvm_network_apply_receipt_upload_step() -> extdeps.github.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-microvm-network-apply-receipt",
       path: "target/microvm-network-apply-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1711,7 +1827,7 @@ fn fleet_converge_microvm_host_standing_upload_step() -> extdeps.github.actions.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-microvm-host-standing",
       path: "target/runner-microvm-host-standing.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1783,7 +1899,7 @@ fn fleet_converge_host_memory_observe_receipt_upload_step() -> extdeps.github.ac
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "host-memory-quiescent-observe-receipt",
       path: gunbc.host.host_memory_envelope_observe.host_memory_quiescent_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "a self read (host = subject, no subject named) legitimately produces no quiescent receipt; the observe step's exit code is the real gate" as std.types.NonEmptyStr },
     ) },
@@ -1816,12 +1932,45 @@ fn fleet_converge_administrator_access_observe_receipt_upload_step() -> extdeps.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "administrator-access-read-receipt",
       path: gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "a run that failed before the entry wrote its receipt has none; the read step's exit code is the gate" as std.types.NonEmptyStr },
     ) },
     env: none,
     if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_administrator_access_observe_step_if, ")")) },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
+  }
+}
+
+fn fleet_converge_host_power_limits_observe_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  fleet_converge_runner_host_file_step_within(
+    id: "host_power_limits_observe",
+    name: "Host power limits: read the CPU clock and every card's limit on the subject and compare them with the clock on record and the approved card limits, all on one boot, and print the power plan of every machine (no writes)",
+    invoke: gunbc.host.host_fleet_run_step.gunbc_ci_host_power_limits_check_invoke(),
+    if_condition: fleet_converge_host_power_limits_observe_step_if,
+    timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
+    extra_env: [
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+      fleet_converge_subject_rule_env_pair(mode: HostPowerLimitsObserve),
+    ],
+  )
+}
+
+fn fleet_converge_host_power_limits_observe_receipt_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Upload host power limits receipt" },
+    id: std.optional.Present { value: "host_power_limits_observe_receipt_upload" },
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
+      name: "host-power-limits-check-receipt",
+      path: gunbc.fleet.host_power_limits_check.host_power_limits_receipt_path,
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
+      compression_level: none,
+      absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "a run that failed before the entry wrote its receipt has none; the read step's exit code is the gate" as std.types.NonEmptyStr },
+    ) },
+    env: none,
+    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_host_power_limits_observe_step_if, ")")) },
     continue_on_error: none,
     timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
@@ -1853,7 +2002,7 @@ fn fleet_converge_fleet_host_key_scan_receipt_upload_step() -> extdeps.github.ac
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "fleet-host-key-scan-receipt",
       path: gunbc.fleet.fleet_host_key_enrollment.fleet_host_key_scan_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -1875,8 +2024,9 @@ fn fleet_converge_runner_host_file_converge_step() -> v2.std.diagnostic.Outcome<
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: RunnerHostFileConverge))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+        fleet_converge_subject_rule_env_pair(mode: RunnerHostFileConverge),
         extdeps.languages.yaml.types.kv(key: gunbc.runner.runner_host_cap_bracket.runner_host_cap_step_budget_env_name, value: extdeps.languages.yaml.types.yaml_string(s: to_string(std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy))))),
         extdeps.languages.yaml.types.kv(key: gunbc.auth.access_token_source.workload_identity_token_env as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
       ]
@@ -1901,7 +2051,7 @@ fn fleet_converge_runner_host_withdraw_step() -> v2.std.diagnostic.Outcome<extde
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: RunnerHostWithdraw))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
         extdeps.languages.yaml.types.kv(key: gunbc.runner.runner_host_cap_bracket.runner_host_cap_step_budget_env_name, value: extdeps.languages.yaml.types.yaml_string(s: to_string(std.measure.second_count(s: gunbc.runner.runner_host_cap_bracket.host_cap_bracket_budget(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy))))),
       ]
@@ -1926,7 +2076,7 @@ fn fleet_converge_runner_host_restore_step() -> v2.std.diagnostic.Outcome<extdep
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: RunnerHostRestore))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
       ]
     },
@@ -1988,13 +2138,13 @@ fn fleet_converge_executor_subject_split_gate_if() -> extdeps.github.expressions
 
 fn fleet_converge_executor_subject_split_gate_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.RunStep {
-    name: std.optional.Present { value: "Split precondition, by the dispatched mode's rule: a drain mode refuses a run whose executor host is its own subject (self-drain deadlock, run 40085967610) or names no subject; a serving mode must at least name the machine it serves and the lane it runs on" },
+    name: std.optional.Present { value: "Split precondition, by the dispatched mode's rule: a mode that drains every slot refuses a run whose executor host is its own subject (self-drain deadlock, run 40085967610); a drain mode must name its subject; a serving mode must at least name the machine it serves and the lane it runs on" },
     id: std.optional.Present { value: "fleet_converge_executor_subject_split_gate" },
     run: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_gate_step_run(executor_env_name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, subject_env_name: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, rule_env_name: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name),
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_executor_host_value_of(modes: fleet_converge_modes_naming_a_subject()))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_rule_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ " + extdeps.github.expressions.serialize_expression(expression: fleet_converge_subject_rule_expression()) + " }}")),
       ]
@@ -2017,7 +2167,7 @@ fn fleet_converge_runner_host_cap_release_step() -> v2.std.diagnostic.Outcome<ex
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: RunnerHostFileConverge))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
       ]
     },
@@ -2124,7 +2274,7 @@ fn fleet_converge_host_credential_custody_receipt_upload_step() -> extdeps.githu
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "host-credential-custody-converge-receipt",
       path: "target/host-credential-custody-converge-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2140,14 +2290,15 @@ fn fleet_converge_tailscale_join_step() -> v2.std.diagnostic.Outcome<extdeps.git
     o: gunbc.fleet.tailscale_join_step.gunbc_ci_tailscale_join_invoke(),
     f: fn(zesty_run) {
       v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
-    name: std.optional.Present { value: "Tailscale fleet join: install if absent, tailscale up with the auth key from the root-only file (never argv), advertise the fleet tag, then read the tailnet name back resolving and answering from srv1" },
+    name: std.optional.Present { value: "Tailscale fleet join of the machine that subject_host names: clear what an earlier run left, install if absent, tailscale up with the auth key from the root-only file (never argv), then read the device back on the machine and from another enrolled machine" },
     id: std.optional.Present { value: "tailscale_join_converge" },
     run: zesty_run,
     shell: none,
     env: std.optional.Present {
       value: [
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
-        extdeps.languages.yaml.types.kv(key: "TAILSCALE_JOIN_HOST", value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+        fleet_converge_subject_rule_env_pair(mode: TailscaleJoinConverge),
         extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
       ]
     },
@@ -2168,7 +2319,7 @@ fn fleet_converge_tailscale_join_receipt_upload_step() -> extdeps.github.actions
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "tailscale-join-converge-receipt",
       path: "target/tailscale-join-converge-receipt.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2207,7 +2358,7 @@ fn fleet_converge_site_pxe_edge_receipt_upload_step() -> extdeps.github.actions.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "site-pxe-edge-converge-receipt",
       path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2226,7 +2377,7 @@ fn fleet_converge_site_pxe_edge_live_receipt_upload_step() -> extdeps.github.act
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_artifact_name,
       path: gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2245,7 +2396,7 @@ fn fleet_converge_runner_host_cap_release_receipt_upload_step() -> extdeps.githu
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-host-cap-release-receipt",
       path: gunbc.runner.runner_host_file_converge.gunbc_ci_runner_host_cap_release_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2264,7 +2415,7 @@ fn fleet_converge_runner_host_withdraw_receipt_upload_step() -> extdeps.github.a
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-host-withdraw-receipt",
       path: gunbc.runner.runner_host_withdraw.gunbc_ci_runner_host_withdraw_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2283,7 +2434,7 @@ fn fleet_converge_runner_host_restore_receipt_upload_step() -> extdeps.github.ac
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-host-restore-receipt",
       path: gunbc.runner.runner_host_withdraw.gunbc_ci_runner_host_restore_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2302,7 +2453,7 @@ fn fleet_converge_runner_host_file_receipt_upload_step() -> extdeps.github.actio
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-host-file-converge-receipt",
       path: gunbc.runner.runner_host_file_converge.gunbc_ci_runner_host_file_converge_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2324,7 +2475,7 @@ fn fleet_converge_host_primary_network_step(id: String, name: String, invoke: v2
     shell: none,
     env: std.optional.Present {
       value: [
-        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+        extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_executor_host_value_of(modes: [HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge]))),
         extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
       ]
     },
@@ -2375,12 +2526,98 @@ fn fleet_converge_board_function_converge_receipt_upload_step() -> extdeps.githu
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "board-function-converge-delivery-receipt",
       path: gunbc.fleet.board_function_converge_delivery.board_function_converge_delivery_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
     env: none,
     if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_board_function_converge_step_if, ")")) },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
+  }
+}
+
+fn fleet_converge_operating_point_converge_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.fleet.operating_point_step.gunbc_ci_operating_point_converge_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Operating point converge: read the subject's processor clock and boot files; if the power plan wants another clock, file one approval, write it only once approved, read it back. A higher clock also needs every card limit in place and every circuit above it to allow a raise. Restarts nothing" },
+    id: std.optional.Present { value: "operating_point_converge" },
+    run: zesty_run,
+    shell: none,
+    env: std.optional.Present { value: [
+      extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: OperatingPointConverge))),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+      fleet_converge_subject_rule_env_pair(mode: OperatingPointConverge),
+    ] },
+    working_directory: none,
+    if_condition: std.optional.Present { value: fleet_converge_operating_point_converge_step_if },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: std.measure.minute_count(gunbc.fleet.operating_point_approval.operating_point_step_timeout_minutes()) }
+  })
+    }
+  )
+}
+
+fn fleet_converge_operating_point_receipt_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Upload operating point converge receipt" },
+    id: std.optional.Present { value: "operating_point_converge_receipt_upload" },
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
+      name: "operating-point-converge-receipt",
+      path: gunbc.fleet.operating_point_converge.operating_point_receipt_path,
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
+      compression_level: none,
+      absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
+    ) },
+    env: none,
+    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_operating_point_converge_step_if, ")")) },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
+  }
+}
+
+fn fleet_converge_administrator_access_converge_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.host.administrator_access_step.gunbc_ci_administrator_access_converge_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: "Administrator access converge: read the subject's administrator account; file one approval for the missing granted keys and for turning password login off; write them only once approved, and read the account back. Refuses while a key no principal is granted stands there, or while the operator's own login has no key" },
+    id: std.optional.Present { value: "administrator_access_converge" },
+    run: zesty_run,
+    shell: none,
+    env: std.optional.Present { value: [
+      extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: AdministratorAccessConverge))),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_subject_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.subject_host }}")),
+      fleet_converge_subject_rule_env_pair(mode: AdministratorAccessConverge),
+    ] },
+    working_directory: none,
+    if_condition: std.optional.Present { value: fleet_converge_administrator_access_converge_step_if },
+    continue_on_error: none,
+    timeout_minutes: std.optional.Present { value: std.measure.minute_count(gunbc.host.administrator_access_approval.administrator_access_step_timeout_minutes()) }
+  })
+    }
+  )
+}
+
+fn fleet_converge_administrator_access_converge_receipt_upload_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Upload administrator access converge receipt" },
+    id: std.optional.Present { value: "administrator_access_converge_receipt_upload" },
+    uses: gunbc.action_use_admission.upload_artifact_action,
+    with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
+      name: "administrator-access-converge-receipt",
+      path: gunbc.host.administrator_access_step.administrator_access_converge_receipt_path,
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
+      compression_level: none,
+      absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
+    ) },
+    env: none,
+    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_administrator_access_converge_step_if, ")")) },
     continue_on_error: none,
     timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
@@ -2394,7 +2631,7 @@ fn fleet_converge_host_primary_network_receipt_upload_step() -> extdeps.github.a
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "host-primary-network-receipt",
       path: gunbc.host.host_primary_network_apply.host_primary_network_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2459,7 +2696,7 @@ fn fleet_converge_microvm_slot_reserve_receipt_upload_step() -> extdeps.github.a
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "microvm-slot-reserve",
       path: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2501,7 +2738,7 @@ fn fleet_converge_microvm_slot_start_receipt_upload_step() -> extdeps.github.act
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "microvm-slot-start",
       path: gunbc.runner.runner_microvm_slot_unit.microvm_slot_start_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2520,7 +2757,7 @@ fn fleet_converge_microvm_boot_probe_receipt_upload_step() -> extdeps.github.act
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "runner-microvm-boot-probe",
       path: "target/runner-microvm-boot-probe.txt",
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2587,7 +2824,7 @@ fn fleet_converge_org_runner_roster_receipt_upload_step() -> extdeps.github.acti
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "org-runner-roster",
       path: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -2968,12 +3205,12 @@ fn fleet_converge_mtcollins1_fan_observe_receipt_upload_step() -> extdeps.github
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-fan-observation",
       path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
     env: none,
-    if_condition: std.optional.Present { value: fleet_converge_mtcollins1_fan_observe_step_if },
+    if_condition: std.optional.Present { value: concat("always() && (", concat(fleet_converge_mtcollins1_fan_observe_step_if, ")")) },
     continue_on_error: none,
     timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
@@ -3051,7 +3288,7 @@ fn fleet_converge_mtcollins1_census_image_publish_receipt_upload_step() -> extde
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-census-image",
       path: gunbc.machine_intake.mtcollins1_census_image_publish.mtcollins1_census_image_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3091,7 +3328,7 @@ fn fleet_converge_mtcollins1_runner_image_publish_receipt_upload_step() -> extde
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-runner-image",
       path: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3131,7 +3368,7 @@ fn fleet_converge_mtcollins1_census_member_readback_receipt_upload_step() -> ext
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-census-member-readback",
       path: gunbc.machine_intake.mtcollins1_census_member_readback.census_member_readback_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3171,7 +3408,7 @@ fn fleet_converge_mtcollins1_census_qemu_host_observe_receipt_upload_step() -> e
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-census-qemu-host",
       path: gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_host_observe_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3215,7 +3452,7 @@ fn fleet_converge_mtcollins1_census_qemu_toolchain_converge_receipt_upload_step(
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "mtcollins1-census-qemu-toolchain",
       path: gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_host_observe_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3255,7 +3492,7 @@ fn fleet_converge_r2_mint_preflight_receipt_upload_step() -> extdeps.github.acti
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "r2-mint-preflight",
       path: gunbc.cloudflare.r2_permission_group_observe.r2_mint_preflight_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3295,7 +3532,7 @@ fn fleet_converge_r2_bucket_ensure_receipt_upload_step() -> extdeps.github.actio
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "r2-bucket-ensure",
       path: gunbc.cloudflare.r2_bucket_ensure.r2_bucket_ensure_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3338,7 +3575,7 @@ fn fleet_converge_r2_bucket_admin_mint_receipt_upload_step() -> extdeps.github.a
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: gunbc.cloudflare.r2_token_mint_run.R2AccountBucketAdmin,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3454,7 +3691,7 @@ fn fleet_converge_service_runner_lost_boot_sweep_dry_run_receipt_upload_step() -
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "service-runner-lost-boot-sweep-dry-run-receipts",
       path: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_sweep_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3539,7 +3776,7 @@ fn fleet_converge_qualification_attempt_receipt_upload_step() -> extdeps.github.
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "qualification-attempt-receipts",
       path: gunbc.runner.runner_qualification_floor_job.qualification_attempt_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3558,7 +3795,7 @@ fn fleet_converge_service_runner_lost_boot_sweep_receipt_upload_step() -> extdep
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "service-runner-lost-boot-sweep-receipts",
       path: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_sweep_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3620,7 +3857,7 @@ fn fleet_converge_jit_dead_sweep_receipt_upload_step() -> extdeps.github.actions
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "jit-dead-registration-sweep-receipts",
       path: gunbc.runner.runner_jit_dead_sweep_run.jit_dead_sweep_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3639,7 +3876,7 @@ fn fleet_converge_jit_dead_sweep_dry_run_receipt_upload_step() -> extdeps.github
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "jit-dead-registration-sweep-dry-run-receipts",
       path: gunbc.runner.runner_jit_dead_sweep_run.jit_dead_sweep_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3661,7 +3898,7 @@ fn fleet_converge_microvm_runner_group_ensure_step() -> v2.std.diagnostic.Outcom
     shell: none,
     env: std.optional.Present { value: [
       extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: MicrovmRunnerGroupEnsure))),
     ] },
     working_directory: none,
     if_condition: std.optional.Present { value: fleet_converge_microvm_runner_group_ensure_step_if },
@@ -3680,7 +3917,7 @@ fn fleet_converge_microvm_runner_group_ensure_receipt_upload_step() -> extdeps.g
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "microvm-runner-group-ensure-receipts",
       path: gunbc.runner.runner_group_restriction_ensure_run.microvm_runner_group_ensure_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3692,6 +3929,7 @@ fn fleet_converge_microvm_runner_group_ensure_receipt_upload_step() -> extdeps.g
 }
 
 fn fleet_converge_tailnet_step(
+  mode: FleetConvergeWorkflowMode,
   invoke: v2.std.diagnostic.Outcome<String>,
   name: String,
   id: String,
@@ -3708,7 +3946,7 @@ fn fleet_converge_tailnet_step(
     shell: none,
     env: std.optional.Present { value: [
       extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: mode))),
     ] },
     working_directory: none,
     if_condition: std.optional.Present { value: step_if },
@@ -3727,7 +3965,7 @@ fn fleet_converge_tailnet_receipt_upload_step(name: String, id: String, artifact
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: artifact,
       path: path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -3740,6 +3978,7 @@ fn fleet_converge_tailnet_receipt_upload_step(name: String, id: String, artifact
 
 fn fleet_converge_tailnet_policy_plan_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_tailnet_step(
+    mode: TailnetPolicyPlan,
     invoke: gunbc.tailscale_tailnet_ci_step.gunbc_ci_tailnet_policy_plan_invoke(),
     name: "Tailnet policy plan: read the live policy, print its difference from the emitted policy (changes nothing)",
     id: "tailnet_policy_plan",
@@ -3750,6 +3989,7 @@ fn fleet_converge_tailnet_policy_plan_step() -> v2.std.diagnostic.Outcome<extdep
 
 fn fleet_converge_tailnet_policy_apply_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_tailnet_step(
+    mode: TailnetPolicyApply,
     invoke: gunbc.tailscale_tailnet_ci_step.gunbc_ci_tailnet_policy_apply_invoke(),
     name: "Tailnet policy apply: plan, file one approval if it differs, write the emitted policy, read back",
     id: "tailnet_policy_apply",
@@ -3760,6 +4000,7 @@ fn fleet_converge_tailnet_policy_apply_step() -> v2.std.diagnostic.Outcome<extde
 
 fn fleet_converge_tailnet_device_tags_plan_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_tailnet_step(
+    mode: TailnetDeviceTagsPlan,
     invoke: gunbc.tailscale_tailnet_ci_step.gunbc_ci_tailnet_device_tags_plan_invoke(),
     name: "Tailnet device tags plan: each enrolled host's device, current against role-derived tags (changes nothing)",
     id: "tailnet_device_tags_plan",
@@ -3770,6 +4011,7 @@ fn fleet_converge_tailnet_device_tags_plan_step() -> v2.std.diagnostic.Outcome<e
 
 fn fleet_converge_tailnet_device_tags_apply_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_tailnet_step(
+    mode: TailnetDeviceTagsApply,
     invoke: gunbc.tailscale_tailnet_ci_step.gunbc_ci_tailnet_device_tags_apply_invoke(),
     name: "Tailnet device tags apply: plan, file one approval for the changes, set each device's tags, read back",
     id: "tailnet_device_tags_apply",
@@ -3810,7 +4052,7 @@ fn fleet_converge_mtcollins1_boot_admit_step() -> v2.std.diagnostic.Outcome<extd
     run: zesty_run,
     shell: none,
     env: std.optional.Present { value: [
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: MtCollins1Boot))),
     ] },
     working_directory: none,
     if_condition: none,
@@ -3832,7 +4074,7 @@ fn fleet_converge_mtcollins1_boot_step() -> v2.std.diagnostic.Outcome<extdeps.gi
     shell: none,
     env: std.optional.Present { value: [
       extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: MtCollins1Boot))),
       extdeps.languages.yaml.types.kv(key: gunbc.host.host_boot_attempt_admission.boot_attempt_receipt_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.attempt_receipt }}")),
       extdeps.languages.yaml.types.kv(key: gunbc.host.host_boot_attempt_admission.boot_attempt_nonce_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.transaction_nonce }}")),
     ] },
@@ -3855,7 +4097,7 @@ fn fleet_converge_mtcollins1_pxe_mac_discovery_step() -> v2.std.diagnostic.Outco
     shell: none,
     env: std.optional.Present { value: [
       extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: MtCollins1PxeMacDiscovery))),
     ] },
     working_directory: none,
     if_condition: std.optional.Present { value: fleet_converge_mtcollins1_pxe_mac_discovery_step_if_observed },
@@ -3875,7 +4117,7 @@ fn fleet_converge_mtcollins1_bmc_cold_reset_step() -> v2.std.diagnostic.Outcome<
     shell: none,
     env: std.optional.Present { value: [
       extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: MtCollins1BmcColdReset))),
     ] },
     working_directory: none,
     if_condition: std.optional.Present { value: fleet_converge_mtcollins1_bmc_cold_reset_step_if },
@@ -3998,7 +4240,7 @@ fn fleet_converge_r2_object_write_mint_receipt_upload_step() -> extdeps.github.a
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4041,7 +4283,7 @@ fn fleet_converge_r2_workspace_object_read_mint_receipt_upload_step() -> extdeps
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: R2OriginObjectRead,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4084,7 +4326,7 @@ fn fleet_converge_r2_workspace_object_write_mint_receipt_upload_step() -> extdep
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4127,7 +4369,7 @@ fn fleet_converge_r2_cache_object_read_mint_receipt_upload_step() -> extdeps.git
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: R2OriginObjectRead,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4170,7 +4412,7 @@ fn fleet_converge_r2_cache_object_write_mint_receipt_upload_step() -> extdeps.gi
         scope: fleet_converge_r2_mint_receipt_scope(),
         profile: gunbc.cloudflare.r2_token_mint_run.R2OriginObjectWrite,
       ),
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4212,7 +4454,7 @@ fn fleet_converge_r2_conditional_put_race_probe_receipt_upload_step() -> extdeps
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "r2-conditional-put-race-probe-receipt",
       path: gunbc.cloudflare.r2_conditional_put_race_probe.race_probe_receipt_path,
-      retention_days: std.optional.Present { value: 90 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4231,7 +4473,7 @@ fn fleet_converge_app_control_plane_receipt_upload_step() -> extdeps.github.acti
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "app-control-plane-observation",
       path: gunbc.fleet.app_control_plane_inspection.app_control_plane_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4250,7 +4492,7 @@ fn fleet_converge_org_actions_receipt_upload_step() -> extdeps.github.actions.St
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "org-actions-credential-validation",
       path: gunbc.fleet.org_actions_inspection.org_actions_validation_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -4385,7 +4627,7 @@ fn fleet_converge_srv1_root_mutation_approval_receipt_upload_step() -> extdeps.g
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "srv1-root-mutation-approval-receipts",
       path: gunbc.fleet.srv1_root_mutation_approval_run.srv1_root_mutation_approval_artifact_glob,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceExpected { reason: "this upload runs under a bare always(), so it fires in every fleet-converge mode, and only the srv1 root-mutation modes write the approval receipt; error here would fail every other mode. Narrowing its condition to those modes, then refusing absence, is the follow-up." as std.types.NonEmptyStr },
     ) },
@@ -4936,7 +5178,7 @@ fn fleet_converge_event_sha_checkout_step() -> extdeps.github.actions.Step {
 fn fleet_converge_checkout_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Checkout" },
-    id: none,
+    id: std.optional.Present { value: fleet_converge_checkout_step_id },
     uses: gunbc.action_use_admission.checkout_action,
     with: std.optional.Present {
       value: [
@@ -5022,7 +5264,7 @@ fn fleet_converge_boot_federation_admitted() -> Bool {
 data fleet_converge_mtcollins1_boot_job_if: String = fleet_converge_after_grant_wait_if(after_build: false, mode_if: join([fleet_converge_mtcollins1_boot_step_if, " || ", fleet_converge_mtcollins1_pxe_mac_discovery_mode_if, " || ", fleet_converge_mtcollins1_bmc_cold_reset_mode_if], ""))
 data fleet_converge_mtcollins1_boot_concurrency_group: String = join([gunbc.fleet.fleet_workflow_steps.fleet_host_mutation_group_prefix, fleet_converge_mtcollins1_boot_store_host()], "")
 
-data fleet_converge_mtcollins1_boot_hold_admission: gunbc.host.managed_host_unit_hold.UnitHoldHostAdmission = gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr)
+data fleet_converge_mtcollins1_boot_hold_admission: gunbc.host.managed_host_unit_hold.UnitHoldHostAdmission = gunbc.fleet.fleet_converge_executor.mtcollins_unit_hold
 
 fn fleet_converge_mtcollins1_boot_store_host_refusal() -> String? {
   match gunbc.host.managed_host_unit_hold.unit_hold_host_admission_refusal(admission: fleet_converge_mtcollins1_boot_hold_admission) {
@@ -5049,7 +5291,7 @@ fn fleet_converge_mtcollins1_boot_store_host_unread() -> String {
 }
 
 fn fleet_converge_mtcollins1_boot_runner() -> extdeps.github.actions.RunnerSpec {
-  extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: fleet_converge_mtcollins1_boot_store_host() as std.types.NonEmptyStr)] }
+  fleet_converge_mode_runner_spec(mode: MtCollins1Boot)
 }
 
 fn fleet_converge_mtcollins1_boot_pair_build_step() -> extdeps.github.actions.Step {
@@ -5170,7 +5412,7 @@ fn fleet_converge_fan_policy_phase_receipt_upload_step() -> extdeps.github.actio
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "fan-policy-phase-observation",
       path: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -5256,6 +5498,7 @@ concat(
     [
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_release_bins_download_step()),
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_release_bins_unpack_verify_step_for(pair_modes: fleet_converge_compiler_pair_mode_wires())),
+    fleet_converge_managed_host_network_install_preflight_step(),
     fleet_converge_fleet_identity_auth_step(if_condition: fleet_converge_fleet_identity_auth_condition()),
   ],
     fleet_converge_post_mint_credential_steps(),
@@ -5405,8 +5648,6 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_workspace_source_pack_receipt_upload_step()),
     fleet_converge_gunbc_client_publish_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_gunbc_client_publish_receipt_upload_step()),
-    fleet_converge_gunbc_client_install_step(),
-    v2.std.diagnostic.outcome_accepted(value: fleet_converge_gunbc_client_install_receipt_upload_step()),
     fleet_converge_workspace_checkpoint_measure_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_workspace_checkpoint_measure_receipt_upload_step()),
     fleet_converge_workspace_checkpoint_restore_step(),
@@ -5460,10 +5701,14 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     fleet_converge_spark_grants_observe_step(),
     fleet_converge_runner_host_file_observe_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_executor_subject_split_gate_step()),
+    fleet_converge_gunbc_client_install_step(),
+    v2.std.diagnostic.outcome_accepted(value: fleet_converge_gunbc_client_install_receipt_upload_step()),
     fleet_converge_host_memory_observe_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_host_memory_observe_receipt_upload_step()),
     fleet_converge_administrator_access_observe_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_administrator_access_observe_receipt_upload_step()),
+    fleet_converge_host_power_limits_observe_step(),
+    v2.std.diagnostic.outcome_accepted(value: fleet_converge_host_power_limits_observe_receipt_upload_step()),
     fleet_converge_host_truth_read_observe_step(),
     fleet_converge_fleet_host_key_scan_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_fleet_host_key_scan_receipt_upload_step()),
@@ -5475,6 +5720,10 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_host_primary_network_receipt_upload_step()),
     fleet_converge_board_function_converge_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_board_function_converge_receipt_upload_step()),
+    fleet_converge_operating_point_converge_step(),
+    v2.std.diagnostic.outcome_accepted(value: fleet_converge_operating_point_receipt_upload_step()),
+    fleet_converge_administrator_access_converge_step(),
+    v2.std.diagnostic.outcome_accepted(value: fleet_converge_administrator_access_converge_receipt_upload_step()),
     fleet_converge_runner_host_withdraw_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_runner_host_withdraw_receipt_upload_step()),
     fleet_converge_runner_host_restore_step(),
@@ -5497,6 +5746,7 @@ fn fleet_converge_job_work_steps() -> std.types.List<v2.std.diagnostic.Outcome<e
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_site_pxe_edge_receipt_upload_step()),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_site_pxe_edge_live_receipt_upload_step()),
     fleet_converge_managed_host_network_install_step(),
+    fleet_converge_managed_host_network_install_receipt_fallback_step(),
     v2.std.diagnostic.outcome_accepted(value: fleet_converge_managed_host_network_install_receipt_upload_step()),
     v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_cleanup_step()),
   ]
@@ -5532,7 +5782,7 @@ fn fleet_converge_job_with_steps(steps: std.types.List<v2.std.diagnostic.Outcome
           v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_shared_job_id as String,
     name: none,
-    runner: fleet_converge_host_pinned_runner_spec(),
+    runner: fleet_converge_shared_job_runner_spec(),
     environment: none,
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_shared_job_id),
@@ -5950,10 +6200,18 @@ fn fleet_converge_grant_wait_placement_refusal(jobs: std.types.List<extdeps.gith
   }
 }
 
+fn fleet_converge_granted_account_auth_step_id(row: gunbc.auth.branch_dispatch_federation.RunScopedMode) -> String {
+  concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_"))
+}
+
+fn fleet_converge_granted_account_auth_step_ids() -> std.types.List<String> {
+  map(gunbc.auth.branch_dispatch_federation.run_scoped_modes_with_route(route: gunbc.auth.branch_dispatch_federation.MainUsesGrantedAccount), r => fleet_converge_granted_account_auth_step_id(row: r))
+}
+
 fn fleet_converge_granted_account_auth_step(row: gunbc.auth.branch_dispatch_federation.RunScopedMode, email: String) -> extdeps.github.actions.Step {
   gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: join(["WIF auth (OIDC -> branch-dispatch pool -> ", fleet_converge_row_account_text(row: row), " SA; only after this run's grant)"], ""),
-    id: concat("wif_auth_", fleet_converge_row_account_text(row: row).replace(from: "-", to: "_")),
+    id: fleet_converge_granted_account_auth_step_id(row: row),
     provider_resource: gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(),
     service_account: email,
     if_condition: std.optional.Present { value: fleet_converge_any_mode_step_if(modes: fleet_converge_modes_of_rows(rows: [row])) },
@@ -6000,7 +6258,7 @@ fn fleet_converge_fleet_identity_auth_step(if_condition: v2.std.diagnostic.Outco
     f: fn(zesty_if) {
       v2.std.diagnostic.outcome_accepted(value: gunbc.fleet.fleet_workflow_steps.ci_wif_auth_step_with_condition(
     name: "WIF auth (OIDC -> fleet-cloud-convergence SA at main; run-scoped account after this run's grant on a branch)",
-    id: "wif_auth",
+    id: gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id,
     provider_resource: join(["${{ ", fleet_converge_branch_fleet_step_if, " && '", gunbc.auth.branch_dispatch_federation.branch_dispatch_provider_resource(), "' || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.wif_provider_resource, "' }}"], ""),
     service_account: join(["${{ ", fleet_converge_branch_fleet_step_if, " && (", fleet_converge_branch_account_expression(), "'", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "') || '", gunbc.fleet.fleet_host_key_enrollment.probe_identity_secret_access_requirement.service_account, "' }}"], ""),
     if_condition: std.optional.Present { value: zesty_if },
@@ -6042,7 +6300,7 @@ fn fleet_converge_flex_pass_receipt_upload_step() -> extdeps.github.actions.Step
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "flex-pass-receipt",
       path: gunbc.fleet.flex_pass_run.flex_pass_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6084,7 +6342,7 @@ fn fleet_converge_flex_template_ensure_receipt_upload_step() -> extdeps.github.a
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "flex-template-ensure-receipt",
       path: product.fabric.flex_vast_template_control.flex_vast_template_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6126,7 +6384,7 @@ fn fleet_converge_hetzner_cloud_server_read_receipt_upload_step() -> extdeps.git
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "hetzner-cloud-server-read-receipt",
       path: gunbc.fleet.hetzner_cloud_server_control.hetzner_cloud_server_read_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6168,7 +6426,7 @@ fn fleet_converge_boot_medium_reader_probe_receipt_upload_step() -> extdeps.gith
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "boot-medium-reader-probe-receipt",
       path: gunbc.host.boot_medium_reader_probe.boot_medium_reader_probe_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6206,7 +6464,7 @@ fn fleet_converge_export_host_reader_converge_receipt_upload_step() -> extdeps.g
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "export-host-reader-converge-receipt",
       path: gunbc.host.export_host_reader_converge.export_host_reader_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6258,7 +6516,7 @@ fn fleet_converge_fleet_keypair_mint_receipt_upload_step(subject: gunbc.host.fle
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: concat("fleet-keypair-mint-receipt-", fleet_converge_lane_slug(subject: subject)),
       path: subject.receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },
@@ -6488,7 +6746,7 @@ fn fleet_converge_bmc_secret_versions_receipt_upload_step() -> extdeps.github.ac
       value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
         name: fleet_converge_bmc_secret_versions_receipt_artifact,
         path: join(["${{ runner.temp }}/", gunbc.auth.bmc_secret_versions_receipt.bmc_secret_versions_receipt_file_name(unit: gunbc.auth.arrival_federation_pair.bmc_secret_versions_read_pair.unit)], ""),
-        retention_days: std.optional.Present { value: 90 },
+        retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
         compression_level: std.optional.Present { value: 0 },
         absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
       )
@@ -6694,15 +6952,15 @@ fn fleet_converge_gcp_iam_converge_job_on(host: std.types.NonEmptyStr) -> v2.std
 
 data fleet_converge_host_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
     name: "host",
-    description: std.optional.Present { value: "Executor fleet host (runner pinned here; plan mode observes this host). hostname_converge only: the EXECUTING PEER -- this is the one mode whose runner is not the machine it renames, because the target's own runner label is the label the rename window retires; it must not name the same host as subject_host, which the pair law in gunbc.host.host_hostname_converge hostname_converge_select refuses in the build job" },
+    description: std.optional.Present { value: "Executor fleet host (runner pinned here; plan mode observes this host). The options are the machines that have runners. Only modes whose declared needs leave the machine to the dispatch read it; for every other mode the machine is derived from its needs. A mode that acts on a named machine reads subject_host and refuses without it" },
     required: true,
     default: none,
-    type: extdeps.github.actions.InputChoice { options: fleet_converge_enrolled_host_options },
+    type: extdeps.github.actions.InputChoice { options: fleet_converge_executor_host_options },
   }
 
 data fleet_converge_subject_host_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
     name: "subject_host",
-    description: std.optional.Present { value: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)." },
+    description: std.optional.Present { value: "The host this run ACTS ON, required by every mode named here and never filled from host (gunbc_client_install, administrator_access_observe / converge, runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, operating_point_converge, host_power_limits_observe, qualification_attempt, service_slot_start, tailscale_join_converge). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Any runner may do work that reaches this machine over SSH. A withdraw, restore, rename, primary network or board change runs on the machine named in host and is refused when that is the subject itself, so name another one there; a primary network readback from the subject never crosses the uplink it judges. runner_host_file_converge may act on its own machine, because its bracket leaves the job's own slot alone" },
     required: false,
     default: none,
     type: extdeps.github.actions.InputChoice { options: fleet_converge_subject_host_options },
@@ -6773,7 +7031,7 @@ data fleet_converge_dispatch_input_rows: std.types.List<extdeps.github.actions.D
     type: extdeps.github.actions.InputChoice { options: fleet_converge_reset_observer_options },
   },
   extdeps.github.actions.DispatchInput {
-    name: "credential",
+    name: gunbc.fleet.host_credential_custody_converge.host_custody_credential_input_name as String,
     description: std.optional.Present { value: "host_credential_custody_converge only: which rostered custody row to deliver (gunbc.fleet.host_credential_custody_converge). A closed choice, never a free-text secret name: each option carries its own SecretRef, path, owner, group, mode and directory, and its target host: a row scoped to one host is delivered there from whichever executor host names" },
     required: false,
     default: none,
@@ -7002,9 +7260,12 @@ fn fleet_converge_render_jobs(jobs: std.types.List<extdeps.github.actions.Job>) 
     std.optional.Present { value: r } => FleetConvergeYamlGenerationRefused { reason: r }
     std.optional.Absent => match fleet_converge_unfederated_run_scoped_refusal() {
       std.optional.Present { value: r } => FleetConvergeYamlGenerationRefused { reason: r }
-      std.optional.Absent => match fleet_converge_grant_wait_placement_refusal(jobs: wf.jobs) {
+      std.optional.Absent => match fleet_converge_placement_refusal_of(placements: fleet_converge_mode_placements()) {
         std.optional.Present { value: r } => FleetConvergeYamlGenerationRefused { reason: r }
-        std.optional.Absent => fleet_converge_yml_after_run_scoped_admission(wf)
+        std.optional.Absent => match fleet_converge_grant_wait_placement_refusal(jobs: wf.jobs) {
+          std.optional.Present { value: r } => FleetConvergeYamlGenerationRefused { reason: r }
+          std.optional.Absent => fleet_converge_yml_after_run_scoped_admission(wf)
+        }
       }
     }
   }
@@ -7202,7 +7463,7 @@ fn fleet_converge_arrival_converge_job() -> v2.std.diagnostic.Outcome<extdeps.gi
         run: zr,
         shell: none,
         env: std.optional.Present { value: [
-          extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+          extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: ArrivalConverge))),
           extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}")),
         ] },
         working_directory: none,
@@ -7223,7 +7484,7 @@ fn fleet_converge_arrival_converge_job() -> v2.std.diagnostic.Outcome<extdeps.gi
         env: std.optional.Present { value: [
           extdeps.languages.yaml.types.kv(key: extdeps.github.auth.github_token_env_name() as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.token }}")),
           extdeps.languages.yaml.types.kv(key: "WIF_ACCESS_TOKEN", value: extdeps.languages.yaml.types.yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
-          extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}")),
+          extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: ArrivalConverge))),
           extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}")),
         ] },
         working_directory: none,
@@ -7236,7 +7497,7 @@ fn fleet_converge_arrival_converge_job() -> v2.std.diagnostic.Outcome<extdeps.gi
         v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_mode_job_id(mode: ArrivalConverge) as String,
     name: none,
-    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String] },
+    runner: fleet_converge_mode_runner_spec(mode: ArrivalConverge),
     environment: std.optional.Present { value: fleet_converge_arrival_environment_expression() },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: ArrivalConverge)),
@@ -7374,7 +7635,7 @@ fn fleet_converge_namecheap_observe_job() -> v2.std.diagnostic.Outcome<extdeps.g
       f: fn(zesty_steps) {
         v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_mode_job_id(mode: NamecheapObserve) as String, name: none,
-    runner: fleet_converge_host_pinned_runner_spec(),
+    runner: fleet_converge_mode_runner_spec(mode: NamecheapObserve),
     environment: std.optional.Present { value: gunbc.namecheap.federation.namecheap_environment as String },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: NamecheapObserve)),
@@ -7448,7 +7709,7 @@ fn fleet_converge_printer_job() -> v2.std.diagnostic.Outcome<extdeps.github.acti
           f: fn(backstop) {
             v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
     id: fleet_converge_mode_job_id(mode: PrinterWorkflow) as String, name: none,
-    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", fleet_executor_runner_label(host: gunbc.fleet.printer_federation.printer_lan_host_identity())] },
+    runner: fleet_converge_mode_runner_spec(mode: PrinterWorkflow),
     environment: std.optional.Present { value: gunbc.fleet.printer_federation.printer_environment as String },
     steps: zesty_steps,
     needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: PrinterWorkflow)),
@@ -7490,7 +7751,7 @@ fn fleet_converge_guest_image_upload_step(label: String, id: String, name: Strin
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: name,
       path: paths,
-      retention_days: std.optional.Present { value: 90 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.cross_run_days },
       compression_level: std.optional.Present { value: 6 },
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) }, env: none, if_condition: std.optional.Present { value: fleet_converge_mode_step_if(mode: mode) },
@@ -7682,13 +7943,13 @@ data fleet_converge_hostname_converge_readopt_step_if: String = extdeps.github.e
 )
 
 fn fleet_converge_hostname_converge_runner_spec() -> extdeps.github.actions.RunnerSpec {
-  fleet_converge_host_pinned_runner_spec()
+  fleet_converge_mode_runner_spec(mode: HostnameConverge)
 }
 
 fn fleet_converge_hostname_converge_step_env() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   [
     extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_target_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_target_input_name as String))),
-    extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_peer_input_name as String))),
+    extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: HostnameConverge))),
     extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_act_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_act_input_name as String))),
     extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_attempt_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.run_id }}-${{ github.run_attempt }}")),
   ]
@@ -7783,7 +8044,7 @@ fn fleet_converge_hostname_converge_dispatch_admission_step() -> v2.std.diagnost
       value: [
         extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_mode_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.mode }}")),
         extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_target_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_target_input_name as String))),
-        extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_peer_input_name as String))),
+        extdeps.languages.yaml.types.kv(key: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name as String, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_mode_executor_host_value(mode: HostnameConverge))),
       ]
     },
     working_directory: none,
@@ -7838,28 +8099,128 @@ fn fleet_converge_hostname_converge_job() -> v2.std.diagnostic.Outcome<extdeps.g
 
 
 
+fn fleet_converge_managed_host_network_install_preflight_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_preflight_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Managed host network install preflight: check the committed inputs before any secret is read" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_preflight_step_id },
+        run: zesty_run,
+        shell: none,
+        env: std.optional.Present { value: fleet_converge_managed_host_network_install_identity_env_rows() },
+        working_directory: none,
+        if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_step_if },
+        continue_on_error: none,
+        timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes }
+      })
+    }
+  )
+}
+
+fn fleet_converge_managed_host_network_install_receipt_fallback_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_gap_receipt_invoke(),
+    f: fn(zesty_run) {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: "Managed host network install receipt of record: write what stopped the run when no step did" },
+        id: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_step_id },
+        run: zesty_run,
+        shell: none,
+        env: std.optional.Present {
+          value: concat(
+            fleet_converge_managed_host_network_install_identity_env_rows(),
+            [
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_job_status_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ job.status }}")),
+              extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_step_outcomes_env_name, value: extdeps.languages.yaml.types.yaml_string(s: fleet_converge_step_outcome_block(entry_id: fleet_converge_managed_host_network_install_entry_step_id))),
+            ],
+          )
+        },
+        working_directory: none,
+        if_condition: std.optional.Present { value: fleet_converge_managed_host_network_install_fallback_if_condition() },
+        continue_on_error: none,
+        timeout_minutes: std.optional.Present { value: gunbc.fleet.fleet_workflow_steps.gunbc_ci_gunbc_run_resolve_step_timeout_minutes }
+      })
+    }
+  )
+}
+
+fn fleet_converge_managed_host_install_reported_step_ids() -> std.types.List<String> {
+  concat(
+    concat(
+      [fleet_converge_checkout_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_download_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id,
+        gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+      fleet_converge_granted_account_auth_step_ids()),
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id,
+      fleet_converge_managed_host_network_install_preflight_step_id],
+  )
+}
+
+fn fleet_converge_credential_minting_step_ids() -> std.types.List<String> {
+  concat(
+    [gunbc.fleet.fleet_workflow_steps.ci_fleet_wif_auth_step_id],
+    concat(fleet_converge_granted_account_auth_step_ids(), [gunbc.fleet.fleet_workflow_steps.ci_fleet_key_agent_step_id]),
+  )
+}
+
+fn fleet_converge_step_outcome_line(name: String) -> String {
+  concat(name, concat("=${{ steps.", concat(name, ".outcome }}\n")))
+}
+
+fn fleet_converge_step_outcome_block(entry_id: String) -> String {
+  concat(
+    fold(
+      fleet_converge_managed_host_install_reported_step_ids(),
+      init: "",
+      f: (acc, name) =>
+        if name == entry_id {
+          acc
+        } else {
+          concat(acc, fleet_converge_step_outcome_line(name: name))
+        },
+    ),
+    fleet_converge_step_outcome_line(name: entry_id),
+  )
+}
+
+fn fleet_converge_managed_host_network_install_host_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_expected_host_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.host }}"))
+}
+
+fn fleet_converge_managed_host_network_install_arrival_subject_env_row() -> extdeps.languages.yaml.types.YamlKeyValue {
+  extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}"))
+}
+
+fn fleet_converge_managed_host_network_install_identity_env_rows() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  [fleet_converge_managed_host_network_install_host_env_row(), fleet_converge_managed_host_network_install_arrival_subject_env_row()]
+}
+
+fn fleet_converge_managed_host_network_install_fallback_if_condition() -> String {
+  concat("always() && (", concat(fleet_converge_managed_host_network_install_step_if, concat(") && steps.", concat(gunbc.fleet.fleet_workflow_steps.ci_release_bins_step_id, ".outcome == 'success'"))))
+}
+
 fn fleet_converge_managed_host_network_install_step() -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
   fleet_converge_runner_host_file_step_within(
-    id: "managed_host_network_install",
+    id: fleet_converge_managed_host_network_install_entry_step_id,
     name: "Managed host network install: stage the edge binding, boot the unit once over PXE, read the install back, withdraw the binding",
     invoke: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_invoke(),
     if_condition: fleet_converge_managed_host_network_install_step_if,
     timeout_minutes: gunbc.fleet.fleet_workflow_steps.gunbc_ci_site_pxe_edge_converge_step_timeout_minutes,
-    extra_env: [
-      extdeps.languages.yaml.types.kv(key: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name, value: extdeps.languages.yaml.types.yaml_string(s: "${{ github.event.inputs.arrival_subject }}")),
-    ],
+    extra_env: [fleet_converge_managed_host_network_install_arrival_subject_env_row()],
   )
 }
 
 fn fleet_converge_managed_host_network_install_receipt_upload_step() -> extdeps.github.actions.Step {
   extdeps.github.actions.UsesStep {
     name: std.optional.Present { value: "Upload managed host network install receipt" },
-    id: std.optional.Present { value: "managed_host_network_install_receipt_upload" },
+    id: std.optional.Present { value: fleet_converge_managed_host_network_install_upload_step_id },
     uses: gunbc.action_use_admission.upload_artifact_action,
     with: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.workflow_artifact_upload_with(
       name: "managed-host-network-install-receipt",
       path: gunbc.host.network_install_ci_step.managed_host_network_install_receipt_path,
-      retention_days: std.optional.Present { value: 30 },
+      retention_days: std.optional.Present { value: gunbc.ci.workflow_artifact_upload.routine_days },
       compression_level: none,
       absence: gunbc.ci.workflow_artifact_upload.AbsenceRefused,
     ) },

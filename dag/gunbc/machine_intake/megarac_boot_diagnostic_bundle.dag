@@ -1,30 +1,92 @@
 module gunbc.machine_intake.megarac_boot_diagnostic_bundle
 
 
+type BmcHttpStatus
+  = BmcHttpStatusValue { code: Int }
+  | BmcHttpStatusUnreadable
+  | BmcHttpStatusAbsent
+
 type BmcReadCause
-  = BmcUnreachable { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcTimeout { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcAuthRefused { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcSessionUnestablished { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcHttpRefused { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcReadFailed { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, detail: String }
-  | BmcResponseMalformed { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcCredentialUnavailable { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
-  | BmcCollectionIncomplete { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, detail: String }
+  = BmcUnreachable { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, exit_code: Int }
+  | BmcTimeout { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, exit_code: Int }
+  | BmcAuthRefused { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, status: BmcHttpStatus }
+  | BmcSessionUnestablished { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr }
+  | BmcHttpRefused { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, status: BmcHttpStatus }
+  | BmcReadFailed { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, exit_code: Int }
+  | BmcResponseMalformed { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, gap: BmcReadGap }
+  | BmcCredentialUnavailable { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, gap: BmcReadGap }
+  | BmcCollectionIncomplete { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, gap: BmcReadGap }
   | BmcDeadlineReached { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, not_reached: String }
   | BmcLinkUnpublished { endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, property: std.types.NonEmptyStr }
 
+type BmcReadGap
+  = BmcMemberIdentityUnreadable { position: std.nat.Nat, total: std.nat.Nat }
+  | BmcMemberAnsweredAsAnotherResource { position: std.nat.Nat, total: std.nat.Nat }
+  | BmcMemoryMemberUnreadable { position: Int, total: Int, collection: std.types.NonEmptyStr }
+  | BmcProcessorMemberUnreadable { position: Int, total: Int, collection: std.types.NonEmptyStr }
+  | BmcMemberIdDuplicated { position: Int, total: Int, collection: std.types.NonEmptyStr }
+  | BmcPageBoundReached { bound: Int, collection: std.types.NonEmptyStr }
+  | BmcPageUnreadable { page: Int, collection: std.types.NonEmptyStr }
+  | BmcPageNextLinkUnusable { page: Int, collection: std.types.NonEmptyStr }
+  | BmcNextLinkNotFollowed
+  | BmcSystemsLinkUnusable
+  | BmcSystemsCollectionUnnamed
+  | BmcResourceNameUnreadable
+  | BmcAnsweredAsAnotherResource
+  | BmcSystemLinksUnreadable
+  | BmcPropertyLinkUnusable { property: std.types.NonEmptyStr }
+  | BmcSystemsCollectionSize { found: Int }
+  | BmcSecretFileNotEntered
+  | BmcSecretFileResidueRemains
+  | BmcCollectionFirstPageMissing { collection: std.types.NonEmptyStr }
+  | BmcCollectionFirstPageCountMissing { collection: std.types.NonEmptyStr }
+  | BmcCollectionPageCountsDisagree { collection: std.types.NonEmptyStr }
+  | BmcCollectionLastPageKeepsNextLink { read: Int, collection: std.types.NonEmptyStr }
+  | BmcCollectionCountAndLinksDisagree { links: Int, reported: Int, collection: std.types.NonEmptyStr }
+  | BmcCollectionMemberLinkUnusable { position: Int, total: Int, collection: std.types.NonEmptyStr }
+  | BmcCollectionExceedsMemberBound { reported: Int, bound: Int, collection: std.types.NonEmptyStr }
+
+fn bmc_read_gap_text(gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadGap) -> String {
+  match gap {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdentityUnreadable { position: p, total: t } => join(["member ", to_string(p), " of ", to_string(t), ": its resource identity could not be read"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberAnsweredAsAnotherResource { position: p, total: t } => join(["member ", to_string(p), " of ", to_string(t), ": it answered as another resource"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemoryMemberUnreadable { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " could not be read as a memory member"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcProcessorMemberUnreadable { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " could not be read as a processor member"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: p, total: t, collection: c } => join(["member ", to_string(p), " of ", to_string(t), " of ", c as String, " repeats an earlier member"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageBoundReached { bound: b, collection: c } => join(["the page bound ", to_string(b), " was reached before ", c as String, " was complete"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageUnreadable { page: p, collection: c } => join(["page ", to_string(p), " of ", c as String, " is not a page we can read"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageNextLinkUnusable { page: p, collection: c } => join(["page ", to_string(p), " of ", c as String, " carries a next link that is not a same-origin path"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcNextLinkNotFollowed => "a next link of the members collection was not followed"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsLinkUnusable => "the service root publishes a Systems link that is not a same-origin path"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsCollectionUnnamed => "the service root does not name a systems collection we can read"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResourceNameUnreadable => "the system resource carries no resource name we can read"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAnsweredAsAnotherResource => "the system resource answered as another resource"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemLinksUnreadable => "the links of the system resource could not be read"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPropertyLinkUnusable { property: pr } => join(["the ComputerSystem publishes no ", pr as String, " link, or a link that is not a same-origin path"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsCollectionSize { found: n } => join(["the systems collection has ", to_string(n), " members, not one"], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileNotEntered => "our own secret file could not be entered"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileResidueRemains => "our own secret file could not be entered, and it or its directory could not be removed, so cleanup is needed"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionFirstPageMissing { collection: c } => join(["no page of ", c as String, " was read"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionFirstPageCountMissing { collection: c } => join(["the first page of ", c as String, " carries no member count, so completeness cannot be established"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionPageCountsDisagree { collection: c } => join(["a page of ", c as String, " does not repeat the first page's member count"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionLastPageKeepsNextLink { read: r, collection: c } => join(["the last page read of ", c as String, " still carries a next link; ", to_string(r), " member link(s) listed"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionCountAndLinksDisagree { links: n, reported: t, collection: c } => join([c as String, " names ", to_string(t), " members; ", to_string(n), " member link(s) were read"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionMemberLinkUnusable { position: p, total: t, collection: c } => join(["member link ", to_string(p), " of ", to_string(t), " of ", c as String, " is not a same-origin member path"])
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionExceedsMemberBound { reported: t, bound: bd, collection: c } => join([c as String, " reports ", to_string(t), " members; the bound of ", to_string(bd), " allows fewer"])
+  }
+}
+
 fn bmc_read_cause_text(cause: BmcReadCause) -> String {
   match cause {
-    BmcUnreachable { endpoint: e, at: a, detail: d } => concat("BMC unreachable at ", e as String, " (", a as String, "): ", d)
-    BmcTimeout { endpoint: e, at: a, detail: d } => concat("BMC timed out at ", e as String, " (", a as String, "): ", d)
-    BmcAuthRefused { endpoint: e, at: a, detail: d } => concat("BMC refused the credential at ", e as String, " (", a as String, "): ", d)
-    BmcSessionUnestablished { endpoint: e, at: a, detail: d } => concat("no IPMI session at ", e as String, " (", a as String, "; unreachable and credential-refused are indistinguishable on this transport): ", d)
-    BmcHttpRefused { endpoint: e, at: a, detail: d } => concat("BMC answered with an HTTP error at ", e as String, " (", a as String, "): ", d)
-    BmcReadFailed { endpoint: e, at: a, exit_code: c, detail: d } => concat("BMC read failed at ", e as String, " (", a as String, ", exit ", to_string(c), "): ", d)
-    BmcResponseMalformed { endpoint: e, at: a, detail: d } => concat("BMC response unreadable at ", e as String, " (", a as String, "): ", d)
-    BmcCredentialUnavailable { endpoint: e, at: a, detail: d } => concat("no credential could be presented to ", e as String, " (", a as String, "): ", d)
-    BmcCollectionIncomplete { endpoint: e, at: a, detail: d } => concat("collection incomplete at ", e as String, " (", a as String, "): ", d)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcUnreachable { endpoint: e, at: a, step: s, exit_code: c } => concat("BMC unreachable at ", e as String, " (", a as String, ") while reading ", s as String, ", exit ", to_string(c))
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcTimeout { endpoint: e, at: a, step: s, exit_code: c } => concat("BMC timed out at ", e as String, " (", a as String, ") while reading ", s as String, ", exit ", to_string(c))
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: e, at: a, step: s, status: st } => concat("BMC refused the credential at ", e as String, " (", a as String, ") while reading ", s as String, gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_http_status_text(status: st))
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: e, at: a, step: s } => concat("no IPMI session at ", e as String, " (", a as String, "; unreachable and credential-refused are indistinguishable on this transport) while reading ", s as String)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpRefused { endpoint: e, at: a, step: s, status: st } => concat("BMC answered with an HTTP error at ", e as String, " (", a as String, ") while reading ", s as String, gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_http_status_text(status: st))
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: e, at: a, step: s, exit_code: c } => concat("BMC read failed at ", e as String, " (", a as String, ", exit ", to_string(c), ") while reading ", s as String)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: e, at: a, gap: g } => join(["BMC response unreadable at ", e as String, " (", a as String, "): ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g)], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCredentialUnavailable { endpoint: e, at: a, gap: g } => join(["no credential could be presented to ", e as String, " (", a as String, "): ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g)], "")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: e, at: a, gap: g } => join(["collection incomplete at ", e as String, " (", a as String, "): ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_gap_text(gap: g)], "")
     BmcDeadlineReached { endpoint: e, at: a, not_reached: n } => concat("diagnostics read budget spent before ", e as String, " (", a as String, "); not reached: ", n)
     BmcLinkUnpublished { endpoint: e, at: a, property: p } => concat("the resource at ", e as String, " (", a as String, ") publishes no ", p as String, " link, so nothing beyond it was requested")
   }
@@ -32,15 +94,15 @@ fn bmc_read_cause_text(cause: BmcReadCause) -> String {
 
 fn bmc_read_cause_is_definitive_no_answer(cause: BmcReadCause) -> Bool {
   match cause {
-    BmcUnreachable { endpoint: _, at: _, detail: _ } => true
-    BmcTimeout { endpoint: _, at: _, detail: _ } => true
-    BmcAuthRefused { endpoint: _, at: _, detail: _ } => false
-    BmcSessionUnestablished { endpoint: _, at: _, detail: _ } => false
-    BmcHttpRefused { endpoint: _, at: _, detail: _ } => false
-    BmcReadFailed { endpoint: _, at: _, exit_code: _, detail: _ } => false
-    BmcResponseMalformed { endpoint: _, at: _, detail: _ } => false
-    BmcCredentialUnavailable { endpoint: _, at: _, detail: _ } => false
-    BmcCollectionIncomplete { endpoint: _, at: _, detail: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcUnreachable { endpoint: _, at: _, step: _, exit_code: _ } => true
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcTimeout { endpoint: _, at: _, step: _, exit_code: _ } => true
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: _, at: _, step: _, status: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: _, at: _, step: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpRefused { endpoint: _, at: _, step: _, status: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: _, at: _, step: _, exit_code: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: _, at: _, gap: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCredentialUnavailable { endpoint: _, at: _, gap: _ } => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: _, at: _, gap: _ } => false
     BmcDeadlineReached { endpoint: _, at: _, not_reached: _ } => false
     BmcLinkUnpublished { endpoint: _, at: _, property: _ } => false
   }
@@ -48,15 +110,15 @@ fn bmc_read_cause_is_definitive_no_answer(cause: BmcReadCause) -> Bool {
 
 fn bmc_read_cause_kind(cause: BmcReadCause) -> String {
   match cause {
-    BmcUnreachable { endpoint: _, at: _, detail: _ } => "unreachable"
-    BmcTimeout { endpoint: _, at: _, detail: _ } => "timed out"
-    BmcAuthRefused { endpoint: _, at: _, detail: _ } => "credential refused"
-    BmcSessionUnestablished { endpoint: _, at: _, detail: _ } => "no IPMI session (unreachable and credential-refused are indistinguishable)"
-    BmcHttpRefused { endpoint: _, at: _, detail: _ } => "answered with an HTTP error"
-    BmcReadFailed { endpoint: _, at: _, exit_code: _, detail: _ } => "read failed"
-    BmcResponseMalformed { endpoint: _, at: _, detail: _ } => "answered unreadably"
-    BmcCredentialUnavailable { endpoint: _, at: _, detail: _ } => "no credential presented"
-    BmcCollectionIncomplete { endpoint: _, at: _, detail: _ } => "collection incomplete"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcUnreachable { endpoint: _, at: _, step: _, exit_code: _ } => "unreachable"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcTimeout { endpoint: _, at: _, step: _, exit_code: _ } => "timed out"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: _, at: _, step: _, status: _ } => "credential refused"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: _, at: _, step: _ } => "no IPMI session (unreachable and credential-refused are indistinguishable)"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpRefused { endpoint: _, at: _, step: _, status: _ } => "answered with an HTTP error"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: _, at: _, step: _, exit_code: _ } => "read failed"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: _, at: _, gap: _ } => "answered unreadably"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCredentialUnavailable { endpoint: _, at: _, gap: _ } => "no credential presented"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: _, at: _, gap: _ } => "collection incomplete"
     BmcDeadlineReached { endpoint: _, at: _, not_reached: _ } => "read budget spent"
     BmcLinkUnpublished { endpoint: _, at: _, property: _ } => "link unpublished"
   }
@@ -76,55 +138,94 @@ fn bmc_all_failed_text(failed: std.algebra.FreeSemigroup<BmcChannelRead>) -> Str
   }
 }
 
-fn first_line(s: String) -> String {
-  match filter(map(split(s: s, delimiter: "\n"), l => std.algebra.trim(l)), l => l != "").first() {
-    std.optional.Absent => ""
-    std.optional.Present { value: l } => l
+type TokenScan { want: Bool, found: String? }
+
+fn token_after_marker(tokens: std.types.List<String>, marker: String) -> String? {
+  let done = fold(tokens, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.TokenScan { want: false, found: none }, f: (acc, x) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if acc.want { gunbc.machine_intake.megarac_boot_diagnostic_bundle.TokenScan { want: false, found: std.optional.Present { value: x } } } else { gunbc.machine_intake.megarac_boot_diagnostic_bundle.TokenScan { want: x == marker, found: none } }
+  })
+  done.found
+}
+
+fn bmc_curl_http_status(stderr: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatus {
+  let found: String? = none
+  let status_token = fold(split(s: std.algebra.trim(stderr), delimiter: "\n"), init: found, f: (acc, line) => match acc {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.token_after_marker(tokens: filter(map(split(s: line, delimiter: " "), t => std.algebra.trim(t)), t => t != ""), marker: "error:")
+  })
+  match status_token {
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusUnreadable
+    std.optional.Present { value: t } => match parse_int(s: t) {
+      std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusUnreadable
+      std.optional.Present { value: n } => if n >= 100 && n <= 999 { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusValue { code: n } } else { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusUnreadable }
+    }
   }
 }
 
-fn bmc_curl_read_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, stderr: String) -> BmcReadCause {
-  let detail = first_line(s: stderr)
+fn bmc_http_status_text(status: BmcHttpStatus) -> String {
+  match status {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusValue { code: n } => concat(", status ", to_string(n))
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusUnreadable => ", status not readable"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusAbsent => ""
+  }
+}
+
+fn bmc_curl_http_status_is_credential(status: BmcHttpStatus) -> Bool {
+  match status {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusValue { code: n } => n == 401 || n == 403
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusUnreadable => false
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusAbsent => false
+  }
+}
+
+fn bmc_curl_read_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, exit_code: Int, stderr: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause {
+  let status = gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_curl_http_status(stderr: stderr)
   if exit_code == 6 || exit_code == 7 {
-    BmcUnreachable { endpoint: endpoint, at: at, detail: detail }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcUnreachable { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
   } else if exit_code == 28 {
-    BmcTimeout { endpoint: endpoint, at: at, detail: detail }
-  } else if exit_code == 22 && (string_contains(s: stderr, pattern: "error: 401") || string_contains(s: stderr, pattern: "error: 403")) {
-    BmcAuthRefused { endpoint: endpoint, at: at, detail: detail }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcTimeout { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
+  } else if exit_code == 22 && gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_curl_http_status_is_credential(status: status) {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: endpoint, at: at, step: step, status: status }
   } else if exit_code == 22 {
-    BmcHttpRefused { endpoint: endpoint, at: at, detail: detail }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpRefused { endpoint: endpoint, at: at, step: step, status: status }
   } else {
-    BmcReadFailed { endpoint: endpoint, at: at, exit_code: exit_code, detail: detail }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
   }
 }
 
-fn bmc_ipmitool_read_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, exit_code: Int, stderr: String) -> BmcReadCause {
-  let detail = first_line(s: stderr)
+fn bmc_ipmitool_read_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, exit_code: Int, stderr: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause {
   match extdeps.bmc.ipmi_session.ipmitool_read_failure(exit_code: exit_code, stderr: stderr) {
     extdeps.bmc.ipmi_session.IpmitoolReadDeadlineExpired =>
-      BmcTimeout { endpoint: endpoint, at: at, detail: concat("no answer within the diagnostics deadline (coreutils timeout exit 124)", if detail == "" { "" } else { concat("; ", detail) }) }
-    extdeps.bmc.ipmi_session.IpmitoolReadSessionFailed { failure: f } => match bmc_ipmi_session_failure_cause(endpoint: endpoint, at: at, failure: f, detail: detail) {
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcTimeout { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
+    extdeps.bmc.ipmi_session.IpmitoolReadSessionFailed { failure: f } => match gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmi_session_failure_cause(endpoint: endpoint, at: at, step: step, failure: f) {
       std.optional.Present { value: c } => c
-      std.optional.Absent => BmcReadFailed { endpoint: endpoint, at: at, exit_code: exit_code, detail: detail }
+      std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
     }
-    extdeps.bmc.ipmi_session.IpmitoolReadFailedOtherwise => BmcReadFailed { endpoint: endpoint, at: at, exit_code: exit_code, detail: detail }
+    extdeps.bmc.ipmi_session.IpmitoolReadFailedOtherwise => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadFailed { endpoint: endpoint, at: at, step: step, exit_code: exit_code }
   }
 }
 
-fn bmc_ipmitool_session_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, stderr: String) -> BmcReadCause? {
+fn bmc_ipmitool_session_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, stderr: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause? {
   match extdeps.bmc.ipmi_session.ipmi_session_failure(output: stderr) {
-    std.optional.Present { value: f } => bmc_ipmi_session_failure_cause(endpoint: endpoint, at: at, failure: f, detail: first_line(s: stderr))
+    std.optional.Present { value: f } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmi_session_failure_cause(endpoint: endpoint, at: at, step: step, failure: f)
     std.optional.Absent => none
   }
 }
 
-fn bmc_ipmi_session_failure_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, failure: extdeps.bmc.ipmi_session.IpmiSessionFailure, detail: String) -> BmcReadCause? {
+fn bmc_ipmi_session_failure_cause(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, step: std.types.NonEmptyStr, failure: extdeps.bmc.ipmi_session.IpmiSessionFailure) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause? {
   match failure {
-    extdeps.bmc.ipmi_session.IpmiSessionAuthRefused => std.optional.Present { value: BmcAuthRefused { endpoint: endpoint, at: at, detail: detail } }
-    extdeps.bmc.ipmi_session.IpmiSessionUnestablished => std.optional.Present { value: BmcSessionUnestablished { endpoint: endpoint, at: at, detail: detail } }
+    extdeps.bmc.ipmi_session.IpmiSessionAuthRefused => std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAuthRefused { endpoint: endpoint, at: at, step: step, status: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcHttpStatusAbsent } }
+    extdeps.bmc.ipmi_session.IpmiSessionUnestablished => std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSessionUnestablished { endpoint: endpoint, at: at, step: step } }
     extdeps.bmc.ipmi_session.IpmiCommandNotServed => none
   }
 }
+
+
+
+
+
+
 
 type SelSnapshotReading
   = SelSnapshotRead { raw: String, at: std.types.NonEmptyStr }
@@ -180,7 +281,7 @@ fn megarac_host_power(o: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservatio
   match o {
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true } => gunbc.host.boot_attempt.PowerOn
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false } => gunbc.host.boot_attempt.PowerOff
-    ChassisStatusUndecodable { cause: c } => gunbc.host.boot_attempt.PowerUnread { reason: c }
+    ChassisStatusUndecodable { cause: _ } => gunbc.host.boot_attempt.PowerUnread { reason: "chassis status undecodable from the controller's answer" }
     ChassisUnreadable => gunbc.host.boot_attempt.PowerUnread { reason: "the chassis status read returned nothing decodable" }
   }
 }
@@ -296,7 +397,7 @@ fn megarac_console_diagnostic_ref(c: gunbc.host.boot_console_observation.Console
     gunbc.host.boot_console_observation.ConsoleExceedsBound { path: p, size: s, bound: b } =>
       gunbc.host.boot_attempt.DiagnosticNotRetained { reason: concat("the capture at ", p, " is ", to_string(std.measure.byte_size_count(b: s)), " bytes, over the bound of ", to_string(std.measure.byte_size_count(b: b))) }
     gunbc.host.boot_console_observation.NotRetained { path: p } => gunbc.host.boot_attempt.DiagnosticNotRetained { reason: concat("the capture at ", p, " is not retained with this attempt") }
-    gunbc.host.boot_console_observation.ConsoleUnread { path: p, detail: d } => gunbc.host.boot_attempt.DiagnosticUnavailable { reason: concat("the capture at ", p, " could not be read: ", d) }
+    gunbc.host.boot_console_observation.ConsoleUnread { path: p } => gunbc.host.boot_attempt.DiagnosticUnavailable { reason: concat("the capture at ", p, " could not be read") }
     gunbc.host.boot_console_observation.ConsoleNotConfigured => gunbc.host.boot_attempt.DiagnosticNotRetained { reason: "no console capture was configured for this attempt" }
   }
 }
@@ -383,19 +484,28 @@ fn megarac_stale_power_off_text(record: MegaRacStalePowerOff) -> String {
   }
 }
 
+fn cd_error_unread_gap_text(g: gunbc.machine_intake.megarac_media_attach.CdErrorUnreadGap) -> String {
+  match g {
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNoJson => "the answer carried no JSON object"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadFieldMissing => "cd_error_code was missing from the answer or not of the expected form"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAnInteger => "cd_error_code was not a rendered integer"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted => "no cd_error_code read was attempted"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered => "the read was not read successfully"
+  }
+}
+
 fn cd_reading_text(r: gunbc.machine_intake.megarac_media_attach.CdErrorReading) -> String {
   match r {
     gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone } => "0"
     gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNonzero { wire: w, firmware: _ } } => concat(to_string(w), " (observed; no meaning established)")
-    gunbc.machine_intake.megarac_media_attach.CdErrorUnread { detail: d } => concat("UNREAD: ", d)
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnread { gap: g } => concat("UNREAD (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_error_unread_gap_text(g: g), ")")
   }
 }
 
 fn raw_read_text(r: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead) -> String {
   join([
-    if r.answered { "answered" } else { "UNANSWERED" },
+    if r.answered { "answered" } else { "NOT READ SUCCESSFULLY" },
     " at ", match r.observed_at { std.optional.Present { value: t } => to_string(t)  std.optional.Absent => "clock-unreadable" },
-    ": ", r.body,
   ], "")
 }
 
@@ -408,10 +518,10 @@ fn optional_text(v: String?) -> String {
 
 fn write_answer_text(a: gunbc.machine_intake.megarac_media_attach.MegaRacWriteAnswer) -> String {
   match a {
-    gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: b } => concat("accepted: ", b)
+    gunbc.machine_intake.megarac_media_attach.WriteAccepted { body: _ } => "accepted"
     gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: r } => concat("NOT ISSUED: ", r as String)
-    gunbc.machine_intake.megarac_media_attach.WriteAnsweredHttpError { body: b, stderr: e } => concat("answered an HTTP error (complete response): ", concat(b, concat(" / ", e)))
-    gunbc.machine_intake.megarac_media_attach.WriteEffectUncertain { exit_code: x, partial_body: b, stderr: e } => join(["EFFECT UNCERTAIN (curl exit ", to_string(x), ", no complete answer; bytes received: '", b, "'): ", e], "")
+    gunbc.machine_intake.megarac_media_attach.WriteAnsweredHttpError { body: _, stderr: _ } => "answered an HTTP error"
+    gunbc.machine_intake.megarac_media_attach.WriteEffectUncertain { exit_code: x, partial_body: _, stderr: _ } => join(["EFFECT UNCERTAIN (curl exit ", to_string(x), ", no complete answer)"], "")
   }
 }
 
@@ -425,27 +535,38 @@ fn attach_route_text(route: gunbc.machine_intake.megarac_media_attach.MegaRacAtt
 
 fn detach_stopped_row_text(detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence) -> String {
   match detach.share_cycle_start {
-    std.optional.Present { value: st } => join(["presented '", detach.stale_image, "' to re-enumerate the share (start-media ", write_answer_text(a: st), "), then "], "")
+    std.optional.Present { value: st } => join(["an attempt to present another image of this lane to re-enumerate the share (start-media ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st), "), then "], "")
     std.optional.Absent => ""
   }
 }
 
 fn detach_stopped_row_name(detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence) -> String {
   match detach.share_cycle_start {
-    std.optional.Present { value: _ } => concat("the image cycled to re-enumerate the share, ", detach.stale_image)
-    std.optional.Absent => "the stale image"
+    std.optional.Present { value: _ } => "another image of this lane"
+    std.optional.Absent => "the image that was presented before"
   }
 }
 
 fn detach_evidence_text(detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence) -> String {
-  join([
+  match detach.readback {
+    gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => join([
+      "no stop was issued: ", match detach.command { gunbc.machine_intake.megarac_media_attach.WriteNotIssued { reason: r } => r as String _ => gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: detach.command) },
+      "; so nothing was read back",
+    ], "")
+    _ => join([
     detach_stopped_row_text(detach: detach),
-    "stopped '", detach.stale_image, "' on media index ", detach.media_index,
-    "; stop-media ", write_answer_text(a: detach.command),
-    "; configurations read-back ", if detach.readback_read { "read" } else { "UNREAD" }, ": ", detach.readback,
-    "; cd_error_code after the stop: ", cd_reading_text(r: detach.cd_after_stop),
-    "; general settings after the stop ", raw_read_text(r: detach.general_after_stop),
+    "stop-media for ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: detach), " ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: detach.command),
+    "; the configurations read-back after it ",
+    match detach.readback {
+      gunbc.machine_intake.megarac_media_attach.DetachReadbackClears => "presents nothing"
+      gunbc.machine_intake.megarac_media_attach.DetachReadbackNotClear { reason: _ } => "does not show that nothing is presented"
+      gunbc.machine_intake.megarac_media_attach.DetachReadbackUnread => "could not be read"
+      gunbc.machine_intake.megarac_media_attach.DetachReadbackNotMade => "was not made"
+    },
+    "; cd_error_code after the stop: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: detach.cd_after_stop),
+    "; general settings after the stop ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.raw_read_text(r: detach.general_after_stop),
   ], "")
+  }
 }
 
 fn presentation_evidence_text(e: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationEvidence) -> String {
@@ -463,18 +584,18 @@ fn presentation_evidence_text(e: gunbc.machine_intake.megarac_media_attach.MegaR
 
 fn readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.AttachReadiness) -> String {
   match r {
-    gunbc.machine_intake.megarac_media_attach.ReadinessStarted { row: w, configurations: c } =>
-      join(["started, session_index ", optional_text(v: w.session_index), " configurations: ", c], "")
-    gunbc.machine_intake.megarac_media_attach.ReadinessConnecting { row: w, configurations: c } =>
-      join(["connecting (status ", to_string(w.redirection_wire), "), session_index ", optional_text(v: w.session_index), " configurations: ", c], "")
-    gunbc.machine_intake.megarac_media_attach.ReadinessStartedUnbound { row: w, configurations: c } =>
-      join(["started with no bound session, session_index ", optional_text(v: w.session_index), " configurations: ", c], "")
-    gunbc.machine_intake.megarac_media_attach.ReadinessNotPresented { configurations: c } => concat("not presented: ", c)
-    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered { detail: d } => concat("configurations GET unanswered: ", d)
-    gunbc.machine_intake.megarac_media_attach.ReadinessUncatalogued { image_name: n, unread: u, configurations: c } => join(["UNCATALOGUED ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), " on '", n, "': ", c], "")
-    gunbc.machine_intake.megarac_media_attach.ReadinessMalformed { detail: d } => concat("MALFORMED configurations: ", d)
-    gunbc.machine_intake.megarac_media_attach.ReadinessDuplicate { configurations: c } => concat("DUPLICATE rows present the image: ", c)
-    gunbc.machine_intake.megarac_media_attach.ReadinessWrongPresentation { image_name: n, configurations: c } => concat("WRONG presentation '", concat(n, concat("': ", c)))
+    gunbc.machine_intake.megarac_media_attach.ReadinessStarted { row: w, configurations: _ } =>
+      join(["started, configurations were listed, session ", if gunbc.machine_intake.megarac_media_attach.presenting_session_bound(row: w) { "bound" } else { "not bound" }], "")
+    gunbc.machine_intake.megarac_media_attach.ReadinessConnecting { row: w, configurations: _ } =>
+      join(["connecting, configurations were listed, session ", if gunbc.machine_intake.megarac_media_attach.presenting_session_bound(row: w) { "bound" } else { "not bound" }], "")
+    gunbc.machine_intake.megarac_media_attach.ReadinessStartedUnbound { row: w, configurations: _ } =>
+      join(["started with no bound session, configurations were listed"], "")
+    gunbc.machine_intake.megarac_media_attach.ReadinessNotPresented { configurations: _ } => "not presented"
+    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered => "the configurations GET was not read successfully"
+    gunbc.machine_intake.megarac_media_attach.ReadinessUncatalogued { image_name: _, unread: u, configurations: _ } => join(["a listed row's redirection status can't be read, ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u)], "")
+    gunbc.machine_intake.megarac_media_attach.ReadinessMalformed  => "MALFORMED configurations"
+    gunbc.machine_intake.megarac_media_attach.ReadinessDuplicate { configurations: _ } => "DUPLICATE rows present the image"
+    gunbc.machine_intake.megarac_media_attach.ReadinessWrongPresentation { image_name: _, configurations: _ } => "another image is presented"
   }
 }
 
@@ -489,54 +610,53 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
       std.optional.Present { value: join(["the presentation of '", n as String, "' did not reach Started with a bound session before ", to_string(d), " (", to_string(k), " looks, route: ", attach_route_text(route: r), "); last look ", readiness_look_text(l: l), "; cd_error_code before any write ", cd_reading_text(r: cb), ", at refusal ", cd_reading_text(r: ca), ". No boot-device or power handoff was made"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacReadinessRefused { image_name: n, route: r, look: l, looks: k, cd_before_any_write: cb, cd_at_refusal: ca } =>
       std.optional.Present { value: join(["the presentation of '", n as String, "' was refused by the readiness policy after ", to_string(k), " looks (route: ", attach_route_text(route: r), "): ", readiness_look_text(l: l), "; cd_error_code before any write ", cd_reading_text(r: cb), ", at refusal ", cd_reading_text(r: ca), ". No boot-device or power handoff was made"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacReadinessClockUnreadable { image_name: n, route: r, detail: d } =>
-      std.optional.Present { value: join(["the clock could not be read, so the readiness window for '", n as String, "' could not be declared or judged: ", d, " (route: ", attach_route_text(route: r), ")"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacConfigurationsUnreadable { detail: d } =>
-      std.optional.Present { value: concat("the presented-media listing could not be read, so whether anything is attached is UNKNOWN; refusing rather than attaching over an unknown state: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacReadinessClockUnreadable { image_name: n, route: r } =>
+      std.optional.Present { value: join(["the clock could not be read, so the readiness window for '", n as String, "' could not be declared or judged (route: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.attach_route_text(route: r), ")"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacConfigurationsUnreadable  =>
+      std.optional.Present { value: "the presented-media listing could not be read, so whether anything is attached is UNKNOWN; refusing rather than attaching over an unknown state" }
     gunbc.machine_intake.megarac_media_attach.MegaRacShareMismatch { expected: e, observed: o } =>
       std.optional.Present { value: join([
         "the controller's remote-media share is not this unit's boot share, so no image name read from it can be trusted and nothing was written: expected ",
-        e.server_address as String, ":", e.source_path as String, " over ", gunbc.machine_intake.megarac_media_attach.megarac_share_type_wire(t: e.share_type), " with mount_cd 1, observed ",
-        o.server_address, ":", o.source_path, " over ", o.share_type, " with mount_cd ", o.mount_cd,
+        e.server_address as String, ":", e.source_path as String, " over ", gunbc.machine_intake.megarac_media_attach.megarac_share_type_wire(t: e.share_type), " with mount_cd 1",
       ], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved { share: _, readiness: _, cd_error: _, general: _, configurations: _, listing: _, admitted_route: _ } =>
       std.optional.Present { value: "a read-only presentation observation reached an attach decision; observations never attach and never open the handoff" }
-    gunbc.machine_intake.megarac_media_attach.MegaRacShareUnreadable { detail: d } =>
-      std.optional.Present { value: concat("the controller's remote-media share settings could not be read, so which share image names resolve in is UNKNOWN; nothing was written: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacShareUnreadable  =>
+      std.optional.Present { value: "the controller's remote-media share settings could not be read, so which share image names resolve in is UNKNOWN; nothing was written" }
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionNotRequested { reason: r } => std.optional.Present { value: concat("no session was requested: ", r as String) }
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { exit_code: c } => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: c) as String }
     gunbc.machine_intake.megarac_media_attach.MegaRacSessionTokenUnreadable => std.optional.Present { value: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text as String }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered { detail: d } => std.optional.Present { value: concat("the CSRF header file could not be staged, so the session was refused rather than opened with the token on argv: ", d as String) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable { detail: d } => std.optional.Present { value: concat("images listing unreadable: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSecretFileNotEntered => std.optional.Present { value: "the CSRF header file could not be staged after the login answer, so neither a media request nor a session close was sent" }
+    gunbc.machine_intake.megarac_media_attach.MegaRacImagesUnreadable => std.optional.Present { value: "the images listing could not be read" }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageListingEmpty =>
       std.optional.Present { value: "the image is not presented AND the controller offers no image available to attach, and nothing is presented to stop (stopping is what re-enumerates the share); check that the export is reachable from the controller and holds the file" }
-    gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable { detail: d } => std.optional.Present { value: concat("the images listing was not valid JSON: ", d) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable  => std.optional.Present { value: "the images listing could not be read as an images list" }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageOfferedAmbiguously { image_name: n, image_indices: ids } =>
-      std.optional.Present { value: join(["the controller offers '", n as String, "' more than once (image_index ", join(ids, ", "), "), so which file would be attached is the controller's enumeration order; nothing was written"], "") }
+      std.optional.Present { value: join(["the controller offers '", n as String, "' more than once (", to_string(count(ids)), " image_index values are listed for it), so which file would be attached is the controller's enumeration order; nothing was written"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacImageNotEnumerated { image_name: n, offered: names } =>
-      std.optional.Present { value: join(["the image is not presented, and the controller offers other images but not '", n as String, "' (offered: ", join(names, ", "), "); none of them is this lane's to present and stop, and stopping is what re-enumerates the share, so the share was not re-enumerated and nothing was written; check that the export holds exactly that file"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: n, cycled: c, start: st, reason: why, configurations: cfg } =>
-      std.optional.Present { value: join(["to re-enumerate the share for '", n as String, "', start-media was sent for '", c, "' (", write_answer_text(a: st), ") and it was not established as presented: ", why as String, "; it was not stopped, and no boot-device or power handoff was made; configurations: ", cfg], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotAdmitted { image_name: n, cycled: c, reason: why, offered: names } =>
-      std.optional.Present { value: join(["the image is not presented and the controller does not offer '", n as String, "' (offered: ", join(names, ", "), "); re-enumerating the share would present and stop '", c, "', and that stop was not admitted: ", why as String, "; neither start nor stop was sent"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleAmbiguous { image_name: n, cycled: c, image_indices: ids } =>
-      std.optional.Present { value: join(["the controller does not offer '", n as String, "', and the image of this lane that would be cycled to re-enumerate the share, '", c, "', is offered more than once (image_index ", join(ids, ", "), "), so which file a start would present is the controller's enumeration order; nothing was written"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacForeignImagePresented { image_name: n, configurations: c } =>
-      std.optional.Present { value: concat("the controller is presenting '", concat(n, concat("', which is not a census image of this lane; it is not this workflow's to stop, so nothing was written: ", c))) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacSeveralImagesPresented { configurations: c } =>
-      std.optional.Present { value: concat("more than one census image is presented at once, a state never observed on this single-CD unit; nothing was written: ", c) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachNotAdmitted { stale_image: n, reason: why } =>
-      std.optional.Present { value: concat("the stale census image '", concat(n, concat("' is presented and was NOT stopped: ", why as String))) }
-    gunbc.machine_intake.megarac_media_attach.MegaRacPresentedRowNotServing { image_name: n, configurations: c, cd_error: cd, not_replaced: why } =>
-      std.optional.Present { value: join(["the row presenting '", n as String, "' is not evidence the medium is served: general settings read cd_error_code ", cd_reading_text(r: cd), ", and an already-presented row is admitted only on 0; it was NOT stopped and re-attached: ", why as String, ". No boot-device or power handoff was made; configurations: ", c], "") }
+      std.optional.Present { value: join(["the image is not presented, and the controller offers other images but not '", n as String, "' (", to_string(count(names)), " other image(s) are offered); none of them is this lane's to present and stop, and stopping is what re-enumerates the share, so the share was not re-enumerated and nothing was written; check that the export holds exactly that file"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotPresented { image_name: n, cycled: _, start: st, reason: why, configurations: _ } =>
+      std.optional.Present { value: join(["to re-enumerate the share for '", n as String, "', start-media was sent for another image of this lane (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.write_answer_text(a: st), "), and the cycle did not go on: ", why as String, "; it was not stopped, and no boot-device or power handoff was made"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleNotAdmitted { image_name: n, cycled: _, reason: why, offered: names } =>
+      std.optional.Present { value: join(["the image is not presented and the controller does not offer '", n as String, "' (", to_string(count(names)), " other image(s) are offered); re-enumerating the share would present and stop another image of this lane, and that stop was not admitted: ", why as String, "; neither start nor stop was sent"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacShareCycleAmbiguous { image_name: n, cycled: _, image_indices: ids } =>
+      std.optional.Present { value: join(["the controller does not offer '", n as String, "', and another image of this lane, which would be cycled to re-enumerate the share, is offered more than once (", to_string(count(ids)), " image_index values are listed for it), so which file a start would present is the controller's enumeration order; nothing was written"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacForeignImagePresented { image_name: _, configurations: _ } =>
+      std.optional.Present { value: "the controller is presenting an image that is not a census image of this lane; it is not this workflow's to stop, so nothing was written" }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSeveralImagesPresented { configurations: _ } =>
+      std.optional.Present { value: "more than one census image is presented at once, a state never observed on this single-CD unit; nothing was written" }
+    gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachNotAdmitted { stale_image: _, reason: why } =>
+      std.optional.Present { value: concat("another image of this lane is presented and was NOT stopped: ", why as String) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacPresentedRowNotServing { image_name: n, configurations: _, cd_error: cd, not_replaced: why } =>
+      std.optional.Present { value: join(["the row presenting '", n as String, "' is not evidence the medium is served: general settings read cd_error_code ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.cd_reading_text(r: cd), ", and an already-presented row is admitted only on 0; it was NOT stopped and re-attached: ", why as String, ". No boot-device or power handoff was made"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachUnconfirmed { detach: d, reason: why } =>
       std.optional.Present { value: join([detach_stopped_row_name(detach: d), " was not established as detached: ", why as String, " (", detach_evidence_text(detach: d), ")"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: why, configurations: c } =>
-      std.optional.Present { value: join(["the row naming '", n, "' reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), ", and it was not stopped: ", gunbc.machine_intake.megarac_media_attach.unread_row_stop_refusal_text(refusal: why), "; refusing before any write or power action: ", c], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detail: d, detach: x } => std.optional.Present { value: join(["the clock could not be read, so the re-enumeration window could not be declared or judged: ", d, " (the detach had been executed: ", detach_evidence_text(detach: x), ")"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detail: d, detach: x } => std.optional.Present { value: join(["after ", detach_stopped_row_name(detach: x), " was stopped (", detach_evidence_text(detach: x), "), the images listing was not valid JSON: ", d], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: _, unread: u, refusal: why, configurations: _ } =>
+      std.optional.Present { value: join(["a listed row reports ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u), ", and it was not stopped: ", gunbc.machine_intake.megarac_media_attach.unread_row_stop_refusal_text(refusal: why), "; refusing before any write or power action"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacRefreshClockUnreadable { detach: x } => std.optional.Present { value: join(["the clock could not be read, so the re-enumeration window could not be declared or judged (the detach had been executed: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: x), ")"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacListingUnparseableAfterDetach { detach: x } => std.optional.Present { value: join(["after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: x), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: x), "), the images listing could not be read as an images list"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacOfferedAmbiguouslyAfterDetach { image_name: n, image_indices: ids, detach: x } =>
-      std.optional.Present { value: join(["after ", detach_stopped_row_name(detach: x), " was stopped (", detach_evidence_text(detach: x), "), the controller offers '", n as String, "' more than once (image_index ", join(ids, ", "), "), so which file would be attached is the controller's enumeration order; nothing further was written"], "") }
+      std.optional.Present { value: join(["after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: x), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: x), "), the controller offers '", n as String, "' more than once (", to_string(count(ids)), " image_index values are listed for it), so which file would be attached is the controller's enumeration order; nothing further was written"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacMediaStateUnestablished { image_name: n, route: r, look: l, looks: k, cd_before_any_write: cb, cd_at_ready: ca, general_at_ready: g } =>
       std.optional.Present { value: join(["this attempt cannot establish the media state of '", n as String, "': the presentation read Started (", readiness_look_text(l: l), ", ", to_string(k), " looks, route: ", attach_route_text(route: r), ") but cd_error_code before any write was ", cd_reading_text(r: cb), " and at readiness ", cd_reading_text(r: ca), " (general settings ", raw_read_text(r: g), "). A code other than 0, or 16 on the build an executed receipt grounded it for, or an unread one, has no established meaning, so this is a knowledge refusal, not a controller verdict. No boot-device or power handoff was made"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacMediaStateUnestablishedBeforeWrite { cd_before_any_write: cb, reason: why } =>
@@ -544,7 +664,7 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
     gunbc.machine_intake.megarac_media_attach.MegaRacReadinessClockIncoherent { image_name: n, route: rt, opened_at: o, previous: p, look: l, looks: k } =>
       std.optional.Present { value: join(["the clock cannot bound the readiness wait for '", n as String, "': window opened at ", to_string(o), ", previous look at ", match p { std.optional.Present { value: v } => to_string(v)  std.optional.Absent => "none" }, ", this look ", readiness_look_text(l: l), " after ", to_string(k), " looks (route: ", attach_route_text(route: rt), "). No boot-device or power handoff was made"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: n, detach: d, standing: _, offered: names } =>
-      std.optional.Present { value: join(["NotEnumeratedAfterRefresh: after ", detach_stopped_row_name(detach: d), " was stopped (", detach_evidence_text(detach: d), "), '", n as String, "' was still not offered within the declared window (last offered: ", join(names, ", "), "); check that the export on srv2 holds exactly that file"], "") }
+      std.optional.Present { value: join(["NotEnumeratedAfterRefresh: after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: d), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d), "), '", n as String, "' was not offered in any listing we read within the declared window; check that the export on srv2 holds exactly that file"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacOwnSessionEnded { end: e } =>
       std.optional.Present { value: concat("an end-of-attempt release reached an attach decision; a release never attaches: ", own_session_end_text(end: e)) }
   }
@@ -552,10 +672,10 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
 
 fn own_session_end_text(end: gunbc.machine_intake.megarac_media_attach.OwnSessionEnd) -> String {
   match end {
-    gunbc.machine_intake.megarac_media_attach.OwnSessionNothingPresented { configurations: c } => concat("nothing presented, so nothing of this attempt was left: ", c)
+    gunbc.machine_intake.megarac_media_attach.OwnSessionNothingPresented { configurations: _ } => "nothing presented, so nothing of this attempt was left"
     gunbc.machine_intake.megarac_media_attach.OwnSessionStopped { detach: d } => concat("this attempt's own session stopped and read back as gone: ", detach_evidence_text(detach: d))
     gunbc.machine_intake.megarac_media_attach.OwnSessionStopUnconfirmed { detach: d, reason: why } => join(["this attempt's own session was NOT established as stopped: ", why as String, " (", detach_evidence_text(detach: d), ")"], "")
-    gunbc.machine_intake.megarac_media_attach.OwnSessionNotStopped { reason: why, configurations: c } => join(["NOT stopped: ", why as String, ": ", c], "")
+    gunbc.machine_intake.megarac_media_attach.OwnSessionNotStopped { reason: why, configurations: _ } => join(["NOT stopped: ", why as String], "")
   }
 }
 
@@ -639,7 +759,7 @@ fn observation_text(r: gunbc.machine_intake.megarac_media_attach.MegaRacAttachRe
   match r.outcome {
     gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved { share: sh, readiness: rd, cd_error: cd, general: g, configurations: c, listing: _, admitted_route: _ } =>
       join([
-        "share ", match sh { gunbc.machine_intake.megarac_media_attach.ShareBound => "bound"  gunbc.machine_intake.megarac_media_attach.ShareMismatch { observed: o } => concat("MISMATCH ", concat(o.server_address, concat(":", o.source_path)))  gunbc.machine_intake.megarac_media_attach.ShareUnreadable { detail: d } => concat("UNREADABLE ", d) },
+        "share ", match sh { gunbc.machine_intake.megarac_media_attach.ShareBound => "bound"  gunbc.machine_intake.megarac_media_attach.ShareMismatch { observed: _ } => "MISMATCH with this lane's share"  gunbc.machine_intake.megarac_media_attach.ShareUnreadable { gap: g } => concat("UNREADABLE (", concat(gunbc.machine_intake.megarac_media_attach.media_general_share_gap_text(gap: g), ")")) },
         "; row ", readiness_reading_text(r: rd),
         "; cd_error_code ", cd_reading_text(r: cd),
         "; general settings ", raw_read_text(r: g),
@@ -882,8 +1002,8 @@ fn boot_param5_clear_write_of(success: Bool, exit_code: Int, stderr: String) -> 
     gunbc.host.boot_attempt.ClearWriteAccepted
   } else {
     match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: stderr) {
-      std.optional.Present { value: c } => gunbc.host.boot_attempt.ClearWriteRefused { code: c, detail: stderr }
-      std.optional.Absent => gunbc.host.boot_attempt.ClearWriteUnanswered { exit_code: exit_code, detail: stderr }
+      std.optional.Present { value: c } => gunbc.host.boot_attempt.ClearWriteRefused { code: c }
+      std.optional.Absent => gunbc.host.boot_attempt.ClearWriteUnanswered { exit_code: exit_code }
     }
   }
 }
@@ -1150,7 +1270,9 @@ fn inventory_not_taken(reason: std.types.NonEmptyStr) -> InventoryReading {
 
 type SelDeltaReading
   = SelDeltaDecoded { delta: gunbc.machine_intake.sel_stimulus_listener.SelDelta }
-  | SelDeltaRefused { cause: std.types.NonEmptyStr }
+  | SelDeltaBeforeUndecoded
+  | SelDeltaAfterUndecoded
+  | SelDeltaAfterNotContinuing
   | SelDeltaUnavailable { reason: String }
 
 fn sel_delta_reading(before: SelSnapshotReading, after: SelSnapshotReading) -> SelDeltaReading {
@@ -1159,10 +1281,13 @@ fn sel_delta_reading(before: SelSnapshotReading, after: SelSnapshotReading) -> S
       match after {
         SelSnapshotRead { raw: a, at: _ } =>
           match gunbc.machine_intake.sel_stimulus_listener.sel_read(text: b) {
-            std.goal_assessment.ObservationRefused { cause: c } => SelDeltaRefused { cause: concat("before snapshot: ", c as String) as std.types.NonEmptyStr }
+            std.goal_assessment.ObservationRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaBeforeUndecoded
             std.goal_assessment.ObservationEstablished { observed: watermark } =>
               match gunbc.machine_intake.sel_stimulus_listener.sel_after(watermark: watermark, text: a) {
-                std.goal_assessment.ObservationRefused { cause: c } => SelDeltaRefused { cause: c }
+                std.goal_assessment.ObservationRefused { cause: _ } => (match gunbc.machine_intake.sel_stimulus_listener.sel_read(text: a) {
+                  std.goal_assessment.ObservationRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterUndecoded
+                  std.goal_assessment.ObservationEstablished { observed: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterNotContinuing
+                })
                 std.goal_assessment.ObservationEstablished { observed: delta } => SelDeltaDecoded { delta: delta }
               }
           }
@@ -1372,7 +1497,9 @@ fn memory_anomalies(memory: MembersReading<extdeps.bmc.redfish_memory_inventory.
 fn sel_hardware_anomalies(delta: SelDeltaReading) -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.BmcAnomaly> {
   match delta {
     SelDeltaDecoded { delta: d } => map(filter(d.events, e => sel_event_is_memory_or_processor(event: e)), e => gunbc.machine_intake.mtcollins1_power_on_account.SelHardwareEvent { event: e })
-    SelDeltaRefused { cause: _ } => []
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaBeforeUndecoded => []
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterUndecoded => []
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterNotContinuing => []
     SelDeltaUnavailable { reason: _ } => []
   }
 }
@@ -1412,7 +1539,7 @@ fn smpro_channel(row: MegaRacBootRow, s: gunbc.host.smpro_platform_capability.Sm
       else {
         match flat_map(os, o => match o { gunbc.machine_intake.ampere_smpro_observation.SmproTransportFailed { raw: r, timed_out: _ } => [r] gunbc.machine_intake.ampere_smpro_observation.SmproWordRead { raw: _, word: _ } => [] gunbc.machine_intake.ampere_smpro_observation.SmproControllerRefused { raw: _, completion: _ } => [] gunbc.machine_intake.ampere_smpro_observation.SmproResponseMalformed { raw: _, detail: _ } => [] SmproNotSent { socket: _, register: _, reason: _ } => [] SmproRequestUnencodable { socket: _, register: _, detail: _ } => [] }).first() {
           std.optional.Absent => BmcChannelNotAttempted
-          std.optional.Present { value: r } => BmcChannelFailed { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: r.at, exit_code: r.exit_code, stderr: r.stderr) }
+          std.optional.Present { value: r } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcChannelFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: r.at, step: "the smpro channel read", exit_code: r.exit_code, stderr: r.stderr) }
         }
       }
     }
@@ -1493,7 +1620,7 @@ fn console_evidence(c: gunbc.host.boot_console_observation.ConsoleReading) -> gu
       gunbc.machine_intake.mtcollins1_power_on_account.ConsoleRead { capture: dg, firmware: f, firmware_error_lines: e, dram: d, checkpoints: cp, relations: rs, milestones: ms, sockets: o, loader: g, linux: l, modules: m, span_readings: sr }
     gunbc.host.boot_console_observation.ConsoleExceedsBound { path: _, size: _, bound: _ } => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
     gunbc.host.boot_console_observation.NotRetained { path: _ } => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
-    gunbc.host.boot_console_observation.ConsoleUnread { path: _, detail: _ } => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
+    gunbc.host.boot_console_observation.ConsoleUnread { path: _ } => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
     gunbc.host.boot_console_observation.ConsoleNotConfigured => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
   }
 }
@@ -1501,7 +1628,9 @@ fn console_evidence(c: gunbc.host.boot_console_observation.ConsoleReading) -> gu
 fn sel_evidence(delta: SelDeltaReading) -> gunbc.machine_intake.mtcollins1_power_on_account.SelEvidence {
   match delta {
     SelDeltaDecoded { delta: d } => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsRead { events: d.events }
-    SelDeltaRefused { cause: _ } => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaBeforeUndecoded => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterUndecoded => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterNotContinuing => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
     SelDeltaUnavailable { reason: _ } => gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead
   }
 }
@@ -1512,7 +1641,7 @@ fn console_coverage(c: gunbc.host.boot_console_observation.ConsoleReading) -> gu
       if n == 0 { gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty } else { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead }
     gunbc.host.boot_console_observation.ConsoleExceedsBound { path: p, size: _, bound: _ } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: concat("capture ", p as String, " is over the byte bound and was not read") as std.types.NonEmptyStr }
     gunbc.host.boot_console_observation.NotRetained { path: p } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: concat("capture ", p as String, " is not retained with this artifact") as std.types.NonEmptyStr }
-    gunbc.host.boot_console_observation.ConsoleUnread { path: p, detail: d } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: concat("capture ", p as String, " unread: ", d) as std.types.NonEmptyStr }
+    gunbc.host.boot_console_observation.ConsoleUnread { path: p } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: concat("capture ", p as String, " unread") as std.types.NonEmptyStr }
     gunbc.host.boot_console_observation.ConsoleNotConfigured => gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: "the SOL capture path was unset for this attempt" }
   }
 }
@@ -1557,7 +1686,9 @@ fn smpro_error_coverage(row: MegaRacBootRow, readings: std.types.List<gunbc.host
 fn sel_coverage(delta: SelDeltaReading) -> gunbc.machine_intake.mtcollins1_power_on_account.CarrierStanding {
   match delta {
     SelDeltaDecoded { delta: _ } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead
-    SelDeltaRefused { cause: c } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: c }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaBeforeUndecoded => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: "the SEL before record could not be decoded" as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterUndecoded => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: "the SEL after record could not be decoded" as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterNotContinuing => gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: "the SEL after record does not continue the before record" as std.types.NonEmptyStr }
     SelDeltaUnavailable { reason: r } => gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: (if r == "" { "the SEL delta is unavailable" } else { r }) as std.types.NonEmptyStr }
   }
 }
@@ -1784,7 +1915,9 @@ fn sel_delta_text(delta: SelDeltaReading) -> String {
     SelDeltaDecoded { delta: d } =>
       concat("delta: ", to_string(count(d.events)), " new record(s) (", to_string(count(filter(d.events, e => sel_event_is_oem(event: e)))), " OEM, kept opaque)\n",
         join(map(d.events, e => concat("  ", sel_event_text(event: e))), "\n"))
-    SelDeltaRefused { cause: c } => concat("delta: REFUSED: ", c as String, " (both raw snapshots below)")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaBeforeUndecoded => "delta: REFUSED: the snapshot taken before the run does not decode (both raw snapshots below)"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterUndecoded => "delta: REFUSED: the snapshot taken after the run does not decode (both raw snapshots below)"
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelDeltaAfterNotContinuing => "delta: REFUSED: the snapshot taken after the run does not continue the one taken before (both raw snapshots below)"
     SelDeltaUnavailable { reason: r } => concat("delta: UNAVAILABLE: ", r)
   }
 }
@@ -1905,6 +2038,10 @@ fn megarac_redfish_url(row: MegaRacBootRow, path: String) -> std.types.NonEmptyS
   concat("https://", row.controller.host as String, path) as std.types.NonEmptyStr
 }
 
+fn megarac_redfish_base_url(row: MegaRacBootRow) -> std.types.NonEmptyStr {
+  concat("https://", row.controller.host as String) as std.types.NonEmptyStr
+}
+
 fn megarac_boot_sdr_cache(row: MegaRacBootRow, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> SdrCacheReading
 {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
@@ -1920,7 +2057,7 @@ fn megarac_boot_sdr_cache(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
   if r.success {
     SdrCacheDumped { path: path, at: at }
   } else {
-    SdrCacheUnread { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: r.exit_code, stderr: r.transport_stderr) }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SdrCacheUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the sdr cache read", exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
 }
 
@@ -1949,7 +2086,7 @@ fn megarac_boot_sensors(row: MegaRacBootRow, password_file: std.types.NonEmptySt
               if r.success {
                 SensorsRead { lines: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: r.stdout), at: at, naming: naming }
               } else {
-                SensorsUnread { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: r.exit_code, stderr: r.transport_stderr) }
+                gunbc.machine_intake.megarac_boot_diagnostic_bundle.SensorsUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the sensor readings", exit_code: r.exit_code, stderr: r.transport_stderr) }
               }
             }
             }
@@ -2021,7 +2158,7 @@ fn megarac_boot_param(row: MegaRacBootRow, username: std.types.NonEmptyStr, pass
   if r.success {
     BootParamRead { readback: r.stdout, at: at }
   } else {
-    BootParamUnread { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: r.exit_code, stderr: r.transport_stderr) }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParamUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the boot parameter read", exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
 }
 
@@ -2058,7 +2195,7 @@ fn bmc_reachability_of_read(row: MegaRacBootRow, at: std.types.NonEmptyStr, succ
   if success {
     BmcAnswered { at: at }
   } else {
-    BmcReadNotSucceeded { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: exit_code, stderr: stderr) }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadNotSucceeded { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the reachability read", exit_code: exit_code, stderr: stderr) }
   }
 }
 
@@ -2085,7 +2222,7 @@ fn sel_snapshot_of_read(row: MegaRacBootRow, at: std.types.NonEmptyStr, success:
   if success {
     SelSnapshotRead { raw: stdout, at: at }
   } else {
-    SelSnapshotUnread { cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: exit_code, stderr: stderr) }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the SEL snapshot", exit_code: exit_code, stderr: stderr) }
   }
 }
 
@@ -2111,32 +2248,32 @@ fn megarac_boot_sel_snapshot(row: MegaRacBootRow, username: std.types.NonEmptySt
 
 type CollectionAssembly
   = CollectionComplete { links: std.types.List<std.types.NonEmptyStr> }
-  | CollectionRefused { detail: std.types.NonEmptyStr }
+  | CollectionRefused { gap: BmcReadGap }
 
-fn redfish_collection_assembly(pages: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishCollectionPage>, member_bound: Int) -> CollectionAssembly {
+fn redfish_collection_assembly(pages: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishCollectionPage>, member_bound: Int, collection: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionAssembly {
   match pages.first() {
-    std.optional.Absent => CollectionRefused { detail: "no collection page was read" }
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionFirstPageMissing { collection: collection } }
     std.optional.Present { value: first } =>
       match first.member_count {
-        std.optional.Absent => CollectionRefused { detail: "the first page carries no Members@odata.count, so completeness cannot be established" }
+        std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionFirstPageCountMissing { collection: collection } }
         std.optional.Present { value: total } => {
           let links: std.types.List<String> = fold(pages, init: [], f: (acc, p) => concat(acc, p.member_links))
           let last_has_next = match reverse(pages).first() { std.optional.Absent => false std.optional.Present { value: p } => p.next_link != none }
-          let refused_links = filter(links, l => match extdeps.bmc.redfish_memory_inventory.redfish_same_origin_link(link: l) { extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: _ } => true extdeps.bmc.redfish_memory_inventory.RedfishLinkSameOrigin { path: _ } => false })
+          let refused_position = gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_link_not_same_origin_position(xs: links)
           let disagreeing = filter(pages, p => p.member_count != std.optional.Present { value: total })
-          let duplicated = first_duplicate(xs: links)
+          let duplicated_position = gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_duplicate_position(xs: links)
           if count(disagreeing) > 0 {
-            CollectionRefused { detail: concat("a page reports Members@odata.count ", match disagreeing.first() { std.optional.Absent => "" std.optional.Present { value: p } => match p.member_count { std.optional.Present { value: n } => to_string(n) std.optional.Absent => "none" } }, " where the first page reported ", to_string(total)) as std.types.NonEmptyStr }
-          } else if duplicated != none {
-            CollectionRefused { detail: concat("member link ", match duplicated { std.optional.Present { value: d } => d std.optional.Absent => "" }, " is listed more than once") as std.types.NonEmptyStr }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionPageCountsDisagree { collection: collection } }
+          } else if duplicated_position != none {
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: match duplicated_position { std.optional.Present { value: n } => n std.optional.Absent => 0 }, total: count(links), collection: collection } }
           } else if last_has_next {
-            CollectionRefused { detail: concat("the last page read still carries Members@odata.nextLink; ", to_string(count(links)), " of ", to_string(total), " member(s) read") as std.types.NonEmptyStr }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionLastPageKeepsNextLink { read: count(links), collection: collection } }
           } else if total > member_bound {
-            CollectionRefused { detail: concat("Members@odata.count ", to_string(total), " exceeds the member bound ", to_string(member_bound)) as std.types.NonEmptyStr }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionExceedsMemberBound { reported: total, bound: member_bound, collection: collection } }
           } else if count(links) != total {
-            CollectionRefused { detail: concat("Members@odata.count ", to_string(total), " but ", to_string(count(links)), " member link(s) across ", to_string(count(pages)), " page(s)") as std.types.NonEmptyStr }
-          } else if count(refused_links) > 0 {
-            CollectionRefused { detail: concat("member link is not a same-origin path: ", match refused_links.first() { std.optional.Absent => "" std.optional.Present { value: l } => l }) as std.types.NonEmptyStr }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionCountAndLinksDisagree { links: count(links), reported: total, collection: collection } }
+          } else if refused_position != none {
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionMemberLinkUnusable { position: match refused_position { std.optional.Present { value: n } => n std.optional.Absent => 0 }, total: count(links), collection: collection } }
           } else {
             CollectionComplete { links: map(links, l => l as std.types.NonEmptyStr) }
           }
@@ -2145,31 +2282,45 @@ fn redfish_collection_assembly(pages: std.types.List<extdeps.bmc.redfish_memory_
   }
 }
 
-fn first_duplicate(xs: std.types.List<String>) -> String? {
-  let empty: std.types.List<String> = []
-  let found: String? = none
-  let done = fold(xs, init: MembersSeen { seen: empty, duplicate: found }, f: (acc, x) => match acc.duplicate {
+type DuplicatePositionScan { index: Int, seen: std.types.List<String>, found: Int? }
+
+type LinkScan { index: Int, found: Int? }
+
+fn first_link_not_same_origin_position(xs: std.types.List<String>) -> Int? {
+  let done = fold(xs, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LinkScan { index: 0, found: none }, f: (acc, x) => match acc.found {
     std.optional.Present { value: _ } => acc
-    std.optional.Absent => if any(acc.seen, y => y == x) { MembersSeen { seen: acc.seen, duplicate: std.optional.Present { value: x } } } else { MembersSeen { seen: concat(acc.seen, [x]), duplicate: none } }
+    std.optional.Absent => match extdeps.bmc.redfish_memory_inventory.redfish_same_origin_link(link: x) {
+      extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.LinkScan { index: acc.index + 1, found: std.optional.Present { value: acc.index + 1 } }
+      extdeps.bmc.redfish_memory_inventory.RedfishLinkSameOrigin { path: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.LinkScan { index: acc.index + 1, found: none }
+    }
   })
-  done.duplicate
+  done.found
+}
+
+fn first_duplicate_position(xs: std.types.List<String>) -> Int? {
+  let empty: std.types.List<String> = []
+  let done = fold(xs, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.DuplicatePositionScan { index: 0, seen: empty, found: none }, f: (acc, x) => match acc.found {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if any(acc.seen, y => y == x) { gunbc.machine_intake.megarac_boot_diagnostic_bundle.DuplicatePositionScan { index: acc.index + 1, seen: acc.seen, found: std.optional.Present { value: acc.index + 1 } } } else { gunbc.machine_intake.megarac_boot_diagnostic_bundle.DuplicatePositionScan { index: acc.index + 1, seen: concat(acc.seen, [x]), found: none } }
+  })
+  done.found
 }
 
 type MembersSeen { seen: std.types.List<String>, duplicate: String? }
 
 type MemberBody { link: std.types.NonEmptyStr, body: String }
 
-fn member_link_mismatch(m: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody, position: std.nat.Nat, count: std.nat.Nat) -> String? {
+fn member_link_mismatch(m: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody, position: std.nat.Nat, count: std.nat.Nat) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadGap? {
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: m.body) {
-    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": its resource identity could not be read") }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdentityUnreadable { position: position, total: count } }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
-      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: concat(concat(concat("member ", to_string(position)), concat(" of ", to_string(count))), ": it answered as another resource") } }
+      if (returned as String) == (m.link as String) { none } else { std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberAnsweredAsAnotherResource { position: position, total: count } } }
   }
 }
 
-type MemberMismatchScan { found: String?, index: std.nat.Nat }
+type MemberMismatchScan { found: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadGap?, index: std.nat.Nat }
 
-fn first_member_mismatch(bodies: std.types.List<gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody>) -> String? {
+fn first_member_mismatch(bodies: std.types.List<gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBody>) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadGap? {
   let total = count(bodies)
   let scan = fold(bodies, init: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberMismatchScan { found: none, index: 0 }, f: (acc, b) => match acc.found {
     std.optional.Present { value: _ } => acc
@@ -2186,21 +2337,22 @@ fn processor_member_ids(ps: std.types.List<extdeps.bmc.redfish_memory_inventory.
   map(ps, p => p.id as String)
 }
 
-fn assemble_memory_members(row: MegaRacBootRow, collection: std.types.NonEmptyStr, at: std.types.NonEmptyStr, bodies: std.types.List<MemberBody>) -> MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember> {
+fn assemble_memory_members(row: MegaRacBootRow, name: std.types.NonEmptyStr, at: std.types.NonEmptyStr, bodies: std.types.List<MemberBody>) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember> {
+  let base = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row)
   match first_member_mismatch(bodies: bodies) {
-    std.optional.Present { value: why } => MembersUnread { cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: why } }
+    std.optional.Present { value: why } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: base, at: at, gap: why } }
     std.optional.Absent => {
       let empty: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember> = []
       let parsed = fold(bodies, init: MembersRead { members: empty }, f: (acc, b) => match acc {
         MembersRead { members: ms } => match extdeps.bmc.redfish_memory_inventory.redfish_memory_member_of(body: b.body) {
-          std.goal_assessment.ObservationRefused { cause: c } => MembersUnread { cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: b.link as String), at: at, detail: c as String } }
+          std.goal_assessment.ObservationRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: base, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemoryMemberUnreadable { position: count(ms) + 1, total: count(bodies), collection: name }} }
           std.goal_assessment.ObservationEstablished { observed: m } => MembersRead { members: concat(ms, [m]) }
         }
         other => other
       })
       match parsed {
-        MembersRead { members: ms } => match first_duplicate(xs: memory_member_ids(ms: ms)) {
-          std.optional.Present { value: d } => MembersUnread { cause: BmcCollectionIncomplete { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: concat("two member links returned the same Id ", d) } }
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersRead { members: ms } => match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_duplicate_position(xs: gunbc.machine_intake.megarac_boot_diagnostic_bundle.memory_member_ids(ms: ms)) {
+          std.optional.Present { value: n } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: base, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: n, total: count(ms), collection: name }} }
           std.optional.Absent => parsed
         }
         other => other
@@ -2209,21 +2361,22 @@ fn assemble_memory_members(row: MegaRacBootRow, collection: std.types.NonEmptySt
   }
 }
 
-fn assemble_processor_members(row: MegaRacBootRow, collection: std.types.NonEmptyStr, at: std.types.NonEmptyStr, bodies: std.types.List<MemberBody>) -> MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember> {
+fn assemble_processor_members(row: MegaRacBootRow, name: std.types.NonEmptyStr, at: std.types.NonEmptyStr, bodies: std.types.List<MemberBody>) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember> {
+  let base = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row)
   match first_member_mismatch(bodies: bodies) {
-    std.optional.Present { value: why } => MembersUnread { cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: why } }
+    std.optional.Present { value: why } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: base, at: at, gap: why } }
     std.optional.Absent => {
       let empty: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember> = []
       let parsed = fold(bodies, init: MembersRead { members: empty }, f: (acc, b) => match acc {
         MembersRead { members: ps } => match extdeps.bmc.redfish_memory_inventory.redfish_processor_member_of(body: b.body) {
-          std.goal_assessment.ObservationRefused { cause: c } => MembersUnread { cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: b.link as String), at: at, detail: c as String } }
+          std.goal_assessment.ObservationRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: base, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcProcessorMemberUnreadable { position: count(ps) + 1, total: count(bodies), collection: name }} }
           std.goal_assessment.ObservationEstablished { observed: p } => MembersRead { members: concat(ps, [p]) }
         }
         other => other
       })
       match parsed {
-        MembersRead { members: ps } => match first_duplicate(xs: processor_member_ids(ps: ps)) {
-          std.optional.Present { value: d } => MembersUnread { cause: BmcCollectionIncomplete { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: concat("two member links returned the same Id ", d) } }
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersRead { members: ps } => match gunbc.machine_intake.megarac_boot_diagnostic_bundle.first_duplicate_position(xs: gunbc.machine_intake.megarac_boot_diagnostic_bundle.processor_member_ids(ps: ps)) {
+          std.optional.Present { value: n } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: base, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcMemberIdDuplicated { position: n, total: count(ps), collection: name }} }
           std.optional.Absent => parsed
         }
         other => other
@@ -2232,18 +2385,17 @@ fn assemble_processor_members(row: MegaRacBootRow, collection: std.types.NonEmpt
   }
 }
 
-fn redfish_budget_refusal(url: std.types.NonEmptyStr, at: std.types.NonEmptyStr, left: Int, not_reached: String) -> BmcReadCause? {
-  if left <= 0 { std.optional.Present { value: BmcDeadlineReached { endpoint: url, at: at, not_reached: not_reached } } } else { none }
+fn redfish_budget_refusal(endpoint: std.types.NonEmptyStr, at: std.types.NonEmptyStr, left: Int, not_reached: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause? {
+  if left <= 0 { std.optional.Present { value: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcDeadlineReached { endpoint: endpoint, at: at, not_reached: not_reached } } } else { none }
 }
 
 type RedfishGet
   = RedfishGot { body: String, left: Int }
   | RedfishGetFailed { cause: BmcReadCause, left: Int }
 
-fn redfish_get(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, path: std.types.NonEmptyStr, left: Int, not_reached: String) -> RedfishGet
-{
+fn redfish_get(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, path: std.types.NonEmptyStr, step: std.types.NonEmptyStr, endpoint: std.types.NonEmptyStr, left: Int, not_reached: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.RedfishGet {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
-  match redfish_budget_refusal(url: megarac_redfish_url(row: row, path: path as String), at: at, left: left, not_reached: not_reached) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_budget_refusal(endpoint: endpoint, at: at, left: left, not_reached: not_reached) {
     std.optional.Present { value: c } => return RedfishGetFailed { cause: c, left: left }
     std.optional.Absent => {}
   }
@@ -2256,7 +2408,7 @@ fn redfish_get(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, path: std.type
   if r.success {
     RedfishGot { body: r.body, left: left - 1 }
   } else {
-    RedfishGetFailed { cause: bmc_curl_read_cause(endpoint: megarac_redfish_url(row: row, path: path as String), at: at, exit_code: r.exit_code, stderr: r.transport_stderr), left: left - 1 }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.RedfishGetFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_curl_read_cause(endpoint: endpoint, at: at, step: step, exit_code: r.exit_code, stderr: r.transport_stderr), left: left - 1 }
   }
 }
 
@@ -2267,6 +2419,7 @@ type CollectionFetch
 fn fetch_collection_pages(row: MegaRacBootRow, 
   netrc: std.types.NonEmptyStr,
   collection: std.types.NonEmptyStr,
+  name: std.types.NonEmptyStr,
   page: std.types.NonEmptyStr,
   pages_left: Int,
   left: Int,
@@ -2275,24 +2428,24 @@ fn fetch_collection_pages(row: MegaRacBootRow,
 {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
   if pages_left <= 0 {
-    return CollectionFetchFailed { cause: BmcCollectionIncomplete { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: concat("page bound ", to_string(row.redfish.collection_page_bound), " reached with Members@odata.nextLink still pending") }, left: left }
+    return gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetchFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageBoundReached { bound: row.redfish.collection_page_bound, collection: name }}, left: left }
   }
-  match redfish_get(row: row, netrc: netrc, path: page, left: left, not_reached: concat("the rest of ", collection as String, " and every member of it")) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_get(row: row, netrc: netrc, path: page, step: concat(concat("page ", to_string(count(read) + 1)), concat(" of ", name as String)) as std.types.NonEmptyStr, endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), left: left, not_reached: concat("the rest of ", concat(name as String, " and every member of it"))) {
     RedfishGetFailed { cause: c, left: l } => CollectionFetchFailed { cause: c, left: l }
     RedfishGot { body: body, left: l } =>
       match extdeps.bmc.redfish_memory_inventory.redfish_collection_page_of(body: body) {
-        std.goal_assessment.ObservationRefused { cause: c } => CollectionFetchFailed { cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: page as String), at: at, detail: c as String }, left: l }
+        std.goal_assessment.ObservationRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetchFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageUnreadable { page: count(read) + 1, collection: name }}, left: l }
         std.goal_assessment.ObservationEstablished { observed: p } => {
           let pages = concat(read, [p])
           match p.next_link {
             std.optional.Present { value: next } =>
               match extdeps.bmc.redfish_memory_inventory.redfish_same_origin_link(link: next) {
-                extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: why } => CollectionFetchFailed { cause: BmcCollectionIncomplete { endpoint: megarac_redfish_url(row: row, path: page as String), at: at, detail: concat("Members@odata.nextLink not followed: ", why as String) }, left: l }
-                extdeps.bmc.redfish_memory_inventory.RedfishLinkSameOrigin { path: next_path } => fetch_collection_pages(row: row, netrc: netrc, collection: collection, page: next_path, pages_left: pages_left - 1, left: l, read: pages)
+                extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: _ } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetchFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPageNextLinkUnusable { page: count(read) + 1, collection: name }}, left: l }
+                extdeps.bmc.redfish_memory_inventory.RedfishLinkSameOrigin { path: next_path } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_collection_pages(row: row, netrc: netrc, collection: collection, name: name, page: next_path, pages_left: pages_left - 1, left: l, read: pages)
               }
             std.optional.Absent =>
-              match redfish_collection_assembly(pages: pages, member_bound: row.redfish.collection_member_bound) {
-                CollectionRefused { detail: d } => CollectionFetchFailed { cause: BmcCollectionIncomplete { endpoint: megarac_redfish_url(row: row, path: collection as String), at: at, detail: d as String }, left: l }
+              match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_collection_assembly(pages: pages, member_bound: row.redfish.collection_member_bound, collection: name) {
+                gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionRefused { gap: g } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetchFailed { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCollectionIncomplete { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: at, gap: g }, left: l }
                 CollectionComplete { links: links } => CollectionFetched { links: links, left: l }
               }
           }
@@ -2301,29 +2454,29 @@ fn fetch_collection_pages(row: MegaRacBootRow,
   }
 }
 
-fn fetch_collection(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, collection: std.types.NonEmptyStr, left: Int) -> CollectionFetch
+fn fetch_collection(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, collection: std.types.NonEmptyStr, name: std.types.NonEmptyStr, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetch
 {
-  fetch_collection_pages(row: row, netrc: netrc, collection: collection, page: collection, pages_left: row.redfish.collection_page_bound, left: left, read: [])
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_collection_pages(row: row, netrc: netrc, collection: collection, name: name, page: collection, pages_left: row.redfish.collection_page_bound, left: left, read: [])
 }
 
 type MemoryFold { reading: MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember>, left: Int }
 
 type ProcessorFold { reading: MembersReading<extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember>, left: Int }
 
-fn member_not_reached(total: Int, read: Int) -> String {
-  concat(to_string(total - read), " of ", to_string(total), " member read(s)")
+fn member_not_reached(total: Int, read: Int, name: std.types.NonEmptyStr) -> String {
+  concat(to_string(total - read), " of ", to_string(total), " member read(s) of ", name as String)
 }
 
 type MemberBodiesFetch
   = MemberBodiesFetched { bodies: std.types.List<MemberBody>, left: Int }
   | MemberBodiesFailed { cause: BmcReadCause, left: Int }
 
-fn fetch_member_bodies(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, left: Int) -> MemberBodiesFetch
+fn fetch_member_bodies(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, name: std.types.NonEmptyStr, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBodiesFetch
 {
   let empty: std.types.List<MemberBody> = []
   fold(links, init: MemberBodiesFetched { bodies: empty, left: left }, f: (acc, link) => match acc {
     MemberBodiesFetched { bodies: bs, left: l } =>
-      match redfish_get(row: row, netrc: netrc, path: link, left: l, not_reached: member_not_reached(total: count(links), read: count(bs))) {
+      match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_get(row: row, netrc: netrc, path: link, step: concat(concat("member ", to_string(count(bs) + 1)), concat(" of ", concat(to_string(count(links)), concat(" of ", name as String)))) as std.types.NonEmptyStr, endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), left: l, not_reached: gunbc.machine_intake.megarac_boot_diagnostic_bundle.member_not_reached(total: count(links), read: count(bs), name: name)) {
         RedfishGetFailed { cause: c, left: l2 } => MemberBodiesFailed { cause: c, left: l2 }
         RedfishGot { body: body, left: l2 } => MemberBodiesFetched { bodies: concat(bs, [MemberBody { link: link, body: body }]), left: l2 }
       }
@@ -2331,24 +2484,24 @@ fn fetch_member_bodies(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, links:
   })
 }
 
-fn read_memory_members(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, collection: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, left: Int) -> MemoryFold
+fn read_memory_members(row: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow, netrc: std.types.NonEmptyStr, name: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemoryFold
 {
-  match fetch_member_bodies(row: row, netrc: netrc, links: links, left: left) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_member_bodies(row: row, netrc: netrc, links: links, name: name, left: left) {
     MemberBodiesFailed { cause: c, left: l } => MemoryFold { reading: MembersUnread { cause: c }, left: l }
-    MemberBodiesFetched { bodies: bs, left: l } => MemoryFold { reading: assemble_memory_members(row: row, collection: collection, at: gunbc.clock_read.clock_now_probed_at_or_unknown(), bodies: bs), left: l }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBodiesFetched { bodies: bs, left: l } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemoryFold { reading: gunbc.machine_intake.megarac_boot_diagnostic_bundle.assemble_memory_members(row: row, name: name, at: gunbc.clock_read.clock_now_probed_at_or_unknown(), bodies: bs), left: l }
   }
 }
 
-fn read_processor_members(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, collection: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, left: Int) -> ProcessorFold
+fn read_processor_members(row: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow, netrc: std.types.NonEmptyStr, name: std.types.NonEmptyStr, links: std.types.List<std.types.NonEmptyStr>, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.ProcessorFold
 {
-  match fetch_member_bodies(row: row, netrc: netrc, links: links, left: left) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_member_bodies(row: row, netrc: netrc, links: links, name: name, left: left) {
     MemberBodiesFailed { cause: c, left: l } => ProcessorFold { reading: MembersUnread { cause: c }, left: l }
-    MemberBodiesFetched { bodies: bs, left: l } => ProcessorFold { reading: assemble_processor_members(row: row, collection: collection, at: gunbc.clock_read.clock_now_probed_at_or_unknown(), bodies: bs), left: l }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemberBodiesFetched { bodies: bs, left: l } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.ProcessorFold { reading: gunbc.machine_intake.megarac_boot_diagnostic_bundle.assemble_processor_members(row: row, name: name, at: gunbc.clock_read.clock_now_probed_at_or_unknown(), bodies: bs), left: l }
   }
 }
 
-fn link_absent_cause(row: MegaRacBootRow, system: std.types.NonEmptyStr, property: String) -> BmcReadCause {
-  BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: system as String), at: gunbc.clock_read.clock_now_probed_at_or_unknown(), detail: concat("the ComputerSystem publishes no ", property, " link, or a link that is not a same-origin path") }
+fn link_absent_cause(row: MegaRacBootRow, property: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: gunbc.clock_read.clock_now_probed_at_or_unknown(), gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcPropertyLinkUnusable { property: property }}
 }
 
 fn same_origin_or_none(link: String?) -> std.types.NonEmptyStr? {
@@ -2361,38 +2514,42 @@ fn same_origin_or_none(link: String?) -> std.types.NonEmptyStr? {
   }
 }
 
-fn read_processors(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, system: std.types.NonEmptyStr, link: String?, left: Int) -> ProcessorFold
+fn read_processors(row: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow, netrc: std.types.NonEmptyStr, link: String?, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.ProcessorFold
 {
   match same_origin_or_none(link: link) {
-    std.optional.Absent => ProcessorFold { reading: MembersUnread { cause: link_absent_cause(row: row, system: system, property: "Processors") }, left: left }
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.ProcessorFold { reading: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.link_absent_cause(row: row, property: "Processors") }, left: left }
     std.optional.Present { value: path } =>
-      match fetch_collection(row: row, netrc: netrc, collection: path, left: left) {
+      match gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_collection(row: row, netrc: netrc, collection: path, name: "the processors collection", left: left) {
         CollectionFetchFailed { cause: c, left: l } => ProcessorFold { reading: MembersUnread { cause: c }, left: l }
-        CollectionFetched { links: links, left: l } => read_processor_members(row: row, netrc: netrc, collection: path, links: links, left: l)
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetched { links: links, left: l } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.read_processor_members(row: row, netrc: netrc, name: "the processors collection", links: links, left: l)
       }
   }
 }
 
-fn read_memory(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, system: std.types.NonEmptyStr, link: String?, left: Int) -> MemoryFold
+fn read_memory(row: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBootRow, netrc: std.types.NonEmptyStr, link: String?, left: Int) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemoryFold
 {
   match same_origin_or_none(link: link) {
-    std.optional.Absent => MemoryFold { reading: MembersUnread { cause: link_absent_cause(row: row, system: system, property: "Memory") }, left: left }
+    std.optional.Absent => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MemoryFold { reading: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MembersUnread { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.link_absent_cause(row: row, property: "Memory") }, left: left }
     std.optional.Present { value: path } =>
-      match fetch_collection(row: row, netrc: netrc, collection: path, left: left) {
+      match gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_collection(row: row, netrc: netrc, collection: path, name: "the memory collection", left: left) {
         CollectionFetchFailed { cause: c, left: l } => MemoryFold { reading: MembersUnread { cause: c }, left: l }
-        CollectionFetched { links: links, left: l } => read_memory_members(row: row, netrc: netrc, collection: path, links: links, left: l)
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.CollectionFetched { links: links, left: l } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.read_memory_members(row: row, netrc: netrc, name: "the memory collection", links: links, left: l)
       }
   }
 }
 
-fn megarac_system_inventory_links(requested: std.types.NonEmptyStr, body: String) -> std.goal_assessment.ObservationAttempt<extdeps.bmc.redfish_memory_inventory.RedfishSystemInventoryLinks, std.types.NonEmptyStr> {
+fn megarac_system_inventory_links(row: MegaRacBootRow, at: std.types.NonEmptyStr, requested: std.types.NonEmptyStr, body: String) -> std.goal_assessment.ObservationAttempt<extdeps.bmc.redfish_memory_inventory.RedfishSystemInventoryLinks, gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcReadCause> {
+  let endpoint = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row)
   match extdeps.bmc.redfish_memory_inventory.redfish_resource_odata_id(body: body) {
-    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.goal_assessment.ObservationRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: endpoint, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResourceNameUnreadable} }
     std.goal_assessment.ObservationEstablished { observed: returned } =>
       if (returned as String) != (requested as String) {
-        std.goal_assessment.ObservationRefused { cause: concat("system link ", requested as String, " returned the resource ", returned as String) as std.types.NonEmptyStr }
+        std.goal_assessment.ObservationRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: endpoint, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcAnsweredAsAnotherResource} }
       } else {
-        extdeps.bmc.redfish_memory_inventory.redfish_system_inventory_links_of(body: body)
+        match extdeps.bmc.redfish_memory_inventory.redfish_system_inventory_links_of(body: body) {
+          std.goal_assessment.ObservationRefused { cause: _ } => std.goal_assessment.ObservationRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: endpoint, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemLinksUnreadable} }
+          std.goal_assessment.ObservationEstablished { observed: links } => std.goal_assessment.ObservationEstablished { observed: links }
+        }
       }
   }
 }
@@ -2405,12 +2562,12 @@ fn inventory_unread(cause: BmcReadCause) -> InventoryReading {
 fn megarac_systems_link(row: MegaRacBootRow, root_body: String, at: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, BmcReadCause> {
   let root = megarac_redfish_url(row: row, path: row.redfish.service_root_path as String)
   match extdeps.bmc.redfish_memory_inventory.redfish_service_root_systems_link_of(body: root_body) {
-    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: BmcResponseMalformed { endpoint: root, at: at, detail: c as String } }
+    std.goal_assessment.ObservationRefused { cause: _ } => std.goal_assessment.ObservationRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: root, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsCollectionUnnamed} }
     std.goal_assessment.ObservationEstablished { observed: std.optional.Absent } => std.goal_assessment.ObservationRefused { cause: BmcLinkUnpublished { endpoint: root, at: at, property: "Systems" } }
     std.goal_assessment.ObservationEstablished { observed: std.optional.Present { value: link } } =>
       match extdeps.bmc.redfish_memory_inventory.redfish_same_origin_link(link: link) {
         extdeps.bmc.redfish_memory_inventory.RedfishLinkSameOrigin { path: p } => std.goal_assessment.ObservationEstablished { observed: p }
-        extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: d } => std.goal_assessment.ObservationRefused { cause: BmcResponseMalformed { endpoint: root, at: at, detail: concat("service root Systems link refused: ", d as String) } }
+        extdeps.bmc.redfish_memory_inventory.RedfishLinkRefused { cause: _ } => std.goal_assessment.ObservationRefused { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: root, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsLinkUnusable} }
       }
   }
 }
@@ -2418,7 +2575,7 @@ fn megarac_systems_link(row: MegaRacBootRow, root_body: String, at: std.types.No
 fn read_inventory_with_netrc(row: MegaRacBootRow, netrc: std.types.NonEmptyStr) -> InventoryReading
 {
   let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
-  match redfish_get(row: row, netrc: netrc, path: row.redfish.service_root_path, left: row.redfish.read_budget, not_reached: "the service root and every inventory read after it") {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_get(row: row, netrc: netrc, path: row.redfish.service_root_path, step: "the service root", endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_url(row: row, path: row.redfish.service_root_path as String), left: row.redfish.read_budget, not_reached: "the service root and every inventory read after it") {
     RedfishGetFailed { cause: c, left: _ } => inventory_unread(cause: c)
     RedfishGot { body: root_body, left: after_root } =>
       match megarac_systems_link(row: row, root_body: root_body, at: at) {
@@ -2430,23 +2587,23 @@ fn read_inventory_with_netrc(row: MegaRacBootRow, netrc: std.types.NonEmptyStr) 
 
 fn read_inventory_from_systems(row: MegaRacBootRow, netrc: std.types.NonEmptyStr, systems_path: std.types.NonEmptyStr, left: Int, at: std.types.NonEmptyStr) -> InventoryReading
 {
-  match fetch_collection(row: row, netrc: netrc, collection: systems_path, left: left) {
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.fetch_collection(row: row, netrc: netrc, collection: systems_path, name: "the systems collection", left: left) {
     CollectionFetchFailed { cause: c, left: _ } => inventory_unread(cause: c)
     CollectionFetched { links: systems, left: left } =>
       if count(systems) != 1 {
-        inventory_unread(cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: systems_path as String), at: at, detail: concat("Systems collection has ", to_string(count(systems)), " members; exactly one names the booted system") })
+        gunbc.machine_intake.megarac_boot_diagnostic_bundle.inventory_unread(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcResponseMalformed { endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSystemsCollectionSize { found: count(systems) }})
       } else {
         match systems.first() {
           std.optional.Absent => inventory_not_taken(reason: "Systems collection member vanished between count and read")
           std.optional.Present { value: system } =>
-            match redfish_get(row: row, netrc: netrc, path: system, left: left, not_reached: "the system resource and every inventory read after it") {
+            match gunbc.machine_intake.megarac_boot_diagnostic_bundle.redfish_get(row: row, netrc: netrc, path: system, step: "the system resource", endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_redfish_base_url(row: row), left: left, not_reached: "the system resource and every inventory read after it") {
               RedfishGetFailed { cause: c, left: _ } => inventory_unread(cause: c)
               RedfishGot { body: body, left: l } =>
-                match megarac_system_inventory_links(requested: system, body: body) {
-                  std.goal_assessment.ObservationRefused { cause: c } => inventory_unread(cause: BmcResponseMalformed { endpoint: megarac_redfish_url(row: row, path: system as String), at: at, detail: c as String })
+                match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_system_inventory_links(row: row, at: at, requested: system, body: body) {
+                  std.goal_assessment.ObservationRefused { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.inventory_unread(cause: c)
                   std.goal_assessment.ObservationEstablished { observed: links } => {
-                    let processors = read_processors(row: row, netrc: netrc, system: system, link: links.processors, left: l)
-                    let memory = read_memory(row: row, netrc: netrc, system: system, link: links.memory, left: processors.left)
+                    let processors = gunbc.machine_intake.megarac_boot_diagnostic_bundle.read_processors(row: row, netrc: netrc, link: links.processors, left: l)
+                    let memory = gunbc.machine_intake.megarac_boot_diagnostic_bundle.read_memory(row: row, netrc: netrc, link: links.memory, left: processors.left)
                     InventoryReading { system_id: system as String, memory: memory.reading, processors: processors.reading, credential_removed: true }
                   }
                 }
@@ -2466,9 +2623,9 @@ fn megarac_boot_inventory(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
     password: std.algebra.trim(s: password) as Secret,
     use: fn(binding) { read_inventory_with_netrc(row: row, netrc: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding) as std.types.NonEmptyStr) },
   ) {
-    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } => inventory_unread(cause: BmcCredentialUnavailable { endpoint: endpoint, at: at, detail: c as String })
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.inventory_unread(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCredentialUnavailable { endpoint: endpoint, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileNotEntered})
     gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } => {
-      let cause = BmcCredentialUnavailable { endpoint: endpoint, at: at, detail: c as String }
+      let cause = gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcCredentialUnavailable { endpoint: endpoint, at: at, gap: gunbc.machine_intake.megarac_boot_diagnostic_bundle.BmcSecretFileResidueRemains}
       InventoryReading { system_id: "", memory: MembersUnread { cause: cause }, processors: MembersUnread { cause: cause }, credential_removed: false }
     }
     gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: read } =>
@@ -2481,18 +2638,18 @@ fn megarac_boot_inventory(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
 
 
 
-type BundleWrite = BundleWritten | BundleWriteFailed { error: String }
+type BundleWrite = BundleWritten | BundleWriteFailed
 
 fn bundle_write_receipt_line(row: MegaRacBootRow, w: BundleWrite) -> String {
   match w {
     BundleWritten => concat("diagnostics=", row.diagnostics_path)
-    BundleWriteFailed { error: e } => concat("diagnostics=write-failed: ", e)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed => "diagnostics=write-failed"
   }
 }
 
 fn megarac_boot_write_bundle(row: MegaRacBootRow, bundle: BootDiagnosticBundle, account: MegaRacAccountReceipt) -> BundleWrite {
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: row.diagnostics_path, content: megarac_boot_bundle_text(row: row, bundle: bundle, account: account))
-  if written.success { BundleWritten } else { BundleWriteFailed { error: written.error } }
+  if written.success { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten } else { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed }
 }
 
 fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: std.process.ProcessExit, bundle: BootDiagnosticBundle, write: BundleWrite, account: MegaRacAccountReceipt) -> std.process.ProcessExit {
@@ -2505,10 +2662,10 @@ fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: std.process.P
   let with_findings = megarac_boot_outcome_with_findings(row: row, outcome: gated, findings: megarac_boot_findings(row: row, bundle: bundle, account: account))
   match write {
     BundleWritten => with_findings
-    BundleWriteFailed { error: e } =>
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed =>
       match with_findings {
         std.process.ExitSuccess => std.process.ExitSuccess
-        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: concat(r, " | diagnostics bundle could not be written: ", e) }
+        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: concat(r, " | the diagnostics bundle could not be written") }
       }
   }
 }
@@ -2527,8 +2684,8 @@ fn megarac_boot_hpm_check(row: MegaRacBootRow, username: std.types.NonEmptyStr, 
       gunbc.host.host_boot_attempt_admission.pre_power_firmware_observed(clearance: clearance, run_attempt: run_attempt, table: table, source: megarac_boot_hpm_check_source(row: row, at: at))
     gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckTransportFailed { exit_code: exit_code, transport_stderr: transport_stderr, at: at } =>
       gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: megarac_boot_hpm_check_refusal(row: row, at: at, exit_code: exit_code, transport_stderr: transport_stderr) }
-    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: write_error, at: at } =>
-      gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: megarac_boot_hpm_retention_refusal(at: at, retained_path: retained_path, write_error: write_error) }
+    gunbc.machine_intake.bmc_firmware_hpm_read.HpmCheckRetentionFailed { retained_path: retained_path, write_error: _, at: at } =>
+      gunbc.host.host_boot_attempt_admission.PrePowerFirmwareUnread { reason: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_retention_refusal(at: at, retained_path: retained_path) }
   }
 }
 
@@ -2537,11 +2694,11 @@ fn megarac_boot_hpm_check_source(row: MegaRacBootRow, at: std.types.NonEmptyStr)
 }
 
 fn megarac_boot_hpm_check_refusal(row: MegaRacBootRow, at: std.types.NonEmptyStr, exit_code: Int, transport_stderr: String) -> std.types.NonEmptyStr {
-  concat("hpm check was not read: ", bmc_read_cause_text(cause: bmc_ipmitool_read_cause(endpoint: megarac_ipmi_endpoint(row: row), at: at, exit_code: exit_code, stderr: transport_stderr))) as std.types.NonEmptyStr
+  concat("hpm check was not read: ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_read_cause_text(cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.bmc_ipmitool_read_cause(endpoint: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_ipmi_endpoint(row: row), at: at, step: "the hpm check", exit_code: exit_code, stderr: transport_stderr))) as std.types.NonEmptyStr
 }
 
-fn megarac_boot_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr, write_error: String) -> std.types.NonEmptyStr {
-  join(["hpm check answered but its evidence could not be retained at ", retained_path as String, " (", at as String, "): ", write_error, " -- the controller answered; the boot is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
+fn megarac_boot_hpm_retention_refusal(at: std.types.NonEmptyStr, retained_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["hpm check answered but its evidence could not be retained at ", retained_path as String, " (", at as String, ") -- the controller answered; the boot is refused until the evidence file can be written"], "") as std.types.NonEmptyStr
 }
 
 fn megarac_boot_hpm_check_path(row: MegaRacBootRow, run_attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
@@ -2552,9 +2709,9 @@ type MegaRacRetainedBuildReading
   = MegaRacBuildReadRetained { path: std.types.NonEmptyStr, established: gunbc.host.bmc_release_capability_catalog.MegaRacVersionEstablishment }
   | MegaRacBuildReadNotRetained { reason: std.types.NonEmptyStr }
 
-fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, error: String) -> MegaRacRetainedBuildReading {
+fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRetainedBuildReading {
   if !read_ok {
-    MegaRacBuildReadNotRetained { reason: concat("the retained hpm check could not be read back: ", error) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: "the retained hpm check could not be read back" as std.types.NonEmptyStr }
   } else if content == "" {
     MegaRacBuildReadNotRetained { reason: "no hpm check output was retained for this attempt" }
   } else {
@@ -2564,11 +2721,11 @@ fn megarac_build_reading_of(path: std.types.NonEmptyStr, read_ok: Bool, content:
 
 fn megarac_boot_build_reading(row: MegaRacBootRow, attempt: gunbc.host.boot_attempt.AttemptIdentityReading) -> MegaRacRetainedBuildReading {
   match attempt {
-    gunbc.host.boot_attempt.AttemptIdentityUnavailable { variable: v, detail: _ } => MegaRacBuildReadNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
+    gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
     gunbc.host.boot_attempt.AttemptRunId { run_id: id } => {
       let path = megarac_boot_hpm_check_path(row: row, run_attempt: id)
       let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
-      megarac_build_reading_of(path: path, read_ok: r.success, content: r.content, error: r.error)
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: r.success, content: r.content)
     }
   }
 }
@@ -2596,9 +2753,9 @@ type MtCollins1PrePowerRetention
   = PrePowerRetained { path: std.types.NonEmptyStr, bytes: std.measure.ByteSize }
   | PrePowerNotRetained { reason: std.types.NonEmptyStr }
 
-fn mtcollins1_pre_power_retention_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, stage: std.types.NonEmptyStr, error: String) -> MtCollins1PrePowerRetention {
+fn mtcollins1_pre_power_retention_of(path: std.types.NonEmptyStr, read_ok: Bool, content: String, stage: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MtCollins1PrePowerRetention {
   if !read_ok {
-    PrePowerNotRetained { reason: concat("could not be ", stage as String, ": ", error) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: concat("could not be ", stage as String) as std.types.NonEmptyStr }
   } else if content == "" {
     PrePowerNotRetained { reason: concat(stage as String, " answered with no bytes at all, and an empty file is not a retention") as std.types.NonEmptyStr }
   } else {
@@ -2610,6 +2767,7 @@ fn pre_power_read_failure_reason(row: MegaRacBootRow, capture: std.types.NonEmpt
   let cause = bmc_ipmitool_read_cause(
     endpoint: megarac_ipmi_endpoint(row: row),
     at: at,
+    step: concat(capture as String, " capture"),
     exit_code: exit_code,
     stderr: stderr,
   )
@@ -2630,7 +2788,7 @@ fn mtcollins1_boot_mc_info_retain(row: MegaRacBootRow, username: std.types.NonEm
   if r.success {
     let path = mtcollins1_boot_mc_info_path(row: row, run_attempt: run_attempt)
     let retained = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: r.stdout)
-    mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written", error: retained.error)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written")
   } else {
     PrePowerNotRetained { reason: pre_power_read_failure_reason(row: row, capture: "mc info", at: gunbc.clock_read.clock_now_probed_at_or_unknown(), exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
@@ -2649,7 +2807,7 @@ fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: std.types.Non
   if r.success {
     let path = mtcollins1_boot_fru_print_path(row: row, run_attempt: run_attempt)
     let retained = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: r.stdout)
-    mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written", error: retained.error)
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: retained.success, content: r.stdout, stage: "written")
   } else {
     PrePowerNotRetained { reason: pre_power_read_failure_reason(row: row, capture: "fru print 0", at: gunbc.clock_read.clock_now_probed_at_or_unknown(), exit_code: r.exit_code, stderr: r.transport_stderr) }
   }
@@ -2657,11 +2815,11 @@ fn mtcollins1_boot_fru_print_retain(row: MegaRacBootRow, username: std.types.Non
 
 fn mtcollins1_boot_pre_power_retained(attempt: gunbc.host.boot_attempt.AttemptIdentityReading, path_of: fn(std.types.NonEmptyStr) -> std.types.NonEmptyStr) -> MtCollins1PrePowerRetention {
   match attempt {
-    gunbc.host.boot_attempt.AttemptIdentityUnavailable { variable: v, detail: _ } => PrePowerNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
+    gunbc.host.boot_attempt.AttemptIdentityAbsent { variable: v } => gunbc.machine_intake.megarac_boot_diagnostic_bundle.PrePowerNotRetained { reason: concat("the run identity is unavailable, so no retained file is this run's: ", v as String) as std.types.NonEmptyStr }
     gunbc.host.boot_attempt.AttemptRunId { run_id: id } => {
       let path = path_of(id)
       let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
-      mtcollins1_pre_power_retention_of(path: path, read_ok: r.success, content: r.content, stage: "read back", error: r.error)
+      gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_pre_power_retention_of(path: path, read_ok: r.success, content: r.content, stage: "read back")
     }
   }
 }

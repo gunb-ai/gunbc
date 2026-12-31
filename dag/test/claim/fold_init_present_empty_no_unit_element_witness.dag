@@ -1,0 +1,45 @@
+module test.claim.fold_init_present_empty_no_unit_element_witness
+
+
+
+data fold_init_present_empty_source: String = "module probe_fold_empty_init\n\nfn probe_int_list_fold(xs: std.types.List<Int>) -> std.types.List<Int>? \{\n  xs |> fold(\n    init: Present \{ value: [] \},\n    f: (st, item) =>\n      match st \{\n        Absent => Absent\n        Present \{ value: acc \} => Present \{ value: concat(acc, [item]) \}\n      \}\n  )\n\}\n"
+
+data nested_fold_init_present_empty_source: String = "module probe_fold_nested_init\n\nfn probe_inner_fold(xs: std.types.List<Int>) -> std.types.List<Int>? \{\n  xs |> fold(\n    init: Present \{ value: [] \},\n    f: (inner_acc, inner_item) =>\n      match inner_acc \{\n        Absent => Absent\n        Present \{ value: acc \} => Present \{ value: concat(acc, [inner_item]) \}\n      \}\n  )\n\}\n\nfn probe_outer_fold(xs: std.types.List<Int>) -> std.types.List<std.types.List<Int>>? \{\n  xs |> fold(\n    init: Present \{ value: [] \},\n    f: (outer_acc, outer_item) =>\n      match outer_acc \{\n        Absent => Absent\n        Present \{ value: acc \} =>\n          match probe_inner_fold(xs: [outer_item]) \{\n            Present \{ value: row \} => Present \{ value: concat(acc, [row]) \}\n            Absent => Present \{ value: acc \}\n          \}\n      \}\n  )\n\}\n"
+
+test fn fold_init_present_empty_no_unit_element_witness() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.fold_init_present_empty_no_unit_element_witness.fold_init_present_empty_source)),
+    emitted_file: "src/probe_fold_empty_init.rs",
+    includes: [".fold(", "|st: Option<Rc<Vec<i64>>>, item: i64|"],
+    excludes: ["Vec<()>", "Option<()>"]
+  )
+}
+
+test fn nested_fold_init_present_empty_no_unit_element_witness() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.fold_init_present_empty_no_unit_element_witness.nested_fold_init_present_empty_source)),
+    emitted_file: "src/probe_fold_nested_init.rs",
+    includes: [".fold(", "|inner_acc: Option<Rc<Vec<i64>>>, inner_item: i64|", "|outer_acc: Option<Rc<Vec<Rc<Vec<i64>>>>>, outer_item: i64|"],
+    excludes: ["Vec<()>", "Option<()>"]
+  )
+}
+
+test fn semver_emits_without_unit_element_from_tree_closure() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/extdeps/version/semver.dag")),
+    emitted_file: "src/extdeps_version_semver.rs",
+    includes: [".fold(Some(Rc::new(vec![])), |st: Option<Rc<Vec<Rc<SemVerIdentifier>>>>, seg: Rc<Vec<i64>>|"],
+    excludes: ["Vec<()>"]
+  )
+}
+
+data generic_unit_acc_fold_source: String = "module probe_fold_unit_acc_generic\n\nfn probe_first_where<T>(xs: std.types.List<T>, keep: fn(T) -> Bool) -> T? \{\n  fold(xs, init: none, f: fn(acc, x) \{\n    match acc \{\n      Present \{ value: found \} => Present \{ value: found \}\n      Absent => if keep(x) \{ Present \{ value: x \} \} else \{ none \}\n    \}\n  \})\n\}\n"
+
+test fn generic_fold_unit_acc_payload_no_unit_erasure_witness() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.fold_init_present_empty_no_unit_element_witness.generic_unit_acc_fold_source)),
+    emitted_file: "src/probe_fold_unit_acc_generic.rs",
+    includes: [".fold(std::option::Option::None, |acc: _, x: _|"],
+    excludes: ["Vec<()>", "Option<()>"]
+  )
+}

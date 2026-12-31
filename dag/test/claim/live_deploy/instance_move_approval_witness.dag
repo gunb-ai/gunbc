@@ -1,0 +1,234 @@
+module test.claim.live_deploy.instance_move_approval_witness
+
+
+data now: std.types.Timestamp = "2026-12-28T12:00:00Z" as std.types.Timestamp
+data earlier: std.types.Timestamp = "2026-12-28T11:00:00Z" as std.types.Timestamp
+data later: std.types.Timestamp = "2026-12-28T12:05:00Z" as std.types.Timestamp
+data execute_by: std.types.Timestamp = "2026-12-28T13:00:00Z" as std.types.Timestamp
+data past_execute_by: std.types.Timestamp = "2026-12-28T13:30:00Z" as std.types.Timestamp
+data rev: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data window_from_now: std.types.Timestamp = "2026-12-28T16:00:00Z" as std.types.Timestamp
+data sum: String = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+fn reload_leg() -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.apply_root_leg(step: "move-daemon-reload", argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
+}
+
+fn restart_leg() -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "gunbc-live.service-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: "gunbc-live.service")
+}
+
+fn unapproved_leg() -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.apply_root_leg(step: "an-unapproved-step", argv: ["/bin/true"])
+}
+
+fn intent_for(action: String) -> gunbc.live_deploy.instance_move_approval.InstanceMoveIntent {
+  gunbc.live_deploy.instance_move_approval.instance_move_intent_of(
+    instance_id: "srv1-live", instance_root: "/opt/gunbc", action: action as std.types.NonEmptyStr,
+    revision: rev as std.types.CommitSha, digest: sum as std.types.NonEmptyStr, legs: [reload_leg(), restart_leg()],
+  )
+}
+
+fn intent() -> gunbc.live_deploy.instance_move_approval.InstanceMoveIntent {
+  intent_for(action: "move")
+}
+
+fn intent_revision() -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: gunbc.live_deploy.instance_move_approval.instance_move_intent_hash(intent: intent()))
+}
+
+fn approved_standing(revision: std.types.NonEmptyStr) -> gunbc.auth.approval_request_client.ApprovalPollStanding {
+  gunbc.auth.approval_request_client.PollApproved { revision: revision, decided_by: "operator", decided_at: now, execute_by: execute_by }
+}
+
+fn denied_standing() -> gunbc.auth.approval_request_client.ApprovalPollStanding {
+  gunbc.auth.approval_request_client.PollDenied { revision: intent_revision(), decided_by: "operator", decided_at: now, reason: "not today" }
+}
+
+fn ports(
+  clock: std.types.Timestamp?,
+  kept: String?,
+  filing: gunbc.auth.approval_gate.ApprovalFiling,
+  outcome: gunbc.auth.approval_gate.ApprovalPollOutcome,
+) -> gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+  gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+    now: fn() { clock },
+    window_end: fn(issued) { window_from_now },
+    record: fn() { match kept { std.optional.Present { value } => gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body: value }  std.optional.Absent => gunbc.live_deploy.instance_move_approval.NoApprovalRecord } },
+    keep: fn(text) { text != "" },
+    file: fn(stored) { filing },
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.StandingReadAt { standing: gunbc.auth.approval_request_client.PollNotFiled, observed_at: later } },
+    poll: fn(escalation, expires) { outcome },
+  }
+}
+
+fn observed(standing: gunbc.auth.approval_request_client.ApprovalPollStanding) -> gunbc.auth.approval_gate.ApprovalPollOutcome {
+  gunbc.auth.approval_gate.PollObservedAt { standing: standing, observed_at: later }
+}
+
+fn acquire_filing(kept: String?, filing: gunbc.auth.approval_gate.ApprovalFiling, outcome: gunbc.auth.approval_gate.ApprovalPollOutcome) -> gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition {
+  gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: ports(clock: std.optional.Present { value: now }, kept: kept, filing: filing, outcome: outcome))
+}
+
+fn acquire_at(clock: std.types.Timestamp?, outcome: gunbc.auth.approval_gate.ApprovalPollOutcome) -> gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition {
+  gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: ports(clock: clock, kept: std.optional.Absent, filing: gunbc.auth.approval_gate.ApprovalFiled, outcome: outcome))
+}
+
+fn fresh_escalation() -> std.types.NonEmptyStr {
+  gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: intent(), issued_at: now)
+}
+
+fn held_capability(acquisition: gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition) -> gunbc.live_deploy.instance_move_approval.MoveCapability? {
+  match acquisition {
+    gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability } => std.optional.Present { value: capability }
+    _ => std.optional.Absent
+  }
+}
+
+fn pending_escalation(acquisition: gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition) -> std.types.NonEmptyStr? {
+  match acquisition {
+    gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id, reason: _ } => std.optional.Present { value: escalation_id }
+    _ => std.optional.Absent
+  }
+}
+
+fn refused_spent(acquisition: gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition) -> Bool? {
+  match acquisition {
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason: _, spent } => std.optional.Present { value: spent }
+    _ => std.optional.Absent
+  }
+}
+
+fn refused_reason(acquisition: gunbc.live_deploy.instance_move_approval.MoveCapabilityAcquisition) -> String {
+  match acquisition {
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent: _ } => reason
+    _ => ""
+  }
+}
+
+fn kept_record(issued: std.types.Timestamp, intent_wire: String, expires: std.types.Timestamp) -> String {
+  gunbc.live_deploy.instance_move_approval.instance_move_record_text(record: gunbc.live_deploy.instance_move_approval.MoveApprovalRecord {
+    escalation_id: gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: intent(), issued_at: issued),
+    intent: intent_wire as std.types.NonEmptyStr,
+    issued_at: issued,
+    expires_at: expires,
+  })
+}
+
+test fn a_decision_still_pending_when_the_wait_ends_answers_pending_with_the_filed_escalation() -> Bool {
+  let pending = acquire_at(clock: std.optional.Present { value: now }, outcome: gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id: fresh_escalation(), observed_at: later })
+  pending_escalation(acquisition: pending) == (std.optional.Present { value: fresh_escalation() })
+    && starts_with(s: fresh_escalation() as String, prefix: "instance-move-")
+    && std.algebra.string_contains(s: fresh_escalation() as String, pattern: "20261228T120000Z")
+    && !std.algebra.string_contains(s: fresh_escalation() as String, pattern: "/")
+    && gunbc.live_deploy.instance_move_approval.instance_move_approval_pending_exit != 1
+}
+
+test fn an_approval_of_exactly_this_intent_is_held_and_one_of_another_intent_is_spent() -> Bool {
+  let held = held_capability(acquisition: acquire_at(clock: std.optional.Present { value: now }, outcome: observed(standing: approved_standing(revision: intent_revision()))))
+  let other = acquire_at(clock: std.optional.Present { value: now }, outcome: observed(standing: approved_standing(revision: "a-different-intent")))
+  match held {
+    std.optional.Absent => false
+    std.optional.Present { value: c } =>
+      (c.decided_by as String) == "operator"
+        && c.request.escalation_id == fresh_escalation()
+        && (c.request.attempt as String) == (fresh_escalation() as String)
+        && count(c.request.scopes) == 2
+        && std.algebra.string_contains(s: c.request.purpose as String, pattern: "move-daemon-reload, gunbc-live.service-restart")
+  } && refused_spent(acquisition: other) == (std.optional.Present { value: true })
+}
+
+test fn a_denial_is_spent_and_an_unreadable_store_or_clock_is_not() -> Bool {
+  refused_spent(acquisition: acquire_at(clock: std.optional.Present { value: now }, outcome: observed(standing: denied_standing()))) == (std.optional.Present { value: true })
+    && std.algebra.string_contains(s: refused_reason(acquisition: acquire_at(clock: std.optional.Present { value: now }, outcome: observed(standing: denied_standing()))), pattern: "not today")
+    && refused_spent(acquisition: acquire_at(clock: std.optional.Present { value: now }, outcome: observed(standing: gunbc.auth.approval_request_client.PollUnreadable { detail: "no answer" }))) == (std.optional.Present { value: false })
+    && refused_spent(acquisition: acquire_at(clock: std.optional.Present { value: now }, outcome: gunbc.auth.approval_gate.PollClockUnreadable)) == (std.optional.Present { value: false })
+}
+
+test fn an_unreadable_clock_files_nothing_even_when_the_broker_would_approve() -> Bool {
+  let acquisition = acquire_at(clock: std.optional.Absent, outcome: observed(standing: approved_standing(revision: intent_revision())))
+  held_capability(acquisition: acquisition) == std.optional.Absent
+    && std.algebra.string_contains(s: refused_reason(acquisition: acquisition), pattern: "nothing was filed")
+}
+
+test fn a_refused_filing_runs_nothing_and_is_not_spent() -> Bool {
+  let acquisition = acquire_filing(kept: std.optional.Absent, filing: gunbc.auth.approval_gate.ApprovalFilingRefused { reason: "approval writer is loopback elsewhere" }, outcome: observed(standing: approved_standing(revision: intent_revision())))
+  refused_spent(acquisition: acquisition) == (std.optional.Present { value: false })
+    && std.algebra.string_contains(s: refused_reason(acquisition: acquisition), pattern: "loopback elsewhere")
+}
+
+test fn a_rerun_resumes_the_kept_request_for_the_same_intent_and_files_fresh_for_another() -> Bool {
+  let window_end = "2026-12-28T15:00:00Z" as std.types.Timestamp
+  let same = kept_record(issued: earlier, intent_wire: intent_revision() as String, expires: window_end)
+  let stale = kept_record(issued: earlier, intent_wire: intent_revision() as String, expires: "2026-12-28T11:30:00Z" as std.types.Timestamp)
+  let other = kept_record(issued: earlier, intent_wire: "another-intent", expires: window_end)
+  let resumed = gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Present { value: same }, intent: intent(), now: now, window_end: window_from_now)
+  resumed.escalation_id == gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: intent(), issued_at: earlier)
+    && resumed.issued_at == earlier && resumed.expires_at == window_end
+    && gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Present { value: stale }, intent: intent(), now: now, window_end: window_from_now).escalation_id == fresh_escalation()
+    && gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Present { value: other }, intent: intent(), now: now, window_end: window_from_now).escalation_id == fresh_escalation()
+    && gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Absent, intent: intent(), now: now, window_end: window_from_now) == (gunbc.live_deploy.instance_move_approval.MoveApprovalRecord { escalation_id: fresh_escalation(), intent: intent_revision(), issued_at: now, expires_at: window_from_now })
+    && gunbc.live_deploy.instance_move_approval.instance_move_escalation_id(intent: intent_for(action: "confirm"), issued_at: now) != fresh_escalation()
+}
+
+fn granted_capability() -> gunbc.live_deploy.instance_move_approval.MoveCapability {
+  gunbc.live_deploy.instance_move_approval.MoveCapability {
+    request: gunbc.live_deploy.instance_move_approval.instance_move_approval_request(intent: intent(), escalation_id: fresh_escalation()),
+    window_expires_at: "2026-12-28T16:00:00Z" as std.types.Timestamp,
+    decided_by: "operator",
+  }
+}
+
+test fn the_readback_admits_only_approved_steps_while_the_decision_stands() -> Bool {
+  let approved = approved_standing(revision: intent_revision())
+  gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg(), restart_leg()], standing: approved, observed_at: later) == std.optional.Absent
+    && std.algebra.string_contains(
+      s: match gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg(), unapproved_leg()], standing: approved, observed_at: later) { std.optional.Present { value } => value  std.optional.Absent => "" },
+      pattern: "does not cover the step an-unapproved-step",
+    )
+    && gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg()], standing: denied_standing(), observed_at: later) != std.optional.Absent
+    && gunbc.live_deploy.instance_move_approval.instance_move_capability_admits(capability: granted_capability(), legs: [reload_leg()], standing: approved, observed_at: past_execute_by) != std.optional.Absent
+}
+
+fn filed_before() -> gunbc.auth.approval_gate.ApprovalFiling { gunbc.auth.approval_gate.ApprovalFilingRefused { reason: "409 already filed" } }
+
+fn answer_after(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRecord, standing: gunbc.auth.approval_request_client.ApprovalPollStanding) -> String {
+  let base = ports(clock: std.optional.Present { value: now }, kept: std.optional.Absent, filing: filed_before(), outcome: observed(standing: standing))
+  match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+    now: base.now, window_end: base.window_end, record: fn() { record }, keep: fn(text) { true }, file: base.file,
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.StandingReadAt { standing: standing, observed_at: later } }, poll: base.poll }) {
+    gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability: _ } => "held"
+    gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason: _ } => "pending"
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent } => if spent { "spent" } else if string_contains(s: reason, pattern: "409") { "filed again" } else { "refused" }
+  }
+}
+
+fn same_record() -> gunbc.live_deploy.instance_move_approval.KeptApprovalRecord {
+  gunbc.live_deploy.instance_move_approval.ApprovalRecordKept { body: gunbc.live_deploy.instance_move_approval.instance_move_record_text(record: gunbc.live_deploy.instance_move_approval.instance_move_record_for(kept: std.optional.Absent, intent: intent(), now: now, window_end: window_from_now)) }
+}
+
+test fn a_repeated_move_takes_up_the_decision_made_in_between_and_files_nothing() -> Bool {
+  answer_after(record: same_record(), standing: approved_standing(revision: intent_revision())) == "held"
+    && answer_after(record: same_record(), standing: denied_standing()) == "spent"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollUnreadable { detail: "down" as std.types.NonEmptyStr }) == "refused"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollStillPending) == "pending"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollExpired) == "spent"
+    && answer_after(record: same_record(), standing: gunbc.auth.approval_request_client.PollNotFiled) == "filed again"
+    && answer_after(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord, standing: approved_standing(revision: intent_revision())) == "filed again"
+}
+
+fn answer_on(record: gunbc.live_deploy.instance_move_approval.KeptApprovalRecord) -> String {
+  let base = ports(clock: std.optional.Present { value: now }, kept: std.optional.Absent, filing: gunbc.auth.approval_gate.ApprovalFiled, outcome: observed(standing: approved_standing(revision: intent_revision())))
+  match gunbc.live_deploy.instance_move_approval.instance_move_acquire_capability(intent: intent(), ports: gunbc.live_deploy.instance_move_approval.MoveApprovalPorts {
+    now: base.now, window_end: base.window_end, record: fn() { record }, keep: fn(text) { false }, file: base.file, standing: base.standing, poll: base.poll }) {
+    gunbc.live_deploy.instance_move_approval.CapabilityHeld { capability: _ } => "held"
+    gunbc.live_deploy.instance_move_approval.CapabilityPending { escalation_id: _, reason: _ } => "pending"
+    gunbc.live_deploy.instance_move_approval.CapabilityRefused { reason, spent: _ } => if string_contains(s: reason, pattern: "could not be read") { "unread" } else { "refused" }
+  }
+}
+
+test fn a_kept_record_is_never_replaced_unread_and_an_identical_one_is_not_rewritten() -> Bool {
+  answer_on(record: gunbc.live_deploy.instance_move_approval.ApprovalRecordUnread { reason: "busy" }) == "unread"
+    && answer_on(record: same_record()) == "held"
+    && answer_on(record: gunbc.live_deploy.instance_move_approval.NoApprovalRecord) == "refused"
+}

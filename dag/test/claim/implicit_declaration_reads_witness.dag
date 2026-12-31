@@ -1,0 +1,214 @@
+module test.claim.implicit_declaration_reads_witness
+
+
+test fn probe_kernel_cast_round_trip() -> std.process.ProcessExit {
+  let original = "fixture"
+  let typed = original as Secret
+  if (typed as String) == original {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "The text must survive a round trip through Secret")
+  }
+}
+
+test fn probe_count_encoded_bytes() -> std.process.ProcessExit {
+  if to_string(count(std.bytes.utf8_encode_bytes(s: "abc"))) == "3" {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Counting the encoded bytes must return three")
+  }
+}
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn returns_text(owner: String, entry: String, expected: String) -> Bool {
+  let name = join(["test.fixture.demanded_scope.", owner, ".", entry], "")
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", name],
+    entry: join(["dag/test/fixture/demanded_scope/", owner, ".dag"], "")
+  )
+  result.exit_code == 2 && std.algebra.string_contains(
+    s: result.stderr,
+    pattern: join(["function `", name, "` returned `", expected, "`, not `ProcessExit`"], "")
+  )
+}
+
+test fn a_qualified_cast_has_a_carrier_without_a_process_result() -> Bool {
+  returns_text(owner: "explicit_cast", entry: "probe_declared_kernel_cast", expected: "fixture")
+}
+
+test fn a_bare_cast_has_the_same_carrier_without_a_process_result() -> Bool {
+  returns_text(owner: "implicit_cast", entry: "probe_bare_kernel_cast", expected: "fixture")
+}
+
+test fn a_builtin_result_is_available_without_a_process_result() -> Bool {
+  returns_text(owner: "implicit_count", entry: "probe_byte_count", expected: "3")
+}
+
+fn probe_provider_argument(value: v2.std.text.String) -> Bool {
+  !v2.std.text.string_is_empty(s: value)
+}
+
+test fn a_generated_conversion_adds_a_second_declaration_from_a_loaded_module() -> std.process.ProcessExit {
+  let text = std.coercion.realization_refusal_label(cause: std.coercion.DeclarationIdentityUnavailable)
+  if probe_provider_argument(value: text) {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "The generated text conversion must preserve a nonempty label")
+  }
+}
+
+test fn a_literal_operation_reference_requests_the_declared_service() -> Bool {
+  returns_text(owner: "frame_operation_reference", entry: "a_literal_reference_is_admitted", expected: "true")
+}
+
+test fn an_operation_reference_must_identify_both_the_service_and_its_file() -> Bool {
+  returns_text(owner: "frame_operation_reference", entry: "a_reference_at_the_wrong_path_is_refused", expected: "true")
+    && returns_text(owner: "frame_operation_reference", entry: "a_reference_naming_no_service_is_refused", expected: "true")
+}
+
+fn keyed_lookup_probe(dir: String, bin: String, declaration: String) -> Bool {
+  let entry = concat(dir, "/keyed.dag")
+  let text = concat(
+    "module gunbc.http_ingress\n\n",
+    "data http_ingress_host_read_folds: List<String> = [\"answer\"]\n",
+    "fn probe_registered_main() -> Bool { true }\n",
+    declaration, "\n"
+  )
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: text).success {
+    false
+  } else {
+    let result = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: [
+      "run", "--dry-run", "--source-root", dir, "--entry", entry, "--function", "probe_registered_main"
+    ])
+    if declaration == "" {
+      result.code == 1 && result.stderr.contains(concat(entry, ":3:1: declared runtime lookup requires 'gunbc.http_ingress.answer'"))
+    } else if declaration.contains("wrong") {
+      result.code == 1 && result.stderr.contains(concat(entry, ":5:23: error: type mismatch"))
+    } else {
+      result.code == 2 && result.stderr.contains("function `gunbc.http_ingress.probe_registered_main` returned `true`")
+    }
+  }
+}
+
+test fn a_local_function_named_only_in_a_runtime_table_is_checked_and_required() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "keyed")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "keyed")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let valid = "fn answer() -> Bool { true }"
+  let checked = bin != "" && dir != ""
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: valid)
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: "fn answer() -> Bool { \"wrong\" }")
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: "")
+    && keyed_lookup_probe(dir: dir, bin: bin, declaration: valid)
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  checked && removed
+}
+
+fn excluded_operation_diagnostic(stderr: String) -> Bool {
+  stderr.contains("specimen.Probe.Observe (excluded declaration at dag/test/fixture/demanded_scope/operation_consultation.dag:")
+    && stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
+    && !stderr.contains("returned `true`")
+}
+
+test fn a_frame_cannot_turn_an_excluded_operation_into_a_verdict_even_from_the_store() -> Bool {
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "omitted")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let args = ["run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", "dag/test/fixture/demanded_scope/operation_consultation.dag",
+    "--function", "test.fixture.demanded_scope.operation_consultation.probe_consult_omitted"]
+  let checked = if bin == "" { false } else {
+    let cold = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    let warm = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    cold.code == 1 && warm.code == 1
+      && excluded_operation_diagnostic(stderr: cold.stderr)
+      && excluded_operation_diagnostic(stderr: warm.stderr)
+      && test.claim.serving.demand_serve_program_image_wet_witness.w_reused(stderr: warm.stderr)
+  }
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [store])
+  checked && cleaned
+}
+
+test fn the_same_frame_admits_a_loaded_operation_and_can_refuse_an_unknown_one() -> Bool {
+  returns_text(owner: "operation_consultation", entry: "probe_consult_explicit", expected: "true")
+    && returns_text(owner: "operation_consultation", entry: "probe_consult_unknown", expected: "true")
+}
+
+test fn a_computed_service_key_checks_the_headers_of_its_declared_file() -> Bool {
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", "test.fixture.demanded_scope.frame_operation_reference.a_computed_reference_is_admitted"],
+    entry: "dag/test/fixture/demanded_scope/frame_operation_reference.dag"
+  )
+  result.exit_code == 1
+    && (result.stderr.contains("shell.Move.File (excluded declaration at dag/extdeps/shell.dag:")
+      || result.stderr.contains("shell.Move.File (unexamined operation file dag/extdeps/shell.dag,"))
+    && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
+}
+
+test fn a_computed_file_cannot_establish_absence_in_a_frame() -> Bool {
+  let result = test.claim.declaration_scope_answer_equivalence_wet_witness.scoped_check(
+    args: ["run", "--dry-run", "--function", "test.fixture.demanded_scope.operation_consultation.probe_consult_unexamined"],
+    entry: "dag/test/fixture/demanded_scope/operation_consultation.dag"
+  )
+  result.exit_code == 1
+    && result.stderr.contains("shell.Move.File (unexamined operation file dag/extdeps/shell.dag,")
+    && result.stderr.contains("consulted at dag/test/fixture/demanded_scope/frame_operation_reference.dag:")
+}
+
+fn check_operation_file_change(dir: String, bin: String) -> Bool {
+  let entry = concat(dir, "/consumer.dag")
+  let provider = concat(dir, "/provider.dag")
+  let consumer = concat(
+    "module probe_operation_change.consumer\n",
+    "fn probe_operation_file_appeared() -> Bool {\n",
+    "  test.fixture.demanded_scope.frame_operation_reference.admitted(bindings: [\n",
+    "    std.operation_argv.OperationRef { path: \"", provider, "\", service: \"specimen.Probe\", operation: \"Observe\" }\n",
+    "  ])\n}\n"
+  )
+  let service = concat(
+    "module probe_operation_change.provider\n",
+    "service specimen.Probe {\n  operation Observe {\n    requires none\n",
+    "    input { token: String }\n    output { success: Bool from \"exit_success\" }\n",
+    "    transport shell { argv: [\"true\", \"{", "token}\"] }\n",
+    "    exit {\n      0 => Unit\n      nonzero => String \"unused\"\n    }\n  }\n}\n"
+  )
+  let args = ["run", "--dry-run", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", entry, "--function", "probe_operation_change.consumer.probe_operation_file_appeared"]
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: consumer).success {
+    false
+  } else {
+    let before = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    let hit = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+    if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: provider, content: service).success {
+      false
+    } else {
+      let after = test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: args)
+      before.code == 2 && before.stderr.contains("probe_operation_file_appeared` returned `false`")
+        && hit.code == 2 && hit.stderr.contains("probe_operation_file_appeared` returned `false`")
+        && test.claim.serving.demand_serve_program_image_wet_witness.w_reused(stderr: hit.stderr)
+        && after.code == 2 && after.stderr.contains("probe_operation_file_appeared` returned `true`")
+        && test.claim.serving.demand_serve_program_image_wet_witness.w_paid_resolve(stderr: after.stderr)
+    }
+  }
+}
+
+test fn a_stored_missing_operation_is_rechecked_when_its_provider_appears() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "appears")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "appears")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let checked = bin != "" && dir != "" && check_operation_file_change(dir: dir, bin: bin)
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  checked && removed
+}
+
+test fn a_dotted_local_service_is_checked_before_its_operation_can_run() -> Bool {
+  returns_text(owner: "operation_consultation", entry: "probe_local_dotted_service", expected: "true")
+}
+
+test fn a_minted_variant_requests_its_declared_parent() -> Bool {
+  returns_text(owner: "implicit_variant", entry: "probe_minted_parent", expected: "true")
+}
+
+test fn an_anonymous_result_binds_its_own_field_labels() -> Bool {
+  returns_text(owner: "implicit_variant", entry: "probe_result_field_label", expected: "true")
+}

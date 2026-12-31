@@ -229,7 +229,7 @@ test fn mbt_a_binder_hiding_a_same_named_parameter_refuses_holds() -> Bool {
 }
 
 test fn mbt_a_variant_the_coproduct_does_not_declare_refuses_holds() -> Bool {
-  mbt_supplied_refuses_with(
+  v2.test.claim.match_binder.match_binder_typing.mbt_refuses_at_arm(
     o: mbt_supplied_match(
       scrutinee_type: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseArtifact])]),
       arms: std.algebra.list_append(
@@ -237,12 +237,13 @@ test fn mbt_a_variant_the_coproduct_does_not_declare_refuses_holds() -> Bool {
         right: [mbt_arm(pattern: mbt_variant_pattern(tag: ^None, fields: std.algebra.Empty), body: mbt_body_a())]
       )
     ),
-    reason: ^infer_match_pattern_variant_not_declared
+    reason: ^infer_match_pattern_variant_not_declared,
+    tag: ^None
   )
 }
 
 test fn mbt_a_field_the_variant_does_not_declare_refuses_holds() -> Bool {
-  mbt_supplied_refuses_with(
+  v2.test.claim.match_binder.match_binder_typing.mbt_refuses_at_arm(
     o: mbt_supplied_match(
       scrutinee_type: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseArtifact])]),
       arms: [
@@ -256,7 +257,8 @@ test fn mbt_a_field_the_variant_does_not_declare_refuses_holds() -> Bool {
         )
       ]
     ),
-    reason: ^infer_match_pattern_field_not_declared
+    reason: ^infer_match_pattern_field_not_declared,
+    tag: ^Accepted
   )
 }
 
@@ -281,13 +283,54 @@ test fn mbt_no_type_arguments_to_a_generic_refuses_holds() -> Bool {
 }
 
 test fn mbt_a_missing_variant_refuses_as_non_exhaustive_holds() -> Bool {
-  mbt_supplied_refuses_with(
+  v2.test.claim.match_binder.match_binder_typing.mbt_refuses_at_match_node(
     o: mbt_supplied_match(
       scrutinee_type: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseArtifact])]),
       arms: [mbt_accepted_arm(body: mbt_body_b())]
     ),
     reason: ^infer_match_non_exhaustive
   )
+}
+
+fn mbt_arm_tag_at_node(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.compiler.infer.infer_coproduct_arm_pattern(pat: n) {
+    v2.compiler.infer.ArmPatternVariant { tag: tag, fields: _, owner: _ } => std.optional.optional_present(value: tag)
+    v2.compiler.infer.ArmPatternWildcard => std.optional.optional_absent()
+    v2.compiler.infer.ArmPatternBinder { name: _ } => std.optional.optional_absent()
+    v2.compiler.infer.ArmPatternUnread =>
+      match v2.std.node_query.find_core_child(root: n, marker: v2.std.node.MatchArmPatternEdge) {
+        v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } => v2.test.claim.match_binder.match_binder_typing.mbt_arm_tag_at_node(n: pat)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+      }
+  }
+}
+
+fn mbt_refuses_at_arm(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>, reason: v2.std.node.Symbol, tag: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      (r.head.reason == reason) && match r.head.at {
+        v2.std.diagnostic.NodeLocus { anchor: a } => match v2.test.claim.match_binder.match_binder_typing.mbt_arm_tag_at_node(n: a.at.node) {
+          std.optional.Present { value: t } => t == tag
+          std.optional.Absent => false
+        }
+        _ => false
+      }
+  }
+}
+
+fn mbt_refuses_at_match_node(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>, reason: v2.std.node.Symbol) -> Bool {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      (r.head.reason == reason) && match r.head.at {
+        v2.std.diagnostic.NodeLocus { anchor: a } => match a.at.node.kind {
+          v2.std.node.ComputationNode { behavior: v2.std.node.Match } => true
+          _ => false
+        }
+        _ => false
+      }
+  }
 }
 
 test fn mbt_a_record_scrutinee_refuses_holds() -> Bool {
@@ -354,7 +397,7 @@ fn mbp_node_within(root: v2.std.node.Node, wanted: v2.std.node.Node) -> Bool {
 
 fn mbp_reason_within(x: v2.std.diagnostic.Diagnostic, declaration: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match x.at {
-    v2.std.diagnostic.NodeLocus { anchor: a } => if mbp_node_within(root: declaration, wanted: a.at.node) { [x.reason] } else { std.algebra.Empty }
+    v2.std.diagnostic.NodeLocus { anchor: a } => if v2.test.claim.match_binder.match_binder_typing.mbp_node_within(root: declaration, wanted: a.at.node) { [x.reason] } else { [] }
     _ => std.algebra.Empty
   }
 }
@@ -535,14 +578,20 @@ fn mbt_parse_artifact_declaration() -> v2.std.node.Node {
 
 fn mbt_index() -> v2.std.symbol_index.SymbolIndex {
   v2.std.symbol_index.symbol_index_mark_declared_type_params(
-    index: v2.std.symbol_index.symbol_index_insert(
+    index: v2.compiler.symbol_index_fill.symbol_index_fill_containment_node(
       index: v2.std.symbol_index.symbol_index_insert(
-        index: v2.std.symbol_index.empty_symbol_index(),
-        qualified_path: mbt_qn(segs: [^p, ^Outcome]),
-        resolved: mbt_outcome_declaration()
+        index: v2.std.symbol_index.symbol_index_insert(
+          index: v2.std.symbol_index.empty_symbol_index(),
+          qualified_path: v2.test.claim.match_binder.match_binder_typing.mbt_qn(segs: [^p, ^Outcome]),
+          resolved: v2.test.claim.match_binder.match_binder_typing.mbt_outcome_declaration()
+        ),
+        qualified_path: v2.test.claim.match_binder.match_binder_typing.mbt_qn(segs: [^p, ^ParseArtifact]),
+        resolved: v2.test.claim.match_binder.match_binder_typing.mbt_parse_artifact_declaration()
       ),
-      qualified_path: mbt_qn(segs: [^p, ^ParseArtifact]),
-      resolved: mbt_parse_artifact_declaration()
+      path: v2.test.claim.match_binder.match_binder_typing.mbt_qn(segs: [^p, ^Outcome]),
+      node: v2.test.claim.match_binder.match_binder_typing.mbt_outcome_declaration(),
+      counts: v2.compiler.symbol_index_fill.disj_variant_counts_in_module(root: v2.test.claim.match_binder.match_binder_typing.mbt_outcome_declaration()),
+      module_qn: v2.test.claim.match_binder.match_binder_typing.mbt_qn(segs: [^p])
     ),
     qualified_path: mbt_qn(segs: [^p, ^Outcome]),
     params: mbt_conj(fields: v2.std.type_binder.type_binder_set_children(binders: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^T }, target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^T } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }, declaration: v2.std.node.NotADeclaration }], source: mbt_conj(fields: [])))

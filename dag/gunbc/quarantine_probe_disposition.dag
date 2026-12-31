@@ -23,7 +23,6 @@ type QuarantineProbeHoldingFacts {
   live_tree_declined_entries: std.types.List<String>
   path_exclusion_substrings: std.types.List<String>
   outside_gate_declines: std.types.List<gunbc.quarantine_outside_gate_decline.QuarantineOutsideGateDecline>
-  gate_admits: fn(String) -> Bool
 }
 
 type QuarantineProbeDisposition =
@@ -170,22 +169,17 @@ fn quarantine_probe_holders(
 }
 
 fn outside_gate_holders(subject: QuarantineProbeSubject, facts: QuarantineProbeHoldingFacts) -> std.types.List<QuarantineProbeHolder> {
-  let admits = facts.gate_admits
-  if admits(subject.module) {
-    std.algebra.Empty {}
-  } else {
-    std.algebra.fold_list(
-      xs: facts.outside_gate_declines,
-      empty: std.algebra.Empty {},
-      cons: fn(acc, row) {
-        if row.module == subject.module && row.function == subject.function {
-          std.algebra.Cons { head: NeverRunDeclinedOutsideGate { module: row.module, trigger: row.trigger }, tail: acc }
-        } else {
-          acc
-        }
+  std.algebra.fold_list(
+    xs: facts.outside_gate_declines,
+    empty: std.algebra.Empty {},
+    cons: fn(acc, row) {
+      if row.module == subject.module && row.function == subject.function {
+        std.algebra.Cons { head: NeverRunDeclinedOutsideGate { module: row.module, trigger: row.trigger }, tail: acc }
+      } else {
+        acc
       }
-    )
-  }
+    }
+  )
 }
 
 fn concat_holders(a: std.types.List<QuarantineProbeHolder>, b: std.types.List<QuarantineProbeHolder>) -> std.types.List<QuarantineProbeHolder> {

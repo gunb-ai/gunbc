@@ -183,7 +183,7 @@ test fn a_searchable_not_listable_directory_answers_by_lookup_and_refuses_by_lis
         if s.exit_code != 0 {
           false
         } else {
-          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as std.types.FilePath)
           if mode.success == false {
             false
           } else {
@@ -223,7 +223,7 @@ test fn an_unsearchable_directory_is_never_read_as_absent() -> Bool {
         if s.exit_code != 0 {
           false
         } else {
-          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as std.types.FilePath)
           if mode.success == false {
             false
           } else {
@@ -254,7 +254,7 @@ test fn a_dangling_symbolic_link_is_an_entry_and_not_an_absence() -> Bool {
         if s.exit_code != 0 {
           false
         } else {
-          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as std.types.FilePath)
           let link = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: "/nonexistent-target-4c0f", path: join([parent, "/dangling"], ""))
           let answer = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: parent, name: "dangling")
           mode.success && link.success && presence_is_present(answer)
@@ -297,7 +297,7 @@ test fn the_production_walk_answers_under_a_directory_no_one_may_read() -> Bool 
         if s.exit_code != 0 {
           false
         } else {
-          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as std.types.FilePath)
           let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/gunbc-entry"], ""), content: "witness")
           let missing = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
           let there = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-entry"], ""))
@@ -321,7 +321,7 @@ test fn the_walk_carries_an_unsearchable_ancestors_refusal() -> Bool {
         if s.exit_code != 0 {
           false
         } else {
-          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as std.types.FilePath)
           let answer = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
           let carries = match answer {
             gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: cause } => std.algebra.string_contains(s: cause, pattern: "Permission denied")

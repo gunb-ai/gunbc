@@ -1,0 +1,60 @@
+module product.printed_chassis.upright_stability
+
+data provisional:product.printed_chassis.lateral_policy.Demand=product.printed_chassis.lateral_policy.Demand {
+ push:std.measure.millinewton(count:3000),
+ acceleration:std.measure.micrometre_per_second_squared(count:500000),factor_percent:150
+}
+fn trial_load(board:std.measure.Gram,shoe:product.printed_chassis.upright_rack.ShoeDesign) -> product.printed_chassis.placed_mass_model.LoadScenario {
+ let l=product.printed_chassis.cassette.printed_configuration_layout
+ let half=product.printed_chassis.upright_rack.um(m:shoe.width)/2
+ let origin=half-product.printed_chassis.upright_rack.um(m:shoe.back_reach)
+ let height=product.printed_chassis.upright_rack.um(m:l.tray_width)
+ let edge=product.printed_chassis.upright_rack.tray_edge_y()
+ let z=product.printed_chassis.upright_rack.rear+product.printed_chassis.upright_rack.um(m:l.tray_depth)/2
+ let centers=product.printed_chassis.upright_rack.altra().shoes
+ let front=fold(centers,init:product.printed_chassis.upright_rack.rear,f:(n,v)=>if v>n {v} else {n})
+ let rear=fold(centers,init:front,f:(n,v)=>if v<n {v} else {n})
+ let y=edge+height/2
+ let dz=z-(rear+front)/2
+ let cooler=extdeps.cooling.noctua_ampere.nh_u14s_amp_4926
+ let board_x=product.printed_chassis.upright_rack.seat_x()-product.printed_chassis.upright_rack.rail_x
+ let cooler_x=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.trial.provisional_cooler_projection)-product.printed_chassis.upright_rack.um(m:cooler.height)/2
+ product.printed_chassis.placed_mass_model.LoadScenario {
+  components:[
+   product.printed_chassis.placed_mass_model.PlacedMass {id:"BOARD",mass:board,at:product.printed_chassis.assembly_geometry.placed(x:board_x-origin,y:y,z:dz)},
+   product.printed_chassis.placed_mass_model.PlacedMass {id:"NH-U14S",mass:cooler.mass,at:product.printed_chassis.assembly_geometry.placed(x:cooler_x-origin,y:y,z:dz)}
+  ],
+  support:product.printed_chassis.placed_mass_model.SupportRectangle {half_x_um:std.measure.micrometer(count:std.measure.micrometer_count(m:shoe.width)/2),
+   half_z_um:std.measure.micrometer(count:if count(centers)<2 {0} else {(front-rear+product.printed_chassis.upright_rack.um(m:shoe.depth))/2})},
+  push_height_um:std.measure.micrometer(count:std.measure.micrometer_count(m:shoe.floor)+std.measure.micrometer_count(m:product.printed_chassis.tray_panel_features.side_rail_overhang_um())+std.measure.micrometer_count(m:l.tray_width))
+ }
+}
+fn screen(board:std.measure.Gram) -> product.printed_chassis.lateral_policy.Verdict {
+ product.printed_chassis.lateral_policy.evaluate(load:product.printed_chassis.placed_mass_model.placed_load_screen(case:trial_load(board:board,shoe:product.printed_chassis.upright_rack.shoe_design)),demand:provisional)
+}
+fn result(board:std.measure.Gram) -> extdeps.languages.json.emit.JsonValue {
+ match screen(board:board) {
+  product.printed_chassis.lateral_policy.Indeterminate {reason:r}=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"blocked",value:extdeps.languages.json.emit.json_string(s:r as String))])
+  product.printed_chassis.lateral_policy.Screened {tip_push_mn:p,tip_acceleration_um_s2:q,required_slip_resistance_mn:f,utilization_permille:u,positive_static_reactions:s,passes_tipping:t}=>extdeps.languages.json.emit.json_object(members:[
+   extdeps.languages.json.emit.json_kv(key:"board_g",value:extdeps.languages.json.emit.json_int(n:std.measure.gram_count(g:board))),
+   extdeps.languages.json.emit.json_kv(key:"tip_push_mn",value:extdeps.languages.json.emit.json_int(n:p)),
+   extdeps.languages.json.emit.json_kv(key:"tip_acceleration_um_s2",value:extdeps.languages.json.emit.json_int(n:q)),
+   extdeps.languages.json.emit.json_kv(key:"required_slip_resistance_mn",value:extdeps.languages.json.emit.json_int(n:f)),
+   extdeps.languages.json.emit.json_kv(key:"factored_permille",value:extdeps.languages.json.emit.json_int(n:u)),
+   extdeps.languages.json.emit.json_kv(key:"static_contact",value:extdeps.languages.json.emit.json_string(s:if s {"positive"} else {"unresolved"})),
+   extdeps.languages.json.emit.json_kv(key:"tipping",value:extdeps.languages.json.emit.json_string(s:if t {"within_trial_limit"} else {"blocked"}))
+  ])
+ }
+}
+fn report() -> extdeps.languages.json.emit.JsonValue {
+ let board=product.printed_chassis.component_mass.board_planning_mass
+ extdeps.languages.json.emit.json_object(members:[
+  extdeps.languages.json.emit.json_kv(key:"release",value:extdeps.languages.json.emit.json_string(s:"unloaded_fit_only")),
+  extdeps.languages.json.emit.json_kv(key:"standing",value:extdeps.languages.json.emit.json_string(s:"provisional_partial_mass_envelope_centres")),
+  extdeps.languages.json.emit.json_kv(key:"simultaneous_push_mn",value:extdeps.languages.json.emit.json_int(n:std.measure.millinewton_count(f:provisional.push))),
+  extdeps.languages.json.emit.json_kv(key:"acceleration_um_s2",value:extdeps.languages.json.emit.json_int(n:std.measure.micrometre_per_second_squared_count(a:provisional.acceleration))),
+  extdeps.languages.json.emit.json_kv(key:"factor_percent",value:extdeps.languages.json.emit.json_int(n:provisional.factor_percent)),
+  extdeps.languages.json.emit.json_kv(key:"board_endpoints",value:extdeps.languages.json.emit.json_array(elements:[result(board:product.printed_chassis.component_mass.lower_mass(m:board)),result(board:product.printed_chassis.component_mass.upper_mass(m:board))])),
+  extdeps.languages.json.emit.json_kv(key:"unverified",value:extdeps.languages.json.emit.json_array(elements:map(["installed_mass_and_cg","shoe_rail_restraint","slip","cable_pull","hot_creep","psu_and_fan_retention"],v=>extdeps.languages.json.emit.json_string(s:v))))
+ ])
+}

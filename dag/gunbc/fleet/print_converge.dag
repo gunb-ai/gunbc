@@ -130,8 +130,7 @@ fn print_pass_refusal_text(route: PrintPassRoute) -> String {
 }
 
 fn converge_print(tree: gunbc.host_state_root.HostStateTree, request: gunbc.fleet.print_request.PrintRequest, source_revision: std.types.NonEmptyStr, run_id: String, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
-  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
-  if !host.success || std.algebra.trim(s: host.value) != (gunbc.fleet.printer_federation.printer_lan_host_identity() as String) { return std.process.exit_failure(reason: "Print convergence runs on the modeled printer LAN host") }
+  if !gunbc.fleet.printer_federation.on_printer_lan_host() { return std.process.exit_failure(reason: "Print convergence runs on the modeled printer LAN host") }
   match ensure_printer_state_directories(tree: tree) { Present { value: r } => return std.process.exit_failure(reason: concat("Printer state directory not converged: ", r)) Absent => {} }
   let requests = match gunbc.fleet.print_record_stores.print_request_store(tree: tree) { gunbc.fleet.print_record_stores.PrintRequestStoreReady { store: x } => x gunbc.fleet.print_record_stores.PrintRequestStoreUnready { detail: d } => return std.process.exit_failure(reason: concat("Print request records unavailable: ", d)) }
   let completions = match gunbc.fleet.print_record_stores.print_completion_store(tree: tree) { gunbc.fleet.print_record_stores.PrintCompletionStoreReady { store: x } => x gunbc.fleet.print_record_stores.PrintCompletionStoreUnready { detail: d } => return std.process.exit_failure(reason: concat("Print completion records unavailable: ", d)) }

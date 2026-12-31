@@ -362,14 +362,27 @@ fn check_service_method_call_node(receiver_type: v1.std.core.Node, method: Strin
   } else { none }
 }
 
-fn service_operation_is_rest(op: v1.std.core.Node, service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match op.transport {
-    Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: source_indices)
-    Absent => match service.transport {
-      Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: source_indices)
-      Absent => false
-    }
+data rest_http_method_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.ietf.http_semantics", decl_name: "HttpMethod")
+
+data rest_tls_posture_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "TlsPosture")
+
+data rest_wire_format_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.serialization", decl_name: "WireFormat")
+
+data rest_auth_scheme_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.types", decl_name: "AuthScheme")
+
+fn service_operation_rest_transport(op: v1.std.core.Node, service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.std.core.Node? {
+  let transport = match op.transport {
+    Present { value: _ } => op.transport
+    Absent => service.transport
   }
+  match transport {
+    Present { value: t } => if v1.std.core.is_rest_transport(t: t, source_indices: source_indices) { transport } else { none }
+    Absent => none
+  }
+}
+
+fn service_operation_is_rest(op: v1.std.core.Node, service: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  service_operation_rest_transport(op: op, service: service, source_indices: source_indices) != none
 }
 
 fn service_operation_items(service: v1.std.core.Node) -> List<v1.std.core.Node> { service.children }

@@ -1,0 +1,20 @@
+module test.fixture.pure_native_cli
+
+
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeCliDriver
+
+fn v2_cli_main(argv: std.types.List<String>) -> String {
+  join(argv, "|")
+}
+
+fn v2_cli_outcome_text(outcome: String) -> String {
+  outcome
+}
+
+fn v2_cli_exit(outcome: String) -> std.process.ProcessExit {
+  if outcome == "exit-256" {
+    std.process.ExitFailure { code: 256, reason: outcome }
+  } else {
+    std.process.ExitFailure { code: 37, reason: outcome }
+  }
+}

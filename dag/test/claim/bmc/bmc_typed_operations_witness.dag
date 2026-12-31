@@ -432,3 +432,31 @@ test fn exit_zero_service_probe_requires_exact_active_token() -> Bool {
     _ => false
   }
 }
+
+test fn a_whitespace_only_service_name_is_refused_as_blank() -> Bool {
+  match extdeps.bmc.openbmc_fan_control.openbmc_object_mapper_service_at_result(
+    outcome: extdeps.tools.jq.JqOutputPresent { text: "   " },
+  ) {
+    extdeps.bmc.openbmc_fan_control.OpenBmcServiceProjectionRefused { reason: reason } =>
+      reason == "ObjectMapper service name is blank"
+    _ => false
+  }
+}
+
+test fn a_batch_line_with_a_blank_path_yields_no_reading_and_keeps_the_others() -> Bool {
+  match extdeps.bmc.openbmc_fan_control.openbmc_sensor_batch_from_lines(text: "/a\t1\n \t7\n/b\t2") {
+    extdeps.bmc.openbmc_fan_control.OpenBmcSensorBatchRead { readings: readings } =>
+      count(readings) == 2 &&
+        match readings.first() {
+          Absent => false
+          Present { value: r0 } =>
+            match readings.skip(n: 1).first() {
+              Absent => false
+              Present { value: r1 } =>
+                r0.sensor_path == "/a" && r0.value == 1 &&
+                  r1.sensor_path == "/b" && r1.value == 2
+            }
+        }
+    _ => false
+  }
+}

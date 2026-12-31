@@ -144,12 +144,30 @@ test fn witness_emitted_units_stage_for_systemd_analyze() -> Bool {
     && extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-current-mode.service").success
 }
 
-test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
-  let file = gunbc.live_deploy.emit.live_deploy_tailnet_door_serve_unit_file(
-    spec: e_pair_spec(), revision: e_rev(), oidc_env: [], socket: "/run/gunbc-door.sock",
-  )
-  !std.algebra.string_contains(s: execstart_of(file: file), pattern: "sh -c")
-    && !std.algebra.string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+fn e_side_units(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<extdeps.systemd.unit_file.SystemdUnitFile> {
+  [
+    gunbc.live_deploy.emit.live_deploy_tailnet_door_serve_unit_file(spec: spec, revision: e_rev(), oidc_env: [], socket: "/run/gunbc-door.sock"),
+    gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: spec, revision: e_rev(), door_socket: "/run/gunbc-fabric.sock" as std.types.NonEmptyStr),
+  ]
+}
+
+test fn witness_pair_delivered_side_units_start_through_the_launcher() -> Bool {
+  let binary = gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: e_pair_spec().service.serve_binary)
+  all(e_side_units(spec: e_pair_spec()), file =>
+    std.algebra.string_contains(s: execstart_of(file: file), pattern: "/bin/sh -c ")
+      && std.algebra.string_contains(s: execstart_of(file: file), pattern: "release_pair_launch_admit_cli")
+      && !std.algebra.string_contains(s: execstart_of(file: file), pattern: e_head_text)
+      && has_environment(file: file, assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+      && has_environment(file: file, assignment: join(["GUNBC_PAIR_DELIVER_SERVE_BINARY=", binary], "")))
+    && std.algebra.string_contains(s: execstart_of(file: gunbc.live_deploy.emit.live_deploy_fabric_storage_unit_file(spec: e_pair_spec(), revision: e_rev(), door_socket: "/run/gunbc-fabric.sock" as std.types.NonEmptyStr)), pattern: gunbc.live_deploy.spec.fabric_storage_handler_function as String)
+}
+
+test fn witness_fixed_side_units_keep_the_standing_start() -> Bool {
+  all(e_side_units(spec: e_srv1_spec()), file =>
+    !std.algebra.string_contains(s: execstart_of(file: file), pattern: "sh -c")
+      && !std.algebra.string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+      && std.algebra.string_contains(s: execstart_of(file: file), pattern: e_head_text)
+      && count_environment_named(file: file, name: "GUNBC_PAIR_LAUNCH_BASE_ROOT") == 0)
 }
 
 fn count_environment_named(file: extdeps.systemd.unit_file.SystemdUnitFile, name: String) -> Int {

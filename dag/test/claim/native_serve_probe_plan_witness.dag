@@ -31,3 +31,45 @@ test fn the_unix_socket_phase_is_judged_by_name_and_its_launch_names_the_socket(
     && join(gunbc.http_ingress.native_serve_probe_unix_launch(handler: "h", socket_path: "/tmp/d/serve.sock", release_revision: "r", cpu_limit_ms: 1, wall_limit_ms: 2), " ")
       == "--arg handler=h --arg listener=unix:/tmp/d/serve.sock --arg release_revision=r --arg cpu_limit_ms=1 --arg wall_limit_ms=2"
 }
+
+test fn the_probe_reading_keeps_declared_order_and_selects_only_requested_phases() -> Bool {
+  let reading = gunbc.native_serve_probe_plan.native_serve_probe_reading(
+    probe: gunbc.native_serve_probe_plan.NativeServeProbe {
+      reader: "fixture.dag"
+      phases: [
+        gunbc.native_serve_probe_plan.NativeServeUnixSocket,
+        gunbc.native_serve_probe_plan.NativeServeRefusedLaunch,
+        gunbc.native_serve_probe_plan.NativeServeUnixSocket
+      ]
+    }
+  )
+  reading.reader == "fixture.dag"
+    && join(reading.declared, ",") == "unix-socket,refused-launch,unix-socket"
+    && reading.unix_socket && reading.refused_launch
+    && !reading.peer_instance && !reading.deadline_exit
+}
+
+test fn the_probe_reading_preserves_a_reader_with_no_optional_phases() -> Bool {
+  let reading = gunbc.native_serve_probe_plan.native_serve_probe_reading(
+    probe: gunbc.native_serve_probe_plan.NativeServeProbe { reader: "empty.dag" phases: [] }
+  )
+  reading.reader == "empty.dag" && count(reading.declared) == 0
+    && !reading.unix_socket && !reading.refused_launch
+    && !reading.peer_instance && !reading.deadline_exit
+}
+
+test fn a_deadline_and_a_peer_can_be_requested_independently() -> Bool {
+  let peer = gunbc.native_serve_probe_plan.native_serve_probe_reading(
+    probe: gunbc.native_serve_probe_plan.NativeServeProbe {
+      reader: "peer.dag"
+      phases: [gunbc.native_serve_probe_plan.NativeServePeerInstance]
+    }
+  )
+  let deadline = gunbc.native_serve_probe_plan.native_serve_probe_reading(
+    probe: gunbc.native_serve_probe_plan.NativeServeProbe {
+      reader: "deadline.dag"
+      phases: [gunbc.native_serve_probe_plan.NativeServeDeadlineExit]
+    }
+  )
+  peer.peer_instance && !peer.deadline_exit && !deadline.peer_instance && deadline.deadline_exit
+}

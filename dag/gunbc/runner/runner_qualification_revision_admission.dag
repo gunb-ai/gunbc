@@ -3,7 +3,7 @@ module gunbc.runner.runner_qualification_revision_admission
 
 type QualificationRevisionRefusal
   = QualificationRevisionUndecodable { observed: String }
-  | QualificationMergeGroupRunsUnread { refusal: extdeps.transports.rest.RestExchangeRefusal }
+  | QualificationManualRunsUnread { refusal: extdeps.transports.rest.RestExchangeRefusal }
   | QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefusal }
   | QualificationDefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefusal }
   | QualificationRevisionsDisagree { required_ci_revision: extdeps.git.object_store.GitObjectId, default_branch_revision: extdeps.git.object_store.GitObjectId }
@@ -28,9 +28,9 @@ fn admit_qualification_revision(
 ) -> QualificationRevisionAdmission {
   match runs {
     extdeps.transports.rest.RestRefused { refusal: r } =>
-      QualificationRevisionRefused { refusal: QualificationMergeGroupRunsUnread { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) } }
+      QualificationRevisionRefused { refusal: QualificationManualRunsUnread { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) } }
     extdeps.transports.rest.RestAnswered { answer: list } =>
-      match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: revision, runs: list, observed_epoch: epoch) {
+      match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_manual_runs(revision: revision, runs: list, observed_epoch: epoch) {
         gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: c } => QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: c } }
         gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: ci } =>
           match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_landed(revision: revision, standing: landed, evidence: landed_evidence(landed: landed)) {
@@ -53,7 +53,7 @@ fn observe_qualification_revision(revision_text: String, repo: std.types.FilePat
     std.optional.Present { value: oid } =>
       admit_qualification_revision(
         revision: oid,
-        runs: gunbc.github_effect_perform.read_merge_group_runs_with(token: token, owner: gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr, repo: gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr, revision: revision_text as std.types.CommitSha).runs,
+        runs: gunbc.github_effect_perform.read_manual_runs_with(token: token, owner: gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr, repo: gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr, revision: revision_text as std.types.CommitSha).runs,
         epoch: gunbc.required_ci_epoch_observation.observe_required_ci_epoch_at_commit(address: extdeps.git.plumbing.GitWorktreeAt { path: repo }, head_sha: revision_text as std.types.GitRef),
         landed: gunbc.fleet.origin_main_revision_observe.landed_on_admitted_standing(repo: repo, remote: "origin", ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef, local: oid),
       )
@@ -64,8 +64,8 @@ fn observe_qualification_revision(revision_text: String, repo: std.types.FilePat
 fn qualification_revision_refusal_message(refusal: QualificationRevisionRefusal) -> String {
   match refusal {
     QualificationRevisionUndecodable { observed: o } => concat("the run's revision is not a decodable object id: ", o)
-    QualificationMergeGroupRunsUnread { refusal: r } =>
-      concat("the merge-queue runs of the revision were not read, so required CI is unproven: ", extdeps.transports.rest.rest_exchange_refusal_text(refusal: r))
+    QualificationManualRunsUnread { refusal: r } =>
+      concat("the manual runs of the revision were not read, so required CI is unproven: ", extdeps.transports.rest.rest_exchange_refusal_text(refusal: r))
     QualificationRequiredCiRefused { cause: c } => gunbc.fleet.fleet_revision_acceptance.required_ci_refusal_message(cause: c)
     QualificationDefaultBranchRefused { cause: c } => gunbc.fleet.fleet_revision_acceptance.default_branch_refusal_message(cause: c)
     QualificationRevisionsDisagree { required_ci_revision: c, default_branch_revision: d } =>

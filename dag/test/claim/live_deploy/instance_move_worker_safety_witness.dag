@@ -1,0 +1,170 @@
+module test.claim.live_deploy.instance_move_worker_safety_witness
+
+
+data revision: String = "cccccccccccccccccccccccccccccccccccccccc"
+
+fn lab() -> gunbc.live_deploy.desired.DesiredDeployment {
+  gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+}
+
+fn pinned_directory() -> String {
+  gunbc.live_deploy.release_locus.helper_locus_dir(
+    locus: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: lab().instance),
+    revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision as std.types.CommitSha },
+  )
+}
+
+fn reading_for(unit: String) -> gunbc.live_deploy.instance_release_move.AttemptUnitReading {
+  if unit == "gunbc-attempt-pinned.service" || unit == "gunbc-attempt-stopping.service" {
+    gunbc.live_deploy.instance_release_move.AttemptUnitRead { directory: pinned_directory(), program: gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helper_binary(directory: pinned_directory()) }
+  } else if unit == "gunbc-attempt-unpinned.service" {
+    gunbc.live_deploy.instance_release_move.AttemptUnitRead { directory: concat(lab().instance.repo_root as String, "/.worktrees/a1"), program: lab().instance.serve_binary as String }
+  } else if unit == "gunbc-attempt-foreign.service" {
+    gunbc.live_deploy.instance_release_move.AttemptUnitRead { directory: concat(gunbc.live_deploy.desired.srv1_production_desired_deployment().instance.repo_root as String, "/.worktrees/a2"), program: "/x/gunbc" }
+  } else if unit == "gunbc-attempt-wrong-program.service" {
+    gunbc.live_deploy.instance_release_move.AttemptUnitRead { directory: pinned_directory(), program: lab().instance.serve_binary as String }
+  } else if unit == "gunbc-attempt-elsewhere.service" {
+    gunbc.live_deploy.instance_release_move.AttemptUnitRead { directory: "/tmp/elsewhere", program: "/tmp/elsewhere/gunbc" }
+  } else {
+    gunbc.live_deploy.instance_release_move.AttemptUnitUnreadable { cause: "no such unit" }
+  }
+}
+
+fn row_line(unit: String, active: String) -> String {
+  join([unit, " loaded ", active, " running worker"], "")
+}
+
+fn classify(system: std.types.List<String>, user: std.types.List<String>) -> gunbc.live_deploy.instance_release_move.InstanceMoveWorkerSafety {
+  gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: lab(),
+    listings: [
+      gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: join(system, "\n") },
+      gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.UserUnits, text: join(user, "\n") },
+    ],
+    attempt: fn(unit) { reading_for(unit: unit) },
+  )
+}
+
+fn deferred_causes(safety: gunbc.live_deploy.instance_release_move.InstanceMoveWorkerSafety) -> std.types.List<gunbc.live_deploy.instance_release_move.NamedUnsafe> {
+  match safety {
+    gunbc.live_deploy.instance_release_move.MoveSafe { pinned: _ } => []
+    gunbc.live_deploy.instance_release_move.MoveDeferred { unsafe } => unsafe
+  }
+}
+
+fn defers_only(safety: gunbc.live_deploy.instance_release_move.InstanceMoveWorkerSafety, unit: String) -> Bool {
+  map(deferred_causes(safety: safety), u => u.unit) == [unit]
+}
+
+test fn a_worker_pinned_to_this_instances_helper_snapshot_continues_across_the_switch() -> Bool {
+  classify(system: [row_line(unit: "gunbc-attempt-pinned.service", active: "active")], user: [])
+    == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: ["gunbc-attempt-pinned.service"] }
+    && classify(system: [], user: []) == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }
+    && std.algebra.string_contains(
+      s: gunbc.live_deploy.instance_release_move.instance_move_worker_safety_text(safety: gunbc.live_deploy.instance_release_move.MoveSafe { pinned: ["gunbc-attempt-pinned.service"] }),
+      pattern: std.dissolution.dissolution_description(condition: gunbc.live_deploy.instance_release_move.instance_move_mid_work_restart_frontier),
+    )
+    && !std.algebra.string_contains(
+      s: gunbc.live_deploy.instance_release_move.instance_move_worker_safety_text(safety: gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }),
+      pattern: "TRIGGER",
+    )
+}
+
+test fn the_release_units_themselves_never_defer_their_own_move() -> Bool {
+  let names = lab().names
+  classify(system: [
+    row_line(unit: names.unit_name as String, active: "active"),
+    row_line(unit: gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: names) as String, active: "activating"),
+    row_line(unit: gunbc.live_deploy.spec.deployment_pair_delivery_unit_name(names: names) as String, active: "active"),
+  ], user: []) == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }
+}
+
+test fn a_worker_at_this_instances_locus_nested_under_another_rows_root_stays_this_moves_business() -> Bool {
+  let production = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  gunbc.live_deploy.instance_release_move.instance_move_under(path: pinned_directory(), root: production.instance.instance_root as String)
+    && !gunbc.live_deploy.instance_release_move.instance_move_attributed_elsewhere(row: lab(), directory: pinned_directory())
+    && gunbc.live_deploy.instance_release_move.instance_move_attributed_elsewhere(row: lab(), directory: concat(production.instance.repo_root as String, "/.worktrees/a2"))
+}
+
+test fn a_worker_of_another_instance_is_not_this_moves_business() -> Bool {
+  classify(system: [row_line(unit: "gunbc-attempt-foreign.service", active: "active")], user: []) == gunbc.live_deploy.instance_release_move.MoveSafe { pinned: [] }
+}
+
+test fn each_unsafe_worker_class_defers_and_is_named() -> Bool {
+  let unpinned = classify(system: [row_line(unit: "gunbc-attempt-unpinned.service", active: "active")], user: [])
+  let wrong = classify(system: [row_line(unit: "gunbc-attempt-wrong-program.service", active: "active")], user: [])
+  let elsewhere = classify(system: [row_line(unit: "gunbc-attempt-elsewhere.service", active: "active")], user: [])
+  let stopping = classify(system: [row_line(unit: "gunbc-attempt-stopping.service", active: "deactivating")], user: [])
+  let unreadable = classify(system: [row_line(unit: "gunbc-attempt-vanished.service", active: "active")], user: [])
+  let reviewer = classify(system: [], user: [row_line(unit: "gunbc-review-r1.service", active: "active")])
+  let writer = classify(system: [row_line(unit: "gunbc-obligation-o1.service", active: "active")], user: [])
+  let instance_writer = classify(system: [], user: [row_line(unit: join(["gunbc-", lab().instance.instance_id as String, "-belt-tick.service"], ""), active: "active")])
+  let user_attempt = classify(system: [], user: [row_line(unit: "gunbc-attempt-pinned.service", active: "active")])
+  defers_only(safety: unpinned, unit: "gunbc-attempt-unpinned.service")
+    && deferred_causes(safety: unpinned) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-unpinned.service", cause: gunbc.live_deploy.instance_release_move.UnpinnedWorker { directory: concat(lab().instance.repo_root as String, "/.worktrees/a1") } }]
+    && deferred_causes(safety: wrong) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-wrong-program.service", cause: gunbc.live_deploy.instance_release_move.UnpinnedWorker { directory: pinned_directory() } }]
+    && deferred_causes(safety: elsewhere) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-elsewhere.service", cause: gunbc.live_deploy.instance_release_move.UnknownWorker { directory: "/tmp/elsewhere" } }]
+    && deferred_causes(safety: stopping) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-stopping.service", cause: gunbc.live_deploy.instance_release_move.Transition { state: "deactivating" } }]
+    && deferred_causes(safety: unreadable) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-attempt-vanished.service", cause: gunbc.live_deploy.instance_release_move.Unobservable { cause: "no such unit" } }]
+    && deferred_causes(safety: reviewer) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-review-r1.service", cause: gunbc.live_deploy.instance_release_move.Reviewer }]
+    && deferred_causes(safety: writer) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-obligation-o1.service", cause: gunbc.live_deploy.instance_release_move.ConflictingWriter }]
+    && defers_only(safety: instance_writer, unit: join(["gunbc-", lab().instance.instance_id as String, "-belt-tick.service"], ""))
+    && defers_only(safety: user_attempt, unit: "gunbc-attempt-pinned.service")
+}
+
+fn production_defers(units: std.types.List<String>) -> std.types.List<String> {
+  map(deferred_causes(safety: gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+    listings: [gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: join(map(units, u => row_line(unit: u, active: "active")), "\n") }],
+    attempt: fn(unit) { reading_for(unit: unit) },
+  )), u => u.unit)
+}
+
+test fn production_writers_are_found_by_their_unit_names_and_its_doors_never_defer() -> Bool {
+  let production = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let patterns = gunbc.live_deploy.instance_release_move.instance_move_busy_patterns(row: production)
+  let writers = ["gunbc-roadmap-attempt-unit-drain.service", "gunbc-roadmap-belt-exit.service", "gunbc-roadmap-publication.service", "gunbc-tree-sync.service"]
+  let doors = ["gunbc-roadmap.service", "gunbc-roadmap-tailnet-door.service", "gunbc-roadmap-fabric-storage.service", "gunbc-approval-broker.service"]
+  let seen = gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: production, listings: [gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: join(map(writers, u => row_line(unit: u, active: "active")), "\n") }], attempt: fn(unit) { reading_for(unit: unit) })
+  map(["gunbc-roadmap-*.service", "gunbc-tree-sync.service"], p => any(patterns, x => x == p)) == [true, true]
+    && production_defers(units: writers) == writers && production_defers(units: doors) == []
+    && all(deferred_causes(safety: seen), u => u.cause == gunbc.live_deploy.instance_release_move.ConflictingWriter)
+}
+
+test fn an_unobservable_manager_defers_rather_than_reading_as_idle() -> Bool {
+  let safety = gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: lab(),
+    listings: [
+      gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: "" },
+      gunbc.live_deploy.instance_release_move.BusyUnitsUnobservable { manager: gunbc.live_deploy.instance_release_move.UserUnits, cause: "Failed to connect to bus" },
+    ],
+    attempt: fn(unit) { reading_for(unit: unit) },
+  )
+  deferred_causes(safety: safety) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "(user manager)", cause: gunbc.live_deploy.instance_release_move.Unobservable { cause: "Failed to connect to bus" } }]
+    && std.algebra.string_contains(s: gunbc.live_deploy.instance_release_move.instance_move_worker_safety_text(safety: safety), pattern: "(user manager)")
+}
+
+test fn a_mixed_population_names_every_unsafe_unit_and_only_those() -> Bool {
+  map(deferred_causes(safety: classify(
+    system: [row_line(unit: "gunbc-attempt-pinned.service", active: "active"), row_line(unit: "gunbc-attempt-unpinned.service", active: "active")],
+    user: [row_line(unit: "gunbc-review-r1.service", active: "active")],
+  )), u => u.unit) == ["gunbc-attempt-unpinned.service", "gunbc-review-r1.service"]
+}
+
+test fn the_observer_reads_both_managers_through_the_supplied_runner() -> Bool {
+  let seen = gunbc.live_deploy.instance_release_move.instance_move_observe_worker_safety(
+    row: lab(),
+    run: fn(command) {
+      let words = extdeps.exec.command.argv_words(command: command)
+      if any(words, w => w == "--user") {
+        extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "no user bus" }
+      } else if any(words, w => w == "list-units") {
+        extdeps.shell.exec.ProcessOutputPresent { text: row_line(unit: "gunbc-attempt-x.service", active: "active") }
+      } else {
+        extdeps.shell.exec.ProcessOutputPresent { text: join(["WorkingDirectory=", pinned_directory(), "\nExecStart={ path=", gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_helper_binary(directory: pinned_directory()), " ; argv[]=x ; }\n"], "") }
+      }
+    },
+  )
+  deferred_causes(safety: seen) == [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "(user manager)", cause: gunbc.live_deploy.instance_release_move.Unobservable { cause: "no user bus" } }]
+}

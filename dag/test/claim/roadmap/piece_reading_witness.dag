@@ -1,0 +1,56 @@
+module test.claim.roadmap.piece_reading_witness
+
+
+data yes: String = "\{\"verdict\":\"accept\",\"missing\":[]\}"
+
+data no: String = "\{\"verdict\":\"reject\",\"missing\":[\"x\"]\}"
+
+fn work(change: String, proof: String) -> gunbc.roadmap.piece_reading.Work {
+  gunbc.roadmap.piece_reading.Work { goal: "the goal", output: "product", tests: ["seed test.claim.a::b"], change: change, proof: [gunbc.roadmap.piece_reading.ProofFile { file: "f", text: proof }] }
+}
+
+fn word(r: gunbc.roadmap.piece_reading.Reading) -> String {
+  match r {
+    gunbc.roadmap.piece_reading.Accepts => "accept"
+    gunbc.roadmap.piece_reading.Rejects { missing } => concat("reject ", join(missing, ","))
+    gunbc.roadmap.piece_reading.CannotTell { missing } => concat("cannot_tell ", join(missing, ","))
+    gunbc.roadmap.piece_reading.NoReading { why } => concat("no_reading ", why)
+  }
+}
+
+fn concluded(w: gunbc.roadmap.piece_reading.Work, text: String) -> String {
+  word(r: gunbc.roadmap.piece_reading.conclude(work: w, ask: fn(_) { gunbc.roadmap.piece_reading.Answered { text: text } }, model: "m"))
+}
+
+fn reply(finish: String) -> String { join(["\{\"choices\":[\{\"finish_reason\":\"", finish, "\",\"message\":\{\"content\":\"x\"\}\}]\}"], "") }
+
+fn completed(body: String) -> String {
+  match gunbc.roadmap.piece_reading.completion(body: body) { gunbc.roadmap.piece_reading.Answered { text } => text  gunbc.roadmap.piece_reading.NotAnswered { why } => why }
+}
+
+test fn the_model_decides_only_over_shown_work() -> Bool {
+  let too_large = "cannot_tell The change or its tests are empty, or too large for the reading model"
+  concluded(w: work(change: "diff", proof: "the test"), text: yes) == "accept" && concluded(w: work(change: "diff", proof: "the test"), text: no) == "reject x"
+    && concluded(w: work(change: "", proof: "the test"), text: yes) == too_large && concluded(w: work(change: "diff", proof: ""), text: yes) == too_large
+    && !gunbc.roadmap.piece_reading.sendable(work: gunbc.roadmap.piece_reading.Work { goal: "g", output: "o", tests: [], change: "diff", proof: [] })
+}
+
+test fn an_answer_that_never_came_is_not_an_acceptance() -> Bool {
+  word(r: gunbc.roadmap.piece_reading.conclude(work: work(change: "diff", proof: "the test"), ask: fn(_) { gunbc.roadmap.piece_reading.NotAnswered { why: "down" } }, model: "m")) == "no_reading The reading model did not answer: down"
+    && completed(body: reply(finish: "stop")) == "x" && completed(body: reply(finish: "length")) == "incomplete answer" && completed(body: "\{\}") == "the reply has no choice" && completed(body: "x") == "the reply is not JSON"
+}
+
+test fn only_a_well_formed_answer_counts() -> Bool {
+  let unusable = "cannot_tell The reading model gave no usable answer"
+  all(["", "yes", "\{\"verdict\":\"accept\"\}", "\{\"verdict\":\"accept\",\"missing\":[\"x\"]\}", "\{\"verdict\":\"reject\",\"missing\":[]\}", "\{\"verdict\":\"reject\",\"missing\":[1]\}", "\{\"verdict\":\"sure\",\"missing\":[]\}", concat(yes, no)],
+    t => word(r: gunbc.roadmap.piece_reading.read(text: t)) == unusable)
+}
+
+test fn thinking_and_a_code_fence_are_not_the_answer() -> Bool {
+  word(r: gunbc.roadmap.piece_reading.read(text: join([no, "</think>\n```json\n", yes, "\n```"], ""))) == "accept"
+}
+
+test fn the_question_carries_the_goal_the_change_and_the_tests() -> Bool {
+  let sent = gunbc.roadmap.piece_reading.request(model: "m", work: work(change: "the diff", proof: "the proof"))
+  all(["the goal", "product", "the diff", "the proof", "seed test.claim.a::b"], t => std.algebra.string_contains(s: sent, pattern: t))
+}

@@ -1,0 +1,123 @@
+module test.claim.host.network_install_store_wet_witness
+
+
+data journal_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+
+data journal_serial: std.types.NonEmptyStr = "S42XNA0T1234/1 .0"
+
+data journal_first_instant: std.types.EpochMs = 1793300001000
+
+data journal_second_instant: std.types.EpochMs = 1793300002000
+
+data isolated_store_template: std.types.FilePath = "/tmp/gunbc_network_install_store.XXXXXX"
+
+fn isolated_dir() -> std.optional.Optional<std.types.FilePath> {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: isolated_store_template)
+  if made.success == false {
+    std.optional.Absent
+  } else {
+    std.optional.Present { value: made.path }
+  }
+}
+
+fn tree_under(dir: std.types.FilePath) -> gunbc.host_state_root.HostStateTree {
+  gunbc.host_state_root.isolated_host_state_tree(dir: dir as String as std.types.NonEmptyStr)
+}
+
+fn removed(dir: std.types.FilePath) -> Bool {
+  extdeps.shell.shell.Remove.RecursiveForce(path: dir).success
+}
+
+fn journal_store(tree: gunbc.host_state_root.HostStateTree) -> gunbc.host.network_install_store.NetworkInstallStore {
+  gunbc.host.network_install_store.network_install_store_under(tree: tree)
+}
+
+fn store_root_is_ensured(store: gunbc.host.network_install_store.NetworkInstallStore) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(path: store.root as String as std.types.FilePath).success
+}
+
+fn journal_query() -> gunbc.host.network_install.NetworkInstallJournalQuery {
+  gunbc.host.network_install.NetworkInstallJournalQuery { host: journal_host, serial: journal_serial }
+}
+
+fn admitted_completion(instant: std.types.EpochMs) -> std.optional.Optional<gunbc.host.network_install.NetworkInstallCompletion> {
+  match gunbc.host.network_install.admit_network_install_completion(
+    host: journal_host,
+    serial: journal_serial,
+    completed_at: instant,
+    install_receipt: "network-install-2c-0001" as std.types.NonEmptyStr,
+    install_read_back: true,
+    binding_withdrawn_verified: true,
+    binding_path: "/var/lib/gunbc/network-install/binding/host-ba61f9" as std.types.NonEmptyStr,
+  ) {
+    gunbc.host.network_install.NetworkInstallCompletionAdmitted { completion: completion } =>
+      std.optional.Present { value: completion }
+    gunbc.host.network_install.NetworkInstallCompletionRefusedInstallUnread { host: _ } => std.optional.Absent
+    gunbc.host.network_install.NetworkInstallCompletionRefusedBindingNotWithdrawn { host: _, path: _ } => std.optional.Absent
+  }
+}
+
+fn read_journal(store: gunbc.host.network_install_store.NetworkInstallStore) -> gunbc.host.network_install.NetworkInstallJournalReading {
+  gunbc.host.network_install_store.network_install_store_journal_read(store: store, query: journal_query())
+}
+
+fn reading_is_absent(reading: gunbc.host.network_install.NetworkInstallJournalReading) -> Bool {
+  match reading {
+    gunbc.host.network_install.JournalSlotAbsent => true
+    gunbc.host.network_install.JournalSlotCompleted { completed_at: _ } => false
+    gunbc.host.network_install.JournalSlotUnreadable { detail: _ } => false
+    gunbc.host.network_install.JournalSlotMalformed { payload: _ } => false
+  }
+}
+
+fn reading_stands_at(reading: gunbc.host.network_install.NetworkInstallJournalReading, instant: std.types.EpochMs) -> Bool {
+  match reading {
+    gunbc.host.network_install.JournalSlotCompleted { completed_at: at } => at == instant
+    gunbc.host.network_install.JournalSlotAbsent => false
+    gunbc.host.network_install.JournalSlotUnreadable { detail: _ } => false
+    gunbc.host.network_install.JournalSlotMalformed { payload: _ } => false
+  }
+}
+
+fn reading_is_refusal_with_a_cause(reading: gunbc.host.network_install.NetworkInstallJournalReading) -> Bool {
+  match reading {
+    gunbc.host.network_install.JournalSlotUnreadable { detail: detail } => detail != ""
+    gunbc.host.network_install.JournalSlotAbsent => false
+    gunbc.host.network_install.JournalSlotCompleted { completed_at: _ } => false
+    gunbc.host.network_install.JournalSlotMalformed { payload: _ } => false
+  }
+}
+
+test fn w_a_journal_slot_under_a_store_root_that_was_never_created_is_a_refusal_and_never_absent() -> Bool {
+  match isolated_dir() {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      let observed = reading_is_refusal_with_a_cause(reading: read_journal(store: journal_store(tree: tree_under(dir: dir))))
+      let cleaned = removed(dir: dir)
+      observed && cleaned
+  }
+}
+
+test fn w_the_journal_writes_once_and_the_standing_instant_survives_a_second_commit() -> Bool {
+  match isolated_dir() {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } =>
+      let store = journal_store(tree: tree_under(dir: dir))
+      let observed = store_root_is_ensured(store: store)
+        && match admitted_completion(instant: journal_first_instant) {
+          std.optional.Absent => false
+          std.optional.Present { value: first } =>
+            reading_is_absent(reading: read_journal(store: store))
+              && gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: first)
+              && reading_stands_at(reading: read_journal(store: store), instant: journal_first_instant)
+              && match admitted_completion(instant: journal_second_instant) {
+                   std.optional.Absent => false
+                   std.optional.Present { value: second } =>
+                     !gunbc.host.network_install_store.network_install_store_journal_commit(store: store, completion: second)
+                       && reading_stands_at(reading: read_journal(store: store), instant: journal_first_instant)
+                 }
+        }
+      let cleaned = removed(dir: dir)
+      observed && cleaned
+  }
+}

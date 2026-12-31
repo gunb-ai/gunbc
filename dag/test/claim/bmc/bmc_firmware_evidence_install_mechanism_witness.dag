@@ -22,13 +22,9 @@ test fn every_catalogued_host_refuses_at_profile_lookup_not_run() -> Bool {
     && solution_refuses_at_profile_lookup_not_run(solution: gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution)
 }
 
-test fn profile_lookup_refusal_names_the_evidence_endpoint() -> Bool {
+test fn profile_lookup_refusal_names_the_current_endpoint() -> Bool {
   match gunbc.fleet.fleet_boot_delivery_solution.srv4_boot_delivery_solution {
-    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: e } } } =>
-      match gunbc.fleet.fleet_bmc_firmware_evidence.srv4_bmc_firmware_evidence {
-        gunbc.fleet.fleet_bmc_firmware_evidence.BmcFirmwareEvidenceObserved { observation: o } => e.host == o.endpoint.host
-        _ => false
-      }
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: gunbc.boot_artifact_delivery.DeliveryAccessUnbound { standing: gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: e } } } => e.host == gunbc.fleet.fleet_intent.srv4_baseboard.bmc.host
     _ => false
   }
 }

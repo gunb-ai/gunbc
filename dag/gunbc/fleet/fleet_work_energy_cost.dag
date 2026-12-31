@@ -3,7 +3,7 @@ module gunbc.fleet.fleet_work_energy_cost
 
 data watt_seconds_per_kilowatt_hour: std.nat.Nat = 3600000
 
-data site_electricity_rate: std.measure.MoneyPerKilowattHour = extdeps.eia.electric_power_monthly.pennsylvania_residential_2026_09.price
+data site_electricity_rate: std.measure.MoneyPerKilowattHour = std.measure.MoneyPerKilowattHour { amount: std.measure.money_amount_micro(count: 216000), currency: extdeps.currency.currency.Usd }
 
 type EnergyCostBasis
   = MarginalEnergyOnly { rate: std.measure.MoneyPerKilowattHour }
@@ -128,28 +128,28 @@ fn host_draw_power_state_attribution(profile: gunbc.fleet.fleet_host_power.HostP
   }
 }
 
+fn work_energy_cost_on(profile: gunbc.fleet.fleet_host_power.HostPowerProfile, installed: std.types.List<product.placement_supply.PhysicalAssetIdentity>, duration: std.measure.Second) -> WorkEnergyCostOutcome {
+  let host = profile.host as std.types.NonEmptyStr
+  if std.list.list_cover(held: installed, expected: profile.applies_to, eq: product.placement_supply.physical_asset_identity_eq) {
+    EnergyCostDerived {
+      cost: WorkEnergyCost {
+        host: host,
+        duration: duration,
+        draw: profile.draw,
+        amount: std.measure.money_amount_micro(count: marginal_energy_micros(draw: profile.draw, duration: duration)),
+        power_provenance: profile.provenance,
+        power_state_attribution: host_draw_power_state_attribution(profile: profile),
+      }
+    }
+  } else {
+    EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: profile.provenance, current: installed) }
+  }
+}
+
 fn work_energy_cost(host: std.types.NonEmptyStr, duration: std.measure.Second) -> WorkEnergyCostOutcome {
   match gunbc.fleet.fleet_host_power.host_power_profile(host: host) {
     Absent => EnergyCostRefused { cause: NoPowerProfileDeclared { host: host } }
-    Present { value } =>
-      if std.list.list_cover(
-        held: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host),
-        expected: value.applies_to,
-        eq: product.placement_supply.physical_asset_identity_eq,
-      ) {
-        EnergyCostDerived {
-          cost: WorkEnergyCost {
-            host: host,
-            duration: duration,
-            draw: value.draw,
-            amount: std.measure.money_amount_micro(count: marginal_energy_micros(draw: value.draw, duration: duration)),
-            power_provenance: value.provenance,
-            power_state_attribution: host_draw_power_state_attribution(profile: value),
-          }
-        }
-      } else {
-        EnergyCostRefused { cause: superseded_reading_cause(host: host, provenance: value.provenance, current: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host)) }
-      }
+    Present { value } => work_energy_cost_on(profile: value, installed: gunbc.fleet.fleet_host_assembly.host_installed_components(host: value.host), duration: duration)
   }
 }
 

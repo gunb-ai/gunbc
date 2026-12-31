@@ -58,7 +58,8 @@ test fn a_sourceless_tree_must_name_its_identity_and_a_checkout_must_not() -> Bo
 }
 
 test fn the_install_is_one_rename_onto_the_destination() -> Bool {
-  gunbc.live_deploy.serve_binary_build.serve_binary_rename_argv(build: fixture_build()) == ["-f", "/i/bin/gunbc.new", "/i/bin/gunbc"]
+  gunbc.live_deploy.serve_binary_build.serve_binary_rename_argv(build: fixture_build()) == ["-f", "-T", "--", "/i/bin/gunbc.new", "/i/bin/gunbc"]
+    && gunbc.live_deploy.serve_binary_build.serve_binary_keep_previous_argv(build: fixture_build()) == ["-f", "-T", "--", "/i/bin/gunbc", gunbc.live_deploy.serve_binary_build.serve_binary_previous_path(build: fixture_build())]
 }
 
 test fn two_unread_digests_refuse_instead_of_agreeing() -> Bool {

@@ -358,7 +358,14 @@ test fn no_batch_mixes_a_pre_verdict_row_with_an_assertion_false_row() -> Bool {
     && fold(pre_verdict_sides, init: true, f: fn(ok, w) {
       ok && std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv, w: w)
     })
-    && (std.algebra.length(xs: pre_verdict_sides) > 0)
+    && fold(gunbc.explicit_witness_admission.explicit_witness_admissions, init: true, f: fn(ok, row) {
+      let expects_refusal = match row.expected {
+        std.witness_admission.ExpectTypedPreVerdictRefusal { phase: _, cause: _ } => true
+        std.witness_admission.ExpectAssertionFalse => false
+        std.witness_admission.ExpectWitnessHolds => false
+      }
+      ok && (std.realization_schedule.schedule_witness_entry_roster_contains(xs: pv, w: row.witness) == expects_refusal)
+    })
 }
 
 test fn each_budget_roster_is_homogeneous_in_declared_budget() -> Bool {
@@ -378,37 +385,25 @@ test fn each_budget_roster_is_homogeneous_in_declared_budget() -> Bool {
 }
 
 fn synthetic_pre_verdict_row() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
-  gunbc.explicit_witness_admission.known_red_probe_expecting(
+  gunbc.explicit_witness_admission.known_red_pre_verdict_probe(
     entry: "dag/test/claim/synthetic_admission_witness_test.dag",
     f: "cannot_resolve_at_all",
     kind: std.realization_schedule.CorpusWitnessKind,
     budget: std.witness_admission.FastLaneEvalBudget,
-    expected: std.witness_admission.ExpectTypedPreVerdictRefusal {
-      phase: std.witness_admission.PreVerdictResolve,
-      cause: std.witness_admission.UnboundImportedVariantConstructor
-    },
-    reason: "synthetic",
-    dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
-  )
-}
-
-fn synthetic_assertion_false_row() -> gunbc.explicit_witness_admission.ExplicitWitnessAdmission {
-  gunbc.explicit_witness_admission.known_red_probe_expecting(
-    entry: "dag/test/claim/synthetic_admission_witness_test.dag",
-    f: "runs_and_returns_false",
-    kind: std.realization_schedule.CorpusWitnessKind,
-    budget: std.witness_admission.FastLaneEvalBudget,
-    expected: std.witness_admission.ExpectAssertionFalse,
+    phase: std.witness_admission.PreVerdictResolve,
+    cause: std.witness_admission.UnboundImportedVariantConstructor,
     reason: "synthetic",
     dissolution: std.dissolution.unbound_dissolution(description: "synthetic")
   )
 }
 
 test fn both_red_expectations_are_known_red_but_only_one_expects_a_pre_verdict_refusal() -> Bool {
-  let pre_verdict_count = budget_partition_side_count(xs: gunbc.explicit_witness_admission.known_red_pre_verdict_refusal_roster())
-  let known_red_count = budget_partition_side_count(xs: gunbc.ci.ci_layer_roots.known_red_probe_roster())
-  gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: synthetic_pre_verdict_row())
-    && gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: synthetic_assertion_false_row())
-    && (pre_verdict_count < known_red_count)
-    && (pre_verdict_count > 0)
+  let refused = synthetic_pre_verdict_row()
+  let ran = synthetic_admission(f: "runs_and_returns_false")
+  let refusals = gunbc.explicit_witness_admission.known_red_pre_verdict_refusal_roster(rows: [ran, refused])
+  gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: refused)
+    && gunbc.explicit_witness_admission.explicit_witness_admission_is_known_red(row: ran)
+    && (std.algebra.length(xs: refusals) == 1)
+    && std.realization_schedule.schedule_witness_entry_roster_contains(xs: refusals, w: refused.witness)
+    && !std.realization_schedule.schedule_witness_entry_roster_contains(xs: refusals, w: ran.witness)
 }

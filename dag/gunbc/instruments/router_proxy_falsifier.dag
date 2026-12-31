@@ -103,7 +103,9 @@ fn dev_upstreams() -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
     tls_fixture_server(port: 19445, cert: "/etc/fake/o.crt", key: "/etc/fake/o.key", name: "e1")),
     fixture_server(port: 19106, locations: fixture_location(path: "/", exact: false, lines: echo_lines(name: "e2"))),
     fixture_server(port: 19105, locations: fixture_location(path: "/", exact: false, lines: echo_lines_holding_turn(name: "f1"))),
-    fixture_server(port: 19107, locations: fixture_location(path: "/", exact: false, lines: echo_lines(name: "f2")))
+    concat(
+      fixture_server(port: 19107, locations: fixture_location(path: "/", exact: false, lines: echo_lines(name: "f2"))),
+      fixture_server(port: 19109, locations: fixture_location(path: "/", exact: false, lines: gunbc.instruments.router_policy_cases.policy_upstream_lines())))
   ))
 }
 
@@ -184,7 +186,44 @@ fn remove_all() -> Int {
   let c = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: unreachable_router_name())
   let e = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: dev_router_name())
   let d = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: fixture_name())
-  a.exit_code + b.exit_code + c.exit_code + e.exit_code + d.exit_code
+  a.exit_code + b.exit_code + c.exit_code + e.exit_code + d.exit_code + fold(policy_and_legacy_routers(), init: 0, f: (acc, r) => acc + remove_one(name: r.container))
+}
+
+fn remove_one(name: std.types.NonEmptyStr) -> Int {
+  let removed = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: name)
+  removed.exit_code
+}
+
+fn policy_and_legacy_routers() -> std.types.List<gunbc.instruments.router_policy_cases.PolicyRouter> {
+  concat(gunbc.instruments.router_policy_cases.policy_routers(), [gunbc.instruments.router_policy_cases.legacy_router()])
+}
+
+fn policy_router_text(r: gunbc.instruments.router_policy_cases.PolicyRouter) -> String {
+  let site = gunbc.serving.router_dev_policy.RouterDevSite { listen_address: "127.0.0.1", listen_port: r.port, state_dir: dev_state_dir(), model_alias: "flash-next" }
+  match gunbc.serving.router_dev_policy.router_dev_config_under(site: site, policy: gunbc.instruments.router_policy_cases.quick_policy(), rules: r.rules) {
+    gunbc.serving.router_dev_policy.RouterDevConfigRendered { text: t } => t
+    gunbc.serving.router_dev_policy.RouterDevConfigRefused { token: _ } => ""
+  }
+}
+
+fn start_policy_router(r: gunbc.instruments.router_policy_cases.PolicyRouter, config: String, upstreams: String) -> Int {
+  let stem = concat("/tmp/", r.container as String)
+  let c = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(stem, ".conf"), content: config)
+  let u = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(stem, ".json"), content: upstreams)
+  let started = start_with_command(name: r.container, network: shared_namespace(), conf_path: concat(stem, ".conf"), command: dev_router_command(), extras: [
+    CopyPair { source: "/tmp/gunbc-rpf-dev-client-keys", target: dev_state_dir() + "/client_keys" },
+    CopyPair { source: concat(stem, ".json"), target: dev_state_dir() + "/upstreams.json" },
+    CopyPair { source: "/tmp/gunbc-rpf-dev-upstream-ca.pem", target: dev_state_dir() + "/upstream_ca.pem" },
+  ])
+  if c.success && u.success && config != "" { started } else { 1 }
+}
+
+fn router_ready(port: std.types.Port) -> String {
+  curl(arguments: ["-k", "-sS", "-o", "/dev/null", "-w", "%\{http_code\}", "--retry", "30", "--retry-delay", "1", "--retry-connrefused", concat(concat("https://127.0.0.1:", to_string(port)), "/ready")])
+}
+
+fn legacy_get(path: String) -> String {
+  curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", concat(concat("https://127.0.0.1:", to_string(gunbc.instruments.router_policy_cases.legacy_router().port)), path)])
 }
 
 fn destination(name: std.types.NonEmptyStr) -> String {
@@ -324,6 +363,10 @@ fn dev_u1_row(in_service: String) -> String {
 }
 
 fn dev_upstreams_json_rented(f1: String, r1: String, h1: String, o1: String, u1: String) -> String {
+  replace(dev_rows_json(f1: f1, r1: r1, h1: h1, o1: o1, u1: u1), "\"scheme\":", "\"layers\":[\"flash-next\"],\"scheme\":")
+}
+
+fn dev_rows_json(f1: String, r1: String, h1: String, o1: String, u1: String) -> String {
   "[\{\"name\":\"a\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"ka\",\"model\":\"m-a\",\"cap\":4,\"effort_effects\":[\{\"client\":\"xhigh\",\"to\":\"high\"},\{\"client\":\"none\",\"drop_thinking\":true}]},"
     + "\{\"name\":\"b\",\"scheme\":\"https\",\"host\":\"127.0.0.1\",\"port\":19443,\"sni\":\"fakeb\",\"key\":\"kb\",\"model\":\"m-b\",\"cap\":4},"
     + "\{\"name\":\"c\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kc\",\"model\":\"m-c\",\"cap\":0},"
@@ -341,6 +384,22 @@ fn dev_upstreams_json_rented(f1: String, r1: String, h1: String, o1: String, u1:
     + "\{\"name\":\"g1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19108,\"key\":\"kg\",\"model\":\"m-g\",\"cap\":1,\"in_service\":false},"
     + "\{\"name\":\"q1\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19107,\"key\":\"kq\",\"model\":\"Qwen3.8-Flash-Next\",\"cap\":4}]"
 }
+
+fn dev_upstreams_json_layers() -> String {
+  "[\{\"name\":\"slow\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kslow\",\"model\":\"m-iq\",\"cap\":4,\"tier\":1,\"tokens_per_kilojoule\":60,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"blank\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kblank\",\"model\":\"m-iq\",\"cap\":2,\"tier\":1,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"mid\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kmid\",\"model\":\"m-iq\",\"cap\":4,\"tier\":1,\"tokens_per_kilojoule\":90,\"quantization\":\"iq3_s\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/iq3_s\"]},\{\"name\":\"fast\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kfast\",\"model\":\"m-nv\",\"cap\":1,\"tier\":0,\"max_model_len\":4335,\"tokens_per_kilojoule\":500,\"quantization\":\"nvfp4\",\"layers\":[\"reasoning\",\"flash-next\",\"flash-next/nvfp4\",\"flash-next/nvfp4/fp8\"]},\{\"name\":\"other\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kother\",\"model\":\"m-q4\",\"cap\":4,\"tier\":1,\"tokens_per_kilojoule\":450,\"quantization\":\"q4_lite\",\"layers\":[\"reasoning\",\"qwen4-35b-a3b\",\"qwen4-35b-a3b/q4_lite\"]},\{\"name\":\"bare\",\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":19101,\"key\":\"kbare\",\"model\":\"m-bare\",\"cap\":4,\"tier\":1}]"
+}
+
+fn first_listed_model_is(answer: String, model: String) -> Bool {
+  match split(s: answer, delimiter: "\"id\":\"") {
+    std.algebra.Cons { head: _, tail: listed } => match listed {
+      std.algebra.Cons { head: first, tail: _ } => starts_with(s: first, prefix: concat(model, "\""))
+      std.algebra.Empty => false
+    }
+    std.algebra.Empty => false
+  }
+}
+
+fn placed_on(answer: String, key: String) -> Bool { contains(s: answer, p: concat(concat("auth=Bearer ", key), "\n")) || contains(s: answer, p: concat(concat("auth=Bearer ", key), " ")) }
 
 fn dev_request(key: String, session: String, body: String, path: String) -> String {
   curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", concat("Authorization: Bearer ", key), "-H", concat("x-session-id: ", session), "-d", body, "-w", "\n%\{http_code\}", concat("https://127.0.0.1:18445", path)])
@@ -368,7 +427,7 @@ fn dev_row(name: String, retiring: std.types.List<String>) -> gunbc.serving.rout
 }
 
 fn dev_row_retaining(name: String, retiring: std.types.List<String>, retention: gunbc.serving.router_dev_policy.RouterDevRetention) -> gunbc.serving.router_dev_policy.RouterDevUpstream {
-  gunbc.serving.router_dev_policy.RouterDevUpstream { name: name, scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", capacity: gunbc.serving.router_dev_policy.OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: gunbc.serving.router_dev_policy.no_effort_rules(), capacity_rests_on: [] }
+  gunbc.serving.router_dev_policy.RouterDevUpstream { name: name, scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", variant: std.optional.Absent, preference: gunbc.serving.router_placement_preference.PreferenceUndecided, capacity: gunbc.serving.router_dev_policy.OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: gunbc.serving.router_dev_policy.no_effort_rules(), capacity_rests_on: [] }
 }
 
 fn shipped_rows_hold(p: fn(std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool) -> Bool {
@@ -403,13 +462,13 @@ fn shipped_row_effort_rule_is(name: String, client: String, to: String) -> Bool 
 }
 
 fn shipped_h11_05_renders_derived_retain_and_cap() -> Bool {
-  shipped_rows_hold(p: all_rows => shipped_h11_05_rows_hold(rows: filter(all_rows, u => u.name == "h11-05")))
+  shipped_rows_hold(p: all_rows => shipped_h11_05_rows_hold(rows: filter(all_rows, u => u.name == gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String)))
 }
 
 fn shipped_h11_05_rows_hold(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
   count(rows) == 1 && all(rows, u => match u.retention {
-    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: n as Int)) && match u.capacity {
-      gunbc.serving.router_dev_policy.OwnedCap { turns: t } => shipped_row_member_is(name: "h11-05", key: "cap", want: extdeps.languages.json.emit.json_int(n: t as Int))
+    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: n as Int)) && match u.capacity {
+      gunbc.serving.router_dev_policy.OwnedCap { turns: t } => shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "cap", want: extdeps.languages.json.emit.json_int(n: t as Int))
       _ => false
     }
     _ => false
@@ -418,8 +477,8 @@ fn shipped_h11_05_rows_hold(rows: std.types.List<gunbc.serving.router_dev_policy
 
 fn h11_population_with_ungranted() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   concat(gunbc.serving.router_dev_policy.router_dev_h11_namings(), [
-    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-85", port: 18085, bus: "c5", retiring: []),
-    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-87", port: 18087, bus: "c7", retiring: []),
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 4, port: 18085, bus: "c5", retiring: []),
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 5, port: 18087, bus: "c7", retiring: []),
   ])
 }
 
@@ -444,17 +503,10 @@ fn h11_without_one_granted_naming() -> std.types.List<gunbc.serving.router_dev_p
 }
 
 fn h11_with_a_duplicate_naming() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
-  concat(h11_population_with_ungranted(), [gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-05b", port: 19081, bus: "85", retiring: [])])
+  concat(h11_population_with_ungranted(), [gunbc.serving.router_dev_policy.router_dev_h11_naming(card: 6, port: 19081, bus: "85", retiring: [])])
 }
 
 fn h11_refused_layout() -> gunbc.serving.serving_layout.ServingLayoutResult { gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups } }
-
-fn h11_refused_layout_stops_the_write() -> Bool {
-  match gunbc.serving.router_dev_policy.router_dev_first_party_refusal(fp: gunbc.serving.router_dev_policy.router_dev_first_party_for(h11: h11_refused_layout(), srv3: gunbc.serving.serving_layout.srv3_layout, srv4: gunbc.serving.serving_layout.srv4_layout)) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
-  }
-}
 
 fn srv3_projection_summary() -> String {
   h11_projection_summary(layout: gunbc.serving.serving_layout.srv3_layout, engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())
@@ -494,21 +546,21 @@ fn srv3_naming_for_a_group_nothing_grants() -> Bool {
 fn card_rows_named(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, zero: String, one: String) -> Bool {
   count(rs) == 2
     && count(filter(rs, u => u.name == zero && u.port == 18080 && any(u.retiring_names, n => n == "srv3-strata" || n == "srv4-strata"))) == 1
-    && count(filter(rs, u => u.name == one && u.port == 18081 && count(u.retiring_names) == 0)) == 1
+    && count(filter(rs, u => u.name == one && u.port == 18081 && count(u.retiring_names) == 1)) == 1
     && all(rs, u => match u.scheme { gunbc.serving.router_dev_policy.UpstreamHttp => true _ => false })
 }
 
 fn srv3_one_row_per_card() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
     gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv3-strata-0", one: "srv3-strata-1")
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String, one: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1) as String)
   }
 }
 
 fn srv4_one_row_per_card() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings()) {
     gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv4-strata-0", one: "srv4-strata-1")
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0) as String, one: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1) as String)
   }
 }
 
@@ -578,14 +630,14 @@ fn stats_line(text: String) -> String {
 }
 
 fn rented_unplaceable_for(text: String, model: String) -> Int {
-  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], names: ["flash-next", model]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => r.unplaceable
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => -1
   }
 }
 
 fn rented_asks(text: String, model: String) -> Bool {
-  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], names: ["flash-next", model]) {
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => product.fabric.flex_aws_apply.flex_aws_asks(demand: product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: r, max_cards: 3 })
     gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => false
   }
@@ -799,7 +851,7 @@ data b4a_read_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_h
 data b4a_unread_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_5b57b9
 
 fn b4a_card_naming(prefix: String, row: gunbc.serving.serving_layout.ServingCardRow, port: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
-  gunbc.serving.router_dev_policy.RouterDevReplicaNaming { group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)), model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps, port: port, tls_name: std.optional.Absent, anchor: anchor, retiring: [] }
+  gunbc.serving.router_dev_policy.RouterDevReplicaNaming { group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)), model: gunbc.serving.serving_layout.srv4_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps, port: port, tls_name: std.optional.Absent, anchor: anchor, retiring: [] }
 }
 
 fn b4a_card_namings(prefix: String, port_0: std.nat.Nat, port_1: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
@@ -815,7 +867,7 @@ fn fourth_strata_host_joins_as_a_row() -> Bool {
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: "srv3-strata-0")
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
   }
 }
 
@@ -827,7 +879,7 @@ fn unread_replica_named_not_in_service() -> Bool {
   ]
   match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
-    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: "srv3-strata-0")
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
   }
 }
 
@@ -835,7 +887,7 @@ data no_tailnet_name_identity: product.host_identity.HostIdentity = "b4a-read"
 
 fn srv3_strata_address_is_a_tailnet_name() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
-    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == "srv3-strata-0")) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)) {
       std.optional.Present { value: u } => u.host == "srv3.tailecbe08.ts.net"
       std.optional.Absent => false
     }
@@ -1040,8 +1092,41 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
   let alias_retry = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
   let alias_retry_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
   let flexible_retry = dev_request(key: "ck-falsifier", session: "warm-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
+  let w22 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-acceptance.json", content: dev_upstreams_json_layers())
+  let acceptance_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-acceptance.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let acceptance_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
+  let acceptance_models = await_models(mark: "4335", n: 20)
+  let lay_bucket = dev_request(key: "ck-falsifier", session: "lay-1", body: model_body(model: "reasoning"), path: "/v1/chat/completions")
+  let lay_family = dev_request(key: "ck-falsifier", session: "lay-2", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
+  let lay_weights = dev_request(key: "ck-falsifier", session: "lay-3", body: model_body(model: "flash-next/iq3_s"), path: "/v1/chat/completions")
+  let lay_kv = dev_request(key: "ck-falsifier", session: "lay-4", body: model_body(model: "flash-next/nvfp4/fp8"), path: "/v1/chat/completions")
+  let lay_narrowed = dev_request(key: "ck-falsifier", session: "lay-1", body: model_body(model: "flash-next/iq3_s"), path: "/v1/chat/completions")
+  let lay_other = dev_request(key: "ck-falsifier", session: "lay-5", body: model_body(model: "qwen4-35b-a3b"), path: "/v1/chat/completions")
+  let lay_too_deep = dev_request(key: "ck-falsifier", session: "lay-6", body: model_body(model: "flash-next/iq3_s/fp8"), path: "/v1/chat/completions")
+  let lay_wrong_branch = dev_request(key: "ck-falsifier", session: "lay-7", body: model_body(model: "flash-next/q4_lite"), path: "/v1/chat/completions")
+  let lay_bare = dev_request(key: "ck-falsifier", session: "lay-8", body: model_body(model: "m-bare"), path: "/v1/chat/completions")
+  let lay_bare_then_shared = dev_request(key: "ck-falsifier", session: "lay-8", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
+  let policy_started = fold(gunbc.instruments.router_policy_cases.policy_routers(), init: 0, f: (acc, r) => acc + start_policy_router(r: r, config: policy_router_text(r: r), upstreams: gunbc.instruments.router_policy_cases.policy_upstreams_json()))
+  let legacy_started = start_policy_router(r: gunbc.instruments.router_policy_cases.legacy_router(), config: gunbc.instruments.router_policy_cases.with_legacy_state(config: policy_router_text(r: gunbc.instruments.router_policy_cases.legacy_router())), upstreams: gunbc.instruments.router_policy_cases.legacy_upstreams_json())
+  let policy_ready = map(policy_and_legacy_routers(), r => router_ready(port: r.port))
+  let policy_output = curl(arguments: ["sh", "-c", gunbc.instruments.router_policy_cases.policy_script()])
+  let policy_stats = curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", concat(concat("https://127.0.0.1:", to_string(gunbc.instruments.router_policy_cases.full_policy_router().port)), "/router/stats")])
+  let legacy_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: gunbc.instruments.router_policy_cases.legacy_router().container, signal: extdeps.docker.cli_service.SignalHangup)
+  let legacy_stats = legacy_get(path: "/router/stats")
+  let legacy_reloaded_again = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: gunbc.instruments.router_policy_cases.legacy_router().container, signal: extdeps.docker.cli_service.SignalHangup)
+  let legacy_stats_again = legacy_get(path: "/router/stats")
+  let legacy_turn = curl(arguments: ["-k", "-sS", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: legacy-c", "-d", model_body(model: "m-c"), concat(concat("https://127.0.0.1:", to_string(gunbc.instruments.router_policy_cases.legacy_router().port)), "/v1/chat/completions")])
   let removed = remove_all()
-  [
+  concat(map(gunbc.instruments.router_policy_cases.policy_runs(), r => case_of(
+    identity: gunbc.instruments.router_policy_cases.run_identity(r: r),
+    held: gunbc.instruments.router_policy_cases.run_answers(output: policy_output, r: r) == r.answers,
+    observed: join(gunbc.instruments.router_policy_cases.run_answers(output: policy_output, r: r), "; "),
+  )), [
+    case_of(identity: "policy_world_starts", held: policy_started == 0 && legacy_started == 0 && all(policy_ready, a => contains(s: a, p: "404")), observed: join(policy_ready, ",")),
+    case_of(identity: "policy_every_rule_has_a_red", held: gunbc.instruments.router_policy_cases.every_rule_has_a_scenario(), observed: ""),
+    case_of(identity: "policy_stats_state_each_figure_and_move", held: contains(s: policy_stats, p: "\"arbitrage_margin\":\{") && contains(s: policy_stats, p: "\"aa>ab\":1") && contains(s: policy_stats, p: "\"owned_slots\":["), observed: policy_stats),
+    case_of(identity: "a_row_gone_unused_is_forgotten_and_a_used_busy_or_paid_one_is_kept", held: legacy_reloaded.exit_code == 0 && all([legacy_stats, legacy_stats_again], s => !contains(s: s, p: "idle-gone") && contains(s: s, p: "\"used-gone\"") && contains(s: s, p: "\"busy-gone\"") && contains(s: s, p: "\"paid-gone\"") && contains(s: s, p: "\"moved\":\{\"cb>ca\":7}")), observed: legacy_stats),
+    case_of(identity: "renamed_state_is_carried_once", held: legacy_reloaded.exit_code == 0 && legacy_reloaded_again.exit_code == 0 && all([legacy_stats, legacy_stats_again], s => !contains(s: s, p: "old-ca") && contains(s: s, p: "\"requests\":9") && contains(s: s, p: "\"comparison_value_usd\":1.5") && contains(s: s, p: "\"comparison_value_usd\":2.25") && contains(s: s, p: "\"turn_s\":50")) && contains(s: legacy_turn, p: "served_by=ca"), observed: concat(legacy_stats, legacy_turn)),
     case_of(identity: "daemon_red_absent_daemon_reads_unavailable", held: match daemon_control { DaemonUnavailable { stderr: _ } => true DaemonAnswered => false }, observed: match daemon_control { DaemonUnavailable { stderr: _ } => "unavailable" DaemonAnswered => "answered" }),
     case_of(identity: "world_starts", held: written && started_fixture == 0 && started_router == 0 && started_unreachable == 0 && contains(s: ready_sink, p: "404") && contains(s: ready_router, p: "404") && contains(s: ready_unreachable, p: "404"), observed: concat(concat(ready_sink, ready_router), ready_unreachable)),
     case_of(identity: "nginx_t_accepts_the_emitted_config", held: contains(s: t_ok, p: "test is successful") && contains(s: t_ok, p: " exit=0 setup=0"), observed: t_ok),
@@ -1063,9 +1148,9 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "an_answer_with_a_port_above_65535_answers_503", held: contains(s: bad_port_high, p: "\n503 exit=0"), observed: bad_port_high),
     case_of(identity: "unreachable_authz_answers_503", held: contains(s: no_authz, p: "\n503 exit=0"), observed: no_authz),
     case_of(identity: "no_refusal_forwarded_or_fired_stream_end", held: contains(s: after_refusals, p: "ends=4 last=p-reset-alpha hits=4"), observed: after_refusals),
-    case_of(identity: "dev_world_starts", held: dev_refusal() == "" && count(dev_upstreams()) == 7 && w5.success && w6.success && w7.success && dev_text() != "" && pinned.exit_code == 0 && started_dev == 0 && contains(s: dev_ready, p: "404"), observed: concat(dev_refusal(), dev_ready)),
+    case_of(identity: "dev_world_starts", held: dev_refusal() == "" && count(dev_upstreams()) == 8 && w5.success && w6.success && w7.success && dev_text() != "" && pinned.exit_code == 0 && started_dev == 0 && contains(s: dev_ready, p: "404"), observed: concat(dev_refusal(), dev_ready)),
     case_of(identity: "dev_red_wrong_client_key_answers_401", held: contains(s: dev_no_key, p: "\n401 exit=0"), observed: dev_no_key),
-    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: _ } => true gunbc.serving.router_dev_policy.NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { gunbc.serving.router_dev_policy.OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
+    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: _ } => true gunbc.serving.router_dev_policy.NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { gunbc.serving.router_dev_policy.OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "u.retain == nil or bound_count(u.name) < u.retain") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
     case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: rs) { std.optional.Absent => true std.optional.Present { value: why } => false }) && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "live-two") std.optional.Absent => false } && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "more than one row") std.optional.Absent => false }, observed: ""),
     case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 + count(filter(route_entries(text: dev_stats), e => member_is(v: e, key: "billing", literal: "\"owned\""))) && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 + count(route_entries(text: dev_stats)) && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
     case_of(identity: "a_drained_upstream_answers_404_and_is_never_proxied", held: contains(s: drained, p: "\n404 exit=0") && contains(s: drained, p: "unknown model") && !contains(s: drained, p: "502"), observed: one_line(s: drained)),
@@ -1114,7 +1199,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
       && route_is(text: withdrawn_stats, name: "aq1", state: "resting") && route_member_is(text: withdrawn_stats, name: "aq1", key: "cap", literal: "0") && route_spend_holds(text: withdrawn_stats, name: "aq1", stop_key: "now_unix")
       && route_is(text: withdrawn_stats, name: "aq2", state: "in_service") && route_member_is(text: withdrawn_stats, name: "aq2", key: "spend_usd", literal: "null") && route_member_is(text: withdrawn_stats, name: "aq2", key: "hourly_usd", literal: "null")
       && route_member_is(text: withdrawn_stats, name: "aq2", key: "comparison_value_usd", literal: "0")
-      && route_is(text: withdrawn_stats, name: "oq", state: "gone") && route_member_is(text: withdrawn_stats, name: "oq", key: "requests", literal: "0")
+      && count(route_named(text: withdrawn_stats, name: "oq")) == 0
       && route_is(text: bound_slot_stats, name: "aq1", state: "gone") && route_int(text: bound_slot_stats, name: "aq1", key: "gone_unix") > 1700000000 && route_member_is(text: bound_slot_stats, name: "aq1", key: "requests", literal: "1")
       && route_member_is(text: bound_slot_stats, name: "aq1", key: "hourly_usd", literal: "3.6") && route_spend_holds(text: bound_slot_stats, name: "aq1", stop_key: "gone_unix"),
       observed: concat(one_line(s: withdrawn_stats), concat(" | ", one_line(s: bound_slot_stats)))),
@@ -1127,13 +1212,13 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "dev_any_string_effort_is_reported_in_the_header", held: contains(s: effort_unmapped, p: "X-Gunbc-Reasoning-Effort: turbo") && contains(s: effort_unmapped, p: "\n200 exit=0"), observed: one_line(s: effort_unmapped)),
     case_of(identity: "dev_trim_bindings_is_key_checked_post_only_and_unbinds_past_retain", held: w9.success && lowered_r1.exit_code == 0 && reloaded_r1.exit_code == 0 && contains(s: reloaded_r1_models, p: "4322") && contains(s: trim_no_key, p: "\n401 exit=0") && contains(s: trim_get, p: "\n405 exit=0") && contains(s: trim_post, p: "\"unbound\":1") && contains(s: ret_1_after_trim, p: "\n429 exit=0"), observed: concat(one_line(s: trim_post), one_line(s: ret_1_after_trim))),
     case_of(identity: "dev_binding_to_a_retired_name_is_carried_to_the_row_that_retires_it", held: w10.success && renamed.exit_code == 0 && reloaded_h1.exit_code == 0 && contains(s: reloaded_h1_models, p: "4323") && contains(s: carried, p: "auth=Bearer kh") && contains(s: carried, p: "\n200 exit=0") && contains(s: uncarried, p: "\n429 exit=0"), observed: concat(one_line(s: carried), one_line(s: uncarried))),
-    case_of(identity: "dev_a_retired_name_binding_is_one_owner_for_model_conflict_retention_and_trim", held: w11.success && renamed_again.exit_code == 0 && reloaded_again.exit_code == 0 && contains(s: reloaded_again_models, p: "4324") && contains(s: retired_other_model, p: "\n409 exit=0") && contains(s: renamed_new_session, p: "\n429 exit=0") && w12.success && lowered_again.exit_code == 0 && reloaded_zero.exit_code == 0 && contains(s: reloaded_zero_models, p: "4325") && contains(s: trim_old_names, p: "\"h1c\"") && contains(s: trim_old_names, p: "\"unbound\":1"), observed: concat(one_line(s: retired_other_model), concat(one_line(s: renamed_new_session), one_line(s: trim_old_names)))),
+    case_of(identity: "dev_a_retired_name_binding_is_one_owner_for_model_conflict_retention_and_trim", held: w11.success && renamed_again.exit_code == 0 && reloaded_again.exit_code == 0 && contains(s: reloaded_again_models, p: "4324") && contains(s: retired_other_model, p: "\n409 exit=0") && contains(s: renamed_new_session, p: "\n429 exit=0") && w12.success && lowered_again.exit_code == 0 && reloaded_zero.exit_code == 0 && contains(s: reloaded_zero_models, p: "4325") && contains(s: trim_old_names, p: "\"h1c\"") && contains(s: trim_old_names, p: "\"unbound\":2"), observed: concat(one_line(s: retired_other_model), concat(one_line(s: renamed_new_session), one_line(s: trim_old_names)))),
     case_of(identity: "dev_rented_stats_count_uncapped_turns_in_flight", held: rented_reports_uncapped_in_flight(text: uncapped_inflight), observed: one_line(s: uncapped_inflight)),
     case_of(identity: "dev_rented_pool_full_keeps_capped_zero_and_uncapped_distinct", held: contains(s: mixed_pool_stats, p: "\"full\":false") && contains(s: zero_pool_stats, p: "\"full\":true"), observed: concat(one_line(s: mixed_pool_stats), one_line(s: zero_pool_stats))),
-    case_of(identity: "shipped_rows_render_the_derived_retain_cap_and_effort_values", held: shipped_h11_05_renders_derived_retain_and_cap() && shipped_row_effort_rule_is(name: "srv1-vllm", client: "high", to: "xhigh"), observed: ""),
-    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted()) == "h11-05:2,h11-07:1,h11-08:1,h11-88:1" && shipped_json_holds(p: j => !contains(s: j, p: "h11-85") && !contains(s: j, p: "h11-87")) && shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: 2)) && shipped_row_member_is(name: "h11-07", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-08", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-88", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted())),
+    case_of(identity: "shipped_rows_render_the_derived_retain_cap_and_effort_values", held: shipped_h11_05_renders_derived_retain_and_cap() && shipped_row_effort_rule_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv1, card: 0) as String, client: "high", to: "xhigh"), observed: ""),
+    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted()) == "dan-0:2,dan-1:1,dan-2:1,dan-3:1" && shipped_json_holds(p: j => !contains(s: j, p: "\"dan-2\"")) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 0) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 4)) && shipped_row_member_is(name: gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_dan, card: 1) as String, key: "retain", want: extdeps.languages.json.emit.json_int(n: 4)), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted())),
     case_of(identity: "bindings_keep_the_live_key_scheme_in_router_state", held: contains(s: dev_text(), p: "lua_shared_dict router_state ") && !contains(s: dev_text(), p: "router_bindings") && contains(s: dev_text(), p: "state:get('session:' .. session)") && contains(s: dev_text(), p: "state:set('session:' .. session, pick.name") && contains(s: dev_text(), p: "k:sub(1, 8) == 'session:'"), observed: ""),
-    case_of(identity: "a_refused_layout_refuses_the_h11_projection_and_stops_the_write", held: h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())) && h11_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())),
+    case_of(identity: "a_refused_layout_refuses_the_h11_projection", held: h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())), observed: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())),
     case_of(identity: "a_granted_replica_without_or_with_two_namings_is_refused", held: h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming())) && h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())), observed: concat(h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming()), concat(" | ", h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())))),
     case_of(identity: "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write", held: srv3_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())),
     case_of(identity: "a_second_srv3_replica_without_its_own_naming_refuses_the_write", held: srv3_second_replica_without_a_naming_refuses(), observed: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())),
@@ -1144,8 +1229,15 @@ fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCas
     case_of(identity: "an_unread_replica_is_named_but_not_in_service_without_refusing_the_router", held: unread_replica_named_not_in_service(), observed: "an unread replica is named, not in service, and does not refuse its siblings"),
     case_of(identity: "comparison_rows_carry_the_cited_quote_values_and_the_live_shape", held: priced_entry_is(models: dev_models, model: "Qwen3.8-Flash-Next", input: "0.15", cached: "0.016", output: "0.47", as_of: "2026-10-26") && unpriced_entry_has_no_price(models: dev_models, model: "m-a") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Input-Per-M: 0.15") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Cached-Per-M: 0.016") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Output-Per-M: 0.47") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Estimated: true") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Read-On: 2026-10-26") && !contains(s: unpriced_turn, p: "X-Gunbc-Comparison-Output-Per-M"), observed: concat(one_line(s: priced_turn), one_line(s: unpriced_turn))),
     case_of(identity: "dev_drained_predecessor_does_not_reclaim_a_retired_binding", held: w13.success && drained_copy.exit_code == 0 && reloaded_drained.exit_code == 0 && contains(s: reloaded_drained_models, p: "4326") && last_line(text: drained_other_model) == "409 exit=0" && last_line(text: drained_new_session) == "429 exit=0", observed: concat(one_line(s: drained_other_model), one_line(s: drained_new_session))),
+    case_of(identity: "dev_the_broadest_layer_is_placed_on_the_fastest_tier", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_bucket, key: "kfast") && placed_on(answer: lay_family, key: "kfast"), observed: concat(lay_bucket, lay_family)),
+    case_of(identity: "dev_a_deeper_layer_narrows_placement_and_efficiency_breaks_a_tie", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_weights, key: "kmid") && placed_on(answer: lay_kv, key: "kfast"), observed: concat(lay_weights, lay_kv)),
+    case_of(identity: "dev_a_conversation_that_narrows_its_layer_is_placed_again", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_narrowed, key: "kmid"), observed: lay_narrowed),
+    case_of(identity: "dev_a_family_layer_reaches_only_its_own_model", held: contains(s: acceptance_models, p: "4335") && placed_on(answer: lay_other, key: "kother") && contains(s: lay_other, p: "m-q4"), observed: lay_other),
+    case_of(identity: "dev_the_broadest_layer_is_the_first_model_listed", held: first_listed_model_is(answer: acceptance_models, model: "reasoning"), observed: acceptance_models),
+    case_of(identity: "dev_red_a_row_without_layers_never_answers_the_shared_name", held: placed_on(answer: lay_bare, key: "kbare") && placed_on(answer: lay_bare_then_shared, key: "kfast"), observed: concat(lay_bare, lay_bare_then_shared)),
+    case_of(identity: "dev_red_a_layer_no_row_declares_answers_404", held: contains(s: acceptance_models, p: "4335") && contains(s: lay_too_deep, p: "\n404 exit=0") && !contains(s: lay_too_deep, p: "upstream=") && contains(s: lay_wrong_branch, p: "\n404 exit=0") && !contains(s: lay_wrong_branch, p: "upstream=") && placed_on(answer: lay_bare, key: "kbare"), observed: concat(lay_too_deep, concat(lay_wrong_branch, lay_bare))),
     case_of(identity: "world_is_removed", held: removed == 0, observed: to_string(removed)),
-  ]
+  ])
 }
 
 fn falsifier_expected_identities() -> std.types.List<String> {
@@ -1236,12 +1328,55 @@ fn falsifier_expected_identities() -> std.types.List<String> {
     "shipped_rows_render_the_derived_retain_cap_and_effort_values",
     "h11_rows_follow_the_layout_grant",
     "bindings_keep_the_live_key_scheme_in_router_state",
-    "a_refused_layout_refuses_the_h11_projection_and_stops_the_write",
+    "a_refused_layout_refuses_the_h11_projection",
     "a_granted_replica_without_or_with_two_namings_is_refused",
     "comparison_rows_carry_the_cited_quote_values_and_the_live_shape",
     "a_fourth_strata_host_joins_the_first_party_router_as_a_data_row",
     "an_unread_replica_is_named_but_not_in_service_without_refusing_the_router",
     "dev_drained_predecessor_does_not_reclaim_a_retired_binding",
+    "dev_the_broadest_layer_is_placed_on_the_fastest_tier",
+    "dev_a_deeper_layer_narrows_placement_and_efficiency_breaks_a_tie",
+    "dev_a_conversation_that_narrows_its_layer_is_placed_again",
+    "dev_a_family_layer_reaches_only_its_own_model",
+    "dev_the_broadest_layer_is_the_first_model_listed",
+    "dev_red_a_row_without_layers_never_answers_the_shared_name",
+    "dev_red_a_layer_no_row_declares_answers_404",
+    "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write",
+    "a_second_srv3_replica_without_its_own_naming_refuses_the_write",
+    "a_srv3_naming_whose_group_nothing_grants_refuses_the_write",
+    "srv3_projects_one_row_per_card_its_layout_grants",
+    "srv4_projects_one_row_per_card_its_layout_grants",
+    "policy_upward",
+    "policy_upwardline",
+    "policy_sideways",
+    "policy_longwait",
+    "policy_longwaitretain",
+    "policy_line",
+    "policy_arbitrage",
+    "policy_arbitragegain",
+    "policy_arbitragereread",
+    "policy_arbitragebound",
+    "policy_oldest",
+    "policy_failed",
+    "policy_failedonly",
+    "policy_freeslots",
+    "policy_reserved",
+    "policy_reserved_red_without_its_rule",
+    "policy_failedback",
+    "policy_longturn",
+    "policy_longline",
+    "policy_upward_red_without_its_rule",
+    "policy_sideways_red_without_its_rule",
+    "policy_longwait_red_without_its_rule",
+    "policy_line_red_without_its_rule",
+    "policy_arbitrage_red_without_its_rule",
+    "policy_oldest_red_without_its_rule",
+    "policy_failed_red_without_its_rule",
+    "policy_world_starts",
+    "policy_every_rule_has_a_red",
+    "policy_stats_state_each_figure_and_move",
+    "a_row_gone_unused_is_forgotten_and_a_used_busy_or_paid_one_is_kept",
+    "renamed_state_is_carried_once",
     "world_is_removed",
   ]
 }

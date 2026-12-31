@@ -1,0 +1,336 @@
+module test.claim.demand_lookup_wet_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+type ProbeResult { answered: Bool, steps: std.types.List<String> }
+
+fn probe(bin: String, verb: String, claim: Bool, name: String) -> ProbeResult {
+  let path = concat("test.claim.demand_probe.", name)
+  let label = concat("//test/claim/demand_probe:", name)
+  let args = if claim {
+    [verb, "--local", "--wet", "--source-root", "dag", "--source-root", "src/v2", label]
+  } else {
+    ["run", "--dry-run", "--entry", "dag/test/claim/demand_probe.dag", "--source-root", "dag", "--source-root", "src/v2", "--function", path]
+  }
+  observe_request(bin: bin, args: args, labels: if claim { [label] } else { [] }, path: path)
+}
+
+type RequestOutput { answered: Bool, log: String }
+
+fn capture_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> test.claim.demand_lookup_wet_witness.RequestOutput {
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+    bin_path: "env" as std.types.FilePath,
+    args: std.algebra.list_append(left: ["GUNBC_LOAD_SEQUENCE=1", bin], right: args),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let answered = if count(labels) > 0 {
+    result.exit_code == 0 && all(labels, label =>
+      std.algebra.string_contains(s: result.stdout, pattern: concat(label, " HELD outcome=Pass")))
+  } else {
+    result.exit_code == 2 && std.algebra.string_contains(s: result.stderr, pattern: concat("function `", path, "` returned `true`, not `ProcessExit`"))
+  }
+  test.claim.demand_lookup_wet_witness.RequestOutput { answered: answered && !result.stderr_truncated, log: result.stderr }
+}
+
+fn observe_request(bin: String, args: std.types.List<String>, labels: std.types.List<String>, path: String) -> ProbeResult {
+  let request = test.claim.demand_lookup_wet_witness.capture_request(bin: bin, args: args, labels: labels, path: path)
+  ProbeResult {
+    answered: request.answered,
+    steps: filter(xs: std.host_text.string_split_on(s: request.log, delimiter: "\n"), predicate: fn(line) {
+      starts_with(s: line, prefix: "[load-sequence] ")
+    })
+  }
+}
+
+test fn target_spellings_share_the_program_and_need_no_policy_without_data() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "discovery")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
+  let held = if bin == "" { false } else {
+    let first = probe(bin: bin, verb: "run", claim: true, name: "probe_independent")
+    let other = probe(bin: bin, verb: "test", claim: true, name: "probe_dependent")
+    let again = probe(bin: bin, verb: "test", claim: true, name: "probe_independent")
+    first.answered && other.answered && again.answered &&
+      first.steps == concat(expected_selection(), expected_load(dependent: false, claim: true)) &&
+      other.steps == concat(expected_selection(), expected_load(dependent: true, claim: true)) &&
+      again.steps == concat(expected_selection(), expected_reuse(dependent: false))
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
+
+fn expected_selection() -> std.types.List<String> {
+  concat(["[load-sequence] lookup test.claim.demand_probe", "[load-sequence] snapshot dag/test/claim/demand_probe.dag"], parsed_entry())
+}
+
+fn parsed_entry() -> std.types.List<String> {
+  [
+    "[load-sequence] parsed test.claim.demand_probe.probe_independent",
+    "[load-sequence] parsed test.claim.demand_probe.probe_dependent",
+  ]
+}
+
+fn expected_load(dependent: Bool, claim: Bool) -> std.types.List<String> {
+  let root = if dependent { "test.claim.demand_probe.probe_dependent" } else { "test.claim.demand_probe.probe_independent" }
+  let member = if dependent { "unselected" } else { "selected" }
+  let shared = concat("test.claim.demand_shared.", member)
+  let selected = [concat("[load-sequence] root ", root)]
+  let entry_head = if claim { selected } else { std.algebra.list_append(left: selected, right: parsed_entry()) }
+  let entry = std.algebra.list_append(left: entry_head, right: [
+    concat("[load-sequence] expand ", root),
+    concat("[load-sequence] lookup ", shared),
+    concat("[load-sequence] snapshot dag/test/claim/demand_shared/", member, ".dag"),
+    "[load-sequence] lookup test.claim.demand_shared",
+    "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
+    "[load-sequence] lookup test",
+    "[load-sequence] lookup test.claim",
+    "[load-sequence] snapshot dag/test/claim.dag",
+    "[load-sequence] parsed test.claim.demand_shared.selected",
+    "[load-sequence] parsed test.claim.demand_shared.unselected",
+    concat("[load-sequence] expand ", shared),
+  ])
+  let neighbour = if dependent { [
+    "[load-sequence] lookup test.claim.demand_neighbour.answer",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour/answer.dag",
+    "[load-sequence] lookup test.claim.demand_neighbour",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour.dag",
+    "[load-sequence] parsed test.claim.demand_neighbour.answer",
+    "[load-sequence] expand test.claim.demand_neighbour.answer",
+  ] } else { [] }
+  let order = if dependent { ["test.claim.demand_neighbour.answer", root, shared] } else { [root, shared] }
+  fold(["resolve", "resolved", "typed", "retain"], init: std.algebra.list_append(left: entry, right: neighbour), f: (steps, stage) =>
+    std.algebra.list_append(left: steps, right: map(order, name => concat("[load-sequence] ", stage, " ", name))))
+}
+
+fn expected_pair() -> std.types.List<String> {
+  let independent = "test.claim.demand_probe.probe_independent"
+  let dependent = "test.claim.demand_probe.probe_dependent"
+  let shared = "test.claim.demand_shared.selected"
+  let second = "test.claim.demand_shared.unselected"
+  let neighbour = "test.claim.demand_neighbour.answer"
+  let inputs = concat(expected_selection(), [
+    concat("[load-sequence] root ", independent),
+    concat("[load-sequence] root ", dependent),
+    concat("[load-sequence] expand ", independent),
+    concat("[load-sequence] expand ", dependent),
+    concat("[load-sequence] lookup ", shared),
+    "[load-sequence] snapshot dag/test/claim/demand_shared/selected.dag",
+    "[load-sequence] lookup test.claim.demand_shared",
+    "[load-sequence] snapshot dag/test/claim/demand_shared.dag",
+    concat("[load-sequence] lookup ", second),
+    "[load-sequence] snapshot dag/test/claim/demand_shared/unselected.dag",
+    "[load-sequence] lookup test",
+    "[load-sequence] lookup test.claim",
+    "[load-sequence] snapshot dag/test/claim.dag",
+    concat("[load-sequence] parsed ", shared),
+    concat("[load-sequence] parsed ", second),
+    concat("[load-sequence] expand ", shared),
+    concat("[load-sequence] expand ", second),
+    concat("[load-sequence] lookup ", neighbour),
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour/answer.dag",
+    "[load-sequence] lookup test.claim.demand_neighbour",
+    "[load-sequence] snapshot dag/test/claim/demand_neighbour.dag",
+    concat("[load-sequence] parsed ", neighbour),
+    concat("[load-sequence] expand ", neighbour),
+  ])
+  let order = [neighbour, independent, dependent, shared, second]
+  fold(["resolve", "resolved", "typed", "retain"], init: inputs, f: (steps, stage) =>
+    std.algebra.list_append(left: steps, right: map(order, name => concat("[load-sequence] ", stage, " ", name))))
+}
+
+test fn a_label_list_and_the_same_all_target_ask_for_each_source_once() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "union")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
+  let held = if bin == "" { false } else {
+    let a = "//test/claim/demand_probe:probe_independent"
+    let b = "//test/claim/demand_probe:probe_dependent"
+    let flags = ["--local", "--wet", "--source-root", "dag", "--source-root", "src/v2"]
+    let listed = observe_request(bin: bin, args: concat(["run"], flags, [b, a, b]), labels: [a, b], path: "")
+    let whole = observe_request(bin: bin, args: concat(["test"], flags, ["//test/claim/demand_probe:all"]), labels: [a, b], path: "")
+    listed.answered && whole.answered && listed.steps == expected_pair() && whole.steps == expected_pair()
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
+
+fn expected_reuse(dependent: Bool) -> std.types.List<String> {
+  if dependent {
+    [
+      "[load-sequence] validate dag/test/claim/demand_probe.dag",
+      "[load-sequence] validate dag/test/claim/demand_neighbour.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared.dag",
+      "[load-sequence] validate dag/test/claim.dag",
+      "[load-sequence] validate dag/test/claim/demand_neighbour/answer.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared/unselected.dag",
+      "[load-sequence] reuse test.claim.demand_neighbour.answer",
+      "[load-sequence] reuse test.claim.demand_probe.probe_dependent",
+      "[load-sequence] reuse test.claim.demand_shared.unselected",
+    ]
+  } else {
+    [
+      "[load-sequence] validate dag/test/claim/demand_probe.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared.dag",
+      "[load-sequence] validate dag/test/claim.dag",
+      "[load-sequence] validate dag/test/claim/demand_shared/selected.dag",
+      "[load-sequence] reuse test.claim.demand_probe.probe_independent",
+      "[load-sequence] reuse test.claim.demand_shared.selected",
+    ]
+  }
+}
+
+fn check_selected(claim: Bool, dependent: Bool, target_verb: String = "test") -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "lookup")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: true)
+  let verdict = if bin == "" {
+    std.process.exit_failure(reason: "Cannot stage the child program")
+  } else {
+    let name = if dependent { "probe_dependent" } else { "probe_independent" }
+    let first = probe(bin: bin, verb: target_verb, claim: claim, name: name)
+    let again = probe(bin: bin, verb: target_verb, claim: claim, name: name)
+    let entry = "[load-sequence] snapshot dag/test/claim/demand_probe.dag"
+    let selection = if claim { expected_selection() } else { [] }
+    let cold = std.algebra.list_append(left: if claim { selection } else { [entry] }, right: expected_load(dependent: dependent, claim: claim))
+    let warm = std.algebra.list_append(left: selection, right: expected_reuse(dependent: dependent))
+    if !first.answered || !again.answered {
+      std.process.exit_failure(reason: "The selected function must return true on both loads")
+    } else {
+      match test.claim.entry_sequence_wet_witness.compare_visits(expected: cold, observed: first.steps, step: 1) {
+        std.process.ExitSuccess => test.claim.entry_sequence_wet_witness.compare_visits(expected: warm, observed: again.steps, step: 1)
+        std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
+      }
+    }
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  if removed { verdict } else { std.process.exit_failure(reason: "Cannot remove the fixture store") }
+}
+
+test fn run_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
+  check_selected(claim: false, dependent: false)
+}
+
+test fn test_observes_only_the_selected_fixture_paths() -> std.process.ProcessExit {
+  check_selected(claim: true, dependent: false)
+}
+
+test fn run_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.ProcessExit {
+  check_selected(claim: false, dependent: true)
+}
+
+test fn test_reaches_the_neighbour_when_its_caller_is_selected() -> std.process.ProcessExit {
+  check_selected(claim: true, dependent: true)
+}
+
+fn edited_target(bin: String, dir: String, verb: String, policy: String) -> test.claim.serving.demand_serve_program_image_wet_witness.WChild {
+  let text = concat(
+    "module test.claim.probe_edit\n\n",
+    "test fn probe_edit_answer() -> Bool { true }\n",
+    policy, "\n"
+  )
+  let entry = concat(dir, "/test/claim/probe_edit.dag")
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: text).success {
+    test.claim.serving.demand_serve_program_image_wet_witness.WChild { code: -1, stdout: "", stderr: "Cannot write the eligibility fixture" }
+  } else {
+    test.claim.serving.demand_serve_program_image_wet_witness.w_run(bin: bin, args: [
+      verb, "--local", "--wet", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+      "//test/claim/probe_edit:probe_edit_answer"
+    ])
+  }
+}
+
+test fn a_stored_target_still_answers_to_its_current_source_policy() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "eligibility")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "eligibility")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let ready = bin != "" && dir != "" && extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/test/claim") as std.types.FilePath).success
+  let held = if !ready { false } else {
+    let row = "data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree."
+    let valid = concat(row, "SubstrateInputsOnly")
+    let plain = edited_target(bin: bin, dir: dir, verb: "run", policy: "")
+    let first = edited_target(bin: bin, dir: dir, verb: "test", policy: valid)
+    let warm = edited_target(bin: bin, dir: dir, verb: "run", policy: valid)
+    let bad = edited_target(bin: bin, dir: dir, verb: "test", policy: concat(row, "UnknownTree"))
+    let misplaced = edited_target(bin: bin, dir: dir, verb: "run", policy: "data misplaced: VariantEncoding = StringVariant")
+    let restored = edited_target(bin: bin, dir: dir, verb: "test", policy: "")
+    let answer = "//test/claim/probe_edit:probe_edit_answer HELD outcome=Pass"
+    all([plain, first, warm, restored], child => child.code == 0 && child.stdout.contains(answer)) &&
+      test.claim.serving.demand_serve_program_image_wet_witness.w_reused(stderr: warm.stderr) &&
+      !test.claim.serving.demand_serve_program_image_wet_witness.w_paid_resolve(stderr: warm.stderr) &&
+      all([bad, misplaced], child => child.code == 2 && child.stderr.contains("FloorDiscoveryRefused") && !child.stdout.contains(answer)) &&
+      bad.stderr.contains("malformed `live_tree_disposition`") && misplaced.stderr.contains("wire-contract decls")
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  held && removed
+}
+
+test fn the_checker_requests_the_declaration_of_a_list_literal_without_a_list_annotation() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "inferred")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
+  let held = if bin == "" { false } else {
+    let name = "test.fixture.demanded_scope.implicit_count.probe_inferred_list"
+    let observed = observe_request(bin: bin, args: [
+      "run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
+      "--entry", "dag/test/fixture/demanded_scope/implicit_count.dag", "--function", name
+    ], labels: [], path: name)
+    let list = filter(xs: observed.steps, predicate: fn(step) {
+      ends_with(s: step, suffix: " std.types.List")
+    })
+    observed.answered && list == [
+      "[load-sequence] parsed std.types.List",
+      "[load-sequence] inferred std.types.List",
+      "[load-sequence] expand std.types.List",
+      "[load-sequence] resolve std.types.List",
+      "[load-sequence] resolved std.types.List",
+      "[load-sequence] typed std.types.List",
+      "[load-sequence] retain std.types.List",
+    ]
+  }
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && cleaned
+}
+
+fn selected_rest_types(bin: String, subject: String, name: String) -> test.claim.demand_lookup_wet_witness.ProbeResult {
+  let path = concat("test.claim.", subject, ".", name)
+  let entry = concat("dag/test/claim/", subject, ".dag")
+  let observed = test.claim.demand_lookup_wet_witness.capture_request(bin: bin, args: [
+    "run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
+    "--entry", entry, "--function", path
+  ], labels: [], path: path)
+  let types = [
+    "extdeps.ietf.http_semantics.HttpMethod",
+    "std.serialization.WireFormat",
+    "extdeps.transports.rest.TlsPosture",
+    "std.types.AuthScheme"
+  ]
+  test.claim.demand_lookup_wet_witness.ProbeResult {
+    answered: observed.answered
+    steps: types |> filter(t => std.algebra.string_contains(s: observed.log, pattern: concat("[load-sequence] expand ", t, "\n")))
+  }
+}
+
+test fn the_written_rest_properties_select_their_declarations_even_for_a_malformed_auth_value() -> Bool {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "properties")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
+  let held = if bin == "" { false } else {
+    let plain = test.claim.demand_lookup_wet_witness.selected_rest_types(bin: bin, subject: "no_rest_method_reach_witness", name: "a_request_without_rest_leaves_http_methods_unread")
+    let method = test.claim.demand_lookup_wet_witness.selected_rest_types(bin: bin, subject: "rest_method_reach_witness", name: "a_short_rest_method_reaches_the_http_semantics_file")
+    let all_written = test.claim.demand_lookup_wet_witness.selected_rest_types(bin: bin, subject: "rest_property_reach_witness", name: "a_short_response_format_reaches_the_serialization_file")
+    plain.answered && method.answered && all_written.answered &&
+      plain.steps == [] && method.steps == ["extdeps.ietf.http_semantics.HttpMethod"] &&
+      all_written.steps == [
+        "extdeps.ietf.http_semantics.HttpMethod",
+        "std.serialization.WireFormat",
+        "extdeps.transports.rest.TlsPosture",
+        "std.types.AuthScheme"
+      ]
+  }
+  let removed = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
+  held && removed
+}
+
+test fn a_function_using_the_filesystem_resource_reads_its_fixture() -> Bool
+  uses fs: std.resources.Filesystem
+{
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "dag/test/fixture/demanded_scope/foreign_capabilities.dag")
+  read.success && starts_with(s: read.content, prefix: "module test.fixture.demanded_scope.foreign_capabilities")
+}

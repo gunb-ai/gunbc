@@ -24,19 +24,6 @@ fn ticket_output(produced: gunbc.planning.piece.Produced) -> String {
   }
 }
 
-fn ticket_check(check: gunbc.planning.piece.Check) -> String {
-  match check {
-    gunbc.planning.piece.Approval { principal } => concat("approval ", ticket_reference(ref: principal))
-    gunbc.planning.piece.Tests { route, subject } => join([
-      match route { gunbc.planning.piece.SeedClaims => "seed "  gunbc.planning.piece.NativeTyped => "native " },
-      match subject {
-        gunbc.planning.piece.TestsThatExist { anchor } => ticket_reference(ref: anchor)
-        gunbc.planning.piece.TestsOwed { module_path } => concat("owed ", module_path as String)
-      },
-    ], "")
-  }
-}
-
 fn ticket_outputs(t: TicketFields) -> String {
   join(map(t.produces, result => ticket_output(produced: result)), ", ")
 }
@@ -44,7 +31,7 @@ fn ticket_outputs(t: TicketFields) -> String {
 fn ticket_needs(t: TicketFields) -> String { join(map(t.needs, n => n as String), ", ") }
 
 fn ticket_checks(t: TicketFields) -> String {
-  join(map(t.checks, c => ticket_check(check: c)), ", ")
+  join(map(t.checks, c => gunbc.planning.piece.check_text(check: c)), ", ")
 }
 
 fn ticket_scope(t: TicketFields) -> String {
@@ -65,16 +52,19 @@ type RedControlEvidence
   = RedControlNotRun
   | RedControlExecuted { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr, observation: RedObservation }
   | RedControlTreeUnrecorded { witness_module: std.types.NonEmptyStr, witness_fn: std.types.NonEmptyStr, executed_on: std.types.NonEmptyStr }
+  | OperatorAttested { note: std.types.NonEmptyStr }
 
 type HandbackEvidence
   = HandbackNotDelivered
   | HandbackDelivered { first_artifact: std.types.NonEmptyStr, further_artifacts: List<std.types.NonEmptyStr> }
+  | HandbackOnPullRequest { pr_url: std.types.NonEmptyStr, head_sha: std.types.NonEmptyStr }
 
 fn red_control_evidence_satisfied(e: RedControlEvidence) -> Bool {
   match e {
     RedControlNotRun => false
     RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: o } => red_observation_holds(o: o)
     RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => true
+    OperatorAttested { note } => std.algebra.trim(s: note as String) != ""
   }
 }
 
@@ -82,6 +72,16 @@ fn red_control_evidence_is_valid_red(e: RedControlEvidence) -> Bool {
   match e {
     RedControlNotRun => false
     RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: o } => red_observation_holds(o: o)
+    RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
+    OperatorAttested { note: _ } => false
+  }
+}
+
+fn acceptance_is_attested(e: RedControlEvidence) -> Bool {
+  match e {
+    OperatorAttested { note: _ } => true
+    RedControlNotRun => false
+    RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
     RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
   }
 }
@@ -164,6 +164,7 @@ fn handback_evidence_satisfied(e: HandbackEvidence) -> Bool {
   match e {
     HandbackNotDelivered => false
     HandbackDelivered { first_artifact: _, further_artifacts: _ } => true
+    gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: _, head_sha: _ } => true
   }
 }
 

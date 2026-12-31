@@ -149,36 +149,36 @@ fn sensor_batch_read(session: extdeps.ssh.password_session.PasswordSshSession) -
   extdeps.bmc.openbmc_fan_control.openbmc_sensor_batch(session: session, service: ampere_cpu_sensor_service, object_manager_path: ampere_cpu_sensor_object_manager_path)
 }
 
-fn rail_power_session(host: gunbc.bmc.altrad8ud_fan_program.FanHost, session: extdeps.ssh.password_session.PasswordSshSession) -> HostRailPowerObservation {
+fn rail_power_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession) -> HostRailPowerObservation {
   rail_power_from_batch(host: host, batch: sensor_batch_read(session: session))
 }
 
-fn rail_power_from_batch(host: gunbc.bmc.altrad8ud_fan_program.FanHost, batch: extdeps.bmc.openbmc_fan_control.OpenBmcSensorBatch) -> HostRailPowerObservation {
+fn rail_power_from_batch(host: product.host_identity.HostIdentity, batch: extdeps.bmc.openbmc_fan_control.OpenBmcSensorBatch) -> HostRailPowerObservation {
   match gunbc.clock_read.clock_now_probed_at() {
-    std.optional.Absent => RailPowerRefused { host: host.host.identity, sensor_path: core_vrd_path, reason: "the observer clock was unreadable, so the reads carry no instant" }
+    std.optional.Absent => RailPowerRefused { host: host, sensor_path: core_vrd_path, reason: "the observer clock was unreadable, so the reads carry no instant" }
     std.optional.Present { value: at } => rail_power_from_batch_at(host: host, observed_at: at as String, batch: batch)
   }
 }
 
-fn rail_power_from_batch_at(host: gunbc.bmc.altrad8ud_fan_program.FanHost, observed_at: std.types.Timestamp, batch: extdeps.bmc.openbmc_fan_control.OpenBmcSensorBatch) -> HostRailPowerObservation {
+fn rail_power_from_batch_at(host: product.host_identity.HostIdentity, observed_at: std.types.Timestamp, batch: extdeps.bmc.openbmc_fan_control.OpenBmcSensorBatch) -> HostRailPowerObservation {
   rail_power_from(
-    host: host.host.identity,
+    host: host,
     observed_at: observed_at,
     core: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: core_vrd_path),
     soc: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: soc_vrd_path),
     dimm_vr1: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr1_path),
     dimm_vr2: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr2_path),
     soc_temperature: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: soc_temperature_path),
-    dimm_temperatures: host.dimms |> map(slot => DimmTemperatureResult {
+    dimm_temperatures: gunbc.bmc.altrad8ud_fan_program.populated_dimm_slots(host: host) |> map(slot => DimmTemperatureResult {
       slot: slot,
       result: extdeps.bmc.openbmc_fan_control.openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_temperature_path(slot: slot)),
     }),
   )
 }
 
-fn rail_power_observe(host: gunbc.bmc.altrad8ud_fan_program.FanHost) -> HostRailPowerObservation {
+fn rail_power_observe(host: product.host_identity.HostIdentity) -> HostRailPowerObservation {
   match gunbc.bmc.altrad8ud_fan_program.fan_session(host: host) {
-    gunbc.bmc.altrad8ud_fan_program.FanSessionRefused { reason: r } => RailPowerRefused { host: host.host.identity, sensor_path: core_vrd_path, reason: concat("no BMC session: ", r) }
+    gunbc.bmc.altrad8ud_fan_program.FanSessionRefused { reason: r } => RailPowerRefused { host: host, sensor_path: core_vrd_path, reason: concat("no BMC session: ", r) }
     gunbc.bmc.altrad8ud_fan_program.FanSessionOpen { session: session } => rail_power_session(host: host, session: session)
   }
 }
@@ -233,7 +233,7 @@ fn altrad8ud_rail_power_observe(report: String) -> std.process.ProcessExit {
   }
 }
 
-data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = ["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR"]
+data regulator_temperature_sensors: std.types.List<std.types.NonEmptyStr> = map(filter(extdeps.boards.asrock_rack.altrad8ud_sensors_of(subject: extdeps.boards.types.PowerRegulator), r => r.reader == extdeps.boards.types.ReadThroughTheProcessor), r => r.name)
 
 data regulator_temperature_family_path: std.types.NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_*_VRD"
 data observer_clock_source: std.types.NonEmptyStr = "observer clock (gunbc.clock_read clock_now_probed_at)"
@@ -358,7 +358,7 @@ fn sample_aborted(s: ThermalSample) -> Bool {
   }
 }
 
-fn thermal_sample_session(host: gunbc.bmc.altrad8ud_fan_program.FanHost, session: extdeps.ssh.password_session.PasswordSshSession, index: std.nat.Nat, edges: ThermalAbortEdges) -> ThermalSample {
+fn thermal_sample_session(host: product.host_identity.HostIdentity, session: extdeps.ssh.password_session.PasswordSshSession, index: std.nat.Nat, edges: ThermalAbortEdges) -> ThermalSample {
   let batch = sensor_batch_read(session: session)
   let rails = rail_power_from_batch(host: host, batch: batch)
   let regulators = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
@@ -423,7 +423,7 @@ fn sample_path(report_dir: String, index: std.nat.Nat) -> String {
 }
 
 fn thermal_sampling_loop(
-  host: gunbc.bmc.altrad8ud_fan_program.FanHost,
+  host: product.host_identity.HostIdentity,
   session: extdeps.ssh.password_session.PasswordSshSession,
   report_dir: String,
   index: std.nat.Nat,
@@ -463,9 +463,9 @@ fn thermal_sampling_loop(
   }
 }
 
-fn sampling_outcome_line(host: gunbc.bmc.altrad8ud_fan_program.FanHost, outcome: ThermalSamplingOutcome, edges: ThermalAbortEdges) -> String {
+fn sampling_outcome_line(host: product.host_identity.HostIdentity, outcome: ThermalSamplingOutcome, edges: ThermalAbortEdges) -> String {
   let head = join([
-    host.host.identity as String, ": edges DIMM ", celsius_text(c: edges.dimm_at_or_above), ", SoC ", celsius_text(c: edges.soc_at_or_above),
+    host as String, ": edges DIMM ", celsius_text(c: edges.dimm_at_or_above), ", SoC ", celsius_text(c: edges.soc_at_or_above),
     ", regulators ", celsius_text(c: edges.regulator_at_or_above), "; ",
   ], "")
   match outcome {
@@ -476,11 +476,21 @@ fn sampling_outcome_line(host: gunbc.bmc.altrad8ud_fan_program.FanHost, outcome:
 }
 
 type SamplingAdmission
-  = SamplingAdmitted { host: gunbc.bmc.altrad8ud_fan_program.FanHost, samples: std.nat.Nat, pause: std.measure.Second }
+  = SamplingAdmitted { host: product.host_identity.HostIdentity, samples: std.nat.Nat, pause: std.measure.Second }
   | SamplingRefused { cause: String }
 
+fn sampling_host_refused(resolution: gunbc.hostname_allocation.HostSelectorResolution) -> gunbc.bmc.altrad8ud_rail_power.SamplingAdmission {
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: t } => gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: t }
+    std.optional.Absent => std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
+  }
+}
+
 fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdmission {
-  match filter(gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts, h => h.host.identity as String == host).first() {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector(selector: host)
+  match resolution {
+    gunbc.hostname_allocation.HostSelectorResolved { host: named } =>
+      match filter(gunbc.bmc.altrad8ud_fan_program.altrad8ud_fan_hosts, h => (h as String) == (named as String)).first() {
     std.optional.Absent => SamplingRefused { cause: concat("no ALTRAD8UD host is named ", host) }
     std.optional.Present { value: fan_host } =>
       if samples <= 0 {
@@ -497,6 +507,10 @@ fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdm
             }
         }
       }
+      }
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution)
   }
 }
 

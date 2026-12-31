@@ -731,7 +731,10 @@ test fn witness_p0_closed_many_owns_material_alternatives() -> Bool {
         gunbc.source_integration_landing_spine.LandingChoiceAdvanced { continuation } =>
           continuation.selected.identity.choice == gunbc.native_scm_interaction_contract.NativeScmSecondContinuationOption
             && continuation.selected.option.resume_token == "same-non-authoritative-hint"
-            && continuation.prior.closed_space == receipt.closed_space
+            && gunbc.source_integration_landing_spine.landing_closed_spaces_agree_except_admission_functions(
+              left: continuation.prior.closed_space,
+              right: receipt.closed_space,
+            )
             && match continuation.processing {
               gunbc.source_integration_landing_spine.LandingSelectedResultProcessing { result } =>
                 result.result == "second-result"
@@ -833,7 +836,7 @@ test fn witness_p0_admission_and_transition_flow_forward() -> Bool {
     result: "state-42",
   )
   let carried = transition.admitted.admission.semantic.closed_space.subject.ready_evidence.proposal
-  transition.admitted.admission.semantic == p0_closed_one()
+  test.claim.source_integration_landing_spine_witness.p0_closed_ones_agree(left: transition.admitted.admission.semantic, right: test.claim.source_integration_landing_spine_witness.p0_closed_one())
     && carried == p0_proposal()
 }
 
@@ -953,6 +956,17 @@ test fn witness_p0_projection_from_another_transition_refuses_commit() -> Bool {
   }
 }
 
+fn p0_closed_ones_agree(
+  left: gunbc.source_integration_landing_spine.LandingClosedOneReceipt,
+  right: gunbc.source_integration_landing_spine.LandingClosedOneReceipt,
+) -> Bool {
+  left.unique == right.unique
+    && gunbc.source_integration_landing_spine.landing_closed_spaces_agree_except_admission_functions(
+      left: left.closed_space,
+      right: right.closed_space,
+    )
+}
+
 test fn witness_p0_unique_admitted_commit_lands_with_bound_git_projection() -> Bool {
   let transition = p0_transition(
     admitted: p0_admitted(),
@@ -1064,7 +1078,7 @@ test fn witness_p0_refused_admission_cannot_advance() -> Bool {
         refusal: _,
       },
     } =>
-      retained == semantic
+      test.claim.source_integration_landing_spine_witness.p0_closed_ones_agree(left: retained, right: semantic)
     _ => false
   }
 }

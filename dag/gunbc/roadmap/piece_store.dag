@@ -21,7 +21,7 @@ fn main_tip(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayou
 fn merged_order(at: String, number: Int) -> Int {
   match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: at) {
     Absent => 0 - 1
-    Present { value: secs } => (secs as Int) * 1000000 + number
+    std.optional.Present { value: secs } => (std.measure.second_count(s: secs) as Int) * 1000000 + number
   }
 }
 
@@ -36,27 +36,141 @@ fn pull(doc: extdeps.languages.json.emit.JsonValue, baseline: extdeps.languages.
     Absent => gunbc.roadmap.piece_history.text(doc: doc, key: "body")
   }
   let at = gunbc.roadmap.piece_history.text(doc: doc, key: "mergedAt")
-  gunbc.roadmap.piece_snapshot.Pull { number: number, head: gunbc.roadmap.piece_history.text(doc: doc, key: "headRefOid"), body: body, url: gunbc.roadmap.piece_history.text(doc: doc, key: "url"), exempt: exempt,
+  let head = gunbc.roadmap.piece_history.text(doc: doc, key: "headRefOid")
+  gunbc.roadmap.piece_snapshot.Pull { number: number, head: head, body: body, url: gunbc.roadmap.piece_history.text(doc: doc, key: "url"), exempt: exempt,
     at: at, commit: gunbc.roadmap.piece_history.text(doc: gunbc.roadmap.piece_history.field(doc: doc, key: "mergeCommit"), key: "oid"),
-    merged: if gunbc.roadmap.piece_history.text(doc: doc, key: "state") == "OPEN" { 0 } else { merged_order(at: at, number: number) } }
+    merged: if gunbc.roadmap.piece_history.text(doc: doc, key: "state") == "OPEN" { 0 } else { merged_order(at: at, number: number) },
+    names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
+    finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
 }
 
 type Inventory = Listed { pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull> } | ListingFailed { reason: String }
 
-fn inventory_page(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, state: String, search: std.types.List<String>) -> Inventory {
-  let args = concat(["pr", "list", "--repo", "gunb-ai/gunbc", "--base", "main", "--state", state, "--limit", "1000", "--json", "number,headRefOid,body,url,mergedAt,mergeCommit,state"], search)
-  match gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "gh", workdir: layout.repo_root as String, args: args) {
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr: _ } => ListingFailed { reason: "PR list unavailable" }
-    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => match extdeps.languages.json.parse.parse_json_document(s: stdout) {
-      extdeps.languages.json.parse.JsonDocumentParsed { value: extdeps.languages.json.emit.JsonArray { elements } } =>
-        if count(elements) >= 1000 || any(elements, pr => gunbc.roadmap.piece_history.text(doc: pr, key: "url") == ""
-          || (gunbc.roadmap.piece_history.text(doc: pr, key: "state") != "OPEN" && gunbc.roadmap.piece_history.text(doc: pr, key: "state") != "MERGED")
-          || match gunbc.roadmap.piece_history.field(doc: pr, key: "body") { extdeps.languages.json.emit.JsonString { value: _ } => false _ => true }) {
-          ListingFailed { reason: "truncated or malformed PR list" }
-        } else { Listed { pulls: map(elements, pr => pull(doc: pr, baseline: baseline)) } }
-      _ => ListingFailed { reason: "cannot parse PR inventory" }
+data inventory_page_limit: Int = 1000
+
+data inventory_window_day_count: Int = 7
+
+type InventoryWindow { from: std.types.NonEmptyStr, to: std.types.NonEmptyStr }
+
+type InventoryWindowPlan = Planned { windows: std.types.List<gunbc.roadmap.piece_store.InventoryWindow> } | Refused { reason: String }
+
+fn inventory_date_to_days(text: String) -> std.optional.Optional<Int> {
+  match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: concat(text, "T00:00:00Z")) {
+    std.optional.Present { value: secs } => {
+      let days = extdeps.units.iso8601_calendar.iso8601_floor_div(a: std.measure.second_count(s: secs) as Int, b: extdeps.units.iso8601_calendar.iso8601_seconds_per_day())
+      if (gunbc.roadmap.piece_store.inventory_day_to_date(days: days) as String) == text { std.optional.Present { value: days } } else { std.optional.Absent }
+    }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn inventory_day_to_date(days: Int) -> std.types.NonEmptyStr {
+  gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: days))
+}
+
+fn inventory_window_list(first: Int, last: Int) -> std.types.List<gunbc.roadmap.piece_store.InventoryWindow> {
+  if first > last { [] }
+  else {
+    let window_last = if last - first < gunbc.roadmap.piece_store.inventory_window_day_count { last } else { first + (gunbc.roadmap.piece_store.inventory_window_day_count - 1) }
+    concat([gunbc.roadmap.piece_store.InventoryWindow { from: gunbc.roadmap.piece_store.inventory_day_to_date(days: first) as std.types.NonEmptyStr, to: gunbc.roadmap.piece_store.inventory_day_to_date(days: window_last) as std.types.NonEmptyStr }],
+      gunbc.roadmap.piece_store.inventory_window_list(first: window_last + 1, last: last))
+  }
+}
+
+fn inventory_windows(since: String, today: String) -> gunbc.roadmap.piece_store.InventoryWindowPlan {
+  match gunbc.roadmap.piece_store.inventory_date_to_days(text: since) {
+    std.optional.Absent => gunbc.roadmap.piece_store.Refused { reason: concat("cutover since is not a UTC day: ", since) }
+    std.optional.Present { value: first } => match gunbc.roadmap.piece_store.inventory_date_to_days(text: today) {
+      std.optional.Absent => gunbc.roadmap.piece_store.Refused { reason: concat("today is not a UTC day: ", today) }
+      std.optional.Present { value: last } => if last < first { gunbc.roadmap.piece_store.Refused { reason: concat(concat(concat("cutover since ", since), " falls after today "), today) } }
+        else { gunbc.roadmap.piece_store.Planned { windows: gunbc.roadmap.piece_store.inventory_window_list(first: first, last: last + 1) } }
     }
   }
+}
+
+fn merged_window_search(window: gunbc.roadmap.piece_store.InventoryWindow) -> std.types.List<String> {
+  ["--search", concat(concat("merged:", window.from as String), concat("..", window.to as String))]
+}
+
+fn inventory_merged_window_arguments(window: gunbc.roadmap.piece_store.InventoryWindow) -> std.types.List<String> {
+  gunbc.roadmap.piece_store.pr_list_arguments(state: "merged", search: gunbc.roadmap.piece_store.merged_window_search(window: window))
+}
+
+fn inventory_fold_order(windows: std.types.List<gunbc.roadmap.piece_store.InventoryWindow>) -> std.types.List<gunbc.roadmap.piece_store.InventoryWindow> {
+  std.algebra.list_reverse(xs: windows)
+}
+
+fn pr_list_arguments(state: String, search: std.types.List<String>) -> std.types.List<String> {
+  concat(["pr", "list", "--repo", gunbc.ci.repository_ci_profile.gunbc_repository_slug as String, "--base", "main", "--state", state, "--limit", to_string(value: gunbc.roadmap.piece_store.inventory_page_limit), "--json", "number,headRefOid,body,url,mergedAt,mergeCommit,state"], search)
+}
+
+fn inventory_window_full(rows: Int) -> Bool { rows >= gunbc.roadmap.piece_store.inventory_page_limit }
+
+fn inventory_window_refusal(window: gunbc.roadmap.piece_store.InventoryWindow) -> String {
+  concat(concat(concat(concat("truncated PR list in window ", window.from as String), " to "), window.to as String), "; the window alone reached the page limit")
+}
+
+fn inventory_malformed_refusal() -> String { "the PR listing carried a malformed row" }
+
+fn inventory_page_decision(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, baseline: extdeps.languages.json.emit.JsonValue, full: String) -> gunbc.roadmap.piece_store.Inventory {
+  if gunbc.roadmap.piece_store.inventory_window_full(rows: count(elements)) { gunbc.roadmap.piece_store.ListingFailed { reason: full } }
+  else if any(elements, pr => gunbc.roadmap.piece_history.text(doc: pr, key: "url") == ""
+    || (gunbc.roadmap.piece_history.text(doc: pr, key: "state") != "OPEN" && gunbc.roadmap.piece_history.text(doc: pr, key: "state") != "MERGED")
+    || match gunbc.roadmap.piece_history.field(doc: pr, key: "body") { extdeps.languages.json.emit.JsonString { value: _ } => false _ => true }) {
+    gunbc.roadmap.piece_store.ListingFailed { reason: gunbc.roadmap.piece_store.inventory_malformed_refusal() }
+  }
+  else { gunbc.roadmap.piece_store.Listed { pulls: map(elements, pr => gunbc.roadmap.piece_store.pull(doc: pr, baseline: baseline)) } }
+}
+
+fn inventory_fold_step(merged: gunbc.roadmap.piece_store.Inventory, page: gunbc.roadmap.piece_store.Inventory) -> gunbc.roadmap.piece_store.Inventory {
+  match merged {
+    gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_store.ListingFailed { reason: reason }
+    gunbc.roadmap.piece_store.Listed { pulls: got } => match page {
+      gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_store.ListingFailed { reason: reason }
+      gunbc.roadmap.piece_store.Listed { pulls: more } => gunbc.roadmap.piece_store.Listed { pulls: concat(got, more) }
+    }
+  }
+}
+
+fn inventory_page(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, args: std.types.List<String>, full: String) -> gunbc.roadmap.piece_store.Inventory {
+  match gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: "gh", workdir: layout.repo_root as String, args: args) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecFailed { exit_code: _, stderr: _ } => gunbc.roadmap.piece_store.ListingFailed { reason: "PR list unavailable" }
+    gunbc.roadmap.roadmap_event_carrier.CarrierExecOk { stdout } => match extdeps.languages.json.parse.parse_json_document(s: stdout) {
+      extdeps.languages.json.parse.JsonDocumentParsed { value: extdeps.languages.json.emit.JsonArray { elements } } =>
+        gunbc.roadmap.piece_store.inventory_page_decision(elements: elements, baseline: baseline, full: full)
+      _ => gunbc.roadmap.piece_store.ListingFailed { reason: "cannot parse PR inventory" }
+    }
+  }
+}
+
+fn inventory_merged_windows(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, windows: std.types.List<gunbc.roadmap.piece_store.InventoryWindow>) -> gunbc.roadmap.piece_store.Inventory {
+  fold(gunbc.roadmap.piece_store.inventory_fold_order(windows: windows), init: gunbc.roadmap.piece_store.Listed { pulls: [] }, f: (acc, window) => gunbc.roadmap.piece_store.inventory_fold_step(
+    merged: acc,
+    page: gunbc.roadmap.piece_store.inventory_page(layout: layout, baseline: baseline,
+      args: gunbc.roadmap.piece_store.inventory_merged_window_arguments(window: window), full: gunbc.roadmap.piece_store.inventory_window_refusal(window: window))))
+}
+
+type InventoryNumberSightings {
+  seen: std.types.Map<Int, Int>,
+  repeated: Bool
+}
+
+fn inventory_sightings_step(state: gunbc.roadmap.piece_store.InventoryNumberSightings, pr: gunbc.roadmap.piece_snapshot.Pull) -> gunbc.roadmap.piece_store.InventoryNumberSightings {
+  if state.repeated { state }
+  else if std.algebra.map_contains_key(m: state.seen, key: pr.number) { gunbc.roadmap.piece_store.InventoryNumberSightings { seen: state.seen, repeated: true } }
+  else { gunbc.roadmap.piece_store.InventoryNumberSightings { seen: std.algebra.map_insert(m: state.seen, key: pr.number, value: 0), repeated: false } }
+}
+
+fn inventory_number_stands_twice(refs: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> Bool {
+  let empty: std.types.Map<Int, Int> = std.algebra.empty_map()
+  let end = fold(refs, init: gunbc.roadmap.piece_store.InventoryNumberSightings { seen: empty, repeated: false }, f: (acc, pr) => gunbc.roadmap.piece_store.inventory_sightings_step(state: acc, pr: pr))
+  end.repeated
+}
+
+fn inventory_join(opened: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, merged: std.types.List<gunbc.roadmap.piece_snapshot.Pull>) -> gunbc.roadmap.piece_store.Inventory {
+  let refs = concat(opened, merged)
+  if gunbc.roadmap.piece_store.inventory_number_stands_twice(refs: refs) { gunbc.roadmap.piece_store.ListingFailed { reason: "PR changed during inventory" } }
+  else { gunbc.roadmap.piece_store.Listed { pulls: filter(refs, pr => pr.merged == 0 || pr.merged < 0 || pr.names != [] || pr.finishes != []) } }
 }
 
 fn valid_inventory_rows(baseline: extdeps.languages.json.emit.JsonValue, key: String) -> Bool {
@@ -71,30 +185,33 @@ fn valid_inventory_rows(baseline: extdeps.languages.json.emit.JsonValue, key: St
   }
 }
 
-fn inventory(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue) -> Inventory {
+fn inventory(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, today: String) -> gunbc.roadmap.piece_store.Inventory {
   let since = gunbc.roadmap.piece_history.text(doc: baseline, key: "since")
-  if !valid_inventory_rows(baseline: baseline, key: "exempt") || !valid_inventory_rows(baseline: baseline, key: "backlog") || merged_order(at: concat(since, "T00:00:00Z"), number: 0) <= 0 { ListingFailed { reason: "missing cutover inventory" } }
-  else { match inventory_page(layout: layout, baseline: baseline, state: "open", search: []) {
-    ListingFailed { reason } => ListingFailed { reason: reason }
-    Listed { pulls: opened } => match inventory_page(layout: layout, baseline: baseline, state: "merged", search: ["--search", concat("merged:>=", since)]) {
-      ListingFailed { reason } => ListingFailed { reason: reason }
-      Listed { pulls: merged } => {
-        let refs = concat(opened, merged)
-        if any(refs, pr => count(filter(refs, other => other.number == pr.number)) != 1) { ListingFailed { reason: "PR changed during inventory" } }
-        else { Listed { pulls: filter(refs, pr => pr.merged == 0 || pr.merged < 0 || any(split(s: pr.body, delimiter: "\n"), line => starts_with(s: line, prefix: "Piece:") || starts_with(s: line, prefix: "Finishes:"))) } }
+  if !gunbc.roadmap.piece_store.valid_inventory_rows(baseline: baseline, key: "exempt") || !gunbc.roadmap.piece_store.valid_inventory_rows(baseline: baseline, key: "backlog") || gunbc.roadmap.piece_store.merged_order(at: concat(since, "T00:00:00Z"), number: 0) <= 0 { gunbc.roadmap.piece_store.ListingFailed { reason: "missing cutover inventory" } }
+  else { match gunbc.roadmap.piece_store.inventory_windows(since: since, today: today) {
+    gunbc.roadmap.piece_store.Refused { reason } => gunbc.roadmap.piece_store.ListingFailed { reason: reason }
+    gunbc.roadmap.piece_store.Planned { windows } => match gunbc.roadmap.piece_store.inventory_page(layout: layout, baseline: baseline, args: gunbc.roadmap.piece_store.pr_list_arguments(state: "open", search: []), full: "truncated PR list: the open list reached the page limit") {
+      gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_store.ListingFailed { reason: reason }
+      gunbc.roadmap.piece_store.Listed { pulls: opened } => match gunbc.roadmap.piece_store.inventory_merged_windows(layout: layout, baseline: baseline, windows: windows) {
+        gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_store.ListingFailed { reason: reason }
+        gunbc.roadmap.piece_store.Listed { pulls: merged } => gunbc.roadmap.piece_store.inventory_join(opened: opened, merged: merged)
       }
     }
   } }
 }
 
-fn load(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.piece_snapshot.Read {
+fn load(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, today: String) -> gunbc.roadmap.piece_snapshot.Read {
   match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_sync(layout: layout) {
     gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
     gunbc.roadmap.roadmap_event_carrier.CarrierReady => match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: layout) {
       gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: concat(step, reason) }
-      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match inventory(layout: layout, baseline: baseline) {
-        ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
-        Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main_tip(layout: layout), head: git(layout: layout, args: ["rev-parse", "HEAD"]), events: envelopes, pulls: pulls)
+      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => {
+        let main = gunbc.roadmap.piece_store.main_tip(layout: layout)
+        let head = gunbc.roadmap.piece_store.git(layout: layout, args: ["rev-parse", "HEAD"])
+        match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {
+          gunbc.roadmap.piece_store.ListingFailed { reason } => gunbc.roadmap.piece_snapshot.Unavailable { reason: reason }
+          gunbc.roadmap.piece_store.Listed { pulls } => gunbc.roadmap.piece_snapshot.snapshot_of(main: main, head: head, events: envelopes, pulls: pulls)
+        }
       }
     }
   }

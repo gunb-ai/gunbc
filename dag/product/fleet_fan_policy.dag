@@ -9,6 +9,7 @@ type ThermalGuardRole
   = SocJunction
   | DimmChannel
   | VoltageRegulator
+  | NetworkController
   | ChassisOutlet
 
 type GuardTrip
@@ -19,7 +20,21 @@ type FleetFanGuard {
   soc: GuardTrip
   dimm: GuardTrip
   vrd: GuardTrip
+  network: GuardTrip
   outlet: GuardTrip
+}
+
+type LostReadingResponse
+  = FullCoolingAndLessHeat
+  | KeepTheFansOwnDuty
+
+type LostReadingAnswer
+  = LostReadingAnswered { response: LostReadingResponse, because: std.types.NonEmptyStr, ground: std.decl_ref.DeclarationRef }
+  | LostReadingNotDefined { read_obligation: std.types.NonEmptyStr }
+
+type LostReadingAnswers {
+  fan_speed: LostReadingAnswer
+  temperature: LostReadingAnswer
 }
 
 type FleetFanPolicy {
@@ -30,30 +45,35 @@ type FleetFanPolicy {
 data fleet_fan_soc_trip_margin: std.measure.CelsiusDelta = std.measure.celsius_delta(15)
 
 data fleet_fan_soc_margin_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "Fleet thermal-engineering basis for the margin below a part's continuous junction maximum at which held duty must return to automatic. Fifteen degrees is a policy bet, not a datasheet figure; the ceiling it is taken from is the machine row's cited figure.",
+  read_obligation: "Fleet thermal-engineering basis for the margin below a part's continuous junction maximum at which a held duty gives way to full cooling. Fifteen degrees is a policy bet, not a datasheet figure; the ceiling it is taken from is the machine row's cited figure.",
 }
 
 data fleet_fan_dimm_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "JEDEC or DIMM-vendor operating-temperature ceiling for the parts fitted. The 85C trip is policy toward restoring automatic control, not a cited wall against cooling.",
+  read_obligation: "JEDEC or DIMM-vendor operating-temperature ceiling for the parts fitted. The 85C trip is policy toward full cooling, not a cited wall against it.",
 }
 
 data fleet_fan_vrd_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "VRD-vendor operating-temperature ceiling for the VRDs the BMC names. The 90C trip is policy toward restoring automatic control, not a cited wall against cooling.",
+  read_obligation: "VRD-vendor operating-temperature ceiling for the VRDs the BMC names. The 90C trip is policy toward full cooling, not a cited wall against it.",
+}
+
+data fleet_fan_network_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Intel's maximum temperature for the X550. 90C is the critical alarm that ASRock Rack's own firmware sets for this chip on the ALTRAD8UD (platform_asrr.json of BMC firmware 3.22.00), not a figure of the chip's maker.",
 }
 
 data fleet_fan_outlet_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
-  read_obligation: "Chassis or BMC thermal documentation outlet-temperature limit. The 70C trip is policy toward restoring automatic control, not a cited wall against cooling.",
+  read_obligation: "Chassis or BMC thermal documentation outlet-temperature limit. The 70C trip is policy toward full cooling, not a cited wall against it.",
 }
 
 data fleet_fan_guard: FleetFanGuard = FleetFanGuard {
   soc: MarginBelowCeiling { margin: fleet_fan_soc_trip_margin, standing: fleet_fan_soc_margin_standing },
   dimm: AbsoluteTrip { trip: std.measure.celsius(85), standing: fleet_fan_dimm_trip_standing },
   vrd: AbsoluteTrip { trip: std.measure.celsius(90), standing: fleet_fan_vrd_trip_standing },
+  network: AbsoluteTrip { trip: std.measure.celsius(90), standing: fleet_fan_network_trip_standing },
   outlet: AbsoluteTrip { trip: std.measure.celsius(70), standing: fleet_fan_outlet_trip_standing },
 }
 
 data fleet_fan_policy: FleetFanPolicy = FleetFanPolicy {
-  control: FirmwareAutomatic,
+  control: HeldAtDutyFloor { floor: std.measure.percent(20) },
   guard: fleet_fan_guard,
 }
 
@@ -62,6 +82,7 @@ fn fleet_fan_guard_trip_for(guard: FleetFanGuard, role: ThermalGuardRole) -> Gua
     SocJunction => guard.soc
     DimmChannel => guard.dimm
     VoltageRegulator => guard.vrd
+    NetworkController => guard.network
     ChassisOutlet => guard.outlet
   }
 }
@@ -76,23 +97,29 @@ fn fleet_fan_trip_for(policy: FleetFanPolicy, role: ThermalGuardRole, component_
   }
 }
 
+fn fleet_fan_full_speed_from(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: std.measure.Celsius?, kept_free: std.measure.CelsiusDelta) -> std.measure.Celsius? {
+  match fleet_fan_guard_trip_for(guard: policy.guard, role: role) {
+    AbsoluteTrip { trip: t, standing: _ } => std.optional.Present { value: std.measure.celsius(std.measure.celsius_count(t) - std.measure.celsius_delta_count(kept_free)) }
+    MarginBelowCeiling { margin: _, standing: _ } => fleet_fan_trip_for(policy: policy, role: role, component_ceiling: component_ceiling)
+  }
+}
+
 type FleetFanGuardVerdict
   = GuardHolds
-  | GuardRestoreAutomatic { cause: GuardRestoreCause }
+  | GuardActs { cause: GuardCause }
 
-type GuardRestoreCause
+type GuardCause
   = GuardTripped { role: ThermalGuardRole, temperature: std.measure.Celsius }
   | GuardSensorUnreadable { role: ThermalGuardRole }
   | GuardCeilingUnstated { role: ThermalGuardRole }
-  | GuardRunExited
 
 fn fleet_fan_guard_reading(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: std.measure.Celsius?, reading: std.measure.Celsius?) -> FleetFanGuardVerdict {
   match fleet_fan_trip_for(policy: policy, role: role, component_ceiling: component_ceiling) {
-    std.optional.Absent => GuardRestoreAutomatic { cause: GuardCeilingUnstated { role: role } }
+    std.optional.Absent => GuardActs { cause: GuardCeilingUnstated { role: role } }
     std.optional.Present { value: trip } => match reading {
-      std.optional.Absent => GuardRestoreAutomatic { cause: GuardSensorUnreadable { role: role } }
+      std.optional.Absent => GuardActs { cause: GuardSensorUnreadable { role: role } }
       std.optional.Present { value: t } => if std.measure.celsius_count(t) >= std.measure.celsius_count(trip) {
-        GuardRestoreAutomatic { cause: GuardTripped { role: role, temperature: t } }
+        GuardActs { cause: GuardTripped { role: role, temperature: t } }
       } else {
         GuardHolds
       }
@@ -100,13 +127,27 @@ fn fleet_fan_guard_reading(policy: FleetFanPolicy, role: ThermalGuardRole, compo
   }
 }
 
-fn fleet_fan_run_exit() -> FleetFanGuardVerdict {
-  GuardRestoreAutomatic { cause: GuardRunExited }
+data fleet_fan_full_cooling: FleetFanControl = HeldAtDutyFloor { floor: std.measure.percent(100) }
+
+type FleetFanControlAfter
+  = FleetFanControlOrdered { control: FleetFanControl }
+  | FleetFanControlNotDefined { read_obligation: std.types.NonEmptyStr }
+
+fn fleet_fan_control_without_temperature(policy: FleetFanPolicy, lost_temperature: LostReadingAnswer) -> FleetFanControlAfter {
+  match lost_temperature {
+    LostReadingNotDefined { read_obligation: o } => FleetFanControlNotDefined { read_obligation: o }
+    LostReadingAnswered { response: r, because: _, ground: _ } => match r {
+      FullCoolingAndLessHeat => FleetFanControlOrdered { control: fleet_fan_full_cooling }
+      KeepTheFansOwnDuty => FleetFanControlOrdered { control: policy.control }
+    }
+  }
 }
 
-fn fleet_fan_control_after(policy: FleetFanPolicy, verdict: FleetFanGuardVerdict) -> FleetFanControl {
+fn fleet_fan_control_after(policy: FleetFanPolicy, lost_temperature: LostReadingAnswer, verdict: FleetFanGuardVerdict) -> FleetFanControlAfter {
   match verdict {
-    GuardHolds => policy.control
-    GuardRestoreAutomatic { cause: _ } => FirmwareAutomatic
+    GuardHolds => FleetFanControlOrdered { control: policy.control }
+    GuardActs { cause: GuardTripped { role: _, temperature: _ } } => FleetFanControlOrdered { control: fleet_fan_full_cooling }
+    GuardActs { cause: GuardSensorUnreadable { role: _ } } => fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
+    GuardActs { cause: GuardCeilingUnstated { role: _ } } => fleet_fan_control_without_temperature(policy: policy, lost_temperature: lost_temperature)
   }
 }

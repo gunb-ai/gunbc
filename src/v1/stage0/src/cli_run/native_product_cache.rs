@@ -257,10 +257,14 @@ pub(super) struct EntryInputs {
     emission: Vec<u8>,
 }
 
-/// Only the three Rust emission products consumed by the ordinary crate writer.
+/// Entry ownership and the three Rust emission products consumed by the ordinary crate writer.
 /// Paths and file bytes are realized anew by that writer, including the lockfile.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct NativeEmission {
+    // Covered by the local emission digest and validated source read set.
+    // Older snapshots cannot authorize an early CLI launch.
+    #[serde(default)]
+    pub native_cli: bool,
     pub files: std::rc::Rc<im::Vector<std::rc::Rc<crate::v1_std_core::TextFile>>>,
     pub edges: std::rc::Rc<im::Vector<std::rc::Rc<crate::gunbc_rust_emitted_edge::EmittedEdge>>>,
     pub crates:
@@ -270,6 +274,7 @@ pub(super) struct NativeEmission {
 pub(super) fn capture_entry_emission(
     mut inputs: EntryInputs,
     run: &super::CompileRun,
+    native_cli: bool,
 ) -> Option<EntryInputs> {
     let rust = &run
         .emissions
@@ -277,6 +282,7 @@ pub(super) fn capture_entry_emission(
         .find(|e| e.target_name == "rust")?
         .result;
     let snapshot = NativeEmission {
+        native_cli,
         files: rust.files.clone(),
         edges: rust.emitted_edges.clone(),
         crates: rust.rust_crates.clone(),
@@ -816,7 +822,7 @@ pub(super) fn commit(
 /// What a serving run must observe before it admits a stored product: this host's rustc must be the
 /// identity the manifest records. A mismatch is a refusal naming the axis; a product is never served
 /// under an identity the serving run cannot verify. The builder seed is NOT an admission axis
-/// (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01): the key axes bind
+/// (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01): the key axes bind
 /// compatibility, and the recorded seed rides on the hit receipt as provenance.
 pub(super) fn serve_identity_verification(
     manifest: &Manifest,
@@ -1980,7 +1986,7 @@ mod tests {
                 .expect("the entry and its dependency must be observed"),
         );
         let run = prepared.emit();
-        manifest.inputs = capture_entry_emission(manifest.inputs.take().unwrap(), &run);
+        manifest.inputs = capture_entry_emission(manifest.inputs.take().unwrap(), &run, false);
         let product = entry_dir(&store, &k);
         let exe = store.join("product");
         std::fs::write(&exe, b"exe").unwrap();
@@ -2019,6 +2025,21 @@ mod tests {
             );
         }
         let saved = std::fs::read(product.join(LOCAL_EMISSION)).unwrap();
+        assert!(!hit.emission.native_cli);
+        let mut snapshot: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        snapshot.as_object_mut().unwrap().remove("native_cli");
+        let old: NativeEmission = serde_json::from_value(snapshot.clone()).unwrap();
+        assert!(
+            !old.native_cli,
+            "an older snapshot cannot establish CLI ownership"
+        );
+        snapshot["native_cli"] = true.into();
+        std::fs::write(
+            product.join(LOCAL_EMISSION),
+            serde_json::to_vec(&snapshot).unwrap(),
+        )
+        .unwrap();
+        assert!(probe().is_none(), "the digest must cover the CLI marker");
         std::fs::remove_file(product.join(LOCAL_EMISSION)).unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();

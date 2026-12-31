@@ -1,0 +1,36 @@
+module gunbc.compute.claim_homes
+
+
+fn long_home_prefixes() -> std.types.List<String> {
+  [
+    "test.claim.long.",
+    "v2.test.claim.long.",
+    "v2.test.claim.execution.long.",
+    "v2.test.claim.body_lowering.long.",
+    "v2.test.claim.identity_captured_navigation.long.",
+    "v2.test.manual.long."
+  ]
+}
+
+fn fixture_home_prefixes() -> std.types.List<String> {
+  std.algebra.Cons {
+    head: "v2.test.fixture.walk_plan_stage.",
+    tail: std.algebra.Empty {}
+  }
+}
+
+type ModulePrefixMatch =
+    ModulePrefixUnmatched
+  | ModulePrefixMatched { prefix: String }
+
+fn first_module_prefix_match(module_path: String, prefixes: std.types.List<String>) -> ModulePrefixMatch {
+  match prefixes {
+    std.algebra.Empty {} => ModulePrefixUnmatched {}
+    std.algebra.Cons { head: h, tail: t } =>
+      if starts_with(s: module_path, prefix: h) {
+        ModulePrefixMatched { prefix: h }
+      } else {
+        first_module_prefix_match(module_path: module_path, prefixes: t)
+      }
+  }
+}

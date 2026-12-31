@@ -63,7 +63,7 @@ pub fn v1_union_bound_param_names(
             } {
                 acc.clone()
             } else {
-                v1_rt::concat(acc.clone(), Rc::new(vec![x.clone()]))
+                v1_rt::rc_list_push(acc.clone(), x.clone())
             }
         })
 }

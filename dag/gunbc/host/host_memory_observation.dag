@@ -71,7 +71,7 @@ fn host_overhead_upper_bound_excluding_serving(
 
 data gunbc_ci_srv14_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = gunbc.host.host_memory_carrier.HostFixedOverheadMeasured {
   bytes: host_overhead_upper_bound_excluding_serving(read: srv14_memavailable_quiescent_read, engines: srv14_strata_engine_residency_at_read),
-  provenance: "butch (srv14): /proc/meminfo MemTotal 262937528 kB (269248028672 B) minus MemAvailable high-water 259550704 kB (265779920896 B) at the post-retirement quiescent read = 3468107776 bytes (~3.23 GiB: kernel, base services, host-side caches), read over SSH by fleet-converge host_memory_observe run 45321352046 (peer-executor host=srv1 subject_host=srv14, artifact host-memory-quiescent-observe-receipt 14888746623) on 2026-11-24T03:58:42Z, after the operator hand-retired butch's two Strata engines (gunbc.design_ruling::butch_serving_retirement_is_operator_handled_2026_11_21; boot states gunbc.serving.serving_reservation::srv14_serving_unit_boot_states). The engines are now ABSENT (srv14_strata_engine_residency_at_read is empty), so the whole non-reclaimable residency at this instant IS the base overhead and nothing is subtracted for serving; the reservation that once charged them is retired in the same change. This supersedes the 2026-11-11 B3b pre-retirement bound (4842987520 B), which had subtracted the two engine cgroups' anon+shmem at a moment when they still ran. DISSOLVES when butch arms its first CI work: an arm-time high-water (HostMemAvailableObservation shape) then supersedes this quiescent bound, per gunbc_ci_host_memavailable_observation_note.",
+  provenance: "butch (srv14): /proc/meminfo MemTotal 262937528 kB (269248028672 B) minus MemAvailable high-water 259550704 kB (265779920896 B) at the post-retirement quiescent read = 3468107776 bytes (~3.23 GiB: kernel, base services, host-side caches), read over SSH by fleet-converge host_memory_observe run 45321352046 (peer-executor host=srv1 subject_host=srv14, artifact host-memory-quiescent-observe-receipt 14888746623) on 2026-11-24T03:58:42Z, after the operator hand-retired butch's two Strata engines (gunbc.design_ruling.butch_serving_retirement_is_operator_handled_2026_11_21; boot states gunbc.serving.serving_reservation::srv14_serving_unit_boot_states). The engines are now ABSENT (srv14_strata_engine_residency_at_read is empty), so the whole non-reclaimable residency at this instant IS the base overhead and nothing is subtracted for serving; the reservation that once charged them is retired in the same change. This supersedes the 2026-11-11 B3b pre-retirement bound (4842987520 B), which had subtracted the two engine cgroups' anon+shmem at a moment when they still ran. DISSOLVES when butch arms its first CI work: an arm-time high-water (HostMemAvailableObservation shape) then supersedes this quiescent bound, per gunbc_ci_host_memavailable_observation_note.",
 }
 
 data gunbc_ci_legacy_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = gunbc.host.host_memory_carrier.HostFixedOverheadAllowance {
@@ -154,7 +154,7 @@ data srv2_resident_reservations: std.types.List<HostResidentReservation> = [
     resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as std.types.NonEmptyStr,
     cgroup: "/user.slice" as std.types.NonEmptyStr,
     bytes: std.measure.byte_size(42949672960),
-    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
       cgroup: "/user.slice" as std.types.NonEmptyStr,
       peak: std.measure.byte_size(118112129024),
@@ -183,7 +183,7 @@ data srv2_resident_reservations: std.types.List<HostResidentReservation> = [
     resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as std.types.NonEmptyStr,
     cgroup: "/system.slice" as std.types.NonEmptyStr,
     bytes: std.measure.byte_size(25769803776),
-    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
       cgroup: "/system.slice" as std.types.NonEmptyStr,
       peak: std.measure.byte_size(24853299200),
@@ -222,13 +222,15 @@ fn census_envelope_host_rows() -> std.types.List<CensusEnvelopeHostRow> {
 }
 
 fn census_envelope_attempt_from_capture(host: product.host_identity.HostIdentity, capture_path: String) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
+  match gunbc.host.managed_host_boot.boot_console_name_of_host(host: host) {
+    gunbc.host.managed_host_boot.ConsoleNameUnallocated { host: h } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoConsoleNameUnallocated { host: h } }
+    gunbc.host.managed_host_boot.ConsoleNameResolved { machine: machine } => census_envelope_attempt_read(capture_path: capture_path, machine: machine)
+  }
+}
+
+fn census_envelope_attempt_read(capture_path: String, machine: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
-  census_envelope_from_read(
-    success: read.success,
-    content: read.content,
-    error: read.error,
-    machine: host as std.types.NonEmptyStr,
-  )
+  census_envelope_from_read(success: read.success, content: read.content, error: read.error, machine: machine)
 }
 
 fn census_capture_for_host(host: product.host_identity.HostIdentity) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread>? {
@@ -321,7 +323,7 @@ data gunbc_ci_srv14_memtotal_measured: gunbc.host.host_memory_carrier.HostUsable
 
 data gunbc_ci_ken_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
   bytes: std.measure.byte_size(134878527488),
-  provenance: "host-e2d4b7 (ken) /proc/meminfo MemTotal = 131717312 kB, read over read-only bootstrap ssh (ubuntu@192.168.1.236, its unreserved DHCP lease) 2026-11-18T21:21Z; this hand-installed unit has never given a DIMM census (gunbc.fleet.fleet_intent::supermicro_h11ssl_unit3_host carries an empty memory census), so this kernel figure is the box's only usable-RAM standing on record and is not cross-checked against a DIMM inventory that was never read. RE-READ AT THE SAME ADDRESS 2026-11-19T22:18:37Z, /proc/meminfo MemTotal = 131717312 kB again, byte-identical: taken after the operator's serving trim (gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19), and MemTotal is the kernel's figure after its own reservations, so it does not move with load -- this fresh read CONFIRMS the priced envelope rather than replacing it. A quiescent MemAvailable, which does move with load, has still never been read on this unit.",
+  provenance: "host-e2d4b7 (ken) /proc/meminfo MemTotal = 131717312 kB, read over read-only bootstrap ssh (ubuntu@192.168.1.236, its unreserved DHCP lease) 2026-11-18T21:21Z; this hand-installed unit has never given a DIMM census (gunbc.fleet.fleet_intent::supermicro_h11ssl_unit3_host carries an empty memory census), so this kernel figure is the box's only usable-RAM standing on record and is not cross-checked against a DIMM inventory that was never read. RE-READ AT THE SAME ADDRESS 2026-11-19T22:18:37Z, /proc/meminfo MemTotal = 131717312 kB again, byte-identical: taken after the operator's serving trim (gunbc.design_ruling.ken_strata_memory_trim_buys_two_build_seats_2026_11_19), and MemTotal is the kernel's figure after its own reservations, so it does not move with load -- this fresh read CONFIRMS the priced envelope rather than replacing it. A quiescent MemAvailable, which does move with load, has still never been read on this unit.",
 }
 
 type MeasuredUsableRamRow {
@@ -377,6 +379,7 @@ type CensusMeminfoUnread
   | CensusMeminfoReceiptUnreadable { error: String }
   | CensusMeminfoEnvelopeOpen
   | CensusMeminfoEnvelopeNotBegun
+  | CensusMeminfoConsoleNameUnallocated { host: product.host_identity.HostIdentity }
   | CensusMeminfoCaptureUnbound { reason: String }
 
 fn census_meminfo_unread_text(c: CensusMeminfoUnread) -> String {
@@ -389,6 +392,7 @@ fn census_meminfo_unread_text(c: CensusMeminfoUnread) -> String {
     CensusMeminfoReceiptUnreadable { error: e } => concat("census capture Filesystem.Read refused: ", e)
     CensusMeminfoEnvelopeOpen => "census capture envelope is open (no END marker); a complete meminfo section may be inspected for refusal but must not be accepted"
     CensusMeminfoEnvelopeNotBegun => "census capture has not begun"
+    CensusMeminfoConsoleNameUnallocated { host: h } => concat("the census host ", concat(h as String, " has no allocated hostname, so its console report cannot be bound"))
     CensusMeminfoCaptureUnbound { reason: r } => concat("census capture unbound: ", r)
   }
 }

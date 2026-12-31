@@ -76,6 +76,7 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
       + gunbc.runner.runner_host_grants.runner_slot_member_install_operations(spec: fabric_spec, members: members).length()
       + (slots * 3)
       + gunbc.runner.runner_host_grants.runner_slot_retirement_mask_operations(spec: fabric_spec).length()
+      + gunbc.runner.runner_host_grants.runner_slot_cap_bracket_operations(members: members).length()
       + fabric_expected
       + allocation_store
       + gunbc.runner.runner_host_grants.workspace_host_launch_operations(spec: fabric_spec).length()
@@ -96,6 +97,40 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
     && host_wide > 0
     && microvm_reads > 0
 }
+fn cap_bracket_grant_kind(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperation) -> String {
+  match op {
+    gunbc.executor_privileged_operation.SystemdStopUnit { unit: u } => join(["stop ", u as String], "")
+    gunbc.executor_privileged_operation.SystemdMaskUnit { unit: u } => join(["mask ", u as String], "")
+    _ => "not-a-runner-unit"
+  }
+}
+
+test fn runner_slot_cap_bracket_grants_stop_and_mask_of_own_slots_only() -> Bool {
+  let two = [
+    gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "host-dc8318-01"),
+    gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "host-dc8318-02"),
+  ]
+  let ops = gunbc.runner.runner_host_grants.runner_slot_cap_bracket_operations(members: two)
+  let kinded = map(ops, o => cap_bracket_grant_kind(op: o))
+  let expected = [
+    "stop actions-runner@host-dc8318-01.service",
+    "mask actions-runner@host-dc8318-01.service",
+    "stop actions-runner@host-dc8318-02.service",
+    "mask actions-runner@host-dc8318-02.service",
+  ]
+  let own = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy())
+  let own_units = map(gunbc.runner.runner_host_grants.runner_slot_cap_bracket_operations(members: own), o => cap_bracket_grant_kind(op: o))
+  let own_joined = join(own_units, "\n")
+  let own_expected = flat_map(own, m => [join(["stop actions-runner@", m.instance_name as String, ".service"], ""), join(["mask actions-runner@", m.instance_name as String, ".service"], "")])
+  join(kinded, "\n") == join(expected, "\n")
+    && ops.length() == 4
+    && own.length() > 1
+    && join(own_units, "\n") == join(own_expected, "\n")
+    && std.algebra.string_contains(s: own_joined, pattern: "*") == false
+    && std.algebra.string_contains(s: own_joined, pattern: "not-a-runner-unit") == false
+    && all(map(gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv3_deploy()), m => join(["stop actions-runner@", m.instance_name as String, ".service"], "")), o => std.algebra.string_contains(s: own_joined, pattern: o) == false)
+}
+
 test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool {
   let cells = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv1_deploy()))
   let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
@@ -206,7 +241,7 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     runner_user: "unadmitted",
     unit_user: "unadmitted",
     job_user: "unadmitted",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }

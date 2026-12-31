@@ -52,23 +52,23 @@ fn cited_side_owner_key(d: v2.compiler.decl_ref_disposition_roster.DeclRefDispos
 }
 
 fn cited_side_subject_keys() -> std.types.List<String> {
-  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster().map(d => cited_side_subject_key(d: d)).filter(k => k != "")
+  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster.map(d => cited_side_subject_key(d: d)).filter(k => k != "")
 }
 
 fn cited_side_owner_keys() -> std.types.List<String> {
-  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster().map(d => cited_side_owner_key(d: d)).filter(k => k != "")
+  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster.map(d => cited_side_owner_key(d: d)).filter(k => k != "")
 }
 
 fn joining_site_count() -> Int {
   let keys = cited_side_subject_keys()
-  std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster().filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
+  std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
 }
 
 fn forked_site_count() -> Int {
   let owners = cited_side_owner_keys()
   let subjects = cited_side_subject_keys()
   std.algebra.length(
-    xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster().filter(
+    xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(
       row =>
         any(owners, k => k == cited_owner_key(cited: row.cited))
           && !any(subjects, k => k == cited_subject_key(cited: row.cited))
@@ -77,7 +77,7 @@ fn forked_site_count() -> Int {
 }
 
 fn duplicated_site_count() -> Int {
-  let rows = v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster()
+  let rows = v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster
   std.algebra.length(
     xs: rows.filter(
       row =>
@@ -97,11 +97,11 @@ fn arm_count(arm: v2.compiler.decl_ref_disposition_roster.CitationSiteArm) -> In
 }
 
 fn sites_citing_module(module_path: String) -> std.types.List<v2.compiler.decl_ref_disposition_roster.CitationSite> {
-  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster().filter(row => row.cited.module_path == module_path)
+  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => row.cited.module_path == module_path)
 }
 
 fn sites_in_module(module_path: String) -> std.types.List<v2.compiler.decl_ref_disposition_roster.CitationSite> {
-  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster().filter(row => row.citing_module == module_path)
+  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => row.citing_module == module_path)
 }
 
 fn arm_const_section_head(arm: v2.compiler.decl_ref_disposition_roster.CitationSiteArm) -> String {
@@ -120,7 +120,7 @@ test fn the_projection_seed_path_is_the_registered_artifact() -> Bool {
 
 test fn the_four_arm_consts_hold_every_site_row() -> Bool {
   let arms = all_arms()
-  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster())
+  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster)
     && std.algebra.length(xs: arms) == 4
 }
 
@@ -129,7 +129,7 @@ test fn the_arm_populations_are_the_frozen_ones() -> Bool {
     && arm_count(arm: FixtureCarrierCitationExemption) == fixture_carrier_citation_exemption_rows
     && arm_count(arm: NextRungTriggerCitation) == next_rung_trigger_citation_rows
     && arm_count(arm: PlantedControlCitation) == planted_control_citation_rows
-    && std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster()) == site_roster_rows
+    && std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster) == site_roster_rows
 }
 
 test fn no_site_row_is_listed_twice() -> Bool {

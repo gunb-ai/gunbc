@@ -75,9 +75,6 @@ pub mod std_render_repeat_string_bootstrap;
 #[path = "../../stage0/src/std_types.rs"]
 pub mod std_types;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_unicode_types.rs"]
-pub mod std_unicode_types;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_optional.rs"]
 pub mod std_optional;
 #[rustfmt::skip]

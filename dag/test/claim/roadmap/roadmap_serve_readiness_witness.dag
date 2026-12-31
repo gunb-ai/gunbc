@@ -30,6 +30,9 @@ fn fixture_source() -> gunbc.roadmap.roadmap_served_observation.ServedObservatio
     release_identity: fixture_release_identity,
     acceptance_log_head: fixture_acceptance_log_head,
     acceptance_log_refusal: "",
+    release_record_standing: "matched",
+    release_record_source: fixture_source_head,
+    release_record_artifact: fixture_release_identity,
   }
 }
 
@@ -70,6 +73,25 @@ fn ready_evidence_fixture() -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServ
     snapshot_identity: fixture_snapshot_identity,
     source_head: fixture_source_head,
     release_identity: fixture_release_identity,
+    acceptance_log: fixture_acceptance_log_head,
+    age_secs: "1",
+    horizon_secs: gunbc.roadmap.roadmap_serve_readiness.served_readiness_declared_horizon_word(),
+  }
+}
+
+fn fixture_candidate() -> gunbc.live_deploy.candidate_identity.CandidateRelease {
+  gunbc.live_deploy.candidate_identity.CandidateRelease {
+    revision: fixture_source_head as std.types.CommitSha,
+    expected_surface_identity: std.content_hash.Fnv1a64Structural { digest: fixture_snapshot_identity },
+  }
+}
+
+fn ready_evidence_of_fixture_candidate() -> gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadyEvidence {
+  gunbc.roadmap.roadmap_serve_readiness.RoadmapServeReadyEvidence {
+    observed_at: fixture_observed_at,
+    snapshot_identity: fixture_snapshot_identity,
+    source_head: fixture_source_head,
+    release_identity: fixture_candidate().expected_surface_identity.digest as String,
     acceptance_log: fixture_acceptance_log_head,
     age_secs: "1",
     horizon_secs: gunbc.roadmap.roadmap_serve_readiness.served_readiness_declared_horizon_word(),
@@ -629,6 +651,7 @@ test fn a_pending_answer_makes_the_deploy_pending_and_keeps_the_serves_words() -
   let released = gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
     fingerprint: released,
+    candidate: fixture_candidate(),
     reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyPending { arm: "bytes_over_age", detail: "older than the declared horizon" } })
   match readied {
     gunbc.readiness.Pending { cause: _ } =>
@@ -643,6 +666,7 @@ test fn a_refused_answer_makes_the_deploy_refuse_not_pending() -> Bool {
   let released = gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
     fingerprint: released,
+    candidate: fixture_candidate(),
     reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: "projection_refused", detail: "the authority refused" } })
   match readied {
     gunbc.readiness.Refused { cause: _ } =>
@@ -656,7 +680,8 @@ test fn a_ready_answer_leaves_the_proven_release_ready_and_its_evidence_intact()
   let released = gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
     fingerprint: released,
-    reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: ready_evidence_fixture() } })
+    candidate: fixture_candidate(),
+    reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyReady { evidence: ready_evidence_of_fixture_candidate() } })
   match readied {
     gunbc.readiness.Ready { evidence: e } =>
       e.body == "the release fingerprint answered"
@@ -669,6 +694,7 @@ test fn a_fingerprint_that_is_not_ready_itself_never_asks_the_serve() -> Bool {
   let released = gunbc.readiness.Pending { cause: gunbc.live_deploy.readiness.ServiceProbeUnanswered { detail: "the fingerprint probe did not answer" } }
   let asked = gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
     fingerprint: released,
+    candidate: fixture_candidate(),
     reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyRefused { arm: "projection_refused", detail: "an answer that would have changed the verdict" } })
   gunbc.live_deploy.readiness.service_readiness_reason(r: asked) == gunbc.live_deploy.readiness.service_readiness_reason(r: released)
     && !string_contains(s: gunbc.live_deploy.readiness.service_readiness_reason(r: asked), pattern: "an answer that would have changed the verdict")
@@ -678,6 +704,7 @@ test fn a_transport_refused_answer_refuses_and_says_the_route_is_the_releases() 
   let released = gunbc.readiness.Ready { evidence: gunbc.live_deploy.readiness.ServiceReadyEvidence { body: "the release fingerprint answered" } }
   let readied = gunbc.live_deploy.readiness.service_readiness_with_served_roadmap_readiness(
     fingerprint: released,
+    candidate: fixture_candidate(),
     reply: fn() { gunbc.roadmap.roadmap_serve_readiness.ServeReadinessReplyTransportRefused { detail: "curl: exit 7 connection refused" } })
   match readied {
     gunbc.readiness.Refused { cause: _ } =>

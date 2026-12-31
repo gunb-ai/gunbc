@@ -12,13 +12,6 @@ type FabricCiChildObservation {
   diagnostics: String
 }
 
-fn fabric_ci_env_required(name: std.types.NonEmptyStr) -> String? {
-  match extdeps.shell.shell.Env.Get(name: name).value {
-    std.optional.Absent => none
-    std.optional.Present { value: v } => if trim(s: v) == "" { none } else { std.optional.Present { value: trim(s: v) } }
-  }
-}
-
 fn fabric_ci_calibration_entry(context: FabricCiCalibrationContext) -> String {
   concat(context.source_root, "/dag/gunbc/instruments/fabric_ci_evidence.dag")
 }
@@ -50,18 +43,25 @@ type FabricCiValueFileState
   = ValueFileAbsent
   | ValueFileRegular
   | ValueFileSymlink
-  | ValueFileOther { row: String }
   | ValueFileUnobservable { cause: String }
+
+fn fabric_ci_value_file_enumeration_refused_cause(exit_code: Int) -> String {
+  join(["the calibration value file enumeration refused (exit ", to_string(exit_code), ")"], "")
+}
 
 fn fabric_ci_value_file_state(context: FabricCiCalibrationContext, name: String) -> FabricCiValueFileState {
   let listed = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: context.value_root as std.types.FilePath)
   if listed.success == false {
-    ValueFileUnobservable { cause: listed.stderr }
+    ValueFileUnobservable { cause: fabric_ci_value_file_enumeration_refused_cause(exit_code: listed.exit_code) }
   } else {
-    let rows = filter(split(s: listed.stdout, delimiter: "\n"), line => line.contains(join(["\t", name, "\t"], "")))
-    match rows.first() {
-      std.optional.Absent => ValueFileAbsent
-      std.optional.Present { value: row } => if starts_with(s: row, prefix: "f\t") { ValueFileRegular } else if starts_with(s: row, prefix: "l\t") { ValueFileSymlink } else { ValueFileOther { row: row } }
+    match extdeps.shell.file_listing_records(output: listed.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: n, fault: f } =>
+        ValueFileUnobservable { cause: extdeps.shell.file_listing_malformed_text(record_number: n, fault: f) }
+      extdeps.shell.FileListingRecords { records: records } =>
+        match filter(records, r => r.path == name).first() {
+          std.optional.Absent => ValueFileAbsent
+          std.optional.Present { value: record } => if record.kind == "f" { ValueFileRegular } else { ValueFileSymlink }
+        }
     }
   }
 }
@@ -71,7 +71,6 @@ fn fabric_ci_value_file_state_text(state: FabricCiValueFileState) -> String {
     ValueFileAbsent => "absent"
     ValueFileRegular => "a regular file"
     ValueFileSymlink => "a symlink"
-    ValueFileOther { row } => concat("not a regular file: ", row)
     ValueFileUnobservable { cause } => concat("unobservable: ", cause)
   }
 }
@@ -308,13 +307,13 @@ fn fabric_ci_calibration_run_all(context: FabricCiCalibrationContext) -> std.pro
 }
 
 fn fabric_ci_calibration_run() -> std.process.ProcessExit {
-  match fabric_ci_env_required(name: "FABRIC_CI_GUNBC_BIN") {
+  match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_GUNBC_BIN") {
     std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_GUNBC_BIN unset")
     std.optional.Present { value: gunbc_bin } =>
-      match fabric_ci_env_required(name: "FABRIC_CI_SOURCE_ROOT") {
+      match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_SOURCE_ROOT") {
         std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_SOURCE_ROOT unset")
         std.optional.Present { value: source_root } =>
-          match fabric_ci_env_required(name: "FABRIC_CI_VALUE_ROOT") {
+          match gunbc.environment_value.environment_value_trimmed(name: "FABRIC_CI_VALUE_ROOT") {
             std.optional.Absent => std.process.exit_failure(reason: "CalibrationRefused: FABRIC_CI_VALUE_ROOT unset")
             std.optional.Present { value: value_root } =>
               fabric_ci_calibration_run_all(FabricCiCalibrationContext { gunbc_bin: gunbc_bin as std.types.NonEmptyStr, source_root: source_root, value_root: value_root })

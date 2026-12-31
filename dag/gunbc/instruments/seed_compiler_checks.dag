@@ -1,0 +1,39 @@
+module gunbc.instruments.seed_compiler_checks
+
+
+fn one_test_passed(success: Bool, report: String) -> Bool {
+  success && string_contains(s: report, pattern: "test result: ok. 1 passed; 0 failed; 0 ignored;")
+}
+
+fn run_seed_check(name: String) -> Bool {
+  let cargo = extdeps.shell.shell.PosixCommandV.Check(command: "cargo")
+  if !cargo.exists {
+    false
+  } else {
+    let placement = gunbc.cargo_execution_placement.decide_cargo_placement(
+      requirement: gunbc.cargo_execution_placement.RequiresLocalWorkspace {
+        required_by: std.decl_ref.decl_ref(module_path: "gunbc.instruments.seed_compiler_checks", decl_name: "run_seed_check")
+      },
+      placement: gunbc.cargo_execution_placement.LocalRunner { cargo_path: "cargo" }
+    )
+    match placement {
+      gunbc.cargo_execution_placement.PlacementRefused { cause: _ } => false
+      gunbc.cargo_execution_placement.PlacementAdmitted { cargo_path } => {
+        let root = extdeps.git.inspect.git.Inspect.Toplevel()
+        let base_env = ["CTRL_BUILD_MODE=local", "RUST_MIN_STACK=33554432"]
+        let env = if name == "auth_guard" { concat(base_env, ["GITHUB_TOKEN=ambient-test-marker"]) } else { base_env }
+        let run = extdeps.rust.cargo_build.cargo.Build.TestWithCwdEnv(
+          workdir: root.path,
+          cargo_bin: cargo_path,
+          env: env,
+          extra_args: [
+            "--locked", "--release", "--target-dir", "target", "-p", "v1-compiler",
+            "--features", "text_lookup_work_counter", "--test", "seed_compiler",
+            "--", "--include-ignored", "--exact", name, "--color", "never",
+          ],
+        )
+        one_test_passed(success: run.success, report: run.stdout)
+      }
+    }
+  }
+}

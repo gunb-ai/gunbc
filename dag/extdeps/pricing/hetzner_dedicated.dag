@@ -18,7 +18,7 @@ type HetznerDedicatedServerType
 type HetznerDedicatedServerPriceRow {
   server_type: HetznerDedicatedServerType
   server_type_wire_label: std.types.NonEmptyStr
-  cpu: CpuFacts
+  cpu: extdeps.cpu.types.CpuFacts
   cpu_description: std.types.NonEmptyStr
   memory_bytes: std.measure.ByteSize
   storage_bytes: std.measure.ByteSize
@@ -117,7 +117,7 @@ fn hetzner_dedicated_server_threads(row: HetznerDedicatedServerPriceRow) -> std.
 }
 
 type ListedCpuStanding
-  = CpuFactsCited { facts: CpuFacts }
+  = CpuFactsCited { facts: extdeps.cpu.types.CpuFacts }
   | VendorStatedCpu {
       model: std.types.NonEmptyStr
       codename: std.types.NonEmptyStr
@@ -127,10 +127,14 @@ type ListedCpuStanding
       obligation: std.types.NonEmptyStr
     }
 
-fn listed_cpu_physical_cores(c: ListedCpuStanding) -> std.measure.PhysicalCoreCount {
+fn listed_cpu_physical_cores(c: ListedCpuStanding) -> std.measure.PhysicalCoreCount? {
   match c {
-    CpuFactsCited { facts } => std.measure.physical_core_count(count: facts.catalog.cores),
-    VendorStatedCpu { model, codename, physical_cores, threads, stated_clock, obligation } => physical_cores,
+    CpuFactsCited { facts } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: extdeps.cpu.cpu_facts_cores(cpu: facts)) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: n } => std.optional.Present { value: std.measure.physical_core_count(count: n) }
+      }
+    VendorStatedCpu { model, codename, physical_cores, threads, stated_clock, obligation } => std.optional.Present { value: physical_cores }
   }
 }
 
@@ -465,15 +469,21 @@ fn listed_rate_divided(s: ListedRateStanding, divisor: Int) -> ListedRateStandin
 }
 
 fn hetzner_listed_per_physical_core(row: HetznerListedServerRow, holding: std.measure.AmortizationMonths) -> ListedRateStanding {
-  let cores = std.measure.physical_core_count_value(c: listed_cpu_physical_cores(c: row.cpu))
   if listing_is_cpu_only(w: row.workload) == false {
     RateNotMeaningful {
       reason: "this row's price includes a discrete GPU, so most of what it buys is not cores and a per-core rate derived from it would be an artifact of the division rather than a price",
     }
-  } else if cores <= 0 {
-    RateNotMeaningful { reason: "no physical core count on this row" }
   } else {
-    listed_rate_divided(s: hetzner_listed_effective_monthly(row: row, holding: holding), divisor: cores)
+    match listed_cpu_physical_cores(c: row.cpu) {
+      std.optional.Absent => RateNotMeaningful { reason: "negative physical core count on this row" }
+      std.optional.Present { value: physical } =>
+        let cores = std.measure.physical_core_count_value(c: physical)
+        if cores == 0 {
+          RateNotMeaningful { reason: "no physical core count on this row" }
+        } else {
+          listed_rate_divided(s: hetzner_listed_effective_monthly(row: row, holding: holding), divisor: cores)
+        }
+    }
   }
 }
 

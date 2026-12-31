@@ -1,0 +1,22 @@
+module gunbc.planning.piece.no_fleet_node_key_expires
+
+
+data no_fleet_node_key_expires_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.node_key_expiry_witness")
+
+data no_fleet_node_key_expires: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "no-fleet-node-key-expires"),
+  identity: gunbc.planning.piece.minted(s: "rn_M0DYJ5E11MTN2W6DPBEHBY9SQH"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "No fleet host's tailnet node key expires",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_tailnet_converge", decl_name: "tailnet_device_tags_plan"),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.no_fleet_node_key_expires.no_fleet_node_key_expires_witness_module),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.a_join_binds_this_machine_and_leaves_no_key.a_join_binds_this_machine_and_leaves_no_key.id,
+  ],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.no_fleet_node_key_expires.no_fleet_node_key_expires_witness_module),
+  ],
+}

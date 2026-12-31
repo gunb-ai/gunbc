@@ -24,6 +24,7 @@ pub use crate::v1_compiler_artifact::{
     Artifact, ArtifactPlan, RenderTarget, RustEmitOutputForm, RustModuleRenderSelection,
 };
 pub use crate::v1_compiler_complexity::{ComplexityReport, FuncEntry, RecursionContext};
+pub use crate::v1_compiler_dag_collect_support::DagNodeIds;
 pub use crate::v1_compiler_emit_core_support::EmitResult;
 pub use crate::v1_compiler_infer::DeclarationScope;
 use crate::v1_compiler_infer::DeclarationScope::*;
@@ -150,8 +151,8 @@ pub fn merge_occurrence_transports(
 pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for m in Rc::new({
-            let mut __result = Vec::new();
+        for m in {
+            let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
                 if {
                     let mut __found = false;
@@ -167,24 +168,22 @@ pub fn extract_func_entries(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<FuncEntry>>> 
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.extend(
                 (*Rc::new({
                     let mut __result = Vec::new();
-                    for item in Rc::new({
-                        let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
                         for item in m.items.clone().iter().cloned() {
                             if (item.body.clone() != std::option::Option::None) {
                                 __result.push(item);
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(Rc::new(crate::v1_compiler_complexity::FuncEntry {
                             name: crate::v1_std_core::authored_name_at(
@@ -215,17 +214,16 @@ pub fn build_recursion_context(typed: Rc<ResolvedGraph>) -> RecursionContext {
 pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for item in Rc::new({
-            let mut __result = Vec::new();
+        for item in {
+            let mut __result = std::vec::Vec::new();
             for item in m.items.clone().iter().cloned() {
                 if (item.body.clone() != std::option::Option::None) {
                     __result.push(item);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(crate::v1_compiler_ownership::analyze_ownership(
                 crate::v1_std_core::authored_name_at(
@@ -244,8 +242,8 @@ pub fn module_ownership_proofs(m: Rc<TypedModule>) -> Rc<Vec<Rc<OwnershipProof>>
 pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<OwnershipProof>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for m in Rc::new({
-            let mut __result = Vec::new();
+        for m in {
+            let mut __result = std::vec::Vec::new();
             for m in typed.modules.clone().iter().cloned() {
                 if {
                     let mut __found = false;
@@ -261,9 +259,8 @@ pub fn extract_ownership_proofs(typed: Rc<ResolvedGraph>) -> Rc<Vec<Rc<Ownership
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.extend((*module_ownership_proofs(m.clone())).iter().cloned());
         }
@@ -300,35 +297,35 @@ pub fn test_marked_declaration_keys(
     typed.modules.clone().iter().cloned().fold(
         v1_rt::rc_empty_map::<String, bool>(),
         |acc: Rc<HashMap<String, bool>>, m: Rc<crate::v1_compiler_infer_items::TypedModule>| {
-            Rc::new({
-                let mut __result = Vec::new();
+            {
+                let mut __result = std::vec::Vec::new();
                 for item in m.items.clone().iter().cloned() {
                     if (item.declaration_marker.clone() == DeclarationMarker::TestMarked) {
                         __result.push(item);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             .fold(
                 acc,
                 |inner: Rc<HashMap<String, bool>>, item: Rc<crate::v1_std_core::Node>| {
                     v1_rt::rc_map_insert(
                         inner,
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    m.module.clone(),
-                                ),
-                                ".".to_string(),
-                            ),
-                            crate::v1_std_core::authored_name_at(
+                        [
+                            (crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                m.module.clone(),
+                            ))
+                            .as_str(),
+                            ".",
+                            (crate::v1_std_core::authored_name_at(
                                 source_indices.clone(),
                                 item.clone(),
-                            ),
-                        ),
+                            ))
+                            .as_str(),
+                        ]
+                        .concat(),
                         true,
                     )
                 },
@@ -363,10 +360,7 @@ pub fn call_target_declaration_key(target: Rc<CallTargetIdentity>) -> Option<Str
             owner_module_path: owner,
             decl_name: decl,
             ..
-        } => Some(v1_rt::concat(
-            v1_rt::concat(owner.clone(), ".".to_string()),
-            decl.clone(),
-        )),
+        } => Some([(owner).as_str(), ".", (decl).as_str()].concat()),
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { .. } => {
             std::option::Option::None
         }
@@ -390,10 +384,13 @@ pub fn module_declaration_keys(
             v1_rt::rc_map_insert(
                 acc,
                 crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                v1_rt::concat(
-                    v1_rt::concat(module_name.clone(), ".".to_string()),
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                ),
+                [
+                    (module_name).as_str(),
+                    ".",
+                    (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()))
+                        .as_str(),
+                ]
+                .concat(),
             )
         },
     )
@@ -406,8 +403,8 @@ pub fn visible_declaration_keys(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, String>> {
     {
-        let wildcard = Rc::new({
-            let mut __result = Vec::new();
+        let wildcard = {
+            let mut __result = std::vec::Vec::new();
             for imp in crate::v1_std_core::module_imports(m.module.clone())
                 .iter()
                 .cloned()
@@ -417,9 +414,8 @@ pub fn visible_declaration_keys(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             v1_rt::rc_empty_map::<String, String>(),
             |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| match v1_rt::map_get(
@@ -437,8 +433,8 @@ pub fn visible_declaration_keys(
                 std::option::Option::None => acc.clone(),
             },
         );
-        let named = Rc::new({
-            let mut __result = Vec::new();
+        let named = {
+            let mut __result = std::vec::Vec::new();
             for imp in crate::v1_std_core::module_imports(m.module.clone())
                 .iter()
                 .cloned()
@@ -448,9 +444,8 @@ pub fn visible_declaration_keys(
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         .fold(
             wildcard.clone(),
             |acc: Rc<HashMap<String, String>>, imp: Rc<Node>| {
@@ -461,16 +456,16 @@ pub fn visible_declaration_keys(
                         v1_rt::rc_map_insert(
                             inner,
                             name.clone(),
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        imp.clone(),
-                                    ),
-                                    ".".to_string(),
-                                ),
-                                name.clone(),
-                            ),
+                            [
+                                (crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    imp.clone(),
+                                ))
+                                .as_str(),
+                                ".",
+                                (name).as_str(),
+                            ]
+                            .concat(),
                         )
                     })
             },
@@ -536,16 +531,16 @@ pub fn function_value_target(
             std::option::Option::None => match texpr.children.clone().first().cloned() {
                 Some(receiver) => visible_or_qualified_key(
                     visible.clone(),
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            dotted_reference_text(receiver.clone(), source_indices.clone()),
-                            ".".to_string(),
-                        ),
-                        crate::v1_std_core::expr_method_name_at(
+                    [
+                        (dotted_reference_text(receiver.clone(), source_indices.clone())).as_str(),
+                        ".",
+                        (crate::v1_std_core::expr_method_name_at(
                             texpr.clone(),
                             source_indices.clone(),
-                        ),
-                    ),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
                 ),
                 std::option::Option::None => std::option::Option::None,
             },
@@ -581,16 +576,16 @@ pub fn dotted_reference_text(
             } => crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
             crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 match texpr.children.clone().first().cloned() {
-                    Some(base) => v1_rt::concat(
-                        v1_rt::concat(
-                            dotted_reference_text(base.clone(), source_indices.clone()),
-                            ".".to_string(),
-                        ),
-                        crate::v1_std_core::field_access_field_at(
+                    Some(base) => [
+                        (dotted_reference_text(base.clone(), source_indices.clone())).as_str(),
+                        ".",
+                        (crate::v1_std_core::field_access_field_at(
                             texpr.clone(),
                             source_indices.clone(),
-                        ),
-                    ),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
                     std::option::Option::None => crate::v1_std_core::field_access_field_at(
                         texpr.clone(),
                         source_indices.clone(),
@@ -755,10 +750,10 @@ pub fn module_test_references(
                 __result.extend(
                     (*Rc::new({
                         let mut __result = Vec::new();
-                        for key in Rc::new({
-                            let mut __result = Vec::new();
-                            for key in Rc::new({
-                                let mut __result = Vec::new();
+                        for key in {
+                            let mut __result = std::vec::Vec::new();
+                            for key in {
+                                let mut __result = std::vec::Vec::new();
                                 for name in crate::v1_std_core::import_specific_names_at(
                                     imp.clone(),
                                     source_indices.clone(),
@@ -766,30 +761,30 @@ pub fn module_test_references(
                                 .iter()
                                 .cloned()
                                 {
-                                    __result.push(v1_rt::concat(
-                                        v1_rt::concat(
-                                            crate::v1_std_core::authored_name_at(
+                                    __result.push(
+                                        [
+                                            (crate::v1_std_core::authored_name_at(
                                                 source_indices.clone(),
                                                 imp.clone(),
-                                            ),
-                                            ".".to_string(),
-                                        ),
-                                        name.clone(),
-                                    ));
+                                            ))
+                                            .as_str(),
+                                            ".",
+                                            (name).as_str(),
+                                        ]
+                                        .concat(),
+                                    );
                                 }
                                 __result
-                            })
-                            .iter()
-                            .cloned()
+                            }
+                            .into_iter()
                             {
                                 if v1_rt::map_contains_key(&test_keys, key.clone()) {
                                     __result.push(key);
                                 }
                             }
                             __result
-                        })
-                        .iter()
-                        .cloned()
+                        }
+                        .into_iter()
                         {
                             __result.push(Rc::new(TestReferenceOccurrence {
                                 module_name: module_name.clone(),
@@ -813,10 +808,12 @@ pub fn module_test_references(
 pub fn test_reference_occurrence_diag(o: Rc<TestReferenceOccurrence>) -> Rc<ErrorNode> {
     crate::v1_std_core::make_error_node(
         Rc::new(CompilerDiagnostic::TestCodeReferenced {
-            referrer: v1_rt::concat(
-                v1_rt::concat(o.module_name.clone(), ".".to_string()),
-                o.referrer.clone(),
-            ),
+            referrer: [
+                (o.module_name.clone()).as_str(),
+                ".",
+                (o.referrer.clone()).as_str(),
+            ]
+            .concat(),
             target: o.target.clone(),
             span: o.span.clone(),
         }),
@@ -843,8 +840,8 @@ pub fn test_reference_diagnostics(
         );
         Rc::new({
             let mut __result = Vec::new();
-            for o in Rc::new({
-                let mut __result = Vec::new();
+            for o in {
+                let mut __result = std::vec::Vec::new();
                 for m in typed.modules.clone().iter().cloned() {
                     __result.extend(
                         (*module_test_references(
@@ -858,9 +855,8 @@ pub fn test_reference_diagnostics(
                     );
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(test_reference_occurrence_diag(o.clone()));
             }
@@ -987,10 +983,7 @@ pub fn emit_artifact(
 }
 
 pub fn json_list(items: Rc<Vec<String>>) -> String {
-    v1_rt::concat(
-        v1_rt::concat("[".to_string(), items.clone().join(&", ".to_string())),
-        "]".to_string(),
-    )
+    ["[", (items.clone().join(&", ".to_string())).as_str(), "]"].concat()
 }
 
 pub fn json_optional_string(value: Option<String>) -> String {
@@ -1003,13 +996,12 @@ pub fn json_optional_string(value: Option<String>) -> String {
 pub fn dag_node_missing_ref_error(node: Rc<Node>) -> Rc<ErrorNode> {
     crate::v1_std_core::make_error_node(
         Rc::new(CompilerDiagnostic::InternalError {
-            message: v1_rt::concat(
-                v1_rt::concat(
-                    "dag artifact: node missing from nodes table (key=".to_string(),
-                    crate::v1_compiler_dag_collect::dag_node_key(node.clone()),
-                ),
-                ")".to_string(),
-            ),
+            message: [
+                "dag artifact: node missing from nodes table (key=",
+                (crate::v1_compiler_dag_collect::dag_node_key(node.clone())).as_str(),
+                ")",
+            ]
+            .concat(),
             span: node.span.clone(),
         }),
         "".to_string(),
@@ -1018,12 +1010,9 @@ pub fn dag_node_missing_ref_error(node: Rc<Node>) -> Rc<ErrorNode> {
 
 pub fn dag_emit_check_ref_target(
     node: Rc<Node>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
-    match v1_rt::map_get(
-        &key_to_id,
-        crate::v1_compiler_dag_collect::dag_node_key(node.clone()),
-    ) {
+    match crate::v1_compiler_dag_collect::dag_node_id(node.clone(), node_ids) {
         Some(_) => Rc::new(vec![]),
         std::option::Option::None => Rc::new(vec![dag_node_missing_ref_error(node.clone())]),
     }
@@ -1031,21 +1020,21 @@ pub fn dag_emit_check_ref_target(
 
 pub fn dag_emit_check_optional_ref_target(
     value: Option<Rc<Node>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match value.clone() {
-        Some(inner) => dag_emit_check_ref_target(inner.clone(), key_to_id),
+        Some(inner) => dag_emit_check_ref_target(inner.clone(), node_ids),
         std::option::Option::None => Rc::new(vec![]),
     }
 }
 
 pub fn dag_emit_check_inferred_ref_target(
     value: Option<Rc<InferredNode>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match value.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
-            dag_emit_check_ref_target(n.clone(), key_to_id)
+            dag_emit_check_ref_target(n.clone(), node_ids)
         }
         _ => Rc::new(vec![]),
     }
@@ -1053,7 +1042,7 @@ pub fn dag_emit_check_inferred_ref_target(
 
 pub fn dag_emit_check_node_refs(
     node: Rc<Node>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     v1_rt::concat(
         v1_rt::concat(
@@ -1071,7 +1060,7 @@ pub fn dag_emit_check_node_refs(
                                             __result.extend(
                                                 (*dag_emit_check_ref_target(
                                                     c.clone(),
-                                                    key_to_id.clone(),
+                                                    node_ids.clone(),
                                                 ))
                                                 .iter()
                                                 .cloned(),
@@ -1091,7 +1080,7 @@ pub fn dag_emit_check_node_refs(
                                             __result.extend(
                                                 (*dag_emit_check_ref_target(
                                                     p.clone(),
-                                                    key_to_id.clone(),
+                                                    node_ids.clone(),
                                                 ))
                                                 .iter()
                                                 .cloned(),
@@ -1105,7 +1094,7 @@ pub fn dag_emit_check_node_refs(
                                 let mut __result = Vec::new();
                                 for u in node.uses.clone().iter().cloned() {
                                     __result.extend(
-                                        (*dag_emit_check_ref_target(u.clone(), key_to_id.clone()))
+                                        (*dag_emit_check_ref_target(u.clone(), node_ids.clone()))
                                             .iter()
                                             .cloned(),
                                     );
@@ -1113,15 +1102,15 @@ pub fn dag_emit_check_node_refs(
                                 __result
                             }),
                         ),
-                        dag_emit_check_optional_ref_target(node.body.clone(), key_to_id.clone()),
+                        dag_emit_check_optional_ref_target(node.body.clone(), node_ids.clone()),
                     ),
-                    dag_emit_check_optional_ref_target(node.transport.clone(), key_to_id.clone()),
+                    dag_emit_check_optional_ref_target(node.transport.clone(), node_ids.clone()),
                 ),
                 Rc::new({
                     let mut __result = Vec::new();
                     for p in node.properties.clone().iter().cloned() {
                         __result.extend(
-                            (*dag_emit_check_ref_target(p.clone(), key_to_id.clone()))
+                            (*dag_emit_check_ref_target(p.clone(), node_ids.clone()))
                                 .iter()
                                 .cloned(),
                         );
@@ -1129,10 +1118,10 @@ pub fn dag_emit_check_node_refs(
                     __result
                 }),
             ),
-            dag_emit_check_optional_ref_target(node.type_annotation.clone(), key_to_id.clone()),
+            dag_emit_check_optional_ref_target(node.type_annotation.clone(), node_ids.clone()),
         ),
         v1_rt::concat(
-            dag_emit_check_inferred_ref_target(node.inferred.clone(), key_to_id.clone()),
+            dag_emit_check_inferred_ref_target(node.inferred.clone(), node_ids.clone()),
             match (*node.expr_data.clone()).clone() {
                 crate::v1_std_core::ExprData::ExprCall { call_semantics, .. } => {
                     match call_semantics.clone() {
@@ -1147,7 +1136,7 @@ pub fn dag_emit_check_node_refs(
                                         (*v1_rt::concat(
                                             dag_emit_check_ref_target(
                                                 application.formal.declared_type.clone(),
-                                                key_to_id.clone(),
+                                                node_ids.clone(),
                                             ),
                                             v1_rt::concat(
                                                 dag_emit_check_ref_target(
@@ -1155,11 +1144,11 @@ pub fn dag_emit_check_node_refs(
                                                         .formal
                                                         .declaration_bound_conformance
                                                         .clone(),
-                                                    key_to_id.clone(),
+                                                    node_ids.clone(),
                                                 ),
                                                 dag_emit_check_ref_target(
                                                     application.formal.substitution_basis.clone(),
-                                                    key_to_id.clone(),
+                                                    node_ids.clone(),
                                                 ),
                                             ),
                                         ))
@@ -1182,43 +1171,19 @@ pub fn dag_emit_check_node_refs(
 
 pub fn dag_emit_ref_errors(
     order: Rc<Vec<Rc<Node>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
         for n in order.iter().cloned() {
             __result.extend(
-                (*dag_emit_check_node_refs(n.clone(), key_to_id.clone()))
+                (*dag_emit_check_node_refs(n.clone(), node_ids.clone()))
                     .iter()
                     .cloned(),
             );
         }
         __result
     })
-}
-
-pub fn build_dag_key_to_id(order: Rc<Vec<Rc<Node>>>) -> Rc<HashMap<String, String>> {
-    Rc::new(
-        order
-            .clone()
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(i, v)| (i as i64, v))
-            .collect::<Vec<_>>(),
-    )
-    .iter()
-    .cloned()
-    .fold(
-        v1_rt::rc_empty_map::<String, String>(),
-        |acc: Rc<HashMap<String, String>>, pair: (i64, Rc<Node>)| {
-            v1_rt::rc_map_insert(
-                acc,
-                crate::v1_compiler_dag_collect::dag_node_key(pair.1.clone()),
-                v1_rt::concat("n".to_string(), (pair.0.clone()).to_string()),
-            )
-        },
-    )
 }
 
 pub fn dag_graph_source_indices(typed: Rc<ResolvedGraph>) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
@@ -1231,38 +1196,31 @@ pub fn dag_graph_source_indices(typed: Rc<ResolvedGraph>) -> Rc<HashMap<String, 
     )
 }
 
-pub fn serialize_node_ref(node: Rc<Node>, key_to_id: Rc<HashMap<String, String>>) -> String {
-    match v1_rt::map_get(
-        &key_to_id,
-        crate::v1_compiler_dag_collect::dag_node_key(node),
-    ) {
-        Some(id) => v1_rt::concat(
-            v1_rt::concat(
-                "{\"$ref\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(id.clone()),
-            ),
-            "}".to_string(),
-        ),
+pub fn serialize_node_ref(node: Rc<Node>, node_ids: Rc<DagNodeIds>) -> String {
+    match crate::v1_compiler_dag_collect::dag_node_id(node, node_ids) {
+        Some(id) => [
+            "{\"$ref\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(id.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         std::option::Option::None => "{\"$ref\": null}".to_string(),
     }
 }
 
-pub fn json_optional_node_ref(
-    value: Option<Rc<Node>>,
-    key_to_id: Rc<HashMap<String, String>>,
-) -> String {
+pub fn json_optional_node_ref(value: Option<Rc<Node>>, node_ids: Rc<DagNodeIds>) -> String {
     match value.clone() {
-        Some(inner) => serialize_node_ref(inner.clone(), key_to_id),
+        Some(inner) => serialize_node_ref(inner.clone(), node_ids),
         std::option::Option::None => "null".to_string(),
     }
 }
 
 pub fn json_optional_inferred_node_ref(
     value: Option<Rc<InferredNode>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     match value.clone() {
-        Some(inner) => serialize_inferred_node_ref(inner.clone(), key_to_id),
+        Some(inner) => serialize_inferred_node_ref(inner.clone(), node_ids),
         std::option::Option::None => "null".to_string(),
     }
 }
@@ -1324,32 +1282,24 @@ pub fn var_binding_kind_name(value: Rc<VarBindingKind>) -> String {
 
 pub fn serialize_call_target_identity(value: Rc<CallTargetIdentity>) -> String {
     match (*value.clone()).clone() {
-        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ".to_string(),
-                    crate::v1_compiler_dag_collect_support::json_quote(primitive_name.clone()),
-                ),
-                "}".to_string(),
-            )
-        }
+        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => [
+            "{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(primitive_name.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: owner,
             decl_name: decl,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"SourceDeclarationCall\", \"owner_module_path\": ".to_string(),
-                        crate::v1_compiler_dag_collect_support::json_quote(owner.clone()),
-                    ),
-                    ", \"decl_name\": ".to_string(),
-                ),
-                crate::v1_compiler_dag_collect_support::json_quote(decl.clone()),
-            ),
-            "}".to_string(),
-        ),
+        } => [
+            "{\"kind\": \"SourceDeclarationCall\", \"owner_module_path\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(owner.clone())).as_str(),
+            ", \"decl_name\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(decl.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
             "{\"kind\": \"LocallyBoundCall\"}".to_string()
         }
@@ -1397,16 +1347,14 @@ pub fn unary_op_name(value: UnaryOpKind) -> String {
 }
 
 pub fn serialize_span(span: Rc<SourceSpan>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat("{\"start\": ".to_string(), (span.start.clone()).to_string()),
-                ", \"end\": ".to_string(),
-            ),
-            (span.end.clone()).to_string(),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"start\": ",
+        ((span.start.clone()).to_string()).as_str(),
+        ", \"end\": ",
+        ((span.end.clone()).to_string()).as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_import_node(
@@ -1417,113 +1365,94 @@ pub fn serialize_import_node(
         let names_json = if crate::v1_std_core::import_is_all(imp.clone()) {
             "{\"kind\": \"ImportAll\"}".to_string()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"ImportSpecific\", \"names\": ".to_string(),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for v in crate::v1_std_core::import_specific_names_at(
-                            imp.clone(),
-                            source_indices.clone(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                                v.clone(),
-                            ));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            )
+            [
+                "{\"kind\": \"ImportSpecific\", \"names\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for v in crate::v1_std_core::import_specific_names_at(
+                        imp.clone(),
+                        source_indices.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(crate::v1_compiler_dag_collect_support::json_quote(
+                            v.clone(),
+                        ));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat()
         };
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "{\"module_path\": ".to_string(),
-                                crate::v1_compiler_dag_collect_support::json_quote(
-                                    crate::v1_std_core::authored_name_at(
-                                        source_indices.clone(),
-                                        imp.clone(),
-                                    ),
-                                ),
-                            ),
-                            ", \"names\": ".to_string(),
-                        ),
-                        names_json.clone(),
-                    ),
-                    ", \"span\": ".to_string(),
-                ),
-                serialize_span(imp.span.clone()),
-            ),
-            "}".to_string(),
-        )
+        [
+            "{\"module_path\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(
+                crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
+            ))
+            .as_str(),
+            ", \"names\": ",
+            (names_json).as_str(),
+            ", \"span\": ",
+            (serialize_span(imp.span.clone())).as_str(),
+            "}",
+        ]
+        .concat()
     }
 }
 
 pub fn serialize_field_summary(summary: Rc<FieldSummary>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"access_style\": ".to_string(),
-                    crate::v1_compiler_dag_collect_support::json_quote(field_access_style_name(
-                        summary.access_style.clone(),
-                    )),
-                ),
-                ", \"value_shape\": ".to_string(),
-            ),
-            crate::v1_compiler_dag_collect_support::json_quote(field_value_shape_name(
-                summary.value_shape.clone(),
-            )),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"access_style\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(field_access_style_name(
+            summary.access_style.clone(),
+        )))
+        .as_str(),
+        ", \"value_shape\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(field_value_shape_name(
+            summary.value_shape.clone(),
+        )))
+        .as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_literal(value: Rc<LiteralValue>) -> String {
     match (*value.clone()).clone() {
-        crate::std_syntax::LiteralValue::LitStr { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitStr\", \"value\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
-            ),
-            "}".to_string(),
-        ),
-        crate::std_syntax::LiteralValue::LitInt { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitInt\", \"value\": ".to_string(),
-                (inner.clone()).to_string(),
-            ),
-            "}".to_string(),
-        ),
-        crate::std_syntax::LiteralValue::LitFloat { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitFloat\", \"value\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
-            ),
-            "}".to_string(),
-        ),
-        crate::std_syntax::LiteralValue::LitBool { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitBool\", \"value\": ".to_string(),
-                json_bool(inner.clone()),
-            ),
-            "}".to_string(),
-        ),
+        crate::std_syntax::LiteralValue::LitStr { value: inner, .. } => [
+            "{\"kind\": \"LitStr\", \"value\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(inner.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::std_syntax::LiteralValue::LitInt { value: inner, .. } => [
+            "{\"kind\": \"LitInt\", \"value\": ",
+            ((inner.clone()).to_string()).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::std_syntax::LiteralValue::LitFloat { value: inner, .. } => [
+            "{\"kind\": \"LitFloat\", \"value\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(inner.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::std_syntax::LiteralValue::LitBool { value: inner, .. } => [
+            "{\"kind\": \"LitBool\", \"value\": ",
+            (json_bool(inner.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::std_syntax::LiteralValue::LitNull => "{\"kind\": \"LitNull\"}".to_string(),
-        crate::std_syntax::LiteralValue::LitSymbol { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitSymbol\", \"value\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
-            ),
-            "}".to_string(),
-        ),
+        crate::std_syntax::LiteralValue::LitSymbol { value: inner, .. } => [
+            "{\"kind\": \"LitSymbol\", \"value\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(inner.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
     }
 }
 
@@ -1531,27 +1460,21 @@ pub fn serialize_field_binding(
     binding: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"field_name\": ".to_string(),
-                    crate::v1_compiler_dag_collect_support::json_quote(
-                        crate::v1_std_core::field_binding_name_at(
-                            binding.clone(),
-                            source_indices.clone(),
-                        ),
-                    ),
-                ),
-                ", \"binding\": ".to_string(),
-            ),
-            serialize_match_pattern(
-                crate::v1_std_core::field_binding_pattern(binding.clone()),
-                source_indices.clone(),
-            ),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"field_name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(
+            crate::v1_std_core::field_binding_name_at(binding.clone(), source_indices.clone()),
+        ))
+        .as_str(),
+        ", \"binding\": ",
+        (serialize_match_pattern(
+            crate::v1_std_core::field_binding_pattern(binding.clone()),
+            source_indices.clone(),
+        ))
+        .as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_match_pattern(
@@ -1562,50 +1485,40 @@ pub fn serialize_match_pattern(
         crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"Bind\", \"name\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(declaration.name.clone()),
-            ),
-            "}".to_string(),
-        ),
-        crate::v1_std_core::MatchPattern::LitPattern { value: inner, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"LitPattern\", \"value\": ".to_string(),
-                serialize_literal(inner.clone()),
-            ),
-            "}".to_string(),
-        ),
+        } => [
+            "{\"kind\": \"Bind\", \"name\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(declaration.name.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::v1_std_core::MatchPattern::LitPattern { value: inner, .. } => [
+            "{\"kind\": \"LitPattern\", \"value\": ",
+            (serialize_literal(inner.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::v1_std_core::MatchPattern::VariantPattern {
             name: inner,
             parent_enum,
             field_bindings,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "{\"kind\": \"VariantPattern\", \"name\": ".to_string(),
-                                crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
-                            ),
-                            ", \"parent_enum\": ".to_string(),
-                        ),
-                        json_optional_string(parent_enum.clone()),
-                    ),
-                    ", \"field_bindings\": ".to_string(),
-                ),
-                json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for fb in field_bindings.iter().cloned() {
-                        __result.push(serialize_field_binding(fb.clone(), source_indices.clone()));
-                    }
-                    __result
-                })),
-            ),
-            "}".to_string(),
-        ),
+        } => [
+            "{\"kind\": \"VariantPattern\", \"name\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(inner.clone())).as_str(),
+            ", \"parent_enum\": ",
+            (json_optional_string(parent_enum.clone())).as_str(),
+            ", \"field_bindings\": ",
+            (json_list(Rc::new({
+                let mut __result = Vec::new();
+                for fb in field_bindings.iter().cloned() {
+                    __result.push(serialize_field_binding(fb.clone(), source_indices.clone()));
+                }
+                __result
+            })))
+            .as_str(),
+            "}",
+        ]
+        .concat(),
         crate::v1_std_core::MatchPattern::Wildcard => "{\"kind\": \"Wildcard\"}".to_string(),
     }
 }
@@ -1613,134 +1526,97 @@ pub fn serialize_match_pattern(
 pub fn serialize_field_init(
     field_init: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"name\": ".to_string(),
-                    crate::v1_compiler_dag_collect_support::json_quote(
-                        crate::v1_std_core::field_init_node_name_at(
-                            field_init.clone(),
-                            source_indices,
-                        ),
-                    ),
-                ),
-                ", \"value\": ".to_string(),
-            ),
-            serialize_node_ref(
-                crate::v1_std_core::field_init_node_value(field_init.clone()),
-                key_to_id,
-            ),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(
+            crate::v1_std_core::field_init_node_name_at(field_init.clone(), source_indices),
+        ))
+        .as_str(),
+        ", \"value\": ",
+        (serialize_node_ref(
+            crate::v1_std_core::field_init_node_value(field_init.clone()),
+            node_ids,
+        ))
+        .as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_resolved_call_formal(
     value: Rc<ResolvedCallFormal>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "{\"formal_index\": ".to_string(),
-                                                    (value.formal_index.clone()).to_string(),
-                                                ),
-                                                ", \"parameter_identity\": ".to_string(),
-                                            ),
-                                            crate::v1_compiler_dag_collect_support::json_quote(
-                                                value.formal.parameter_identity.clone(),
-                                            ),
-                                        ),
-                                        ", \"declared_type\": ".to_string(),
-                                    ),
-                                    serialize_node_ref(
-                                        value.formal.declared_type.clone(),
-                                        key_to_id.clone(),
-                                    ),
-                                ),
-                                ", \"declaration_bound_conformance\": ".to_string(),
-                            ),
-                            serialize_node_ref(
-                                value.formal.declaration_bound_conformance.clone(),
-                                key_to_id.clone(),
-                            ),
-                        ),
-                        ", \"substitution_basis\": ".to_string(),
-                    ),
-                    serialize_node_ref(value.formal.substitution_basis.clone(), key_to_id.clone()),
-                ),
-                ", \"matched_argument_index\": ".to_string(),
-            ),
-            match value.matched_argument_index.clone() {
-                Some(index) => (index.clone()).to_string(),
-                std::option::Option::None => "null".to_string(),
-            },
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"formal_index\": ",
+        ((value.formal_index.clone()).to_string()).as_str(),
+        ", \"parameter_identity\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(
+            value.formal.parameter_identity.clone(),
+        ))
+        .as_str(),
+        ", \"declared_type\": ",
+        (serialize_node_ref(value.formal.declared_type.clone(), node_ids.clone())).as_str(),
+        ", \"declaration_bound_conformance\": ",
+        (serialize_node_ref(
+            value.formal.declaration_bound_conformance.clone(),
+            node_ids.clone(),
+        ))
+        .as_str(),
+        ", \"substitution_basis\": ",
+        (serialize_node_ref(value.formal.substitution_basis.clone(), node_ids.clone())).as_str(),
+        ", \"matched_argument_index\": ",
+        (match value.matched_argument_index.clone() {
+            Some(index) => (index.clone()).to_string(),
+            std::option::Option::None => "null".to_string(),
+        })
+        .as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_call_semantics(
     value: Option<Rc<CallSemantics>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     match value.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"PlainCallSemantics\", \"target\": ".to_string(),
-                    serialize_call_target_identity(target.clone()),
-                ),
-                "}".to_string(),
-            )
-        }
+        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => [
+            "{\"kind\": \"PlainCallSemantics\", \"target\": ",
+            (serialize_call_target_identity(target.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
             target,
             application_plan: plan,
             ..
-        }) => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ".to_string(),
-                        serialize_call_target_identity(target.clone()),
-                    ),
-                    ", \"application_plan\": ".to_string(),
-                ),
-                json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for formal in plan.iter().cloned() {
-                        __result.push(serialize_resolved_call_formal(
-                            formal.clone(),
-                            key_to_id.clone(),
-                        ));
-                    }
-                    __result
-                })),
-            ),
-            "}".to_string(),
-        ),
-        Some(crate::v1_std_core::CallSemantics::LookupCallSemantics { target: target, .. }) => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"LookupCallSemantics\", \"target\": ".to_string(),
-                    serialize_call_target_identity(target.clone()),
-                ),
-                "}".to_string(),
-            )
-        }
+        }) => [
+            "{\"kind\": \"ResolvedDirectCallSemantics\", \"target\": ",
+            (serialize_call_target_identity(target.clone())).as_str(),
+            ", \"application_plan\": ",
+            (json_list(Rc::new({
+                let mut __result = Vec::new();
+                for formal in plan.iter().cloned() {
+                    __result.push(serialize_resolved_call_formal(
+                        formal.clone(),
+                        node_ids.clone(),
+                    ));
+                }
+                __result
+            })))
+            .as_str(),
+            "}",
+        ]
+        .concat(),
+        Some(crate::v1_std_core::CallSemantics::LookupCallSemantics { target: target, .. }) => [
+            "{\"kind\": \"LookupCallSemantics\", \"target\": ",
+            (serialize_call_target_identity(target.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         Some(crate::v1_std_core::CallSemantics::FunctionValueCallSemantics) => {
             "{\"kind\": \"FunctionValueCallSemantics\"}".to_string()
         }
@@ -1751,7 +1627,7 @@ pub fn serialize_call_semantics(
 pub fn serialize_method_semantics(
     value: Option<Rc<MethodSemantics>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     match value.clone().as_deref().cloned() {
         Some(crate::v1_std_core::MethodSemantics::PlainMethodSemantics) => {
@@ -1764,47 +1640,38 @@ pub fn serialize_method_semantics(
         }) => {
             let mn =
                 crate::v1_std_core::authored_name_at(source_indices.clone(), method_def.clone());
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"kind\": \"AlgebraMethodSemantics\", \"method_name\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(mn),
-                        ),
-                        ", \"fold_accumulator_type\": ".to_string(),
-                    ),
-                    json_optional_node_ref(fold_accumulator_type.clone(), key_to_id.clone()),
-                ),
-                "}".to_string(),
-            )
+            [
+                "{\"kind\": \"AlgebraMethodSemantics\", \"method_name\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(mn)).as_str(),
+                ", \"fold_accumulator_type\": ",
+                (json_optional_node_ref(fold_accumulator_type.clone(), node_ids.clone())).as_str(),
+                "}",
+            ]
+            .concat()
         }
         Some(crate::v1_std_core::MethodSemantics::ServiceMethodSemantics {
             service_name,
             op_params,
             ..
-        }) => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ServiceMethodSemantics\", \"service_name\": ".to_string(),
-                        crate::v1_compiler_dag_collect_support::json_quote(service_name.clone()),
-                    ),
-                    ", \"op_params\": ".to_string(),
-                ),
-                json_list(Rc::new({
-                    let mut __result = Vec::new();
-                    for p in op_params.iter().cloned() {
-                        __result.push(serialize_param(
-                            p.clone(),
-                            source_indices.clone(),
-                            key_to_id.clone(),
-                        ));
-                    }
-                    __result
-                })),
-            ),
-            "}".to_string(),
-        ),
+        }) => [
+            "{\"kind\": \"ServiceMethodSemantics\", \"service_name\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(service_name.clone())).as_str(),
+            ", \"op_params\": ",
+            (json_list(Rc::new({
+                let mut __result = Vec::new();
+                for p in op_params.iter().cloned() {
+                    __result.push(serialize_param(
+                        p.clone(),
+                        source_indices.clone(),
+                        node_ids.clone(),
+                    ));
+                }
+                __result
+            })))
+            .as_str(),
+            "}",
+        ]
+        .concat(),
         std::option::Option::None => "null".to_string(),
     }
 }
@@ -1830,35 +1697,18 @@ pub fn serialize_recursion_shape(shape: RecursionShape) -> String {
 }
 
 pub fn serialize_inductive_field(field: Rc<InductiveField>) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "{\"type_name\": ".to_string(),
-                                    crate::v1_compiler_dag_collect_support::json_quote(
-                                        field.type_name.clone(),
-                                    ),
-                                ),
-                                ", \"variant_name\": ".to_string(),
-                            ),
-                            crate::v1_compiler_dag_collect_support::json_quote(
-                                field.variant_name.clone(),
-                            ),
-                        ),
-                        ", \"field_name\": ".to_string(),
-                    ),
-                    crate::v1_compiler_dag_collect_support::json_quote(field.field_name.clone()),
-                ),
-                ", \"shape\": ".to_string(),
-            ),
-            serialize_recursion_shape(field.shape.clone()),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"type_name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(field.type_name.clone())).as_str(),
+        ", \"variant_name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(field.variant_name.clone())).as_str(),
+        ", \"field_name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(field.field_name.clone())).as_str(),
+        ", \"shape\": ",
+        (serialize_recursion_shape(field.shape.clone())).as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_positive_descent_amount(steps: Rc<PositiveDescentAmount>) -> String {
@@ -1869,13 +1719,12 @@ pub fn serialize_positive_descent_amount(steps: Rc<PositiveDescentAmount>) -> St
             }
             crate::std_termination::PositiveDescentAmount::AdditionalStep {
                 previous: p, ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    "{\"_variant\": \"AdditionalStep\", \"previous\": ".to_string(),
-                    serialize_positive_descent_amount(p.clone()),
-                ),
-                "}".to_string(),
-            ),
+            } => [
+                "{\"_variant\": \"AdditionalStep\", \"previous\": ",
+                (serialize_positive_descent_amount(p.clone())).as_str(),
+                "}",
+            ]
+            .concat(),
         }
     })
 }
@@ -1885,15 +1734,12 @@ pub fn serialize_proportional_divisor(d: Rc<ProportionalDivisor>) -> String {
         crate::std_termination::ProportionalDivisor::DivideByTwo => {
             "{\"_variant\": \"DivideByTwo\"}".to_string()
         }
-        crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: i, .. } => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"_variant\": \"StrictlyLarger\", \"inner\": ".to_string(),
-                    serialize_proportional_divisor(i.clone()),
-                ),
-                "}".to_string(),
-            )
-        }
+        crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: i, .. } => [
+            "{\"_variant\": \"StrictlyLarger\", \"inner\": ",
+            (serialize_proportional_divisor(i.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
     })
 }
 
@@ -1902,22 +1748,18 @@ pub fn serialize_shrink_factor(factor: Rc<ShrinkFactor>) -> String {
         crate::std_computation::ShrinkFactor::UnitShrink => {
             "{\"_variant\": \"UnitShrink\"}".to_string()
         }
-        crate::std_computation::ShrinkFactor::ConstantShrink { steps: s, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"_variant\": \"ConstantShrink\", \"steps\": ".to_string(),
-                serialize_positive_descent_amount(s.clone()),
-            ),
-            "}".to_string(),
-        ),
-        crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
-            v1_rt::concat(
-                v1_rt::concat(
-                    "{\"_variant\": \"ProportionalShrink\", \"divisor\": ".to_string(),
-                    serialize_proportional_divisor(d.clone()),
-                ),
-                "}".to_string(),
-            )
-        }
+        crate::std_computation::ShrinkFactor::ConstantShrink { steps: s, .. } => [
+            "{\"_variant\": \"ConstantShrink\", \"steps\": ",
+            (serialize_positive_descent_amount(s.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: d, .. } => [
+            "{\"_variant\": \"ProportionalShrink\", \"divisor\": ",
+            (serialize_proportional_divisor(d.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
     }
 }
 
@@ -1927,43 +1769,32 @@ pub fn serialize_sub_value_relation(rel: Rc<SubValueRelation>) -> String {
             field: f,
             factor: fac,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"_variant\": \"StrictSubValue\", \"field\": ".to_string(),
-                        serialize_inductive_field(f.clone()),
-                    ),
-                    ", \"factor\": ".to_string(),
-                ),
-                serialize_shrink_factor(fac.clone()),
-            ),
-            "}".to_string(),
-        ),
-        crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"_variant\": \"IteratedSubValue\", \"field\": ".to_string(),
-                serialize_inductive_field(f.clone()),
-            ),
-            "}".to_string(),
-        ),
+        } => [
+            "{\"_variant\": \"StrictSubValue\", \"field\": ",
+            (serialize_inductive_field(f.clone())).as_str(),
+            ", \"factor\": ",
+            (serialize_shrink_factor(fac.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => [
+            "{\"_variant\": \"IteratedSubValue\", \"field\": ",
+            (serialize_inductive_field(f.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::std_induction::SubValueRelation::ArithmeticDescent {
             param: p,
             factor: fac,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"_variant\": \"ArithmeticDescent\", \"param\": ".to_string(),
-                        crate::v1_compiler_dag_collect_support::json_quote(p.clone()),
-                    ),
-                    ", \"factor\": ".to_string(),
-                ),
-                serialize_shrink_factor(fac.clone()),
-            ),
-            "}".to_string(),
-        ),
+        } => [
+            "{\"_variant\": \"ArithmeticDescent\", \"param\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(p.clone())).as_str(),
+            ", \"factor\": ",
+            (serialize_shrink_factor(fac.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::std_induction::SubValueRelation::PreservedValue => {
             "{\"_variant\": \"PreservedValue\"}".to_string()
         }
@@ -2000,83 +1831,74 @@ pub fn serialize_descent_evidence(
 pub fn serialize_expr_data(
     expr_node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     {
         let ch = expr_node.children.clone();
         let name = crate::v1_std_core::authored_name_at(source_indices.clone(), expr_node.clone());
         match (*expr_node.expr_data.clone()).clone() {
             crate::v1_std_core::ExprData::NoExprData => "{\"kind\": \"NoExprData\"}".to_string(),
-            crate::v1_std_core::ExprData::ExprLiteral { value: value, .. } => v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"ExprLiteral\", \"value\": ".to_string(),
-                    serialize_literal(value.clone()),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprElaboratedLiteral { value, .. } => v1_rt::concat(
-                v1_rt::concat(
-                    "{\"kind\": \"ExprElaboratedLiteral\", \"value\": ".to_string(),
-                    serialize_literal(value.clone()),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprError { kind, message, .. } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"kind\": \"ExprError\", \"error_kind\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(
-                                expr_error_kind_name(kind.clone()),
-                            ),
-                        ),
-                        ", \"message\": ".to_string(),
-                    ),
-                    crate::v1_compiler_dag_collect_support::json_quote(message.clone()),
-                ),
-                "}".to_string(),
-            ),
+            crate::v1_std_core::ExprData::ExprLiteral { value: value, .. } => [
+                "{\"kind\": \"ExprLiteral\", \"value\": ",
+                (serialize_literal(value.clone())).as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { value, .. } => [
+                "{\"kind\": \"ExprElaboratedLiteral\", \"value\": ",
+                (serialize_literal(value.clone())).as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprError { kind, message, .. } => [
+                "{\"kind\": \"ExprError\", \"error_kind\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(expr_error_kind_name(
+                    kind.clone(),
+                )))
+                .as_str(),
+                ", \"message\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(message.clone())).as_str(),
+                "}",
+            ]
+            .concat(),
             crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"kind\": \"ExprVar\", \"name\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(name.clone()),
-                        ),
-                        ", \"binding_kind\": ".to_string(),
-                    ),
-                    match binding_kind.clone() {
-                        Some(inner) => v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "{\"kind\": ".to_string(),
-                                    crate::v1_compiler_dag_collect_support::json_quote(
-                                        var_binding_kind_name(inner.clone()),
-                                    ),
-                                ),
-                                match (*inner.clone()).clone() {
-                                    crate::v1_std_core::VarBindingKind::VariantValueBinding {
-                                        parent_enum,
-                                        ..
-                                    } => v1_rt::concat(
-                                        ", \"parent_enum\": ".to_string(),
-                                        crate::v1_compiler_dag_collect_support::json_quote(
-                                            parent_enum.clone(),
-                                        ),
-                                    ),
-                                    _ => "".to_string(),
-                                },
-                            ),
-                            "}".to_string(),
-                        ),
-                        std::option::Option::None => "null".to_string(),
-                    },
-                ),
-                "}".to_string(),
-            ),
+            } => [
+                "{\"kind\": \"ExprVar\", \"name\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(name.clone())).as_str(),
+                ", \"binding_kind\": ",
+                (match binding_kind.clone() {
+                    Some(inner) => [
+                        "{\"kind\": ",
+                        (crate::v1_compiler_dag_collect_support::json_quote(
+                            var_binding_kind_name(inner.clone()),
+                        ))
+                        .as_str(),
+                        (match (*inner.clone()).clone() {
+                            crate::v1_std_core::VarBindingKind::VariantValueBinding {
+                                parent_enum,
+                                ..
+                            } => [
+                                ", \"parent_enum\": ",
+                                (crate::v1_compiler_dag_collect_support::json_quote(
+                                    parent_enum.clone(),
+                                ))
+                                .as_str(),
+                            ]
+                            .concat(),
+                            _ => "".to_string(),
+                        })
+                        .as_str(),
+                        "}",
+                    ]
+                    .concat(),
+                    std::option::Option::None => "null".to_string(),
+                })
+                .as_str(),
+                "}",
+            ]
+            .concat(),
             crate::v1_std_core::ExprData::ExprFieldAccess {
                 summary: summary, ..
             } => {
@@ -2084,34 +1906,27 @@ pub fn serialize_expr_data(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "{\"kind\": \"ExprFieldAccess\", \"field\": ".to_string(),
-                                        crate::v1_compiler_dag_collect_support::json_quote(field),
-                                    ),
-                                    ", \"summary\": ".to_string(),
-                                ),
-                                match summary.clone() {
-                                    Some(inner) => serialize_field_summary(inner.clone()),
-                                    std::option::Option::None => "null".to_string(),
-                                },
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
+                [
+                    "{\"kind\": \"ExprFieldAccess\", \"field\": ",
+                    (crate::v1_compiler_dag_collect_support::json_quote(field)).as_str(),
+                    ", \"summary\": ",
+                    (match summary.clone() {
+                        Some(inner) => serialize_field_summary(inner.clone()),
+                        std::option::Option::None => "null".to_string(),
+                    })
+                    .as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
             }
             crate::v1_std_core::ExprData::ExprCall {
                 call_semantics,
@@ -2122,42 +1937,25 @@ pub fn serialize_expr_data(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                "{\"kind\": \"ExprCall\", \"func\": ".to_string(),
-                                                crate::v1_compiler_dag_collect_support::json_quote(
-                                                    func,
-                                                ),
-                                            ),
-                                            ", \"call_semantics\": ".to_string(),
-                                        ),
-                                        serialize_call_semantics(
-                                            call_semantics.clone(),
-                                            key_to_id.clone(),
-                                        ),
-                                    ),
-                                    ", \"descent_evidence\": ".to_string(),
-                                ),
-                                serialize_descent_evidence(de.clone()),
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
+                [
+                    "{\"kind\": \"ExprCall\", \"func\": ",
+                    (crate::v1_compiler_dag_collect_support::json_quote(func)).as_str(),
+                    ", \"call_semantics\": ",
+                    (serialize_call_semantics(call_semantics.clone(), node_ids.clone())).as_str(),
+                    ", \"descent_evidence\": ",
+                    (serialize_descent_evidence(de.clone())).as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
             }
             crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: method_semantics,
@@ -2167,149 +1965,118 @@ pub fn serialize_expr_data(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "{\"kind\": \"ExprMethodCall\", \"method\": ".to_string(),
-                                        crate::v1_compiler_dag_collect_support::json_quote(method),
-                                    ),
-                                    ", \"method_semantics\": ".to_string(),
-                                ),
-                                serialize_method_semantics(
-                                    method_semantics.clone(),
-                                    source_indices.clone(),
-                                    key_to_id.clone(),
-                                ),
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
+                [
+                    "{\"kind\": \"ExprMethodCall\", \"method\": ",
+                    (crate::v1_compiler_dag_collect_support::json_quote(method)).as_str(),
+                    ", \"method_semantics\": ",
+                    (serialize_method_semantics(
+                        method_semantics.clone(),
+                        source_indices.clone(),
+                        node_ids.clone(),
+                    ))
+                    .as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
             }
             crate::v1_std_core::ExprData::ExprBinOp {
                 op,
                 algebra_field: af,
                 ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "{\"kind\": \"ExprBinOp\", \"op\": ".to_string(),
-                                    crate::v1_compiler_dag_collect_support::json_quote(
-                                        bin_op_name(op.clone()),
-                                    ),
-                                ),
-                                ", \"algebra_field\": ".to_string(),
-                            ),
-                            match af.clone() {
-                                Some(f) => crate::v1_compiler_dag_collect_support::json_quote(
-                                    crate::v1_compiler_infer_types::algebra_field_kind_name(
-                                        f.clone(),
-                                    ),
-                                ),
-                                std::option::Option::None => "null".to_string(),
-                            },
-                        ),
-                        ", \"children\": ".to_string(),
+            } => [
+                "{\"kind\": \"ExprBinOp\", \"op\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(bin_op_name(op.clone())))
+                    .as_str(),
+                ", \"algebra_field\": ",
+                (match af.clone() {
+                    Some(f) => crate::v1_compiler_dag_collect_support::json_quote(
+                        crate::v1_compiler_infer_types::algebra_field_kind_name(f.clone()),
                     ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprUnaryOp { op: op, .. } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"kind\": \"ExprUnaryOp\", \"op\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(unary_op_name(
-                                op.clone(),
-                            )),
-                        ),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
+                    std::option::Option::None => "null".to_string(),
+                })
+                .as_str(),
+                ", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprUnaryOp { op: op, .. } => [
+                "{\"kind\": \"ExprUnaryOp\", \"op\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(unary_op_name(op.clone())))
+                    .as_str(),
+                ", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
             crate::v1_std_core::ExprData::ExprLambda => {
                 let params = crate::v1_std_core::lambda_param_names_at(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "{\"kind\": \"ExprLambda\", \"params\": ".to_string(),
-                                json_list(Rc::new({
-                                    let mut __result = Vec::new();
-                                    for p in params.iter().cloned() {
-                                        __result.push(
-                                            crate::v1_compiler_dag_collect_support::json_quote(
-                                                p.clone(),
-                                            ),
-                                        );
-                                    }
-                                    __result
-                                })),
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
-            }
-            crate::v1_std_core::ExprData::ExprLet => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"kind\": \"ExprLet\", \"name\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(name.clone()),
-                        ),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
+                [
+                    "{\"kind\": \"ExprLambda\", \"params\": ",
+                    (json_list(Rc::new({
                         let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
+                        for p in params.iter().cloned() {
+                            __result.push(crate::v1_compiler_dag_collect_support::json_quote(
+                                p.clone(),
+                            ));
                         }
                         __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
+                    })))
+                    .as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
+            }
+            crate::v1_std_core::ExprData::ExprLet => [
+                "{\"kind\": \"ExprLet\", \"name\": ",
+                (crate::v1_compiler_dag_collect_support::json_quote(name.clone())).as_str(),
+                ", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
             crate::v1_std_core::ExprData::ExprRecordLit {
                 parent_enum: parent_enum,
                 ..
@@ -2318,316 +2085,244 @@ pub fn serialize_expr_data(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "{\"kind\": \"ExprRecordLit\", \"type_name\": ".to_string(),
-                                        json_optional_string(type_name),
-                                    ),
-                                    ", \"parent_enum\": ".to_string(),
-                                ),
-                                json_optional_string(parent_enum.clone()),
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
+                [
+                    "{\"kind\": \"ExprRecordLit\", \"type_name\": ",
+                    (json_optional_string(type_name)).as_str(),
+                    ", \"parent_enum\": ",
+                    (json_optional_string(parent_enum.clone())).as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
             }
             crate::v1_std_core::ExprData::ExprForEach => {
                 let variable = crate::v1_std_core::foreach_variable_at(
                     expr_node.clone(),
                     source_indices.clone(),
                 );
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                "{\"kind\": \"ExprForEach\", \"variable\": ".to_string(),
-                                crate::v1_compiler_dag_collect_support::json_quote(variable),
-                            ),
-                            ", \"children\": ".to_string(),
-                        ),
-                        json_list(Rc::new({
-                            let mut __result = Vec::new();
-                            for c in ch.iter().cloned() {
-                                __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                            }
-                            __result
-                        })),
-                    ),
-                    "}".to_string(),
-                )
+                [
+                    "{\"kind\": \"ExprForEach\", \"variable\": ",
+                    (crate::v1_compiler_dag_collect_support::json_quote(variable)).as_str(),
+                    ", \"children\": ",
+                    (json_list(Rc::new({
+                        let mut __result = Vec::new();
+                        for c in ch.iter().cloned() {
+                            __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                        }
+                        __result
+                    })))
+                    .as_str(),
+                    "}",
+                ]
+                .concat()
             }
-            crate::v1_std_core::ExprData::ExprMatch => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprMatch\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprIf => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprIf\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprListLit => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprListLit\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprStringInterp => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprStringInterp\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprBlock => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprBlock\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprCast => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprCast\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprIndex => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprIndex\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprSlice => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprSlice\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
-            crate::v1_std_core::ExprData::ExprReturn => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"ExprReturn\"".to_string(),
-                        ", \"children\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for c in ch.iter().cloned() {
-                            __result.push(serialize_node_ref(c.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                "}".to_string(),
-            ),
+            crate::v1_std_core::ExprData::ExprMatch => [
+                "{\"kind\": \"ExprMatch\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprIf => [
+                "{\"kind\": \"ExprIf\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprListLit => [
+                "{\"kind\": \"ExprListLit\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprStringInterp => [
+                "{\"kind\": \"ExprStringInterp\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprBlock => [
+                "{\"kind\": \"ExprBlock\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprCast => [
+                "{\"kind\": \"ExprCast\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprIndex => [
+                "{\"kind\": \"ExprIndex\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprSlice => [
+                "{\"kind\": \"ExprSlice\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
+            crate::v1_std_core::ExprData::ExprReturn => [
+                "{\"kind\": \"ExprReturn\", \"children\": ",
+                (json_list(Rc::new({
+                    let mut __result = Vec::new();
+                    for c in ch.iter().cloned() {
+                        __result.push(serialize_node_ref(c.clone(), node_ids.clone()));
+                    }
+                    __result
+                })))
+                .as_str(),
+                "}",
+            ]
+            .concat(),
         }
     }
 }
 
-pub fn serialize_inferred_node_ref(
-    inferred: Rc<InferredNode>,
-    key_to_id: Rc<HashMap<String, String>>,
-) -> String {
+pub fn serialize_inferred_node_ref(inferred: Rc<InferredNode>, node_ids: Rc<DagNodeIds>) -> String {
     match (*inferred.clone()).clone() {
-        crate::v1_std_core::InferredNode::Resolved { node: node, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"Resolved\", \"node\": ".to_string(),
-                serialize_node_ref(node.clone(), key_to_id),
-            ),
-            "}".to_string(),
-        ),
-        crate::v1_std_core::InferredNode::CompilerError { message, span, .. } => v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "{\"kind\": \"CompilerError\", \"message\": ".to_string(),
-                        crate::v1_compiler_dag_collect_support::json_quote(message.clone()),
-                    ),
-                    ", \"span\": ".to_string(),
-                ),
-                serialize_span(span.clone()),
-            ),
-            "}".to_string(),
-        ),
+        crate::v1_std_core::InferredNode::Resolved { node: node, .. } => [
+            "{\"kind\": \"Resolved\", \"node\": ",
+            (serialize_node_ref(node.clone(), node_ids)).as_str(),
+            "}",
+        ]
+        .concat(),
+        crate::v1_std_core::InferredNode::CompilerError { message, span, .. } => [
+            "{\"kind\": \"CompilerError\", \"message\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(message.clone())).as_str(),
+            ", \"span\": ",
+            (serialize_span(span.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
         crate::v1_std_core::InferredNode::Divergent => "{\"kind\": \"Divergent\"}".to_string(),
-        crate::v1_std_core::InferredNode::TypeVariable { id: id, .. } => v1_rt::concat(
-            v1_rt::concat(
-                "{\"kind\": \"TypeVariable\", \"id\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(id.clone()),
-            ),
-            "}".to_string(),
-        ),
+        crate::v1_std_core::InferredNode::TypeVariable { id: id, .. } => [
+            "{\"kind\": \"TypeVariable\", \"id\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(id.clone())).as_str(),
+            "}",
+        ]
+        .concat(),
     }
 }
 
 pub fn serialize_resource_use(
     resource_use: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"name\": ".to_string(),
-                            crate::v1_compiler_dag_collect_support::json_quote(
-                                crate::v1_std_core::resource_use_name_at(
-                                    resource_use.clone(),
-                                    source_indices,
-                                ),
-                            ),
-                        ),
-                        ", \"resource\": ".to_string(),
-                    ),
-                    serialize_node_ref(
-                        crate::v1_std_core::resource_use_resource(resource_use.clone()),
-                        key_to_id,
-                    ),
-                ),
-                ", \"span\": ".to_string(),
-            ),
-            serialize_span(resource_use.span.clone()),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(
+            crate::v1_std_core::resource_use_name_at(resource_use.clone(), source_indices),
+        ))
+        .as_str(),
+        ", \"resource\": ",
+        (serialize_node_ref(
+            crate::v1_std_core::resource_use_resource(resource_use.clone()),
+            node_ids,
+        ))
+        .as_str(),
+        ", \"span\": ",
+        (serialize_span(resource_use.span.clone())).as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_param(
     param: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "{\"name\": ".to_string(),
-                                    crate::v1_compiler_dag_collect_support::json_quote(
-                                        crate::v1_std_core::param_node_name_at(
-                                            param.clone(),
-                                            source_indices,
-                                        ),
-                                    ),
-                                ),
-                                ", \"type_expr\": ".to_string(),
-                            ),
-                            serialize_node_ref(
-                                crate::v1_std_core::param_node_type_expr(param.clone()),
-                                key_to_id.clone(),
-                            ),
-                        ),
-                        ", \"default_value\": ".to_string(),
-                    ),
-                    json_optional_node_ref(
-                        crate::v1_std_core::param_node_default_value(param.clone()),
-                        key_to_id.clone(),
-                    ),
-                ),
-                ", \"span\": ".to_string(),
-            ),
-            serialize_span(crate::v1_std_core::param_node_span(param.clone())),
-        ),
-        "}".to_string(),
-    )
+    [
+        "{\"name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(
+            crate::v1_std_core::param_node_name_at(param.clone(), source_indices),
+        ))
+        .as_str(),
+        ", \"type_expr\": ",
+        (serialize_node_ref(
+            crate::v1_std_core::param_node_type_expr(param.clone()),
+            node_ids.clone(),
+        ))
+        .as_str(),
+        ", \"default_value\": ",
+        (json_optional_node_ref(
+            crate::v1_std_core::param_node_default_value(param.clone()),
+            node_ids.clone(),
+        ))
+        .as_str(),
+        ", \"span\": ",
+        (serialize_span(crate::v1_std_core::param_node_span(param.clone()))).as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn is_import_statement_node(n: Rc<Node>) -> bool {
@@ -2641,7 +2336,7 @@ pub fn is_import_statement_node(n: Rc<Node>) -> bool {
 pub fn serialize_node_params_json(
     node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     if crate::v1_compiler_dag_collect::is_module_shell_node(node.clone()) {
         "[]".to_string()
@@ -2652,7 +2347,7 @@ pub fn serialize_node_params_json(
                 __result.push(serialize_param(
                     param.clone(),
                     source_indices.clone(),
-                    key_to_id.clone(),
+                    node_ids.clone(),
                 ));
             }
             __result
@@ -2696,62 +2391,139 @@ pub fn serialize_module_imports_json(
 pub fn serialize_node_record(
     node: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("{\"name\": ".to_string(), crate::v1_compiler_dag_collect_support::json_quote(crate::v1_std_core::authored_name_at(source_indices.clone(), node.clone()))), ", \"imports\": ".to_string()), serialize_module_imports_json(node.clone(), source_indices.clone())), ", \"span\": ".to_string()), serialize_span(node.span.clone())), ", \"ident_span\": ".to_string()), json_optional_span(node.ident_span.clone())), ", \"children\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for child in node.children.clone().iter().cloned() { __result.push(serialize_node_ref(child.clone(), key_to_id.clone())); } __result }))), ", \"connective\": ".to_string()), match node.connective.clone() {
-    crate::v1_std_core::Connective::Conj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Conj)),
-    crate::v1_std_core::Connective::Disj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Disj)),
-    crate::v1_std_core::Connective::NoConnective => "null".to_string(),
-    crate::v1_std_core::Connective::Arrow => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Arrow)),
-}), ", \"params\": ".to_string()), serialize_node_params_json(node.clone(), source_indices.clone(), key_to_id.clone())), ", \"inferred\": ".to_string()), json_optional_inferred_node_ref(node.inferred.clone(), key_to_id.clone())), ", \"return_cardinality\": ".to_string()), crate::v1_compiler_dag_collect_support::json_quote(cardinality_name(node.return_cardinality.clone()))), ", \"uses\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for item in node.uses.clone().iter().cloned() { __result.push(serialize_resource_use(item.clone(), source_indices.clone(), key_to_id.clone())); } __result }))), ", \"body\": ".to_string()), json_optional_node_ref(node.body.clone(), key_to_id.clone())), ", \"transport\": ".to_string()), json_optional_node_ref(node.transport.clone(), key_to_id.clone())), ", \"properties\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for prop in node.properties.clone().iter().cloned() { __result.push(serialize_field_init(prop.clone(), source_indices.clone(), key_to_id.clone())); } __result }))), ", \"type_annotation\": ".to_string()), json_optional_node_ref(node.type_annotation.clone(), key_to_id.clone())), ", \"is_self_recursive\": ".to_string()), json_bool(node.is_self_recursive.clone())), ", \"has_non_tail_self_call\": ".to_string()), json_bool(node.has_non_tail_self_call.clone())), ", \"expr_data\": ".to_string()), serialize_expr_data(node.clone(), source_indices.clone(), key_to_id.clone())), "}".to_string())
+    [
+        "{\"name\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(crate::v1_std_core::authored_name_at(
+            source_indices.clone(),
+            node.clone(),
+        )))
+        .as_str(),
+        ", \"imports\": ",
+        (serialize_module_imports_json(node.clone(), source_indices.clone())).as_str(),
+        ", \"span\": ",
+        (serialize_span(node.span.clone())).as_str(),
+        ", \"ident_span\": ",
+        (json_optional_span(node.ident_span.clone())).as_str(),
+        ", \"children\": ",
+        (json_list(Rc::new({
+            let mut __result = Vec::new();
+            for child in node.children.clone().iter().cloned() {
+                __result.push(serialize_node_ref(child.clone(), node_ids.clone()));
+            }
+            __result
+        })))
+        .as_str(),
+        ", \"connective\": ",
+        (match node.connective.clone() {
+            crate::v1_std_core::Connective::Conj => {
+                crate::v1_compiler_dag_collect_support::json_quote(
+                    crate::v1_compiler_dag_collect_support::connective_name(Connective::Conj),
+                )
+            }
+            crate::v1_std_core::Connective::Disj => {
+                crate::v1_compiler_dag_collect_support::json_quote(
+                    crate::v1_compiler_dag_collect_support::connective_name(Connective::Disj),
+                )
+            }
+            crate::v1_std_core::Connective::NoConnective => "null".to_string(),
+            crate::v1_std_core::Connective::Arrow => {
+                crate::v1_compiler_dag_collect_support::json_quote(
+                    crate::v1_compiler_dag_collect_support::connective_name(Connective::Arrow),
+                )
+            }
+        })
+        .as_str(),
+        ", \"params\": ",
+        (serialize_node_params_json(node.clone(), source_indices.clone(), node_ids.clone()))
+            .as_str(),
+        ", \"inferred\": ",
+        (json_optional_inferred_node_ref(node.inferred.clone(), node_ids.clone())).as_str(),
+        ", \"return_cardinality\": ",
+        (crate::v1_compiler_dag_collect_support::json_quote(cardinality_name(
+            node.return_cardinality.clone(),
+        )))
+        .as_str(),
+        ", \"uses\": ",
+        (json_list(Rc::new({
+            let mut __result = Vec::new();
+            for item in node.uses.clone().iter().cloned() {
+                __result.push(serialize_resource_use(
+                    item.clone(),
+                    source_indices.clone(),
+                    node_ids.clone(),
+                ));
+            }
+            __result
+        })))
+        .as_str(),
+        ", \"body\": ",
+        (json_optional_node_ref(node.body.clone(), node_ids.clone())).as_str(),
+        ", \"transport\": ",
+        (json_optional_node_ref(node.transport.clone(), node_ids.clone())).as_str(),
+        ", \"properties\": ",
+        (json_list(Rc::new({
+            let mut __result = Vec::new();
+            for prop in node.properties.clone().iter().cloned() {
+                __result.push(serialize_field_init(
+                    prop.clone(),
+                    source_indices.clone(),
+                    node_ids.clone(),
+                ));
+            }
+            __result
+        })))
+        .as_str(),
+        ", \"type_annotation\": ",
+        (json_optional_node_ref(node.type_annotation.clone(), node_ids.clone())).as_str(),
+        ", \"is_self_recursive\": ",
+        (json_bool(node.is_self_recursive.clone())).as_str(),
+        ", \"has_non_tail_self_call\": ",
+        (json_bool(node.has_non_tail_self_call.clone())).as_str(),
+        ", \"expr_data\": ",
+        (serialize_expr_data(node.clone(), source_indices.clone(), node_ids.clone())).as_str(),
+        "}",
+    ]
+    .concat()
 }
 
-pub fn serialize_typed_module(
-    module: Rc<TypedModule>,
-    key_to_id: Rc<HashMap<String, String>>,
-) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            "{\"module\": ".to_string(),
-                            serialize_node_ref(module.module.clone(), key_to_id.clone()),
-                        ),
-                        ", \"items\": ".to_string(),
-                    ),
-                    json_list(Rc::new({
-                        let mut __result = Vec::new();
-                        for item in module.items.clone().iter().cloned() {
-                            __result.push(serialize_node_ref(item.clone(), key_to_id.clone()));
-                        }
-                        __result
-                    })),
-                ),
-                ", \"item_registry_keys\": ".to_string(),
-            ),
-            json_list(Rc::new({
-                let mut __result = Vec::new();
-                for k in Rc::new(v1_rt::sorted_map_keys(&module.item_registry.clone()))
-                    .iter()
-                    .cloned()
-                {
-                    __result.push(crate::v1_compiler_dag_collect_support::json_quote(
-                        k.clone(),
-                    ));
-                }
-                __result
-            })),
-        ),
-        "}".to_string(),
-    )
+pub fn serialize_typed_module(module: Rc<TypedModule>, node_ids: Rc<DagNodeIds>) -> String {
+    [
+        "{\"module\": ",
+        (serialize_node_ref(module.module.clone(), node_ids.clone())).as_str(),
+        ", \"items\": ",
+        (json_list(Rc::new({
+            let mut __result = Vec::new();
+            for item in module.items.clone().iter().cloned() {
+                __result.push(serialize_node_ref(item.clone(), node_ids.clone()));
+            }
+            __result
+        })))
+        .as_str(),
+        ", \"item_registry_keys\": ",
+        (json_list(Rc::new({
+            let mut __result = Vec::new();
+            for k in Rc::new(v1_rt::sorted_map_keys(&module.item_registry.clone()))
+                .iter()
+                .cloned()
+            {
+                __result.push(crate::v1_compiler_dag_collect_support::json_quote(
+                    k.clone(),
+                ));
+            }
+            __result
+        })))
+        .as_str(),
+        "}",
+    ]
+    .concat()
 }
 
 pub fn serialize_dag_nodes_table(
     order: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    key_to_id: Rc<HashMap<String, String>>,
+    node_ids: Rc<DagNodeIds>,
 ) -> String {
     Rc::new({
         let mut __result = Vec::new();
@@ -2767,16 +2539,22 @@ pub fn serialize_dag_nodes_table(
         .iter()
         .cloned()
         {
-            __result.push(v1_rt::concat(
-                v1_rt::concat(
-                    crate::v1_compiler_dag_collect_support::json_quote(v1_rt::concat(
-                        "n".to_string(),
-                        (pair.0.clone()).to_string(),
-                    )),
-                    ": ".to_string(),
-                ),
-                serialize_node_record(pair.1.clone(), source_indices.clone(), key_to_id.clone()),
-            ));
+            __result.push(
+                [
+                    (crate::v1_compiler_dag_collect_support::json_quote(
+                        ["n", ((pair.0.clone()).to_string()).as_str()].concat(),
+                    ))
+                    .as_str(),
+                    ": ",
+                    (serialize_node_record(
+                        pair.1.clone(),
+                        source_indices.clone(),
+                        node_ids.clone(),
+                    ))
+                    .as_str(),
+                ]
+                .concat(),
+            );
         }
         __result
     })
@@ -2786,45 +2564,24 @@ pub fn serialize_dag_nodes_table(
 pub fn serialize_diagnostic(diagnostic: Rc<ErrorNode>) -> String {
     {
         let severity = "error".to_string();
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                "{\"severity\": ".to_string(),
-                                                crate::v1_compiler_dag_collect_support::json_quote(
-                                                    severity,
-                                                ),
-                                            ),
-                                            ", \"message\": ".to_string(),
-                                        ),
-                                        crate::v1_compiler_dag_collect_support::json_quote(
-                                            crate::v1_std_core::diagnostic_to_message(
-                                                diagnostic.diagnostic.clone(),
-                                            ),
-                                        ),
-                                    ),
-                                    ", \"span\": ".to_string(),
-                                ),
-                                serialize_span(crate::v1_std_core::diagnostic_to_span(
-                                    diagnostic.diagnostic.clone(),
-                                )),
-                            ),
-                            ", \"module_name\": ".to_string(),
-                        ),
-                        json_optional_string(Some(diagnostic.module_name.clone())),
-                    ),
-                    ", \"category\": ".to_string(),
-                ),
-                "null".to_string(),
-            ),
-            "}".to_string(),
-        )
+        [
+            "{\"severity\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(severity)).as_str(),
+            ", \"message\": ",
+            (crate::v1_compiler_dag_collect_support::json_quote(
+                crate::v1_std_core::diagnostic_to_message(diagnostic.diagnostic.clone()),
+            ))
+            .as_str(),
+            ", \"span\": ",
+            (serialize_span(crate::v1_std_core::diagnostic_to_span(
+                diagnostic.diagnostic.clone(),
+            )))
+            .as_str(),
+            ", \"module_name\": ",
+            (json_optional_string(Some(diagnostic.module_name.clone()))).as_str(),
+            ", \"category\": null}",
+        ]
+        .concat()
     }
 }
 
@@ -2832,17 +2589,9 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
     {
         let collected = crate::v1_compiler_dag_collect::collect_dag_nodes(typed.clone());
         let _ = v1_rt::trace_mark("compile.emit.dag.collect.done".to_string());
-        if ((collected.collision_errors.clone().len() as i64) > 0) {
-            return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
-                files: Rc::new(vec![]),
-                diagnostics: collected.collision_errors.clone(),
-                emitted_edges: Rc::new(vec![]),
-                rust_crates: Rc::new(vec![]),
-            });
-        }
         let order = collected.order.clone();
-        let key_to_id = build_dag_key_to_id(order.clone());
-        let ref_errors = dag_emit_ref_errors(order.clone(), key_to_id.clone());
+        let node_ids = crate::v1_compiler_dag_collect::build_dag_node_ids(order.clone());
+        let ref_errors = dag_emit_ref_errors(order.clone(), node_ids.clone());
         if ((ref_errors.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
                 files: Rc::new(vec![]),
@@ -2852,12 +2601,11 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             });
         }
         let source_indices = dag_graph_source_indices(typed.clone());
-        let nodes_json =
-            serialize_dag_nodes_table(order.clone(), source_indices, key_to_id.clone());
+        let nodes_json = serialize_dag_nodes_table(order.clone(), source_indices, node_ids.clone());
         let modules_json = Rc::new({
             let mut __result = Vec::new();
             for m in typed.modules.clone().iter().cloned() {
-                __result.push(serialize_typed_module(m.clone(), key_to_id.clone()));
+                __result.push(serialize_typed_module(m.clone(), node_ids.clone()));
             }
             __result
         })
@@ -2883,31 +2631,18 @@ pub fn emit_dag_artifact(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
             __result
         })
         .join(&", ".to_string());
-        let json = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "{\n  \"version\": \"0.2.0\",\n  \"nodes\": {".to_string(),
-                                        nodes_json.clone(),
-                                    ),
-                                    "},\n  \"modules\": [".to_string(),
-                                ),
-                                modules_json.clone(),
-                            ),
-                            "],\n  \"item_registry_keys\": [".to_string(),
-                        ),
-                        item_registry_json.clone(),
-                    ),
-                    "],\n  \"diagnostics\": [".to_string(),
-                ),
-                diagnostics_json.clone(),
-            ),
-            "],\n  \"files\": []\n}".to_string(),
-        );
+        let json = [
+            "{\n  \"version\": \"0.2.0\",\n  \"nodes\": {",
+            (nodes_json).as_str(),
+            "},\n  \"modules\": [",
+            (modules_json).as_str(),
+            "],\n  \"item_registry_keys\": [",
+            (item_registry_json).as_str(),
+            "],\n  \"diagnostics\": [",
+            (diagnostics_json).as_str(),
+            "],\n  \"files\": []\n}",
+        ]
+        .concat();
         let _ = v1_rt::trace_mark("compile.emit.dag.serialize.done".to_string());
         Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
             files: Rc::new(vec![Rc::new(crate::v1_std_core::TextFile {
@@ -2934,13 +2669,14 @@ pub fn boundary_ref_error(names: Rc<Vec<String>>, ref_name: String) -> Rc<Vec<Rc
     } {
         Rc::new(vec![])
     } else {
-        Rc::new(vec![compile_bundle_error(v1_rt::concat(
-            v1_rt::concat(
-                "boundary references unknown artifact '".to_string(),
-                ref_name.clone(),
-            ),
-            "'".to_string(),
-        ))])
+        Rc::new(vec![compile_bundle_error(
+            [
+                "boundary references unknown artifact '",
+                (ref_name).as_str(),
+                "'",
+            ]
+            .concat(),
+        )])
     }
 }
 
@@ -3287,18 +3023,94 @@ pub fn module_inputs_transport(
     }))
 }
 
+pub fn source_indices_by_file(
+    indices: Rc<Vec<Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<NewlineIndex>>> {
+    indices.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
+        |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, idx: Rc<NewlineIndex>| {
+            v1_rt::rc_map_insert(acc, idx.file.clone(), idx.clone())
+        },
+    )
+}
+
+pub fn cli_diagnostic_text(
+    node: Rc<ErrorNode>,
+    hard: bool,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
+        let span = crate::v1_std_core::diagnostic_to_span(node.diagnostic.clone());
+        let location = crate::v1_std_core::locate_span(span.clone(), source_indices.clone());
+        let label = if (span.file.clone() == "".to_string()) {
+            node.module_name.clone()
+        } else {
+            crate::v1_std_core::render_span_location_of(location.clone())
+        };
+        let excerpt = if (span.file.clone() == "".to_string()) {
+            "".to_string()
+        } else {
+            match (*location.clone()).clone() {
+                crate::v1_std_core::SpanLocation::Unlocated { cause: _, .. } => "".to_string(),
+                crate::v1_std_core::SpanLocation::Located { at: at, .. } => {
+                    match v1_rt::map_get(&source_indices, at.file.clone()) {
+                        Some(idx) => crate::gunbc_cli_diagnostic::diagnostic_excerpt(
+                            crate::v1_std_core::source_line_at(idx.clone(), at.start_line.clone()),
+                            at.start_line.clone(),
+                            at.start_col.clone(),
+                            at.end_line.clone(),
+                            at.end_col.clone(),
+                        ),
+                        std::option::Option::None => "".to_string(),
+                    }
+                }
+            }
+        };
+        crate::gunbc_cli_diagnostic::diagnostic_text(
+            hard,
+            label,
+            crate::v1_std_core::diagnostic_to_message(node.diagnostic.clone()),
+            excerpt,
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CliDiagnostic {
+    pub blocking: i64,
+    pub text: String,
+}
+
+pub fn cli_diagnostic(
+    node: Rc<ErrorNode>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    blocking: i64,
+    write_advisories: bool,
+) -> Rc<CliDiagnostic> {
+    {
+        let hard = crate::v1_std_core::is_interpreter_blocking_diagnostic(node.diagnostic.clone());
+        Rc::new(CliDiagnostic {
+            blocking: if hard.clone() {
+                v1_rt::int_add(blocking.clone(), 1)
+            } else {
+                blocking.clone()
+            },
+            text: if (hard.clone() || write_advisories.clone()) {
+                cli_diagnostic_text(node.clone(), hard.clone(), source_indices)
+            } else {
+                "".to_string()
+            },
+        })
+    }
+}
+
 pub fn front_end_from_parsed(parsed: Rc<FrontendAccum>) -> Rc<FrontendResult> {
     {
         let parse_results = parsed.parse_results.clone();
         let newline_indices = parsed.newline_indices.clone();
         let parse_diagnostics = collect_diagnostics(parse_results);
         let module_inputs = parsed.module_inputs.clone();
-        let source_indices = newline_indices.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
-            |acc: Rc<HashMap<String, Rc<NewlineIndex>>>, si: Rc<NewlineIndex>| {
-                v1_rt::rc_map_insert(acc, si.file.clone(), si.clone())
-            },
-        );
+        let source_indices = source_indices_by_file(newline_indices.clone());
         let occurrence_transport = module_inputs_transport(module_inputs.clone());
         let resolution = resolve_frontend_occurrence_transport(
             module_inputs.clone(),
@@ -3486,33 +3298,30 @@ pub fn interpreter_blocking_diagnostic_messages_with_source_indices(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for d in Rc::new({
-            let mut __result = Vec::new();
+        for d in {
+            let mut __result = std::vec::Vec::new();
             for d in diagnostics.iter().cloned() {
                 if crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()) {
                     __result.push(d);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push({
                 let span = crate::v1_std_core::diagnostic_to_span(d.diagnostic.clone());
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()),
-                            " (".to_string(),
-                        ),
-                        crate::v1_std_core::render_span_location(
-                            span.clone(),
-                            source_indices.clone(),
-                        ),
-                    ),
-                    ")".to_string(),
-                )
+                [
+                    (crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone())).as_str(),
+                    " (",
+                    (crate::v1_std_core::render_span_location(
+                        span.clone(),
+                        source_indices.clone(),
+                    ))
+                    .as_str(),
+                    ")",
+                ]
+                .concat()
             });
         }
         __result
@@ -3529,22 +3338,19 @@ pub fn stage0_self_compile_refusal_message(
             result.source_indices.clone(),
         );
         if ((hard_messages.clone().len() as i64) > 0) {
-            Some(v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(subject.clone(), " produced ".to_string()),
-                        (hard_messages.clone().len() as i64).to_string(),
-                    ),
-                    " hard diagnostic(s):\n".to_string(),
-                ),
-                hard_messages.clone().join(&"\n".to_string()),
-            ))
+            Some(
+                [
+                    (subject).as_str(),
+                    " produced ",
+                    ((hard_messages.clone().len() as i64).to_string()).as_str(),
+                    " hard diagnostic(s):\n",
+                    (hard_messages.clone().join(&"\n".to_string())).as_str(),
+                ]
+                .concat(),
+            )
         } else {
             if ((result.files.clone().len() as i64) == 0) {
-                Some(v1_rt::concat(
-                    subject.clone(),
-                    " emitted no files".to_string(),
-                ))
+                Some([(subject).as_str(), " emitted no files"].concat())
             } else {
                 std::option::Option::None
             }
@@ -3583,6 +3389,18 @@ pub fn compile_frontend_with_options(
     frontend: Rc<FrontendResult>,
     options: Rc<CompilePipelineOptions>,
 ) -> Rc<ResolvedPipelineResult> {
+    compile_frontend_reusing(
+        frontend,
+        options,
+        v1_rt::rc_empty_map::<String, Rc<HashMap<String, Rc<Node>>>>(),
+    )
+}
+
+pub fn compile_frontend_reusing(
+    frontend: Rc<FrontendResult>,
+    options: Rc<CompilePipelineOptions>,
+    retained: Rc<HashMap<String, Rc<HashMap<String, Rc<Node>>>>>,
+) -> Rc<ResolvedPipelineResult> {
     {
         let _ = v1_rt::trace_mark("compile.frontend.done".to_string());
         let newline_indices = frontend.newline_indices.clone();
@@ -3605,13 +3423,14 @@ pub fn compile_frontend_with_options(
                 );
                 let _ = v1_rt::trace_mark("compile.normalize.done".to_string());
                 let norm_diags = norm.diagnostics.clone();
-                let pass = crate::v1_compiler_infer::reconcile_scoped(
+                let pass = crate::v1_compiler_infer::reconcile_reusing(
                     norm.graph.clone(),
                     source_indices.clone(),
                     frontend.intern_table.clone(),
                     options.declaration_scope.clone(),
                     options.analyze_equality_key_census.clone(),
                     options.program_source_closure.clone(),
+                    retained,
                 );
                 let typed = pass.graph.clone();
                 let _ = v1_rt::trace_mark("compile.reconcile.done".to_string());
@@ -3637,7 +3456,7 @@ pub fn compile_frontend_with_options(
                 } else {
                     Rc::new(vec![])
                 };
-                let declarations = crate::v1_compiler_infer::build_emit_declarations(
+                let declarations = crate::v1_compiler_infer_queries::build_emit_declarations(
                     typed.modules.clone(),
                     typed.item_registry.clone(),
                 );

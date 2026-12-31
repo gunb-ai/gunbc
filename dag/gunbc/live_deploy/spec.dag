@@ -160,6 +160,10 @@ data deployment_serve_source_roots: std.types.List<String> = ["dag", "src/v2"]
 data roadmap_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/roadmap/roadmap_ingress.dag"
 data roadmap_belt_entry_file: String = "dag/gunbc/roadmap/roadmap_belt_tick_cli.dag"
 data belt_standings_refresh_function: String = "belt_observe_once_cli"
+
+data piece_acceptor_entry_file: String = "dag/gunbc/roadmap/piece_loop_cli.dag"
+
+data piece_acceptor_function: String = "once"
 data roadmap_ingress_function: std.types.NonEmptyStr = "roadmap_ingress"
 
 data approval_broker_serve_entry_file: std.types.NonEmptyStr = "dag/gunbc/auth/approval_broker_ingress.dag"
@@ -495,6 +499,22 @@ fn deployment_belt_credential_recovery_timer_unit_path(names: DeploymentNames) -
   join(["/etc/systemd/system/", deployment_belt_credential_recovery_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
 
+fn deployment_piece_acceptor_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-piece-acceptor.service"], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_timer_unit_name(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join([deployment_belt_unit_stem(names: names), "-piece-acceptor.timer"], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_piece_acceptor_unit_name(names: names) as String], "") as std.types.NonEmptyStr
+}
+
+fn deployment_piece_acceptor_timer_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", deployment_piece_acceptor_timer_unit_name(names: names) as String], "") as std.types.NonEmptyStr
+}
+
 fn deployment_belt_standings_refresh_unit_path(names: DeploymentNames) -> std.types.NonEmptyStr {
   join(["/etc/systemd/system/", deployment_belt_standings_refresh_unit_name(names: names) as String], "") as std.types.NonEmptyStr
 }
@@ -542,6 +562,12 @@ data release_pair_launch_private_plan_path_env: std.types.NonEmptyStr = "GUNBC_P
 
 data release_pair_deliver_serve_binary_env: std.types.NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
 
+data release_pair_deliver_entry_file: std.types.NonEmptyStr = "dag/gunbc/live_deploy/release_pair_deliver_cli.dag"
+data release_pair_deliver_function: std.types.NonEmptyStr = "release_pair_deliver_once_cli"
+data release_pair_launch_admit_function: std.types.NonEmptyStr = "release_pair_launch_admit_cli"
+data instance_release_move_entry_file: std.types.NonEmptyStr = "dag/gunbc/live_deploy/instance_release_move.dag"
+data instance_release_move_function: std.types.NonEmptyStr = "instance_release_move_cli"
+
 fn release_pair_deliver_invocation_words(binary: String) -> std.types.List<String> {
   [
     binary,
@@ -551,9 +577,9 @@ fn release_pair_deliver_invocation_words(binary: String) -> std.types.List<Strin
     "--source-root",
     "src/v2",
     "--entry",
-    "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
+    release_pair_deliver_entry_file as String,
     "--function",
-    "release_pair_deliver_once_cli",
+    release_pair_deliver_function as String,
   ]
 }
 
@@ -566,9 +592,9 @@ fn release_pair_launch_admit_invocation_words(binary: String) -> std.types.List<
     "--source-root",
     "src/v2",
     "--entry",
-    "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
+    release_pair_deliver_entry_file as String,
     "--function",
-    "release_pair_launch_admit_cli",
+    release_pair_launch_admit_function as String,
   ]
 }
 
@@ -941,7 +967,14 @@ fn deployment_spec_for(
     ),
     names: names,
     instance_id: instance.instance_id,
-    directories: concat(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance))),
+    directories: concat(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: realization, instance: instance), concat(deployment_program_store_directories(instance: instance, pair_delivery: pair_delivery), concat(deployment_tailnet_door_directories(instance: instance, names: names), deployment_agent_door_directories(instance: instance)))),
+  }
+}
+
+fn deployment_program_store_directories(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, pair_delivery: PairDelivery) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  match deployment_pair_root(mode: pair_delivery) {
+    std.optional.Present { value: _ } => if count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_directories(instance: instance)) > 0 { [] } else { gunbc.roadmap.roadmap_dashboard_instance.dashboard_program_store_rows(instance: instance) }
+    std.optional.Absent => []
   }
 }
 

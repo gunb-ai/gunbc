@@ -59,6 +59,7 @@ fn refusal_is(a: std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_c
         gunbc.host.host_memory_observation.CensusMeminfoEnvelopeOpen => expected == "open"
         gunbc.host.host_memory_observation.CensusMeminfoEnvelopeNotBegun => expected == "notbegun"
         gunbc.host.host_memory_observation.CensusMeminfoCaptureUnbound { reason: _ } => expected == "unbound"
+        gunbc.host.host_memory_observation.CensusMeminfoConsoleNameUnallocated { host: _ } => expected == "console"
       }
   }
 }
@@ -232,17 +233,17 @@ data open_complete_meminfo_capture: String = join([
 ], "")
 
 test fn mtcollins1_RED_open_envelope_does_not_mint_measured_ram_or_overhead() -> Bool {
-  match gunbc.host.host_memory_observation.census_envelope_from_capture_text(capture: open_complete_meminfo_capture, machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+  match gunbc.host.host_memory_observation.census_envelope_from_capture_text(capture: open_complete_meminfo_capture, machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine) {
     std.goal_assessment.ObservationRefused { cause: gunbc.host.host_memory_observation.CensusMeminfoEnvelopeOpen } => true
     _ => false
   }
 }
 
 test fn mtcollins1_RED_unread_receipt_is_not_an_unbegun_capture() -> Bool {
-  match gunbc.host.host_memory_observation.census_envelope_from_read(success: false, content: "", error: "No such file", machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+  match gunbc.host.host_memory_observation.census_envelope_from_read(success: false, content: "", error: "No such file", machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine) {
     std.goal_assessment.ObservationRefused { cause: gunbc.host.host_memory_observation.CensusMeminfoReceiptUnreadable { error: e } } =>
       e == "No such file"
-        && match gunbc.host.host_memory_observation.census_envelope_from_capture_text(capture: "", machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+        && match gunbc.host.host_memory_observation.census_envelope_from_capture_text(capture: "", machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine) {
           std.goal_assessment.ObservationRefused { cause: gunbc.host.host_memory_observation.CensusMeminfoEnvelopeNotBegun } => true
           _ => false
         }

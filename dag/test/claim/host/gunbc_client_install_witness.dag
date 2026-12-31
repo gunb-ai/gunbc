@@ -20,22 +20,22 @@ test fn the_host_converge_provenance_reads_the_one_client_pin() -> Bool {
   gunbc.host.host_converge.gunbc_pinned_binary_provenance_policy().steady == gunbc.host.host_converge.FabricClientPull { pin: gunbc.host.gunbc_client_install.gunbc_client_pin }
 }
 
-test fn the_install_mode_admits_srv1_and_srv2_only() -> Bool {
-  gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv1") != std.optional.Absent
-    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv2") != std.optional.Absent
-    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "srv3") == std.optional.Absent
+test fn the_install_mode_admits_host_dc8318_and_host_c7e1f9_only() -> Bool {
+  gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "host-dc8318") != std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "host-c7e1f9") != std.optional.Absent
+    && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "host-74c35a") == std.optional.Absent
     && gunbc.host.gunbc_client_install_run.gunbc_client_install_subject_admitted(raw: "butch") == std.optional.Absent
 }
 
 test fn an_unadmitted_subject_refuses_before_any_effect() -> Bool {
   match gunbc.host.gunbc_client_install_run.gunbc_client_install_for(raw: "butch", pin: (gunbc.host.gunbc_client_install.GunbcClientPinPublished { target: gunbc.host.gunbc_client_install.gunbc_client_fleet_target, archive: w_address(), revision: w_revision })).outcome {
-    gunbc.host.gunbc_client_install_run.GunbcClientInstallRefused { stage: s, cause: c } => s == "subject" && std.algebra.string_contains(s: c, pattern: "admits srv1, srv2 only; got butch")
+    gunbc.host.gunbc_client_install_run.GunbcClientInstallRefused { stage: s, cause: c } => s == "subject" && std.algebra.string_contains(s: c, pattern: "admits host-dc8318, host-c7e1f9 only; got butch")
     gunbc.host.gunbc_client_install_run.GunbcClientInstalled { digest_hex: _ } => false
   }
 }
 
 test fn an_unpublished_pin_refuses_rather_than_installing_anything() -> Bool {
-  match gunbc.host.gunbc_client_install_run.gunbc_client_install_for(raw: "srv2", pin: (gunbc.host.gunbc_client_install.GunbcClientPinUnpublished { target: gunbc.host.gunbc_client_install.gunbc_client_fleet_target })).outcome {
+  match gunbc.host.gunbc_client_install_run.gunbc_client_install_for(raw: "host-c7e1f9", pin: (gunbc.host.gunbc_client_install.GunbcClientPinUnpublished { target: gunbc.host.gunbc_client_install.gunbc_client_fleet_target })).outcome {
     gunbc.host.gunbc_client_install_run.GunbcClientInstallRefused { stage: s, cause: c } => s == "pin" && std.algebra.string_contains(s: c, pattern: "gunbc_client_pin is unpublished")
     gunbc.host.gunbc_client_install_run.GunbcClientInstalled { digest_hex: _ } => false
   }

@@ -12,9 +12,27 @@ fn age_is(a: std.checkpointed_workspace.WorkspaceAge, n: Int) -> Bool {
 }
 
 
+fn one_entry() -> std.types.List<std.checkpointed_workspace.WorkspaceEntry>? {
+  match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } => std.optional.Present { value: [std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: std.fabric_blob.FabricBlobAddress { key: chunk_digest() }, size: std.measure.byte_size(count: 12) }] }
+  }
+}
 
-fn one_entry() -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
-  [std.checkpointed_workspace.WorkspaceEntry { path: "src/main.rs", chunk: std.fabric_blob.FabricBlobAddress { key: chunk_digest() }, size: std.measure.byte_size(count: 12) }]
+type WitnessFixtures {
+  fx: WitnessWriters
+  entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry>
+}
+
+fn witness_fixtures() -> WitnessFixtures? {
+  match witness_writers() {
+    std.optional.Absent => none
+    std.optional.Present { value: w } =>
+      match one_entry() {
+        std.optional.Absent => none
+        std.optional.Present { value: es } => std.optional.Present { value: WitnessFixtures { fx: w, entries: es } }
+      }
+  }
 }
 
 fn obj(e: std.checkpointed_workspace.WorkspaceHeadEntry) -> std.fabric_storage.FabricObject { std.checkpointed_workspace.workspace_head_entry_object(entry: e) }
@@ -69,7 +87,7 @@ fn witness_writers() -> WitnessWriters? {
   }
 }
 
-fn rev_on(w: std.attempt_workspace_identity.WorkspaceWriter) -> std.checkpointed_workspace.WorkspaceHeadEntry { std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: one_entry() } }
+fn rev_on(w: std.attempt_workspace_identity.WorkspaceWriter, es: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.checkpointed_workspace.WorkspaceHeadEntry { std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: es } }
 fn fence_on(w: std.attempt_workspace_identity.WorkspaceWriter, base: std.checkpointed_workspace.WorkspaceHeadEntry) -> std.checkpointed_workspace.WorkspaceHeadEntry {
   std.checkpointed_workspace.WorkspaceFence { writer: w, parent: std.optional.Present { value: ref_of(e: base) } }
 }
@@ -89,10 +107,10 @@ fn plan_of(d: std.checkpointed_workspace.WorkspaceAdvanceDecision) -> std.checkp
   match d { std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } => std.optional.Present { value: p }  _ => none }
 }
 
-fn p1(w: std.attempt_workspace_identity.WorkspaceWriter) -> std.checkpointed_workspace.WorkspaceAdvancePlan? {
-  match st(e: rev_on(w: w)) {
+fn p1(w: std.attempt_workspace_identity.WorkspaceWriter, es: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.checkpointed_workspace.WorkspaceAdvancePlan? {
+  match st(e: rev_on(w: w, es: es)) {
     std.optional.Absent => none
-    std.optional.Present { value: r } => plan_of(d: std.checkpointed_workspace.workspace_advance_plan(writer: w, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }, built_on: std.optional.Present { value: r }))
+    std.optional.Present { value: r } => plan_of(d: std.checkpointed_workspace.workspace_advance_plan(writer: w, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: es }, built_on: std.optional.Present { value: r }))
   }
 }
 
@@ -116,11 +134,11 @@ fn plan_links_its_expectation(d: std.checkpointed_workspace.WorkspaceAdvanceDeci
 }
 
 test fn a_plan_derives_its_parent_and_expectation_from_one_built_on_entry() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let rev1 = rev_on(w: fx.ops1)
-      let first = match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }), built_on: none) {
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
+      let first = match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: none) {
         std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } =>
           (match std.checkpointed_workspace.workspace_plan_expected(plan: p) { std.fabric_storage.ExpectHeadAbsent => true  std.fabric_storage.ExpectHeadAt { object: _ } => false })
             && (match std.checkpointed_workspace.workspace_plan_object(plan: p).links { std.algebra.Empty => true  _ => false })
@@ -132,17 +150,17 @@ test fn a_plan_derives_its_parent_and_expectation_from_one_built_on_entry() -> B
         std.optional.Present { value: r1 } =>
           first
             && plan_links_its_expectation(d: std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: std.checkpointed_workspace.WorkspacePublishFence, built_on: std.optional.Present { value: r1 }), on: ref_of(e: rev1))
-            && plan_links_its_expectation(d: std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }, built_on: std.optional.Present { value: r1 }), on: ref_of(e: rev1))
+            && plan_links_its_expectation(d: std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }, built_on: std.optional.Present { value: r1 }), on: ref_of(e: rev1))
       }
     }
   }
 }
 
 test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let rev1 = rev_on(w: fx.ops1)
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
       let head2 = fence_on(w: fx.ops2, base: rev1)
       let mismatched = match std.checkpointed_workspace.workspace_stored_entry_of(asked: ref_of(e: rev1), content: obj(e: rev1), decoded: head2) {
         std.checkpointed_workspace.WorkspaceStoredEntryMismatch { ref: _ } => true
@@ -162,20 +180,20 @@ test fn a_stored_entry_must_be_the_entry_its_bytes_encode() -> Bool {
 }
 
 test fn a_plan_cannot_cross_workspaces() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let b1 = std.checkpointed_workspace.WorkspaceRevision { writer: fx.beta1, parent: none, entries: one_entry() }
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let b1 = std.checkpointed_workspace.WorkspaceRevision { writer: fx.beta1, parent: none, entries: fixture_entries }
       let crossed = match st(e: b1) {
         std.optional.Absent => false
         std.optional.Present { value: b } =>
-          match std.checkpointed_workspace.workspace_advance_plan(writer: fx.alpha1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }), built_on: (std.optional.Present { value: b })) {
+          match std.checkpointed_workspace.workspace_advance_plan(writer: fx.alpha1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: (std.optional.Present { value: b })) {
             std.checkpointed_workspace.WorkspaceAdvanceForeignWorkspace { verdict: std.durable_fence.FenceForeignResource { presented: p, current: c } } =>
               (p as String) == "A5:alphaS6:worker" && (c as String) == "A4:betaS6:worker"
             _ => false
           }
       }
-      let heads = match std.checkpointed_workspace.workspace_advance_plan(writer: fx.alpha1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }), built_on: none) {
+      let heads = match std.checkpointed_workspace.workspace_advance_plan(writer: fx.alpha1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: none) {
         std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } =>
           (std.checkpointed_workspace.workspace_plan_head(plan: p) as String) == (std.checkpointed_workspace.workspace_head_name(writer: fx.alpha1) as String)
             && (std.checkpointed_workspace.workspace_plan_head(plan: p) as String) != (std.checkpointed_workspace.workspace_head_name(writer: fx.beta1) as String)
@@ -187,19 +205,19 @@ test fn a_plan_cannot_cross_workspaces() -> Bool {
 }
 
 test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let rev1 = rev_on(w: fx.ops1)
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
       let head2 = fence_on(w: fx.ops2, base: rev1)
       match st(e: head2) {
         std.optional.Absent => false
         std.optional.Present { value: f } =>
-          (match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }), built_on: (std.optional.Present { value: f })) {
+          (match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops1, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: (std.optional.Present { value: f })) {
             std.checkpointed_workspace.WorkspaceRevisionFenceNotCurrent { verdict: std.durable_fence.FenceGenerationStale { presented: p, current: c } } => p == 1 && c == 2
             _ => false
           })
-            && plan_links_its_expectation(d: std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }, built_on: std.optional.Present { value: f }), on: ref_of(e: head2))
+            && plan_links_its_expectation(d: std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }, built_on: std.optional.Present { value: f }), on: ref_of(e: head2))
             && (match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: std.checkpointed_workspace.WorkspacePublishFence, built_on: (std.optional.Present { value: f })) {
               std.checkpointed_workspace.WorkspaceFenceNotSuccessor { verdict: v } => match v { std.durable_fence.FenceCurrent => true  _ => false }
               _ => false
@@ -217,7 +235,7 @@ test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor(
             })
             && (match st(e: rev1) {
               std.optional.Absent => false
-              std.optional.Present { value: r } => match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: one_entry() }), built_on: (std.optional.Present { value: r })) {
+              std.optional.Present { value: r } => match std.checkpointed_workspace.workspace_advance_plan(writer: fx.ops2, change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: fixture_entries }), built_on: (std.optional.Present { value: r })) {
                 std.checkpointed_workspace.WorkspaceRevisionFenceNotCurrent { verdict: std.durable_fence.FenceGenerationStale { presented: p, current: c } } => p == 2 && c == 1
                 _ => false
               }
@@ -228,12 +246,12 @@ test fn a_stale_writer_cannot_plan_on_a_fence_and_a_fence_must_be_the_successor(
 }
 
 test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => match p1(w: fx.ops1) {
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => match p1(w: fx.ops1, es: fixture_entries) {
       std.optional.Absent => false
       std.optional.Present { value: p } => {
-        let rev1 = rev_on(w: fx.ops1)
+        let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
         let head2 = fence_on(w: fx.ops2, base: rev1)
         let committed = match committed_of(p: p) {
           std.checkpointed_workspace.WorkspaceCommitted { receipt: r } => std.fabric_storage.fabric_object_ref_eq(a: std.checkpointed_workspace.workspace_receipt_revision(receipt: r), b: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_plan_object(plan: p)))
@@ -255,7 +273,7 @@ test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Boo
         }
         let undecoded = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: none) { std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
         let wrong_ref = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: moved, observed_entry: st(e: rev1)) { std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true  _ => false }
-        let b1 = std.checkpointed_workspace.WorkspaceRevision { writer: fx.beta1, parent: none, entries: one_entry() }
+        let b1 = std.checkpointed_workspace.WorkspaceRevision { writer: fx.beta1, parent: none, entries: fixture_entries }
         let foreign = match std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: (std.fabric_storage.FabricHeadMoved { expected: (std.fabric_storage.ExpectHeadAt { object: ref_of(e: rev1) }), observed: (std.fabric_storage.FabricHeadAt { object: ref_of(e: b1), generation: std.durable_compare_and_set.cas_generation_first() }) }), observed_entry: st(e: b1)) {
           std.checkpointed_workspace.WorkspaceCommitObservedUndecoded { observed: _ } => true
           _ => false
@@ -273,12 +291,12 @@ test fn a_commit_result_is_classified_against_the_plan_that_produced_it() -> Boo
 }
 
 test fn only_the_classified_commit_moves_coverage() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => match p1(w: fx.ops1) {
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => match p1(w: fx.ops1, es: fixture_entries) {
       std.optional.Absent => false
       std.optional.Present { value: p } => {
-        let head2 = fence_on(w: fx.ops2, base: rev_on(w: fx.ops1))
+        let head2 = fence_on(w: fx.ops2, base: rev_on(w: fx.ops1, es: fixture_entries))
         let kept = age_is(a: std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: failed_at_12().coverage, now: at(n: 20)), n: 20)
         let mismatch = std.checkpointed_workspace.workspace_state_after_commit(prior: dirty0(), result: std.checkpointed_workspace.workspace_commit_classify(plan: p, advance: std.fabric_storage.FabricHeadAdvanced { object: ref_of(e: head2), generation: std.durable_compare_and_set.cas_generation_first() }, observed_entry: none), first_write_after_snapshot: none, at: at(n: 12))
         let mismatch_kept = age_is(a: std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: mismatch.coverage, now: at(n: 20)), n: 20)
@@ -294,10 +312,10 @@ test fn only_the_classified_commit_moves_coverage() -> Bool {
 }
 
 test fn restore_skips_fences_to_the_last_committed_revision() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let rev1 = rev_on(w: fx.ops1)
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
       let head2 = fence_on(w: fx.ops2, base: rev1)
       match st(e: head2) {
         std.optional.Absent => false
@@ -325,9 +343,9 @@ test fn the_age_is_zero_while_clean_and_starts_at_the_first_pending_write() -> B
 test fn an_age_needs_one_clock_and_forward_time() -> Bool {
   match witness_policy() {
     std.checkpointed_workspace.WorkspacePolicyRefused { refusal: _ } => false
-    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_fixtures() {
       std.optional.Absent => false
-      std.optional.Present { value: fx } => {
+      std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
         let other = std.measure.ObservationInstant { domain: std.measure.SharedMonotonic { origin: "fleet" }, basis: std.measure.WallClock, since_origin: secs(n: 200) }
         let backwards = match std.checkpointed_workspace.oldest_uncommitted_write_age(coverage: (std.checkpointed_workspace.WorkspaceDirty { oldest_uncommitted_write_at: at(n: 50) }), now: at(n: 40)) { std.checkpointed_workspace.WorkspaceAgeUndefined { order: std.measure.InstantAfter } => true  _ => false }
         let crossed = match std.checkpointed_workspace.workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: other) {
@@ -346,9 +364,9 @@ test fn an_age_needs_one_clock_and_forward_time() -> Bool {
 test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outage() -> Bool {
   match witness_policy() {
     std.checkpointed_workspace.WorkspacePolicyRefused { refusal: _ } => false
-    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_fixtures() {
       std.optional.Absent => false
-      std.optional.Present { value: fx } => {
+      std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
         let clean = std.checkpointed_workspace.WorkspaceDurabilityState { coverage: std.checkpointed_workspace.WorkspaceClean, path: std.checkpointed_workspace.CheckpointPathMaintainingCoverage }
         let idle = match std.checkpointed_workspace.workspace_write_standing(policy: pol, key: fx.key, state: clean, now: at(n: 100000)) { std.checkpointed_workspace.WorkspaceWritable => true  _ => false }
         let fresh = match std.checkpointed_workspace.workspace_write_standing(policy: pol, key: fx.key, state: dirty0(), now: at(n: 5)) { std.checkpointed_workspace.WorkspaceWritable => true  _ => false }
@@ -367,9 +385,9 @@ test fn an_idle_workspace_stays_writable_and_a_stuck_one_is_recommended_an_outag
 test fn a_loss_is_compound_exactly_when_the_observed_path_could_not_keep_coverage() -> Bool {
   match witness_policy() {
     std.checkpointed_workspace.WorkspacePolicyRefused { refusal: _ } => false
-    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_writers() {
+    std.checkpointed_workspace.WorkspacePolicyAdmitted { policy: pol } => match witness_fixtures() {
       std.optional.Absent => false
-      std.optional.Present { value: fx } => {
+      std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
         let ordinary = match std.checkpointed_workspace.workspace_loss_classify(policy: pol, state: dirty0(), lost_at: at(n: 20)) {
           std.checkpointed_workspace.WorkspaceLossWithinWindow { uncovered_age: a } => std.measure.nanosecond_count(n: a) == std.measure.nanosecond_count(n: secs(n: 20))
           _ => false
@@ -419,10 +437,10 @@ test fn a_policy_must_order_target_deadline_and_window() -> Bool {
 }
 
 test fn a_committed_revision_decodes_back_to_the_writer_its_derivations_admitted() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
-      let rev1 = rev_on(w: fx.ops1)
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
+      let rev1 = rev_on(w: fx.ops1, es: fixture_entries)
       match std.checkpointed_workspace.workspace_head_entry_decode(object: obj(e: rev1)) {
         std.optional.Absent => false
         std.optional.Present { value: decoded } => match decoded {
@@ -439,7 +457,14 @@ test fn a_committed_revision_decodes_back_to_the_writer_its_derivations_admitted
 }
 
 test fn the_deleted_int_epoch_body_decodes_to_no_owner() -> Bool {
-  let line = std.checkpointed_workspace.workspace_entry_line(entry: std.checkpointed_workspace.WorkspaceEntry { path: "src/main.rs", chunk: std.fabric_blob.FabricBlobAddress { key: chunk_digest() }, size: std.measure.byte_size(count: 12) })
+  let entry = match std.checked_paths.admit_checked_relative_path(text: "src/main.rs") {
+    std.checked_paths.CheckedPathRefused { text: _, cause: _ } => std.optional.Absent
+    std.checked_paths.CheckedPathAdmitted { path: checked } => std.optional.Present { value: std.checkpointed_workspace.WorkspaceEntry { path: checked, chunk: std.fabric_blob.FabricBlobAddress { key: chunk_digest() }, size: std.measure.byte_size(count: 12) } }
+  }
+  match entry {
+    std.optional.Absent => false
+    std.optional.Present { value: admitted } => {
+  let line = std.checkpointed_workspace.workspace_entry_line(entry: admitted)
   let old_revision_body = join(["workspace.revision;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";", line], "")
   let old_revision = match std.checkpointed_workspace.workspace_head_entry_decode(object: (std.fabric_storage.FabricObject { links: [], body: old_revision_body as std.types.NonEmptyStr })) {
     std.optional.Absent => true
@@ -450,7 +475,9 @@ test fn the_deleted_int_epoch_body_decodes_to_no_owner() -> Bool {
     std.optional.Absent => true
     std.optional.Present { value: _ } => false
   }
-  old_revision && old_fence
+    old_revision && old_fence
+    }
+  }
 }
 
 test fn a_key_field_overrunning_its_length_or_a_digitless_generation_decodes_to_no_owner() -> Bool {
@@ -473,9 +500,9 @@ test fn a_body_whose_writer_spells_a_hostile_part_decodes_to_no_owner() -> Bool 
 }
 
 test fn the_head_is_keyed_by_the_writer_and_two_attempts_never_share_one() -> Bool {
-  match witness_writers() {
+  match witness_fixtures() {
     std.optional.Absent => false
-    std.optional.Present { value: fx } => {
+    std.optional.Present { value: WitnessFixtures { fx: fx, entries: fixture_entries } } => {
       let one_writer_one_head = (std.checkpointed_workspace.workspace_head_name(writer: fx.ops1) as String) == (std.checkpointed_workspace.workspace_head_name(writer: fx.ops1) as String)
       let generations_share_the_workspace_head = (std.checkpointed_workspace.workspace_head_name(writer: fx.ops1) as String) == (std.checkpointed_workspace.workspace_head_name(writer: fx.ops2) as String)
       let slot_shards_the_head = (std.checkpointed_workspace.workspace_head_name(writer: fx.ops1) as String) != (std.checkpointed_workspace.workspace_head_name(writer: fx.alpha1) as String)

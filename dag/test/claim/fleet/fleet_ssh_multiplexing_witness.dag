@@ -135,3 +135,39 @@ test fn red_a_non_ascii_directory_that_fits_by_characters_but_not_bytes_refuses(
 test fn w_the_password_session_disables_sharing() -> Bool {
   contains(join(extdeps.ssh.client_options.serialize_ssh_client_options(options: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_password_client_options(trust: [], principal: "ubuntu" as std.types.NonEmptyStr)), " "), "-o ControlPath=none")
 }
+
+fn refusal_cause(p: gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexPreparation) -> String {
+  match p {
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexReady { directory: _, receipt: _ } => ""
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexRefused { cause: cause } => cause
+  }
+}
+
+fn ready_receipt(p: gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexPreparation) -> String {
+  match p {
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexReady { directory: _, receipt: receipt } => receipt
+    gunbc.fleet.fleet_known_hosts_anchor.FleetSshMultiplexRefused { cause: _ } => ""
+  }
+}
+
+test fn w_the_mode_refusal_owns_its_sentence_and_prints_the_path() -> Bool {
+  refusal_cause(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "MARK-MUX-PATH", created: false, mode_text: "MARK-MODE", owner: "MARK-owner", runner_temp_owner: "MARK-owner"))
+    == "the multiplex directory MARK-MUX-PATH does not read mode 700"
+}
+
+test fn w_the_owner_refusal_names_neither_owner() -> Bool {
+  refusal_cause(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "MARK-MUX-PATH", created: false, mode_text: "700", owner: "MARK-owner", runner_temp_owner: "MARK-temp"))
+    == "the multiplex directory MARK-MUX-PATH is not owned by the RUNNER_TEMP owner"
+}
+
+test fn w_the_empty_owner_refusal_uses_the_same_sentence() -> Bool {
+  refusal_cause(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "MARK-MUX-PATH", created: false, mode_text: "700", owner: "", runner_temp_owner: "MARK-temp"))
+    == "the multiplex directory MARK-MUX-PATH is not owned by the RUNNER_TEMP owner"
+}
+
+test fn w_the_ready_receipt_names_no_owner() -> Bool {
+  ready_receipt(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "MARK-MUX-PATH", created: true, mode_text: "700", owner: "MARK-owner", runner_temp_owner: "MARK-owner"))
+    == "multiplex directory MARK-MUX-PATH created mode=700, owned by the RUNNER_TEMP owner"
+    && ready_receipt(p: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_multiplex_directory_admitted(path: "MARK-MUX-PATH", created: false, mode_text: "700", owner: "MARK-owner", runner_temp_owner: "MARK-owner"))
+      == "multiplex directory MARK-MUX-PATH adopted mode=700, owned by the RUNNER_TEMP owner"
+}

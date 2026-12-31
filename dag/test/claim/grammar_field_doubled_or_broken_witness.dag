@@ -1,0 +1,716 @@
+module test.claim.grammar_field_doubled_or_broken_witness
+
+fn conj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn authored_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn positional_edge(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
+}
+
+fn arrow_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn atom_node(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn same_node(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  v2.std.node.content_hash(n: a) == v2.std.node.content_hash(n: b)
+}
+
+fn refusal_reason(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.node.Symbol {
+  let f = v2.std.diagnostic.diagnostics_fatal(d: diagnostics)
+  f.reason
+}
+
+fn refusal_at(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, node: v2.std.node.Node) -> Bool {
+  let f = v2.std.diagnostic.diagnostics_fatal(d: diagnostics)
+  match f.at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      v2.std.node.content_hash(n: a.at.node) == v2.std.node.content_hash(n: node)
+    _ => false
+  }
+}
+
+fn row_edge(row: v2.std.node.Node) -> v2.std.node.Edge {
+  test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^typed_refusals_unreadable_row, row)
+}
+
+fn rules_node(edges: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node(edges)
+}
+
+fn arrow_emitted() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.arrow_node([])
+}
+
+fn shape_emitted() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.positional_edge(test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_atom_t))])
+}
+
+fn tn(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_nonterminal_identity_node_projection, test.claim.grammar_field_doubled_or_broken_witness.atom_node(identity))])
+}
+
+fn bound_terminal(terminal: v2.std.node.Symbol, binding: v2.std.node.Symbol) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_symbol_terminal_node_projection, test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+      test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_terminal_identity_node_projection, test.claim.grammar_field_doubled_or_broken_witness.atom_node(terminal)),
+      test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_terminal_occurrence_binding_node_projection, test.claim.grammar_field_doubled_or_broken_witness.atom_node(binding))
+    ]))
+  ])
+}
+
+fn rhs_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.positional_edge(test.claim.grammar_field_doubled_or_broken_witness.bound_terminal(^typed_refusals_unreadable_tok, ^typed_refusals_unreadable_atom_t))])
+}
+
+fn full_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())
+  ])
+}
+
+fn half_stated_lhs_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs))])
+}
+
+fn half_stated_rhs_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())])
+}
+
+fn doubled_lhs_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())
+  ])
+}
+
+fn doubled_rhs_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())
+  ])
+}
+
+fn undecodable_lhs_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(
+      ^formal_production_lhs_node_projection,
+      test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_nonterminal_identity_node_projection, test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.positional_edge(test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_bad_lhs))]))])
+    ),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())
+  ])
+}
+
+fn catalog_node(productions: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node(
+    std.algebra.fold_list(
+      xs: productions,
+      empty: std.algebra.Empty,
+      cons: fn(acc, production) {
+        std.algebra.list_snoc_item(xs: acc, item: test.claim.grammar_field_doubled_or_broken_witness.positional_edge(target: production))
+      }
+    )
+  )
+}
+
+fn catalog_edge(catalog: v2.std.node.Node) -> v2.std.node.Edge {
+  test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_rules_formal_productions, catalog)
+}
+
+fn row_with_production(production: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, production)])
+}
+
+fn row_with_emitted(emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted)])
+}
+
+fn row_with_doubled_emitted(emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted)
+  ])
+}
+
+fn production_field_is_refused(rules: v2.std.node.Node, broken: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: rules,
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == reason) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+  }
+}
+
+test fn a_doubled_catalogue_edge_is_refused() -> Bool {
+  let rules = test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()])),
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()]))
+  ])
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(rules: rules, emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: rules)
+  }
+}
+
+test fn the_rules_node_with_one_catalogue_edge_and_rows_beside_it_selects_through_the_catalogue() -> Bool {
+  let rules = test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()])),
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.conj_node([]))
+  ])
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()) {
+    v2.std.grammar.GrammarRelationRowBackwardSelected { row: _ } => true
+    _ => false
+  }
+}
+
+test fn the_swift_decl_struct_catalogue_answers_without_refusal() -> Bool {
+  let rules = v2.extdeps.languages.swift_decl.swift_struct_general_decl_productions_only_translation_rules()
+  let productions_read_empty = match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
+    v2.std.diagnostic.Accepted { value: productions, diagnostics: _ } => std.algebra.is_empty(xs: productions)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()) {
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: _ } => false
+    _ => !productions_read_empty
+  }
+}
+
+test fn a_hand_written_empty_row_beside_a_catalogue_answers_no_refusal() -> Bool {
+  let empty_row = test.claim.grammar_field_doubled_or_broken_witness.conj_node([])
+  let rules = test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()])),
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(empty_row)
+  ])
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()) {
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: _ } => false
+    _ => std.algebra.is_empty(xs: empty_row.children)
+  }
+}
+
+test fn a_doubled_production_field_is_refused() -> Bool {
+  let broken = test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, test.claim.grammar_field_doubled_or_broken_witness.full_production_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, test.claim.grammar_field_doubled_or_broken_witness.full_production_node())
+  ])
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(broken)]), broken: broken, reason: ^named_child_ambiguous)
+}
+
+test fn a_row_without_a_production_field_answers_no_production() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_nothing)))]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^translate_grammar_relation_row_not_found
+  }
+}
+
+test fn a_production_that_only_names_a_production_answers_no_production() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_name_only)))]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^translate_grammar_relation_row_not_found
+  }
+}
+
+test fn a_production_that_describes_by_name_expression_and_emitted_answers_no_production() -> Bool {
+  let described = test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_production_name_node_projection, test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_name_only)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_production_expression_node_projection, test.claim.grammar_field_doubled_or_broken_witness.conj_node([test.claim.grammar_field_doubled_or_broken_witness.positional_edge(test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_tok))])),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_production_emitted_node_projection, test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_atom_t))
+  ])
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(described))]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^translate_grammar_relation_row_not_found
+  }
+}
+
+test fn a_half_stated_formal_production_is_refused() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node()))]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn the_other_half_stated_formal_production_is_refused() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.half_stated_rhs_node()))]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.half_stated_rhs_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn an_undecodable_formal_side_is_refused() -> Bool {
+  let broken = test.claim.grammar_field_doubled_or_broken_witness.undecodable_lhs_production_node()
+  let lhs_node = match std.algebra.list_head(xs: broken.children) {
+    std.optional.Present { value: e } => e.target
+    std.optional.Absent => test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_nothing)
+  }
+  let identity_node = match std.algebra.list_head(xs: lhs_node.children) {
+    std.optional.Present { value: e } => e.target
+    std.optional.Absent => test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_nothing)
+  }
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(broken))]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: identity_node)
+  }
+}
+
+test fn a_doubled_formal_lhs_side_is_refused() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.doubled_lhs_production_node()))]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.doubled_lhs_production_node(),
+    reason: ^named_child_ambiguous
+  )
+}
+
+test fn a_doubled_formal_rhs_side_is_refused() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.doubled_rhs_production_node()))]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.doubled_rhs_production_node(),
+    reason: ^named_child_ambiguous
+  )
+}
+
+test fn a_doubled_emitted_child_is_refused_in_backward_selection() -> Bool {
+  let broken = test.claim.grammar_field_doubled_or_broken_witness.row_with_doubled_emitted(test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted())
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(broken)]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+  }
+}
+
+fn broken_production_row() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node())
+}
+
+test fn a_broken_row_before_the_matching_row_is_refused_in_backward_selection() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()])),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_production_row()),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.conj_node([]))
+    ]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn a_broken_row_after_the_matching_row_is_refused_in_backward_selection() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.production_field_is_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([test.claim.grammar_field_doubled_or_broken_witness.full_production_node()])),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.conj_node([])),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_production_row())
+    ]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn an_absent_emitted_child_answers_no_match() -> Bool {
+  match v2.compiler.target_serialize.grammar_relation_row_for_emitted(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.conj_node([]))]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^translate_grammar_relation_row_not_found
+  }
+}
+
+fn surface_atom() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_surface)
+}
+
+fn tokens_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([])
+}
+
+fn good_spine_row() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_tokens, test.claim.grammar_field_doubled_or_broken_witness.tokens_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, test.claim.grammar_field_doubled_or_broken_witness.surface_atom())
+  ])
+}
+
+fn broken_tokens_row() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_tokens, test.claim.grammar_field_doubled_or_broken_witness.tokens_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_tokens, test.claim.grammar_field_doubled_or_broken_witness.tokens_node())
+  ])
+}
+
+fn spine_selection_refused(rules: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: rules
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row())
+  }
+}
+
+test fn a_doubled_tokens_field_is_refused_when_selecting_by_token_spine() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row())]))
+}
+
+test fn a_broken_tokens_row_before_the_matching_row_is_refused_when_selecting_by_token_spine() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row()),
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row())
+  ]))
+}
+
+test fn a_broken_tokens_row_after_the_matching_row_is_refused_when_selecting_by_token_spine() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_selection_refused(rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row()),
+    test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row())
+  ]))
+}
+
+test fn a_row_without_a_tokens_field_answers_no_spine() -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom()))])
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^parse_tree_to_emitted_node_no_matching_row
+  }
+}
+
+test fn the_good_spine_row_alone_matches() -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row())])
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => test.claim.grammar_field_doubled_or_broken_witness.same_node(a: emitted, b: test.claim.grammar_field_doubled_or_broken_witness.surface_atom())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn bad_tokens_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_bad_tokens)
+}
+
+fn bad_tokens_content_row() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_tokens, test.claim.grammar_field_doubled_or_broken_witness.bad_tokens_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, test.claim.grammar_field_doubled_or_broken_witness.surface_atom())
+  ])
+}
+
+fn spine_content_refused(rules: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: rules
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^target_bodied_arrow_scaffold_bundle_malformed) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: test.claim.grammar_field_doubled_or_broken_witness.bad_tokens_node())
+  }
+}
+
+test fn a_tokens_field_that_is_not_a_token_list_is_refused_when_selecting_by_token_spine() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_content_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.bad_tokens_content_row())
+    ])
+  )
+}
+
+test fn a_broken_tokens_content_row_beside_the_good_row_is_refused_when_selecting_by_token_spine() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_content_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row()),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.bad_tokens_content_row())
+    ])
+  )
+}
+
+test fn a_catalogue_member_with_a_doubled_side_is_refused() -> Bool {
+  let member = test.claim.grammar_field_doubled_or_broken_witness.doubled_lhs_production_node()
+  let rules = test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([member]))
+  ])
+  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: member)
+  }
+}
+
+test fn a_catalogue_member_that_is_no_production_answers_not_found() -> Bool {
+  let member = test.claim.grammar_field_doubled_or_broken_witness.atom_node(^typed_refusals_unreadable_not_a_production)
+  let rules = test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+    test.claim.grammar_field_doubled_or_broken_witness.catalog_edge(test.claim.grammar_field_doubled_or_broken_witness.catalog_node([member]))
+  ])
+  match v2.std.grammar.grammar_relation_rules_formal_productions(rules: rules) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: member)
+  }
+}
+
+fn row_with_production_and_doubled_emitted(production: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, production),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted)
+  ])
+}
+
+test fn a_doubled_emitted_child_is_refused_although_the_row_reads_by_its_production() -> Bool {
+  let row = test.claim.grammar_field_doubled_or_broken_witness.row_with_production_and_doubled_emitted(
+    test.claim.grammar_field_doubled_or_broken_witness.full_production_node(),
+    test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  )
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(row)]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^named_child_ambiguous) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: row)
+    _ => false
+  }
+}
+
+fn disj_node(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
+    children: children,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}
+}
+
+fn disj_one_side_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.disj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs))
+  ])
+}
+
+fn disj_both_sides_production_node() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.disj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_lhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.tn(^typed_refusals_unreadable_lhs)),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^formal_production_rhs_node_projection, test.claim.grammar_field_doubled_or_broken_witness.rhs_node())
+  ])
+}
+
+fn row_reading_refused(row: v2.std.node.Node, broken: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.grammar_relation_row_reading(row: row) {
+    v2.std.grammar.RowReadingOk { production: _, emitted: _, tokens: _ } => false
+    v2.std.grammar.RowReadingRefused { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == reason) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+  }
+}
+
+test fn a_disj_formal_production_with_one_formal_side_is_refused_when_reading_a_row() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.row_reading_refused(
+    row: test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.disj_one_side_production_node()),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.disj_one_side_production_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn a_disj_formal_production_with_both_formal_sides_is_refused_when_reading_a_row() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.row_reading_refused(
+    row: test.claim.grammar_field_doubled_or_broken_witness.row_with_production(test.claim.grammar_field_doubled_or_broken_witness.disj_both_sides_production_node()),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.disj_both_sides_production_node(),
+    reason: ^grammar_relation_production_formal_sides_on_non_conj_node
+  )
+}
+
+fn spine_refused(rules: v2.std.node.Node, broken: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: rules
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == reason) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+  }
+}
+
+test fn a_doubled_emitted_row_beside_the_good_spine_row_refuses_the_token_spine_selection() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_doubled_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom())),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row())
+    ]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.row_with_doubled_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom()),
+    reason: ^named_child_ambiguous
+  )
+}
+
+fn row_with_emitted_and_production_row(production: v2.std.node.Node, emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, production),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted)
+  ])
+}
+
+fn row_with_emitted_and_doubled_production_field(emitted: v2.std.node.Node) -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.conj_node([
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_production, test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node()),
+    test.claim.grammar_field_doubled_or_broken_witness.authored_edge(^grammar_relation_field_emitted, emitted)
+  ])
+}
+
+fn matching_backward_row() -> v2.std.node.Node {
+  test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted_and_production_row(test.claim.grammar_field_doubled_or_broken_witness.full_production_node(), test.claim.grammar_field_doubled_or_broken_witness.shape_emitted())
+}
+
+fn backward_refused(rules: v2.std.node.Node, emitted: v2.std.node.Node, broken: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(rules: rules, emitted: emitted) {
+    v2.std.grammar.GrammarRelationRowBackwardRulesUnreadable { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == reason) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+    _ => false
+  }
+}
+
+test fn a_row_with_emitted_and_a_half_stated_production_beside_a_matching_row_refuses_the_backward_selection() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.backward_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted_and_production_row(test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node(), test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted())),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()))
+    ]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted(),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.half_stated_lhs_node(),
+    reason: ^grammar_relation_production_formal_side_missing
+  )
+}
+
+test fn a_row_with_emitted_and_a_doubled_production_field_beside_a_matching_row_refuses_the_backward_selection() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.backward_refused(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted_and_doubled_production_field(test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted())),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()))
+    ]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted(),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted_and_doubled_production_field(test.claim.grammar_field_doubled_or_broken_witness.arrow_emitted()),
+    reason: ^named_child_ambiguous
+  )
+}
+
+fn c_legacy_row() -> v2.std.node.Node {
+  v2.extdeps.languages.c.c_grammar_relation_row_node(row: v2.extdeps.languages.c.c_grammar_relation_row())
+}
+
+test fn a_legacy_shaped_row_beside_the_matching_row_stays_selected_in_the_token_spine_selection() -> Bool {
+  match v2.std.grammar.grammar_relation_row_forward_token_spine_selection(
+    frontier: [],
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.c_legacy_row()),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row())
+    ])
+  ) {
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } => test.claim.grammar_field_doubled_or_broken_witness.same_node(a: emitted, b: test.claim.grammar_field_doubled_or_broken_witness.surface_atom())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_legacy_shaped_row_beside_the_matching_row_stays_selected_in_the_backward_selection() -> Bool {
+  match v2.std.grammar.grammar_relation_row_reverse_parse_answer(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.c_legacy_row()),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.matching_backward_row())
+    ]),
+    emitted: test.claim.grammar_field_doubled_or_broken_witness.shape_emitted()
+  ) {
+    v2.std.grammar.GrammarRelationRowBackwardSelected { row: row } => test.claim.grammar_field_doubled_or_broken_witness.same_node(a: row, b: test.claim.grammar_field_doubled_or_broken_witness.matching_backward_row())
+    _ => false
+  }
+}
+
+fn spine_refused_ingest(rules: v2.std.node.Node, broken: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
+  match v2.compiler.ingest.grammar_relation_row_forward_token_selection(
+    tokens: [],
+    rules: rules,
+    start_lhs: ^typed_refusals_unreadable_lhs
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == reason) && test.claim.grammar_field_doubled_or_broken_witness.refusal_at(diagnostics: d, node: broken)
+  }
+}
+
+test fn an_unreadable_row_refuses_the_ingest_token_spine_route() -> Bool {
+  test.claim.grammar_field_doubled_or_broken_witness.spine_refused_ingest(
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row())]),
+    broken: test.claim.grammar_field_doubled_or_broken_witness.broken_tokens_row(),
+    reason: ^named_child_ambiguous
+  )
+}
+
+test fn a_row_that_is_not_found_goes_on_to_the_token_spine_rebuild() -> Bool {
+  match v2.compiler.ingest.grammar_relation_row_forward_token_selection(
+    tokens: [],
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.row_with_emitted(test.claim.grammar_field_doubled_or_broken_witness.surface_atom()))]),
+    start_lhs: ^typed_refusals_unreadable_lhs
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^grammar_relation_production_not_found
+  }
+}
+
+test fn an_ambiguous_row_refuses_the_ingest_token_spine_route() -> Bool {
+  match v2.compiler.ingest.grammar_relation_row_forward_token_selection(
+    tokens: [],
+    rules: test.claim.grammar_field_doubled_or_broken_witness.rules_node([
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row()),
+      test.claim.grammar_field_doubled_or_broken_witness.row_edge(test.claim.grammar_field_doubled_or_broken_witness.good_spine_row())
+    ]),
+    start_lhs: ^typed_refusals_unreadable_lhs
+  ) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      test.claim.grammar_field_doubled_or_broken_witness.refusal_reason(diagnostics: d) == ^parse_tree_to_emitted_node_ambiguous_row
+  }
+}

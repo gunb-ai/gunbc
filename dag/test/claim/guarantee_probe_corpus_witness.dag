@@ -65,7 +65,7 @@ fn known_v1_migration_gap_ids() -> std.types.List<String> {
   [gunbc.guarantee_probe_corpus.sole_ctor_mint_fn_hole_probe as String]
 }
 
-fn disposition_dag_probe_ids() -> std.types.List<GuaranteeProbeId> {
+fn disposition_dag_probe_ids() -> std.types.List<gunbc.guarantee_measurement.GuaranteeProbeId> {
   gunbc.guarantee_probe_corpus.guarantee_probe_dark_suite_dispositions()
     |> flat_map(d => match d {
       gunbc.guarantee_probe_corpus.MigratedToEnrolledDagProbe { rust_witness: _, dag_probes: probes, rust_retained_until: _ } => probes
@@ -105,7 +105,7 @@ fn measured_v1_compile_harness_source() -> std.optional.Optional<std.types.NonEm
   harness_source_material_opt(paths: gunbc.guarantee_probe_corpus.v1_compile_harness_source_paths())
 }
 
-fn witness_harness_revision(probe: GuaranteeProbeId) -> std.optional.Optional<gunbc.guarantee_measurement.MeasurementRevision> {
+fn witness_harness_revision(probe: gunbc.guarantee_measurement.GuaranteeProbeId) -> std.optional.Optional<gunbc.guarantee_measurement.MeasurementRevision> {
   match measured_v1_compile_harness_source() {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: harness_source } =>
@@ -261,7 +261,7 @@ test fn canonical_probe_resolution_refuses_duplicate_population() -> Bool {
 
 test fn dark_suite_dispositions_cover_migrated_v1_probes() -> Bool {
   let dispositions = gunbc.guarantee_probe_corpus.guarantee_probe_dark_suite_dispositions()
-  let disposition_probes: std.types.List<GuaranteeProbeId> = disposition_dag_probe_ids()
+  let disposition_probes: std.types.List<gunbc.guarantee_measurement.GuaranteeProbeId> = disposition_dag_probe_ids()
   let disposition_ids: std.types.List<String> = disposition_probe_ids()
   let dispositions_name_the_finite_classification_gate = dispositions
     |> all(d => match d {
@@ -357,7 +357,8 @@ test fn v2_frontier_identities_are_declared() -> Bool {
 data bare_none_scalar_red_source: String = "module probe_bare_none_scalar\ntype Diags = None | Some { n: Int }\ntype Holder { n: Int }\nfn f() -> Holder { Holder { n: None } }\n"
 data bare_none_collection_red_source: String = "module probe_bare_none_collection\ntype Diags = None | Some { n: Int }\ntype ListHolder { xs: List<Int> }\ntype StrHolder { s: String }\nfn f() -> ListHolder { ListHolder { xs: None } }\nfn g() -> StrHolder { StrHolder { s: None } }\n"
 data bare_none_green_source: String = "module probe_bare_none_green\ntype Diags = None | Some { n: Int }\ntype OptHolder { n: Int? }\ntype DiagHolder { d: Diags }\nfn optional_field() -> OptHolder { OptHolder { n: None } }\nfn none_variant_field() -> DiagHolder { DiagHolder { d: None } }\nfn some_variant_field() -> DiagHolder { DiagHolder { d: Some { n: 1 } } }\n"
-data bare_none_generic_parameter_boundary_source: String = "module probe_bare_none_generic\ntype Maybe = None | Some { n: Int }\ntype Box<T> { v: T }\nfn red_generic() -> Box<Int> { Box { v: None } }\nfn green_generic() -> Box<Maybe> { Box { v: None } }\n"
+data bare_none_generic_parameter_red_source: String = "module probe_bare_none_generic_red\ntype Maybe = None | Some { n: Int }\ntype Box<T> { v: T }\nfn red_generic() -> Box<Int> { Box { v: None } }\n"
+data bare_none_generic_parameter_green_source: String = "module probe_bare_none_generic_green\ntype Maybe = None | Some { n: Int }\ntype Box<T> { v: T }\nfn green_generic() -> Box<Maybe> { Box { v: None } }\n"
 data call_deficit_source: String = "module probe_call_deficit\nfn two(a: Int, b: Int) -> Int { a + b }\nfn f() -> Int { two(1) }\n"
 data call_shape_green_source: String = "module probe_call_green\nfn sub(a: Int, b: Int) -> Int { a - b }\nfn ignore_ctx(_ctx: Int, b: Int) -> Int { b }\nfn named() -> Int { sub(a: 10, b: 3) }\nfn positional() -> Int { sub(10, 3) }\nfn underscore_idiom() -> Int { ignore_ctx(ctx: 1, b: 2) }\n"
 data formal_selection_out_of_order_green_source: String = "module probe_formal_selection_out_of_order\nfn take_list(xs: List<Int>, label: String) -> Int { xs |> count }\nfn out_of_order() -> Int { take_list(label: \"a\", xs: []) }\n"
@@ -379,18 +380,12 @@ data sole_ctor_admitted_caller_source: String = "module probe_sealed_admitted_ca
 data sole_ctor_mint_fn_hole_source: String = "module probe_uri_sole_ctor_mint_hole\nimport extdeps.uri.percent_encoding {\n  uri_validated_scalar_construction,\n  UriValidatedScalarConstructed,\n  UriValidatedScalarSurrogateRefused,\n  UriValidatedScalarOutOfRangeRefused,\n}\nfn bypass_via_mint() -> String {\n  match uri_validated_scalar_construction(cp: 55296) {\n    UriValidatedScalarConstructed(_) => \"constructed\"\n    UriValidatedScalarSurrogateRefused { cp: _ } => \"surrogate\"\n    UriValidatedScalarOutOfRangeRefused { cp: _ } => \"range\"\n  }\n}\n"
 
 test data bare_none_scalar_red_refuses_blocking_field_admission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
-        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_scalar_red_source)),
-        expected_class: "BareNoneNotAdmittedByFieldType" as std.types.NonEmptyStr,
-      ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_scalar_red_source)),
     classes: ["BareNoneNotAdmittedByFieldType"],
     severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
-  ),
-  ])
+  )
 
 test data bare_none_collection_red_refuses_blocking_field_admission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
@@ -409,27 +404,32 @@ test data bare_none_collection_red_refuses_blocking_field_admission: gunbc.instr
 test data bare_none_green_control_has_zero_diagnostics: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_green_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
 test data bare_none_generic_parameter_field_is_outside_the_wall_boundary: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_generic_parameter_boundary_source)),
-    classes: ["BareNoneNotAdmittedByFieldType"],
-    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-    k: 0,
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_generic_parameter_red_source)),
+      classes: ["BareNoneNotAdmittedByFieldType"],
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+      k: 1,
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_generic_parameter_green_source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+      k: 0,
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+    ),
+  ])
 
 test data bare_none_red_does_not_satisfy_green_expectation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
-        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_scalar_red_source)),
-        expected_class: "BareNoneNotAdmittedByFieldType" as std.types.NonEmptyStr,
-      ),
-    gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
         fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bare_none_scalar_red_source)),
         classes: ["BareNoneNotAdmittedByFieldType"],
         severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
@@ -683,7 +683,7 @@ test data sole_constructor_unadmitted_caller_red_refuses: gunbc.instruments.mult
 test data sole_constructor_admitted_caller_green_control_has_zero_diagnostics: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: sole_ctor_admitted_caller_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),

@@ -6,16 +6,16 @@ fn tier_probe_steps() -> std.nat.Nat {
 }
 
 test fn a_cost_between_the_ceilings_passes_for_a_grandfathered_identity() -> Bool {
-  v2.std.integer.int_gt(a: tier_probe_steps(), b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
-    && v2.std.integer.int_gt(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})), b: tier_probe_steps())
-    && match v2.workflow.required_floor.claim_safety_outcome(
+  v2.std.integer.int_gt(a: tier_probe_steps(), b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})))
+    && v2.std.integer.int_gt(a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {})), b: tier_probe_steps())
+    && match v2.workflow.claim_step_budget.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
       observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
-      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
-      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+      eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.GrandfatheredTier {})),
+      wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
       raised_by: "",
       preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
@@ -26,14 +26,14 @@ test fn a_cost_between_the_ceilings_passes_for_a_grandfathered_identity() -> Boo
 }
 
 test fn a_cost_between_the_ceilings_refuses_for_a_new_identity() -> Bool {
-  match v2.workflow.required_floor.claim_safety_outcome(
+  match v2.workflow.claim_step_budget.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 3,
     observed_wall_ms: 42,
     observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
-    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
-    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+    eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
     raised_by: "",
     preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
@@ -41,7 +41,7 @@ test fn a_cost_between_the_ceilings_refuses_for_a_new_identity() -> Bool {
     v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
     v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: _, preemption: _ } =>
       (cpu == 3)
-        && v2.workflow.required_floor.claim_safety_outcome_blocks(
+        && v2.workflow.claim_step_budget.claim_safety_outcome_blocks(
              v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
                observed_cpu: 3, observed_wall: 42, preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
              }
@@ -54,16 +54,16 @@ fn a_real_grandfathered_identity() -> String {
 }
 
 test fn a_renamed_grandfathered_identity_is_classified_new() -> Bool {
-  match v2.workflow.required_floor.claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
-    v2.workflow.required_floor.NewWitnessTier => false
-    v2.workflow.required_floor.GrandfatheredTier =>
-      match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
-        v2.workflow.required_floor.GrandfatheredTier => false
-        v2.workflow.required_floor.NewWitnessTier =>
-          (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
-             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
-            && (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
-             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
+  match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
+    v2.workflow.claim_step_budget.NewWitnessTier => false
+    v2.workflow.claim_step_budget.GrandfatheredTier =>
+      match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
+        v2.workflow.claim_step_budget.GrandfatheredTier => false
+        v2.workflow.claim_step_budget.NewWitnessTier =>
+          (v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
+             == v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {}))
+            && (v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
+             == v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {}))
       }
   }
 }
@@ -79,9 +79,9 @@ test fn the_roster_is_not_truncated() -> Bool {
 
 test fn the_withdrawn_structural_fixture_identity_is_no_longer_grandfathered() -> Bool {
   (v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == false)
-    && (match v2.workflow.required_floor.claim_ceiling_tier(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") {
-          v2.workflow.required_floor.GrandfatheredTier => false
-          v2.workflow.required_floor.NewWitnessTier => (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
+    && (match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") {
+          v2.workflow.claim_step_budget.GrandfatheredTier => false
+          v2.workflow.claim_step_budget.NewWitnessTier => (v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {}))
         })
 }
 
@@ -160,94 +160,94 @@ test fn a_rename_disposition_retires_the_old_row_and_does_not_admit_the_new_one(
 }
 
 test fn a_claim_far_over_the_cpu_line_with_in_budget_steps_passes_on_either_tier() -> Bool {
-  cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
-    && cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
+  cpu_does_not_gate(budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {}))
+    && cpu_does_not_gate(budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {}))
 }
 
 fn cpu_does_not_gate(budget: std.measure.EvalStepCount) -> Bool {
-  match v2.workflow.required_floor.claim_safety_outcome(
+  match v2.workflow.claim_step_budget.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
     observed_wall_ms: 4200,
     observed_eval_steps: std.measure.eval_step_count(count: 2884),
     eval_step_budget: budget,
-    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+    wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
     raised_by: "",
     preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
     v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
     v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
     v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits =>
-      v2.std.integer.int_gt(a: 4000, b: v2.workflow.required_floor.required_floor_claim_cost_line_ms())
-        && v2.std.integer.int_gt(a: 4000, b: std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms()))
+      v2.std.integer.int_gt(a: 4000, b: v2.workflow.claim_step_budget.claim_cost_line_ms())
+        && v2.std.integer.int_gt(a: 4000, b: std.measure.millisecond_count(m: v2.workflow.claim_step_budget.per_subject_cpu_line_ms()))
   }
 }
 
 test fn the_cpu_observation_is_still_carried_when_another_limit_fires() -> Bool {
-  match v2.workflow.required_floor.claim_safety_outcome(
+  match v2.workflow.claim_step_budget.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
-    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: std.measure.eval_step_count(count: 2884),
-    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
-    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+    eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.GrandfatheredTier {})),
+    wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
     raised_by: "",
     preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
     v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
     v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
     v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
-      (cpu == 4000) && (wall == v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1))
+      (cpu == 4000) && (wall == v2.std.integer.int_add(a: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(), b: 1))
   }
 }
 
 test fn the_pinned_rate_is_the_floored_ratio_of_its_own_sample() -> Bool {
-  v2.workflow.floor_eval_step_calibration.eval_step_rate_grounding_holds(grounding: v2.workflow.required_floor.required_floor_eval_step_rate_grounding())
+  v2.workflow.floor_eval_step_calibration.eval_step_rate_grounding_holds(grounding: v2.workflow.claim_step_budget.eval_step_rate_grounding())
 }
 
 test fn both_ceilings_are_the_same_conversion_over_different_policy_inputs() -> Bool {
-  (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.GrandfatheredTier {}))
-     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_claim_work_envelope_ms()))
-    && (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.NewWitnessTier {}))
-     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_new_witness_envelope_ms()))
+  (std.measure.millisecond_count(m: v2.workflow.claim_step_budget.claim_ceiling_envelope_ms(tier: v2.workflow.claim_step_budget.GrandfatheredTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.claim_step_budget.claim_work_envelope_ms()))
+    && (std.measure.millisecond_count(m: v2.workflow.claim_step_budget.claim_ceiling_envelope_ms(tier: v2.workflow.claim_step_budget.NewWitnessTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.claim_step_budget.new_witness_envelope_ms()))
     && v2.std.integer.int_gt(
-         a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
-         b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
+         a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {})),
+         b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})),
        )
 }
 
 test fn the_eval_step_standing_carries_both_figures_in_its_refusing_arm() -> Bool {
-  match v2.workflow.required_floor.claim_eval_step_standing(
+  match v2.workflow.claim_step_budget.claim_eval_step_standing(
     observed_eval_steps: std.measure.eval_step_count(
       count: std.nat.nat_add(
-        a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {}))),
+        a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {}))),
         b: 1,
       ),
     ),
-    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    budget_steps: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
   ) {
-    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
-    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
+    v2.workflow.claim_step_budget.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.claim_step_budget.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.claim_step_budget.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
       (std.measure.eval_step_count_value(s: observed)
          == v2.std.integer.int_add(
-              a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
+              a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})),
               b: 1,
             ))
         && (std.measure.eval_step_count_value(s: budget)
-         == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
-        && v2.workflow.required_floor.claim_eval_step_standing_blocks(
-             standing: v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
+         == std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})))
+        && v2.workflow.claim_step_budget.claim_eval_step_standing_blocks(
+             standing: v2.workflow.claim_step_budget.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
            )
   }
 }
 
 test fn the_new_witness_remedy_names_the_primitive_by_symbol() -> Bool {
-  string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_insert")
-    && string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_lookup")
-    && (string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
+  string_contains(s: v2.workflow.claim_step_budget.new_witness_over_budget_first_remedy(), pattern: "map_insert")
+    && string_contains(s: v2.workflow.claim_step_budget.new_witness_over_budget_first_remedy(), pattern: "map_lookup")
+    && (string_contains(s: v2.workflow.claim_step_budget.new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
 }
 
 test fn every_declared_removal_names_a_cut_row_and_has_left_the_roster() -> Bool {
@@ -331,11 +331,11 @@ test fn the_cpu_observation_witness_is_not_grandfathered() -> Bool {
 }
 
 test fn a_struck_identity_selects_the_new_witness_tier() -> Bool {
-  match v2.workflow.required_floor.claim_ceiling_tier(
+  match v2.workflow.claim_step_budget.claim_ceiling_tier(
     identity: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
   ) {
-    v2.workflow.required_floor.GrandfatheredTier => false
-    v2.workflow.required_floor.NewWitnessTier => true
+    v2.workflow.claim_step_budget.GrandfatheredTier => false
+    v2.workflow.claim_step_budget.NewWitnessTier => true
   }
 }
 
@@ -345,20 +345,20 @@ fn drop_member_identity() -> String {
 
 fn drop_probe_steps() -> std.measure.EvalStepCount {
   std.measure.eval_step_count(
-    count: std.nat.nat_add(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})), b: 1),
+    count: std.nat.nat_add(a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})), b: 1),
   )
 }
 
 test fn an_over_budget_identity_outside_the_declared_drop_still_refuses() -> Bool {
   (v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_holds(name: "test.claim.fixture.an_identity_in_no_floor_roster") == false)
-    && match v2.workflow.required_floor.claim_safety_outcome(
+    && match v2.workflow.claim_step_budget.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
       observed_eval_steps: drop_probe_steps(),
-      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
-      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+      eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
+      wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
       raised_by: "",
       preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
@@ -369,24 +369,24 @@ test fn an_over_budget_identity_outside_the_declared_drop_still_refuses() -> Boo
 }
 
 test fn an_over_budget_member_of_the_declared_drop_is_reported_not_refused() -> Bool {
-  match v2.workflow.required_floor.claim_eval_step_standing_for_identity(
+  match v2.workflow.claim_step_budget.claim_eval_step_standing_for_identity(
     identity: drop_member_identity(),
     observed_eval_steps: drop_probe_steps(),
-    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    budget_steps: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
   ) {
-    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
-    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
+    v2.workflow.claim_step_budget.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.claim_step_budget.EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.claim_step_budget.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
       (std.measure.eval_step_count_value(s: o) == std.measure.eval_step_count_value(s: drop_probe_steps()))
-        && (std.measure.eval_step_count_value(s: b) == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
-        && match v2.workflow.required_floor.claim_safety_outcome(
+        && (std.measure.eval_step_count_value(s: b) == std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})))
+        && match v2.workflow.claim_step_budget.claim_safety_outcome(
           identity: drop_member_identity(),
           reached_verdict: true,
           observed_cpu_ms: 3,
           observed_wall_ms: 42,
           observed_eval_steps: drop_probe_steps(),
-          eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
-          wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+          eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
+          wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
           raised_by: "",
           preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
         ) {
@@ -398,14 +398,14 @@ test fn an_over_budget_member_of_the_declared_drop_is_reported_not_refused() -> 
 }
 
 test fn a_member_of_the_declared_drop_still_blocks_on_the_wall() -> Bool {
-  match v2.workflow.required_floor.claim_safety_outcome(
+  match v2.workflow.claim_step_budget.claim_safety_outcome(
     identity: drop_member_identity(),
     reached_verdict: true,
     observed_cpu_ms: 3,
-    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: drop_probe_steps(),
-    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
-    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
+    eval_step_budget: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: (v2.workflow.claim_step_budget.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.claim_step_budget.claim_wall_safety_limit_ms(),
     raised_by: "",
     preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
@@ -524,4 +524,47 @@ test fn the_live_disposition_rows_dispose_the_live_row_they_name() -> Bool {
     std.optional.Present { value: _ } => false
     std.optional.Absent {} => true
   }
+}
+
+test fn the_claim_route_admits_the_new_tier_boundary() -> Bool {
+  let cap = std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {}))
+  v2.workflow.claim_step_budget.claim_eval_step_decision(identity: "test.claim.fixture.an_identity_in_no_floor_roster", observed: cap)
+    == v2.workflow.claim_step_budget.ClaimEvalStepJudged { budget: cap, blocks: false }
+}
+
+test fn the_claim_route_blocks_one_step_over_the_new_tier() -> Bool {
+  match v2.workflow.claim_step_budget.claim_eval_step_decision(identity: "test.claim.fixture.an_identity_in_no_floor_roster", observed: std.measure.eval_step_count_value(s: drop_probe_steps())) {
+    v2.workflow.claim_step_budget.ClaimEvalStepJudged { budget: _, blocks } => blocks
+    _ => false
+  }
+}
+
+test fn the_claim_route_honors_a_declared_drop() -> Bool {
+  match v2.workflow.claim_step_budget.claim_eval_step_decision(identity: drop_member_identity(), observed: std.measure.eval_step_count_value(s: drop_probe_steps())) {
+    v2.workflow.claim_step_budget.ClaimEvalStepJudged { budget: _, blocks } => !blocks
+    _ => false
+  }
+}
+
+test fn the_claim_route_preserves_the_grandfathered_tier() -> Bool {
+  let cap = std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {}))
+  v2.workflow.claim_step_budget.claim_eval_step_decision(identity: a_real_grandfathered_identity(), observed: cap)
+    == v2.workflow.claim_step_budget.ClaimEvalStepJudged { budget: cap, blocks: false }
+}
+
+test fn the_claim_route_rejudges_the_census_subject_without_a_tier_fallback() -> Bool {
+  let identity = "test.claim.action_use_admission_witness.census_fleet_converge_uses_are_modeled_and_executed_exactly"
+  let subject = "one: value\ntwo: value\n"
+  v2.workflow.claim_step_budget.claim_eval_step_decision(identity: identity, observed: 0)
+    == v2.workflow.claim_step_budget.ClaimEvalStepNeedsSubject { path: ".github/workflows/fleet-converge.yml" }
+    && match v2.workflow.claim_step_budget.corpus_census_eval_step_allowance(identity: identity, subject_content: subject) {
+      v2.workflow.claim_step_budget.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } =>
+        v2.workflow.claim_step_budget.claim_census_step_decision(identity: identity, observed: 0, subject_content: subject)
+          == v2.workflow.claim_step_budget.ClaimEvalStepJudged { budget: std.measure.eval_step_count_value(s: budget_steps), blocks: false }
+      _ => false
+    }
+    && match v2.workflow.claim_step_budget.claim_census_step_decision(identity: identity, observed: 0, subject_content: "") {
+      v2.workflow.claim_step_budget.ClaimEvalStepUnjudged { reason } => reason != ""
+      _ => false
+    }
 }

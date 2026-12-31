@@ -80,6 +80,18 @@ fn claim_route_verdict_of_word(word: String) -> ClaimRouteVerdict? {
   else { none }
 }
 
+fn claim_route_outcome_agrees(verdict: ClaimRouteVerdict, outcome: String?) -> Bool {
+  match outcome { std.optional.Absent => verdict == ClaimHeld  std.optional.Present { value } => claim_route_outcome_word_agrees(verdict: verdict, outcome: value) }
+}
+
+fn claim_route_outcome_word_agrees(verdict: ClaimRouteVerdict, outcome: String) -> Bool {
+  match verdict {
+    ClaimHeld => outcome == claim_route_outcome_kind_pass
+    ClaimDidNotHold => any([claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool, claim_route_outcome_kind_exit_failure], k => k == outcome)
+    ClaimUnobserved => !any([claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool], k => k == outcome)
+  }
+}
+
 type ClaimRouteLocatedLine {
   label: String
   verdict: ClaimRouteVerdict
@@ -159,6 +171,23 @@ fn claim_route_line_int_field(token: String?, key: String) -> Int? {
   match claim_route_line_field(token: token, key: key) {
     std.optional.Present { value: v } => parse_int(s: v)
     std.optional.Absent => none
+  }
+}
+
+type ClaimMeasurement {
+  eval_steps: Int
+  cpu_ms: Int
+}
+
+fn claim_measurement_of_line(line: String) -> ClaimMeasurement? {
+  let back = reverse(split(s: line, delimiter: " "))
+  match claim_route_line_int_field(token: back |> first, key: "cpu_ms") {
+    std.optional.Absent => none
+    std.optional.Present { value: cpu } => match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "eval_steps") {
+      std.optional.Absent => none
+      std.optional.Present { value: steps } =>
+        if cpu < 0 || steps < 0 { none } else { std.optional.Present { value: ClaimMeasurement { eval_steps: steps, cpu_ms: cpu } } }
+    }
   }
 }
 

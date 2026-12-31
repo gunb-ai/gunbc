@@ -1,0 +1,234 @@
+module test.claim.serving.setup_choice_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn work(succeeded: std.nat.Nat) -> gunbc.serving.task_benchmark.WorkProfile {
+  gunbc.serving.task_benchmark.WorkProfile { attempted: 100, succeeded: succeeded, read: std.measure.token_count(count: 100000), written: std.measure.token_count(count: 100000), on_setup: [] }
+}
+
+fn speed(rate: std.nat.Nat, watts: std.nat.Nat) -> gunbc.serving.setup_choice.SetupSpeed {
+  gunbc.serving.setup_choice.SetupSpeed {
+    requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: rate * 1000), read_with: 1, decode: std.measure.milli_tokens_per_second(count: rate * 1000),
+    read_watts: watts, decode_watts: watts, power: gunbc.serving.setup_choice.PowerMeasured,
+  }
+}
+
+data small: gunbc.serving.compute_benchmark_coverage.ServingSetup = gunbc.serving.compute_benchmark_coverage.john_v100_32
+data big: gunbc.serving.compute_benchmark_coverage.ServingSetup = gunbc.serving.compute_benchmark_coverage.srv1_blackwell
+
+fn known(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, succeeded: std.nat.Nat, rate: std.nat.Nat, price: std.measure.MoneyAmountMicro?) -> gunbc.serving.setup_choice.Candidate {
+  gunbc.serving.setup_choice.CanEstimate { estimate: gunbc.serving.setup_choice.Estimate { setup: setup, work: work(succeeded: succeeded), speed: speed(rate: rate, watts: 100) }, price: price }
+}
+
+fn at(dollars: std.nat.Nat) -> std.measure.MoneyAmountMicro? { std.optional.Present { value: gunbc.serving.setup_prices.dollars(count: dollars) } }
+
+data unpriced: std.measure.MoneyAmountMicro? = std.optional.Absent
+
+fn need(per_hour: std.nat.Nat, minimum: std.nat.Nat, slots: std.nat.Nat, watts: std.nat.Nat, budget: std.nat.Nat, electricity: std.nat.Nat) -> gunbc.serving.setup_choice.Requirement {
+  gunbc.serving.setup_choice.Requirement {
+    succeeded_per_hour: per_hour, minimum_success: std.measure.permille(count: minimum), slots: slots, watts: std.measure.watt(count: watts), budget: gunbc.serving.setup_prices.dollars(count: budget),
+    holding: std.measure.amortization_months(count: 10),
+    electricity: std.measure.MoneyPerKilowattHour { amount: std.measure.money_amount_micro(count: electricity), currency: extdeps.currency.currency.Usd },
+  }
+}
+
+data pair: std.types.List<gunbc.serving.setup_choice.Candidate> = [known(setup: small, succeeded: 80, rate: 100, price: at(dollars: 100)), known(setup: big, succeeded: 80, rate: 400, price: at(dollars: 1000))]
+
+fn chosen(candidates: std.types.List<gunbc.serving.setup_choice.Candidate>, r: gunbc.serving.setup_choice.Requirement) -> String {
+  match gunbc.serving.setup_choice.choose(candidates: candidates, runs: [], r: r).winner {
+    gunbc.serving.setup_choice.Picked { plan: p } => join([to_string(p.units), " ", p.estimate.setup.name as String], "")
+    gunbc.serving.setup_choice.NothingQualifies => "nothing"
+    gunbc.serving.setup_choice.PickRefused { causes: _ } => "refused"
+  }
+}
+
+fn four_small() -> String { concat("4 ", small.name as String) }
+fn one_big() -> String { concat("1 ", big.name as String) }
+
+test fn the_cheapest_setup_is_chosen_with_its_count() -> Bool { chosen(candidates: pair, r: need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 200000)) == four_small() }
+
+test fn changing_only_the_slots_changes_the_choice() -> Bool { chosen(candidates: pair, r: need(per_hour: 500, minimum: 500, slots: 3, watts: 1000, budget: 5000, electricity: 200000)) == one_big() }
+
+test fn changing_only_the_watts_changes_the_choice() -> Bool { chosen(candidates: pair, r: need(per_hour: 500, minimum: 500, slots: 8, watts: 399, budget: 5000, electricity: 200000)) == one_big() }
+
+test fn changing_only_the_electricity_price_changes_the_choice() -> Bool { chosen(candidates: pair, r: need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 2000000)) == one_big() }
+
+test fn a_budget_below_every_setup_chooses_nothing() -> Bool { chosen(candidates: pair, r: need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 399, electricity: 200000)) == "nothing" }
+
+test fn a_cheaper_setup_below_the_success_minimum_is_not_chosen() -> Bool {
+  let weak = [known(setup: small, succeeded: 40, rate: 100, price: at(dollars: 1)), known(setup: big, succeeded: 80, rate: 400, price: at(dollars: 1000))]
+  chosen(candidates: weak, r: need(per_hour: 100, minimum: 700, slots: 8, watts: 1000, budget: 5000, electricity: 200000)) == one_big()
+}
+
+fn plan() -> gunbc.serving.setup_choice.Plan {
+  gunbc.serving.setup_choice.plan_at(e: gunbc.serving.setup_choice.Estimate { setup: small, work: work(succeeded: 80), speed: speed(rate: 100, watts: 100) }, price: 100000000, r: need(per_hour: 144, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 200000))
+}
+
+test fn a_failed_tasks_time_and_energy_are_charged() -> Bool {
+  let e = plan().estimate
+  gunbc.serving.setup_choice.work_ms(e: e) == 2000000 && gunbc.serving.setup_choice.work_joules(e: e) == 200000 && gunbc.serving.setup_choice.succeeded_per_hour_milli(e: e) == 144000
+}
+
+test fn exactly_one_setups_work_needs_one_setup() -> Bool { plan().units == 1 }
+
+test fn the_monthly_total_is_the_price_spread_and_the_electricity() -> Bool {
+  plan().electricity == 14600000 && plan().monthly == 24600000
+}
+
+fn unpriced_big() -> std.types.List<gunbc.serving.setup_choice.Candidate> { [known(setup: small, succeeded: 80, rate: 100, price: at(dollars: 100)), known(setup: big, succeeded: 80, rate: 400, price: unpriced)] }
+
+fn worth(r: gunbc.serving.setup_choice.Requirement) -> std.types.List<std.nat.Nat> {
+  flat_map(gunbc.serving.setup_choice.choose(candidates: unpriced_big(), runs: [], r: r).gaps, g => match g {
+    gunbc.serving.setup_choice.FindPrice { setup: _, worth: gunbc.serving.setup_choice.WorthUpTo { price: p, instead_of: _ } } => [p]
+    gunbc.serving.setup_choice.FindPrice { setup: _, worth: gunbc.serving.setup_choice.WorthTheBudget { price: p } } => [p]
+    _ => []
+  })
+}
+
+test fn an_unknown_price_yields_the_most_worth_paying() -> Bool {
+  let r = need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 200000)
+  match worth(r: r) {
+    std.algebra.Cons { head: p, tail: _ } => {
+      let below = [known(setup: small, succeeded: 80, rate: 100, price: at(dollars: 100)), known(setup: big, succeeded: 80, rate: 400, price: std.optional.Present { value: std.measure.money_amount_micro(count: std.nat.nat_saturating_sub(a: p, b: 1000000)) })]
+      let above = [known(setup: small, succeeded: 80, rate: 100, price: at(dollars: 100)), known(setup: big, succeeded: 80, rate: 400, price: std.optional.Present { value: std.measure.money_amount_micro(count: p + 1000000) })]
+      chosen(candidates: below, r: r) == one_big() && chosen(candidates: above, r: r) == four_small()
+    }
+    _ => false
+  }
+}
+
+test fn with_no_rival_the_budget_bounds_the_price() -> Bool { worth(r: need(per_hour: 500, minimum: 500, slots: 3, watts: 1000, budget: 5000, electricity: 200000)) == [5000000000] }
+
+fn gap_names(candidates: std.types.List<gunbc.serving.setup_choice.Candidate>, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, r: gunbc.serving.setup_choice.Requirement) -> std.types.List<String> {
+  map(gunbc.serving.setup_choice.choose(candidates: candidates, runs: runs, r: r).gaps, g => match g {
+    gunbc.serving.setup_choice.MeasureSpeed { setup: s } => concat("speed ", s as String)
+    gunbc.serving.setup_choice.GradeModel { setup: s } => concat("grade ", s as String)
+    gunbc.serving.setup_choice.FindPrice { setup: s, worth: _ } => concat("price ", s as String)
+    gunbc.serving.setup_choice.GradeMoreTasks { setup: s } => concat("more tasks ", s as String)
+    gunbc.serving.setup_choice.MeasurePower { setup: s } => concat("watts ", s as String)
+    gunbc.serving.setup_choice.TimeRealTasks { setup: s, rival: _ } => concat("time ", s as String)
+  })
+}
+
+fn unmeasured(price: std.nat.Nat) -> gunbc.serving.setup_choice.Candidate { gunbc.serving.setup_choice.CannotEstimate { setup: gunbc.serving.compute_benchmark_coverage.dan_r9700, gap: gunbc.serving.setup_choice.SpeedNotMeasured, price: at(dollars: price) } }
+
+test fn a_missing_measurement_is_named_only_while_it_could_win() -> Bool {
+  let r = need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 200000)
+  gap_names(candidates: concat(pair, [unmeasured(price: 100)]), runs: [], r: r) == ["speed dan R9700"] && gap_names(candidates: concat(pair, [unmeasured(price: 4000)]), runs: [], r: r) == []
+}
+
+test fn a_success_rate_near_the_minimum_asks_for_more_tasks() -> Bool {
+  gap_names(candidates: pair, runs: [], r: need(per_hour: 500, minimum: 780, slots: 3, watts: 1000, budget: 5000, electricity: 200000)) == [concat("more tasks ", big.name as String)]
+    && gap_names(candidates: pair, runs: [], r: need(per_hour: 500, minimum: 500, slots: 3, watts: 1000, budget: 5000, electricity: 200000)) == []
+}
+
+test fn a_rejection_that_could_be_chance_is_named_when_it_would_win() -> Bool {
+  let near = [known(setup: small, succeeded: 78, rate: 100, price: at(dollars: 1)), known(setup: big, succeeded: 95, rate: 400, price: at(dollars: 1000))]
+  let r = need(per_hour: 500, minimum: 800, slots: 8, watts: 1000, budget: 5000, electricity: 200000)
+  chosen(candidates: near, r: r) == one_big() && gap_names(candidates: near, runs: [], r: r) == [concat("more tasks ", small.name as String)]
+}
+
+fn timed(seconds: std.nat.Nat) -> gunbc.serving.task_benchmark.GradedRun {
+  gunbc.serving.task_benchmark.GradedRun {
+    model: small.configuration.model, kv_cache: small.configuration.kv_cache, ran_on: [small.name], attempted: 100, succeeded: 80,
+    read: std.measure.token_count(count: 100000), written: std.measure.token_count(count: 100000), elapsed: std.optional.Present { value: std.measure.second(count: seconds) },
+  }
+}
+
+test fn rivals_closer_than_the_worst_speed_error_ask_for_timed_tasks() -> Bool {
+  let r = need(per_hour: 500, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 200000)
+  gap_names(candidates: pair, runs: [timed(seconds: 2000)], r: r) == [] && gap_names(candidates: pair, runs: [timed(seconds: 6000)], r: r) == [concat("time ", small.name as String)]
+}
+
+test fn runs_of_one_model_are_added_together_across_cards() -> Bool {
+  match gunbc.serving.task_benchmark.profile_of(runs: [timed(seconds: 1), timed(seconds: 2)], setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) {
+    std.optional.Present { value: p } => p.attempted == 200 && p.succeeded == 160 && count(p.on_setup) == 0
+    std.optional.Absent => false
+  } && gunbc.serving.task_benchmark.profile_of(runs: [timed(seconds: 1)], setup: big) == std.optional.Absent
+}
+
+fn cells(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
+  gunbc.serving.compute_benchmark_results.covered(results: gunbc.serving.compute_benchmark_20261231.results, setup: setup, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
+}
+
+test fn a_saved_speed_is_read_at_the_nearest_prompt_and_its_most_requests() -> Bool {
+  match gunbc.serving.setup_choice.speed_for(cells: cells(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16), prompt: 11475) {
+    std.optional.Present { value: s } => s.requests == 4 && std.measure.token_count_value(t: s.prompt) == 6300 && std.measure.milli_tokens_per_second_count(r: s.read) == 800246
+      && std.measure.milli_tokens_per_second_count(r: s.decode) == 124767 && s.power == gunbc.serving.setup_choice.PowerMeasuredAt { prompt: std.measure.token_count(count: 47000) } && s.decode_watts == 142
+    std.optional.Absent => false
+  }
+}
+
+test fn unread_power_is_assumed_at_the_limit() -> Bool {
+  match gunbc.serving.setup_choice.speed_for(cells: cells(setup: gunbc.serving.compute_benchmark_coverage.john_p100), prompt: 11475) {
+    std.optional.Present { value: s } => s.power == gunbc.serving.setup_choice.PowerLimitAssumed && s.read_watts == 125
+    std.optional.Absent => false
+  }
+}
+
+test fn a_setup_missing_a_card_price_has_no_price() -> Bool {
+  let short = [gunbc.serving.setup_prices.SetupCards { setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10.name, cards: [gunbc.serving.setup_prices.t10] }]
+  gunbc.serving.setup_prices.price_of(prices: short, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10) == std.optional.Absent
+    && gunbc.serving.setup_prices.price_of(prices: gunbc.serving.setup_prices.prices_20261228, setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10) == at(dollars: 1200)
+}
+
+test fn replies_that_did_not_overlap_give_no_speed_for_that_many_requests() -> Bool {
+  let three = cells(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards)
+  let apart = filter(three, c => c.width == 4 && std.measure.token_count_value(t: c.prompt) == 6300)
+  count(apart) == 1 && flat_map(apart, c => gunbc.serving.setup_choice.cell_speed(c: c, cells: three)) == []
+    && match gunbc.serving.setup_choice.speed_for(cells: three, prompt: 11475) {
+      std.optional.Present { value: s } => s.requests == 1 && std.measure.token_count_value(t: s.prompt) == 6300
+      std.optional.Absent => false
+    }
+}
+
+test fn another_setups_speed_is_not_borrowed() -> Bool {
+  let with_cells = fn(from) { gunbc.serving.setup_choice.candidate(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, cells: cells(setup: from), runs: [timed(seconds: 1)], prices: []) }
+  match with_cells(gunbc.serving.compute_benchmark_coverage.john_v100_16) {
+    gunbc.serving.setup_choice.CannotEstimate { setup: _, gap: g, price: _ } => g == gunbc.serving.setup_choice.SpeedNotMeasured
+    _ => false
+  } && match with_cells(gunbc.serving.compute_benchmark_coverage.srv3_ada) {
+    gunbc.serving.setup_choice.CanEstimate { estimate: _, price: _ } => true
+    _ => false
+  }
+}
+
+fn powered(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, watts: std.nat.Nat, basis: gunbc.serving.setup_choice.PowerBasis) -> gunbc.serving.setup_choice.Candidate {
+  gunbc.serving.setup_choice.CanEstimate {
+    estimate: gunbc.serving.setup_choice.Estimate { setup: setup, work: work(succeeded: 80), speed: gunbc.serving.setup_choice.SetupSpeed {
+      requests: 1, prompt: std.measure.token_count(count: 1000), read: std.measure.milli_tokens_per_second(count: 100000), read_with: 1, decode: std.measure.milli_tokens_per_second(count: 100000), read_watts: watts, decode_watts: watts, power: basis,
+    } },
+    price: at(dollars: 100),
+  }
+}
+
+test fn borrowed_watts_that_decide_the_answer_are_asked_for() -> Bool {
+  let r = need(per_hour: 100, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 2000000)
+  let gaps = fn(basis) { gap_names(candidates: [powered(setup: small, watts: 40, basis: basis), powered(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, watts: 50, basis: gunbc.serving.setup_choice.PowerMeasured)], runs: [], r: r) }
+  any(gaps(gunbc.serving.setup_choice.PowerMeasuredAt { prompt: std.measure.token_count(count: 47000) }), g => g == concat("watts ", small.name as String))
+    && !any(gaps(gunbc.serving.setup_choice.PowerMeasured), g => g == concat("watts ", small.name as String))
+}
+
+test fn the_most_worth_paying_is_rounded_down() -> Bool {
+  gunbc.serving.setup_choice_report.ceiling_text(c: gunbc.serving.setup_choice.WorthTheBudget { price: 2666666666 }) == "$2666, the whole budget"
+}
+
+test fn the_decision_cites_the_results_it_read() -> Bool {
+  let e = gunbc.serving.setup_choice.choice_evidence
+  e.speed.module_path as String == concat("gunbc.serving.compute_benchmark_", gunbc.instruments.compute_benchmark_run.latest.date)
+    && e.grades.module_path as String == concat("gunbc.serving.task_benchmark_", gunbc.instruments.setup_choice_run.results.date)
+}
+
+test fn a_read_speed_from_another_number_of_requests_says_so() -> Bool {
+  let read_with = fn(setup, prompt) { match gunbc.serving.setup_choice.speed_for(cells: cells(setup: setup), prompt: prompt) { std.optional.Present { value: s } => [s.requests, s.read_with], std.optional.Absent => [] } }
+  read_with(gunbc.serving.compute_benchmark_coverage.john_three_cards, 11475) == [1, 4] && read_with(gunbc.serving.compute_benchmark_coverage.john_v100_16, 11475) == [4, 4]
+}
+
+test fn each_borrowed_reading_is_tested_on_its_own() -> Bool {
+  let r = need(per_hour: 100, minimum: 500, slots: 8, watts: 1000, budget: 5000, electricity: 2000000)
+  let borrowed = gunbc.serving.setup_choice.PowerMeasuredAt { prompt: std.measure.token_count(count: 47000) }
+  let both = [powered(setup: small, watts: 40, basis: borrowed), powered(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16, watts: 50, basis: borrowed)]
+  let gaps = gap_names(candidates: both, runs: [], r: r)
+  any(gaps, g => g == concat("watts ", small.name as String)) && !any(gaps, g => g == "watts john V100 16 GB")
+}

@@ -3,7 +3,7 @@ use super::demand_acquire::{
     DemandAcquisition,
 };
 use super::{
-    load_program, run_claim_route, witness_layer_roots, workspace_root, ClaimMemberOutcome,
+    load_program, run_claims, witness_layer_roots, workspace_root, ClaimMemberOutcome,
     ClaimOutcome, ClaimSelectionScope, EntrySession, LoadRoute, LoadedProgram, ProgramEntry,
 };
 use crate::v1_compiler_compile::SourceFile;
@@ -256,8 +256,8 @@ fn an_entry_that_does_not_resolve_keeps_its_own_refusal_cold_and_warm() {
         beneath: true,
     };
     let outcomes = || {
-        let mut members = run_claim_route(
-            &roots,
+        let mut members = run_claims(
+            &DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
             std::slice::from_ref(&scope),
             &|_| true,
             &|_, _| true,

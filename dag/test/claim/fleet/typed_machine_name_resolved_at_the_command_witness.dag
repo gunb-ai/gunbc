@@ -1,0 +1,161 @@
+module test.claim.fleet.typed_machine_name_resolved_at_the_command_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn allocated(slot: String, hostname: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
+  }
+}
+
+fn drawn(slot: String, first: String, last: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.DrawnHumanName {
+      name: gunbc.hostname_allocation.FirstLast {
+        first: first as extdeps.dns.domain_name.DnsLabel,
+        last: last as extdeps.dns.domain_name.DnsLabel,
+      },
+      draw: gunbc.hostname_allocation.HumanNameDraw { entropy: 1 },
+    },
+    next_name: std.optional.Absent,
+  }
+}
+
+fn one_machine_roster() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-aaaa", hostname: "alpha")]
+}
+
+fn two_machines_under_one_short_name() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.drawn(slot: "host-bbbb", first: "ada", last: "smith"), test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.drawn(slot: "host-cccc", first: "ada", last: "jones")]
+}
+
+fn registry_claiming_one_hostname_twice() -> std.types.List<gunbc.hostname_allocation.HostnameAllocation> {
+  [test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-dddd", hostname: "fox"), test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.allocated(slot: "host-eeee", hostname: "fox")]
+}
+
+test fn the_sampling_admission_answers_the_same_for_the_old_name_and_for_the_id() -> Bool {
+  let by_old = gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "srv3", samples: 3, pause_seconds: 15)
+  let by_id = gunbc.bmc.altrad8ud_rail_power.admit_sampling(
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+    samples: 3,
+    pause_seconds: 15,
+  )
+  match by_old {
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: old_host, samples: _, pause: _ } =>
+      match by_id {
+        gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: id_host, samples: _, pause: _ } =>
+          (old_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
+            && (id_host as String) == (old_host as String)
+        gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
+      }
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
+  }
+}
+
+test fn an_unnamed_machine_is_refused_at_the_sampling_entrance_by_the_registry_s_words() -> Bool {
+  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "no-such-machine", samples: 3, pause_seconds: 15) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: c } =>
+      std.algebra.string_contains(s: c, pattern: "no machine is named no-such-machine")
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
+  }
+}
+
+test fn the_naming_authority_refuses_an_unknown_name_with_that_cause_alone() -> Bool {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.one_machine_roster(),
+    selector: "beta",
+  )
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "no machine is named beta")
+        && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
+        && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+    std.optional.Absent => false
+  }
+}
+
+test fn the_naming_authority_says_which_machines_a_name_that_means_two_means() -> Bool {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.two_machines_under_one_short_name(),
+    selector: "ada",
+  )
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "ada names more than one machine: ada-smith, ada-jones")
+        && !std.algebra.string_contains(s: cause, pattern: "claimed twice")
+    std.optional.Absent => false
+  }
+}
+
+test fn the_naming_authority_says_the_registry_was_refused() -> Bool {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.registry_claiming_one_hostname_twice(),
+    selector: "fox",
+  )
+  match gunbc.hostname_allocation.host_selector_refusal_text(resolution: resolution) {
+    std.optional.Present { value: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "is claimed twice")
+        && !std.algebra.string_contains(s: cause, pattern: "no machine is named")
+        && !std.algebra.string_contains(s: cause, pattern: "more than one machine")
+    std.optional.Absent => false
+  }
+}
+
+
+test fn the_sampling_entrance_refuses_a_name_that_means_two_and_names_the_machines() -> Bool {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.two_machines_under_one_short_name(),
+    selector: "ada",
+  )
+  match gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: c } =>
+      std.algebra.string_contains(s: c, pattern: "ada names more than one machine: ada-smith, ada-jones")
+        && !std.algebra.string_contains(s: c, pattern: "no machine is named")
+        && !std.algebra.string_contains(s: c, pattern: "claimed twice")
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
+  }
+}
+
+test fn the_sampling_entrance_refuses_a_refused_registry_and_says_so() -> Bool {
+  let resolution = gunbc.hostname_allocation.resolve_host_selector_in(
+    allocations: test.claim.fleet.typed_machine_name_resolved_at_the_command_witness.registry_claiming_one_hostname_twice(),
+    selector: "fox",
+  )
+  match gunbc.bmc.altrad8ud_rail_power.sampling_host_refused(resolution: resolution) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: c } =>
+      std.algebra.string_contains(s: c, pattern: "is claimed twice")
+        && !std.algebra.string_contains(s: c, pattern: "no machine is named")
+        && !std.algebra.string_contains(s: c, pattern: "more than one machine")
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
+  }
+}
+
+test fn another_board_is_admitted_with_its_own_numbers() -> Bool {
+  match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "butch", samples: 3, pause_seconds: 15) {
+    gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: h, samples: n, pause: p } =>
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+        && std.nat.nat_to_decimal_string(value: n) == "3"
+        && std.nat.nat_to_decimal_string(value: std.measure.measure_count(m: p)) == "15"
+    gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: _ } => false
+  }
+}
+
+test fn a_machine_that_is_not_one_of_the_boards_is_refused_by_the_board_list() -> Bool {
+  match gunbc.hostname_allocation.resolve_host_selector(selector: "damien") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: named } =>
+      (named as String) == (gunbc.fleet.fleet_host_identity.operator_host_183527 as String)
+        && match gunbc.bmc.altrad8ud_rail_power.admit_sampling(host: "damien", samples: 3, pause_seconds: 15) {
+          gunbc.bmc.altrad8ud_rail_power.SamplingRefused { cause: c } =>
+            std.algebra.string_contains(s: c, pattern: "no ALTRAD8UD host is named")
+              && !std.algebra.string_contains(s: c, pattern: "no machine is named")
+          gunbc.bmc.altrad8ud_rail_power.SamplingAdmitted { host: _, samples: _, pause: _ } => false
+        }
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+  }
+}

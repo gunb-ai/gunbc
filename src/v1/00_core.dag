@@ -259,12 +259,14 @@ type CompilerDiagnostic
   | UnlistedVariantValueUse { name: String, span: std.types.SourceSpan }
   | AmbiguousReference { name: String, candidates: List<String>, span: std.types.SourceSpan }
   | SharedTypeSharingDisagreement { name: String, declarers: List<String>, span: std.types.SourceSpan }
-  | AmbiguousAnonymousRecordLiteral { candidates: List<String>, span: std.types.SourceSpan }
   | EffectfulSelfRecursionUnrealized { name: String, span: std.types.SourceSpan }
   | ModuleFilenameCollision { filename: String, modules: List<String>, span: std.types.SourceSpan }
   | EmittedSymbolCollision { symbol: String, identities: List<String>, span: std.types.SourceSpan }
   | NativeEffectRealizationRefused { entry: String, refusals: List<String>, span: std.types.SourceSpan }
   | NativeIngressProgramRefused { program: String, reasons: List<String>, span: std.types.SourceSpan }
+  | CompilerPipelineEntryAmbiguous { modules: List<String>, span: std.types.SourceSpan }
+  | CompilerPipelineEntryDriverUnrecognised { module: String, driver_reading: String, span: std.types.SourceSpan }
+  | Stage0PartitionOwnerEmissionRefused { module_basename: String, packages: List<String>, span: std.types.SourceSpan }
   | EffectSummaryIncompleteAtFunctionValue { caller: String, span: std.types.SourceSpan }
   | EffectSummaryIncompleteAtLocalBinding { caller: String, name: String, span: std.types.SourceSpan }
   | CallArgumentNameUnknown { callee: String, argument: String, declared: List<String>, span: std.types.SourceSpan }
@@ -488,12 +490,14 @@ fn diagnostic_to_span(d: CompilerDiagnostic) -> std.types.SourceSpan {
     UnlistedVariantValueUse { name: _, span: s } => s
     AmbiguousReference { name: _, candidates: _, span: s } => s
     SharedTypeSharingDisagreement { name: _, declarers: _, span: s } => s
-    AmbiguousAnonymousRecordLiteral { candidates: _, span: s } => s
     EffectfulSelfRecursionUnrealized { name: _, span: s } => s
     ModuleFilenameCollision { filename: _, modules: _, span: s } => s
     EmittedSymbolCollision { symbol: _, identities: _, span: s } => s
     NativeEffectRealizationRefused { entry: _, refusals: _, span: s } => s
     NativeIngressProgramRefused { program: _, reasons: _, span: s } => s
+    CompilerPipelineEntryAmbiguous { modules: _, span: s } => s
+    CompilerPipelineEntryDriverUnrecognised { module: _, driver_reading: _, span: s } => s
+    Stage0PartitionOwnerEmissionRefused { module_basename: _, packages: _, span: s } => s
     EffectSummaryIncompleteAtFunctionValue { caller: _, span: s } => s
     EffectSummaryIncompleteAtLocalBinding { caller: _, name: _, span: s } => s
     CallArgumentNameUnknown { callee: _, argument: _, declared: _, span: s } => s
@@ -616,12 +620,14 @@ fn diagnostic_to_message(d: CompilerDiagnostic) -> String {
     UnlistedVariantValueUse { name: n, span: _ } => concat("unlisted variant value use '", n, "' (a coproduct arm referenced but not in any import's name list)")
     AmbiguousReference { name: n, candidates: cs, span: _ } => concat("ambiguous reference '", n, "': ", to_string(value: cs |> count), " candidates: ", join(cs, separator: ", "), " — qualify by containment path, alias, or rename")
     SharedTypeSharingDisagreement { name: n, declarers: ds, span: _ } => concat("declarers of '", n, "' disagree on whether it is a shared (Rc-wrapped) type: ", join(ds, separator: ", "), " — a leaf the emitter shares must be shared at every declaration; give the disagreeing declaration the same representation")
-    AmbiguousAnonymousRecordLiteral { candidates: cs, span: _ } => concat("ambiguous anonymous record literal shape matches ", to_string(value: cs |> count), " structs: ", join(cs, separator: ", "), " — add a nominal type")
     EffectfulSelfRecursionUnrealized { name: n, span: _ } => concat("effectful declaration '", n, "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.")
     ModuleFilenameCollision { filename: f, modules: ms, span: _ } => concat("module filename collision: ", to_string(value: ms |> count), " modules render one emitted file name '", f, "': ", join(ms, separator: ", "), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment")
     EmittedSymbolCollision { symbol: s, identities: ids, span: _ } => concat("emitted symbol collision: ", to_string(value: ids |> count), " authored identities render one emitted symbol '", s, "': ", join(ids, separator: ", "), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one")
     NativeEffectRealizationRefused { entry: e, refusals: rs, span: _ } => concat("native effect realization refused for entry '", e, "': ", join(rs, separator: "; "), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)")
     NativeIngressProgramRefused { program: p, reasons: rs, span: _ } => concat("native ingress program refused for ", p, ": ", join(rs, separator: "; "), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)")
+    CompilerPipelineEntryAmbiguous { modules: ms, span: _ } => concat("REFUSED: the corpus declares more than one compiler pipeline entry (", join(ms, separator: ", "), ") -- one emitted crate has one entry point, so no main can be emitted without choosing among them")
+    CompilerPipelineEntryDriverUnrecognised { module: m, driver_reading: r, span: _ } => concat("REFUSED: the compiler pipeline entry in ", m, " declares a driver this emitter does not recognise (read as [", r, "]); std.compiler_entry CompilerEntryDriver declares the drivers this emitter renders, and an unrecognised reading is a defect in the declaration or in the name read off it -- never a reason to render one of the arms anyway")
+    Stage0PartitionOwnerEmissionRefused { module_basename: m, packages: ps, span: _ } => concat("stage0 partition owner emission refused for module '", m, "': claimed by ", to_string(value: ps |> count), " module-bearing partition packages [", join(ps, separator: ", "), "] — one relation decides which package owns a stage0 partition module (gunbc.stage0.stage0_emitted_edge_admission::stage0_partition_module_owner_package_name), and an ambiguous owner is refused at emission rather than rendered into the host shell twice")
     EffectSummaryIncompleteAtFunctionValue { caller: c, span: _ } => concat("effect summary incomplete: ", c, " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer")
     EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, span: _ } => concat(concat(concat(concat("effect summary incomplete: ", c), " calls the local binding '"), n), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer")
     CallArgumentNameUnknown { callee: c, argument: a, declared: ds, span: _ } =>
@@ -763,12 +769,14 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
     UnlistedVariantValueUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     AmbiguousReference { name: _, candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     SharedTypeSharingDisagreement { name: _, declarers: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    AmbiguousAnonymousRecordLiteral { candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EffectfulSelfRecursionUnrealized { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     ModuleFilenameCollision { filename: _, modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EmittedSymbolCollision { symbol: _, identities: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NativeEffectRealizationRefused { entry: _, refusals: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     NativeIngressProgramRefused { program: _, reasons: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    CompilerPipelineEntryAmbiguous { modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    CompilerPipelineEntryDriverUnrecognised { module: _, driver_reading: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    Stage0PartitionOwnerEmissionRefused { module_basename: _, packages: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
     EffectSummaryIncompleteAtFunctionValue { caller: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     EffectSummaryIncompleteAtLocalBinding { caller: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
     CallArgumentNameUnknown { callee: _, argument: _, declared: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
@@ -2221,6 +2229,10 @@ fn no_span() -> std.types.SourceSpan {
 type LineCol {
   line: Int
   col: Int
+}
+
+fn integer_text(value: Int) -> String {
+  to_string(value: value)
 }
 
 type NewlineIndex {

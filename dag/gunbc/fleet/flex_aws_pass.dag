@@ -708,7 +708,7 @@ fn flex_aws_router_demand(max_cards: Int, instance_ids: std.types.List<std.types
               let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: header_path)
               match answer {
                 extdeps.cloud.aws_cli.AwsCliReadRefused { cause: c } => extdeps.cloud.aws_cli.AwsCliReadRefused { cause: concat("router stats: ", c) }
-                extdeps.cloud.aws_cli.AwsCliReadOk { value: body } => match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: body, instance_ids: instance_ids, model: flex_aws_row_facts.model) {
+                extdeps.cloud.aws_cli.AwsCliReadOk { value: body } => match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: body, instance_ids: instance_ids, names: gunbc.serving.flex_aws_router_rows.flex_aws_row_names(facts: flex_aws_row_facts)) {
                   gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => extdeps.cloud.aws_cli.AwsCliReadOk { value: product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: r, max_cards: max_cards } }
                   gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: c } => extdeps.cloud.aws_cli.AwsCliReadRefused { cause: c }
                 }
@@ -732,7 +732,7 @@ fn flex_aws_demand_line(d: product.fabric.flex_aws_apply.FlexAwsDemand) -> Strin
   }
 }
 
-data flex_aws_row_facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
+data flex_aws_row_facts: gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts = gunbc.serving.flex_aws_router_rows.FlexAwsRowFacts { model: "Qwen3.8-Flash-Next" as std.types.NonEmptyStr, variant: gunbc.serving.served_layers.ServedVariant { family: gunbc.serving.served_layers.FlashNextFamily, weights: gunbc.serving.served_layers.WeightsNvfp4, kv_cache: std.optional.Absent }, max_model_len: 229376, port: 18000, sni: "pool-card" as std.types.NonEmptyStr, cap: 4, retain: 8, tier: 0 }
 
 type FlexAwsProbe
   = FlexAwsProbeReady { card: gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable }

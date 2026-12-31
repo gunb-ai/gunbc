@@ -105,7 +105,7 @@ test fn a_forged_header_without_the_readback_establishes_no_principal() -> Bool 
     serve_route: witness_serve_route(),
     acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
   )
-  let security = extdeps.http.server.RequestSecurityContext { access_path: path, authentication: gunbc.auth.request_authentication.AuthAbsent }
+  let security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> = extdeps.http.server.RequestSecurityContext { access_path: path, authentication: gunbc.auth.request_authentication.AuthAbsent }
   path == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetStatusUnreadable }
     && gunbc.auth.request_authentication.tailnet_transport_observation(security: security) == extdeps.tailscale.identity.TailnetIdentityAbsent
     && match security.authentication {
@@ -450,7 +450,7 @@ test fn the_write_law_admits_a_fixture_session_seated_through_the_cookie_standin
   }
 }
 
-fn witness_standing_write(standing: gunbc.auth.session.SessionCookieStanding) -> AccessDecision {
+fn witness_standing_write(standing: gunbc.auth.session.SessionCookieStanding) -> std.access.AccessDecision {
   gunbc.auth.request_authentication.human_write_admission(
     route_path: "/issue/demo/assign" as std.types.NonEmptyStr,
     action: gunbc.auth.request_authentication.ServeActionAssignIssue,

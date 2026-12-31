@@ -1,0 +1,122 @@
+module test.claim.native_gunbc_runs_an_entry_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data tokens_entry: String = "dag/gunbc/site/gunb_ai_tokens_review.dag"
+
+fn entry_command(root: std.types.FilePath, entry: String, args: std.types.List<String>) -> std.types.List<String> {
+  let bin = concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: root as String), "/gunbc")
+  std.algebra.list_append(
+    left: [bin, "run", "--source-root", "dag", "--entry", entry],
+    right: args
+  )
+}
+
+fn compare_token_reviews(root: std.types.FilePath, dir: String) -> Bool {
+  let out = concat(dir, "/native output=a")
+  let made = extdeps.shell.shell.Mkdir.Parents(path: out as std.types.FilePath)
+  let seed = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: tokens_entry, args: ["--function", "review_write_arg", "--arg", concat("dir=", dir)]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let native = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: tokens_entry, args: ["--native", "--arg", out]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let expected = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(dir, "/tokens.html"))
+  let observed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(out, "/tokens.html"))
+  let interpreted = "[pre-entry] population pool_modules="
+  made.success && seed.exit_code == 0 && native.exit_code == seed.exit_code
+    && native.stdout == seed.stdout && !seed.stderr_truncated && !native.stderr_truncated
+    && std.algebra.string_contains(s: seed.stderr, pattern: interpreted)
+    && !std.algebra.string_contains(s: native.stderr, pattern: interpreted)
+    && std.algebra.string_contains(s: native.stderr, pattern: concat("[native-run] entry=", tokens_entry))
+    && expected.success && observed.success && expected.content != "" && expected.content == observed.content
+}
+
+test fn native_token_review_writes_the_same_page_without_evaluating_the_entry() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if !dir.success {
+    false
+  } else {
+    let held = compare_token_reviews(root: root, dir: dir.path as String)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    held && removed.success
+  }
+}
+
+fn refuses_before_launch(entry: String) -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: entry, args: ["--native"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  run.exit_code == 2 && std.algebra.string_contains(s: run.stderr, pattern: "stage=entry-driver")
+    && !std.algebra.string_contains(s: run.stderr, pattern: "[native-run]")
+}
+
+test fn native_run_does_not_interpret_an_entry_without_a_driver() -> Bool {
+  refuses_before_launch(entry: "dag/test/claim/run_verdict_exit_status_fixture.dag")
+}
+
+test fn importing_another_program_does_not_authorize_its_driver() -> Bool {
+  refuses_before_launch(entry: "dag/test/fixture/native_cli_importer.dag")
+}
+
+test fn native_run_preserves_the_programs_usage_failure() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: tokens_entry, args: ["--native"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  run.exit_code == 1 && run.stdout == ""
+    && std.algebra.string_contains(s: run.stderr, pattern: concat("[native-run] entry=", tokens_entry))
+    && std.algebra.string_contains(s: run.stderr, pattern: "usage: gunb_ai_tokens_review <out-dir>")
+}
+
+test fn a_pure_native_cli_preserves_argument_boundaries_and_failure_status() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let entry = "dag/test/fixture/pure_native_cli.dag"
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: entry, args: ["--native", "--arg", "a=b", "--arg", "two words", "--arg=--flag"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  run.exit_code == 37 && run.stdout == "a=b|two words|--flag" && !run.stderr_truncated
+    && std.algebra.string_contains(s: run.stderr, pattern: concat("[native-run] entry=", entry))
+    && std.algebra.string_contains(s: run.stderr, pattern: "REFUSED: a=b|two words|--flag")
+}
+
+test fn a_native_failure_with_a_zero_low_byte_exits_with_status_one() -> Bool {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  let entry = "dag/test/fixture/pure_native_cli.dag"
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: entry, args: ["--native", "--arg", "exit-256"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let interpreted = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root,
+    bin_path: "env" as std.types.FilePath,
+    args: entry_command(root: root, entry: entry, args: ["--function", "v2_cli_exit", "--arg", "outcome=exit-256"]),
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let errors = split(s: run.stderr, delimiter: "\n") |> filter(line => line == "REFUSED: exit-256")
+  interpreted.exit_code == 1 && !interpreted.stderr_truncated
+    && std.algebra.string_contains(s: interpreted.stderr, pattern: "exit-256")
+    && run.exit_code == interpreted.exit_code && run.stdout == "exit-256" && !run.stderr_truncated
+    && std.algebra.string_contains(s: run.stderr, pattern: concat("[native-run] entry=", entry))
+    && count(errors) == 1
+}

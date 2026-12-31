@@ -64,14 +64,14 @@ type EpochExperiment {
   setup_ok: Bool
 }
 
-fn fixture_merge_group_runs_at(head_sha: String) -> extdeps.github.workflow_runs.WorkflowRunList {
+fn fixture_manual_runs_at(head_sha: String) -> extdeps.github.workflow_runs.WorkflowRunList {
   let r = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
     id: 1,
     name: Present { value: gunbc.witness.witness_floor_workflow.witness_floor_workflow_name },
     path: Present { value: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) },
     head_sha: head_sha as std.types.CommitSha,
     head_branch: Present { value: "gh-readonly-queue/main/pr-1-deadbeef" },
-    event: "merge_group",
+    event: "workflow_dispatch",
     status: extdeps.github.workflow_runs.Completed,
     conclusion: Present { value: extdeps.github.workflow_runs.Success },
     workflow_id: 900001,
@@ -95,10 +95,10 @@ fn run_epoch_experiment(mismatching: Bool) -> EpochExperiment {
     address: extdeps.git.plumbing.GitWorktreeAt { path: dir.path },
     head_sha: head_sha as std.types.GitRef,
   )
-  let runs = fixture_merge_group_runs_at(head_sha: head_sha)
+  let runs = fixture_manual_runs_at(head_sha: head_sha)
   let admission = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: head_sha) {
     Present { value: revision } =>
-      gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: revision, runs: runs, observed_epoch: observed)
+      gunbc.fleet.fleet_revision_acceptance.accept_required_ci_manual_runs(revision: revision, runs: runs, observed_epoch: observed)
     none => gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiContractEpochMismatch { observed: "", required: "" } }
   }
   let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)

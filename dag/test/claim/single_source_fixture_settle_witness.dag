@@ -1,0 +1,30 @@
+module test.claim.single_source_fixture_settle_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn probe_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+}
+
+fn refused_with(source: String, class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: probe_fixture(source: source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: class, subject: subject)]
+    )
+  )
+}
+
+test fn a_declaration_free_whole_import_of_an_existing_module_compiles_and_emits_its_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: probe_fixture(source: "module probe\nimport std.types\n"), emitted_file: "src/probe.rs", includes: [], excludes: [])
+}
+
+test fn a_declaration_free_import_of_a_missing_module_is_refused_with_one_unresolved_import() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with(source: "module probe\nimport nonexistent.provider { Missing }\n", class: "UnresolvedImport", subject: "nonexistent.provider")
+}
+
+test fn a_declaration_free_import_of_a_missing_name_is_refused_with_one_missing_export() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refused_with(source: "module probe\nimport std.types { NoSuchName }\n", class: "MissingExport", subject: "NoSuchName")
+}

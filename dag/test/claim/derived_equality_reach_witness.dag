@@ -1,0 +1,122 @@
+module test.claim.derived_equality_reach_witness
+
+fn occurrence_for(lexeme: String) -> v2.std.node.NodeOccurrence {
+  let identity = v2.std.node.symbol_intern_lexeme(lexeme: lexeme)
+  let kind = v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }
+  v2.std.node.node_occurrence(node: v2.std.node.node_synthetic(kind: kind, children: []))
+}
+
+fn locus_for(lexeme: String) -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.textual_whole_file_locus(file: v2.std.node.symbol_intern_lexeme(lexeme: lexeme))
+}
+
+type OptionalOccurrence { value: v2.std.node.NodeOccurrence? }
+
+fn make_optional_occurrence(lexeme: String) -> test.claim.derived_equality_reach_witness.OptionalOccurrence {
+  test.claim.derived_equality_reach_witness.OptionalOccurrence { value: test.claim.derived_equality_reach_witness.occurrence_for(lexeme: lexeme) }
+}
+
+fn same_optional_occurrence(a: test.claim.derived_equality_reach_witness.OptionalOccurrence, b: test.claim.derived_equality_reach_witness.OptionalOccurrence) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_an_optional_occurrence() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_optional_occurrence(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_optional_occurrence(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_optional_occurrence(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_optional_occurrence(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_optional_occurrence(a: first, b: different)
+}
+
+type OrderedLoci { value: std.types.List<v2.std.diagnostic.Locus> }
+
+fn make_list_of_loci(lexeme: String) -> test.claim.derived_equality_reach_witness.OrderedLoci {
+  test.claim.derived_equality_reach_witness.OrderedLoci { value: [test.claim.derived_equality_reach_witness.locus_for(lexeme: lexeme)] }
+}
+
+fn same_list_of_loci(a: test.claim.derived_equality_reach_witness.OrderedLoci, b: test.claim.derived_equality_reach_witness.OrderedLoci) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_a_list_of_loci() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_list_of_loci(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_list_of_loci(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_list_of_loci(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_list_of_loci(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_list_of_loci(a: first, b: different)
+}
+
+type LocatedValues { value: std.types.Map<String, v2.std.diagnostic.Locus> }
+
+fn make_map_of_loci(lexeme: String) -> test.claim.derived_equality_reach_witness.LocatedValues {
+  test.claim.derived_equality_reach_witness.LocatedValues { value: std.algebra.map_insert(m: std.algebra.empty_map(), key: "file", value: test.claim.derived_equality_reach_witness.locus_for(lexeme: lexeme)) }
+}
+
+fn same_map_of_loci(a: test.claim.derived_equality_reach_witness.LocatedValues, b: test.claim.derived_equality_reach_witness.LocatedValues) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_a_map_of_loci() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_map_of_loci(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_map_of_loci(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_map_of_loci(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_map_of_loci(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_map_of_loci(a: first, b: different)
+}
+
+type OptionalLoci { value: std.types.List<v2.std.diagnostic.Locus?> }
+
+fn make_list_of_optional_loci(lexeme: String) -> test.claim.derived_equality_reach_witness.OptionalLoci {
+  test.claim.derived_equality_reach_witness.OptionalLoci { value: [
+    std.optional.Present { value: test.claim.derived_equality_reach_witness.locus_for(lexeme: lexeme) },
+    std.optional.Absent
+  ] }
+}
+
+fn same_list_of_optional_loci(a: test.claim.derived_equality_reach_witness.OptionalLoci, b: test.claim.derived_equality_reach_witness.OptionalLoci) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_a_list_of_optional_loci() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_list_of_optional_loci(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_list_of_optional_loci(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_list_of_optional_loci(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_list_of_optional_loci(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_list_of_optional_loci(a: first, b: different)
+}
+
+type LociByName { value: std.types.Map<String, std.types.List<v2.std.diagnostic.Locus>> }
+
+fn make_map_of_lists_of_loci(lexeme: String) -> test.claim.derived_equality_reach_witness.LociByName {
+  test.claim.derived_equality_reach_witness.LociByName { value: std.algebra.map_insert(m: std.algebra.empty_map(), key: "file", value: [test.claim.derived_equality_reach_witness.locus_for(lexeme: lexeme)]) }
+}
+
+fn same_map_of_lists_of_loci(a: test.claim.derived_equality_reach_witness.LociByName, b: test.claim.derived_equality_reach_witness.LociByName) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_a_map_of_lists_of_loci() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_map_of_lists_of_loci(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_map_of_lists_of_loci(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_map_of_lists_of_loci(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_map_of_lists_of_loci(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_map_of_lists_of_loci(a: first, b: different)
+}
+
+type LocusSelection = SelectedLoci { value: std.types.List<v2.std.diagnostic.Locus> } | NoLoci
+
+fn make_sum_with_a_list_of_loci(lexeme: String) -> test.claim.derived_equality_reach_witness.LocusSelection {
+  test.claim.derived_equality_reach_witness.SelectedLoci { value: [test.claim.derived_equality_reach_witness.locus_for(lexeme: lexeme)] }
+}
+
+fn same_sum_with_a_list_of_loci(a: test.claim.derived_equality_reach_witness.LocusSelection, b: test.claim.derived_equality_reach_witness.LocusSelection) -> Bool {
+  a == b
+}
+
+test fn derived_equality_compares_a_sum_with_a_list_of_loci() -> Bool {
+  let first = test.claim.derived_equality_reach_witness.make_sum_with_a_list_of_loci(lexeme: "a")
+  let equal = test.claim.derived_equality_reach_witness.make_sum_with_a_list_of_loci(lexeme: "a")
+  let different = test.claim.derived_equality_reach_witness.make_sum_with_a_list_of_loci(lexeme: "b")
+  test.claim.derived_equality_reach_witness.same_sum_with_a_list_of_loci(a: first, b: equal) &&
+    !test.claim.derived_equality_reach_witness.same_sum_with_a_list_of_loci(a: first, b: different)
+}

@@ -27,6 +27,7 @@ type HostHeldStateClass
   = ExitSpoolDoneStage
   | FailedAttemptUnit
   | RoadmapEventSnapshotWorktree
+  | PairPreviousReceiptSlot
 
 type HostHeldStateRetention {
   class: HostHeldStateClass
@@ -41,6 +42,10 @@ data host_held_state_failed_attempt_unit_retention_days: std.nat.Nat = 7
 data host_held_state_collection_max_entries_per_run: Int = 200
 
 data host_held_state_roadmap_event_snapshot_retention_days: std.nat.Nat = 1
+
+data host_held_state_pair_previous_receipt_slot_retention_seconds: std.nat.Nat = 0
+
+data host_held_state_pair_previous_receipt_slot_max_entries_per_run: Int = 1
 
 fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetention {
   match class {
@@ -58,6 +63,11 @@ fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetentio
       class: class,
       retention: std.measure.second(count: host_held_state_roadmap_event_snapshot_retention_days * std.measure.seconds_per_day()),
       max_entries_per_run: host_held_state_collection_max_entries_per_run,
+    }
+    PairPreviousReceiptSlot => HostHeldStateRetention {
+      class: class,
+      retention: std.measure.second(count: host_held_state_pair_previous_receipt_slot_retention_seconds),
+      max_entries_per_run: host_held_state_pair_previous_receipt_slot_max_entries_per_run,
     }
   }
 }

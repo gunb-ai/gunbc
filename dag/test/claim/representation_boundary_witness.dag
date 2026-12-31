@@ -147,17 +147,10 @@ test fn representation_boundary_production_roster_satisfies_its_own_walls_holds(
 
 test fn representation_boundary_consumer_standing_is_derived_not_authored_holds() -> Bool {
   !gunbc.representation_boundary.boundary_has_an_executing_witness(b: row_with_nothing_testable_now())
-    && !gunbc.derived_obligation_row.path_execution_is_executing(p: gunbc.derived_obligation_row.interpreted_standing_of(ws: [], unverified_premise: a_home()))
-    && gunbc.derived_obligation_row.witness_subject_is_inside_gate_closure(w: a_gate_admitted_subject())
-    && !gunbc.derived_obligation_row.witness_subject_is_inside_gate_closure(w: this_witnesss_own_subject())
-}
-
-fn a_gate_admitted_subject() -> gunbc.derived_obligation_row.WitnessSubject {
-  gunbc.derived_obligation_row.witness_subject(
-    entry: "dag/test/claim/occurrence_binding_witness.dag",
-    function: "occurrence_binding_root_only_path_is_nonempty_holds",
-    module_path: "test.claim.occurrence_binding_witness"
-  )
+    && match gunbc.derived_obligation_row.interpreted_standing_of(ws: [this_witnesss_own_subject()]) {
+      gunbc.derived_obligation_row.RouteOffTheMergePath { drop: _ } => true
+      _ => false
+    }
 }
 
 fn this_witnesss_own_subject() -> gunbc.derived_obligation_row.WitnessSubject {

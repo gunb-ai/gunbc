@@ -6,10 +6,11 @@ type Primitive = Block { size: product.printed_chassis.coupon.PlateDimensions, c
   | RoundPrism { diameter: std.measure.Micrometer, length: std.measure.Micrometer, axis: std.euclidean_geometry.Axis3, center: std.affine_space.Point3 }
   | ProfilePrism { outline: std.types.List<ProfileVertex>, axis: std.euclidean_geometry.Axis3, length: std.measure.Micrometer, center: std.affine_space.Point3 }
 type PartKind = Printed | Purchased | Metal | Clearance
-type PrintPlane = LayOnXZ | LayOnXY | LayOnYZ
+type PrintPlane = TopOnXZ | LayOnXZ | LayOnXY | LayOnYZ
 fn print_pose(plane: PrintPlane) -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.OrthogonalRotation3> {
   match plane {
     LayOnXY => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveX, y_image: std.euclidean_geometry.PositiveY)
+    TopOnXZ => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveX, y_image: std.euclidean_geometry.NegativeZ)
     LayOnXZ => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveX, y_image: std.euclidean_geometry.PositiveZ)
     LayOnYZ => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveZ, y_image: std.euclidean_geometry.PositiveY)
   }
@@ -82,6 +83,7 @@ fn rounded_rectangle(u_lo: Int, u_hi: Int, v_lo: Int, v_hi: Int, r_bottom_left: 
 fn print_plane_pose(plane: PrintPlane) -> String {
   match plane {
     LayOnXY => "flat, its part-frame Z axis vertical"
+    TopOnXZ => "top face down, negative part-frame Y vertical"
     LayOnXZ => "on its side, its part-frame Y axis vertical"
     LayOnYZ => "standing on its end, its part-frame X axis vertical"
   }

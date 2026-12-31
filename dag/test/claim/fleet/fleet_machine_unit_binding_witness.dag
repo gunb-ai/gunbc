@@ -185,8 +185,8 @@ test fn a_refused_capture_refuses_the_machine_before_the_unit_fold() -> Bool {
       out_of_band: gunbc.fleet.fleet_host_smbios_observation.OutOfBandCaptureRefused {
         machine: machine(label: "fixture-refused-capture"),
         standing: gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureDigestDiffers {
-          recorded: Sha256Hash(std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }),
-          printed: Sha256Hash(std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" }),
+          recorded: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }),
+          printed: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" }),
         },
       },
     },
@@ -231,25 +231,26 @@ test fn a_machine_refused_then_bound_is_bound_everywhere() -> Bool {
   standing && listed && rival
 }
 
+fn duplicated_station(u: gunbc.machine_intake.subject.UnitKeyStanding) -> Bool {
+  match u {
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: c } => match c {
+      gunbc.machine_intake.subject.BoardSerialDuplicatedAcrossUnits { serial: d } => (d as String) == "SERIAL-ONE"
+      _ => false
+    }
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
+  }
+}
+
 test fn a_refused_holders_claim_still_refuses_an_arrival() -> Bool {
   let admission = gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
     evidence(m: "fixture-a", fru: "SERIAL-ONE", smbios: "SERIAL-ONE"),
     evidence(m: "fixture-a", fru: "SERIAL-TWO", smbios: "SERIAL-TWO"),
   ])
-  let duplicated = fn(u) {
-    match u {
-      gunbc.machine_intake.subject.UnitKeyRefused { cause: c } => match c {
-        gunbc.machine_intake.subject.BoardSerialDuplicatedAcrossUnits { serial: d } => (d as String) == "SERIAL-ONE"
-        _ => false
-      }
-      gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
-    }
-  }
-  let rival = duplicated(gunbc.machine_intake.subject.bind_unit_key(
+  let rival = duplicated_station(gunbc.machine_intake.subject.bind_unit_key(
     inputs: evidence(m: "fixture-b", fru: "SERIAL-ONE", smbios: "SERIAL-ONE").inputs,
     other_units: gunbc.fleet.fleet_machine_unit_binding.bound_unit_keys_except_in(admission: admission, machine: machine(label: "fixture-b")),
   ))
-  let reread = duplicated(gunbc.machine_intake.subject.bind_unit_key(
+  let reread = duplicated_station(gunbc.machine_intake.subject.bind_unit_key(
     inputs: evidence(m: "fixture-a", fru: "SERIAL-ONE", smbios: "SERIAL-ONE").inputs,
     other_units: gunbc.fleet.fleet_machine_unit_binding.bound_unit_keys_except_in(admission: admission, machine: machine(label: "fixture-a")),
   ))
@@ -512,7 +513,7 @@ test fn adding_the_guests_leaves_the_board_bindings_unchanged() -> Bool {
     std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: _ } } => true
     _ => false
   }
-  let srv4_bound = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: operator_host_ab7230) {
+  let srv4_bound = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: _ } } => true
     _ => false
   }

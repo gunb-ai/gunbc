@@ -194,6 +194,8 @@ fn acknowledgement_of_handoff(outcome: gunbc.machine_intake.oob_boot_handoff.Oob
       }
     gunbc.machine_intake.oob_boot_handoff.BootHandoffNotAdmitted { admission: _ } =>
       gunbc.host.host_reset_return.ResetNotAttempted { cause: "the controller was not admitted for out-of-band drive; no write was attempted" }
+    gunbc.machine_intake.oob_boot_handoff.BootHandoffFansNotReady { cause } =>
+      gunbc.host.host_reset_return.ResetNotAttempted { cause: concat("the machine was not reset, because its fans are not held at the fleet's duty: ", cause as String) as std.types.NonEmptyStr }
   }
 }
 
@@ -338,6 +340,7 @@ fn host_reset_return_issue_and_watch(
       )
     std.optional.Present { value: account } => {
       let outcome = gunbc.machine_intake.oob_boot_handoff.oob_boot_handoff(
+        host: candidate.host.host,
         observation: gunbc.host.bmc_control_binding.bmc_control_route_observation(route: candidate.route),
         username: account,
         password_file: password_file,
@@ -379,11 +382,11 @@ fn host_reset_return_preflight_exit(refusal: gunbc.host.host_reset_return.ResetP
 
 fn host_reset_return_dispatch_admission_wet() -> std.process.ProcessExit
 {
-  let mode_raw = match extdeps.shell.shell.Env.Get(name: host_reset_dispatch_mode_env).value {
+  let mode_raw = match gunbc.environment_value.environment_value_trimmed(name: host_reset_dispatch_mode_env) {
     std.optional.Absent => ""
     std.optional.Present { value: v } => v
   }
-  let observer_raw = match extdeps.shell.shell.Env.Get(name: gunbc.host.host_reset_return.host_reset_observer_label_env).value {
+  let observer_raw = match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_reset_return.host_reset_observer_label_env) {
     std.optional.Absent => ""
     std.optional.Present { value: v } => v
   }
@@ -427,10 +430,9 @@ fn host_reset_return_attempt_exit(
 
 fn host_reset_return_wet(evidence: gunbc.host.megarac_operation_standing.MegaRacOperationEvidence) -> std.process.ProcessExit
 {
-  let credential = extdeps.shell.shell.Env.Get(name: host_reset_bmc_credential_path_env).value
-  let password_file_raw = match credential {
+  let password_file_raw = match gunbc.environment_value.environment_value_trimmed(name: host_reset_bmc_credential_path_env) {
     std.optional.Absent => ""
-    std.optional.Present { value: raw } => std.algebra.trim(s: raw)
+    std.optional.Present { value: raw } => raw
   }
   if password_file_raw == "" {
     return host_reset_return_preflight_exit(
@@ -438,10 +440,9 @@ fn host_reset_return_wet(evidence: gunbc.host.megarac_operation_standing.MegaRac
       remedy: "no controller credential was materialized, so nothing was written to any controller; the workflow step that would materialize it is the declared frontier for this mode",
     )
   }
-  let label = extdeps.shell.shell.Env.Get(name: gunbc.host.host_reset_return.host_reset_observer_label_env).value
-  let observer_raw = match label {
+  let observer_raw = match gunbc.environment_value.environment_value_trimmed(name: gunbc.host.host_reset_return.host_reset_observer_label_env) {
     std.optional.Absent => ""
-    std.optional.Present { value: raw } => std.algebra.trim(s: raw)
+    std.optional.Present { value: raw } => raw
   }
   if observer_raw == "" {
     return host_reset_return_preflight_exit(

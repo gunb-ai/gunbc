@@ -152,6 +152,18 @@ test fn dan_resolves_through_its_anchor_row_at_its_tailnet_name() -> Bool {
   }
 }
 
+test fn john_resolves_through_its_anchor_row_at_its_tailnet_name() -> Bool {
+  match gunbc.fleet.fleet_known_hosts_anchor.anchored_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, principal: "ubuntu" as std.types.NonEmptyStr) {
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
+      (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String) == "john.tailecbe08.ts.net"
+        && (match gunbc.fleet.fleet_host_keys.enrolled_fingerprint_for(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9 as String) {
+          Present { value: f } => f == "SHA256:pJZ1SB8TjXG/82rRyLuJOsixrWLyk6LRUr9BUhFDIRI"
+          Absent => false
+        })
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => false
+  }
+}
+
 fn named_key_fixture(label: extdeps.dns.domain_name.DnsLabel, route: gunbc.fleet.fleet_host_keys.EnrolledNameRoute) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
   gunbc.fleet.fleet_host_keys.named_host_key_row(
     machine: gunbc.hostname_allocation.HostnameAllocation {

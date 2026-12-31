@@ -96,3 +96,42 @@ fn typed_graph_exclusive_report(readings: std.types.List<TypedGraphClassReading>
       }
   }
 }
+
+fn exclusive_class_line(label: String, c: ClassExclusiveBytes) -> String {
+  concat(
+    label, " class=", c.class as String,
+    " exclusive=", to_string(value: std.measure.byte_size_count(b: c.exclusive)),
+    " graph_total=", to_string(value: std.measure.byte_size_count(b: c.graph_total)),
+    " modules=", to_string(value: c.modules),
+    " ancestry_entries=", to_string(value: c.ancestry_entries),
+    " own_entries=", to_string(value: c.own_entries),
+  )
+}
+
+fn typed_graph_exclusive_wire(label: String, readings: std.types.List<TypedGraphClassReading>) -> gunbc.cli_wire.CliWireResponse {
+  match typed_graph_exclusive_report(readings: readings) {
+    ExclusiveReadingEmpty => gunbc.cli_wire.CliWirePrintable {
+      bytes: "", exit: std.process.ExitFailure { code: 2, reason: concat(label, ": ExclusiveReadingEmpty") },
+    }
+    ExclusiveReadingTorn { class: c, cause } => gunbc.cli_wire.CliWirePrintable {
+      bytes: "", exit: std.process.ExitFailure {
+        code: 2, reason: concat(label, ": ExclusiveReadingTorn { class: ", c as String, ", cause: ", cause, " }"),
+      },
+    }
+    ExclusiveBytesReported { classes, graph_total, sum_of_exclusives, shared_or_unlisted } =>
+      let residual = match shared_or_unlisted {
+        std.measure.MeasureDifference { value: n } => to_string(value: std.measure.byte_size_count(b: n))
+        std.measure.MeasureSubtrahendExceedsMinuend => "MeasureSubtrahendExceedsMinuend"
+      }
+      gunbc.cli_wire.CliWirePrintable {
+        exit: std.process.ExitSuccess,
+        bytes: concat(
+          join(classes |> map(c => exclusive_class_line(label: label, c: c)), "\n"),
+          "\n", label, " graph_total=", to_string(value: std.measure.byte_size_count(b: graph_total)),
+          " sum_of_exclusives=", to_string(value: std.measure.byte_size_count(b: sum_of_exclusives)),
+          " shared_or_unlisted=", residual,
+          " (gunbc.floor.typed_graph_exclusive_bytes; graph_total from the first run, every class from its own fresh resolve)",
+        ),
+      }
+  }
+}

@@ -49,7 +49,6 @@ type ScanResult {
 
 type SourceRef {
   file: String
-  text: String
   source_chars: List<Int>
 }
 
@@ -136,7 +135,7 @@ fn render_span_location_in_stream(
 fn tokenize_artifact(source: String, file: String, env: std.syntax.ParseEnvironment) -> V1LexArtifact {
   let _ = record_host_text_chars_conversion()
   let c = chars(source)
-  let src = SourceRef { file: file, text: source, source_chars: c }
+  let src = SourceRef { file: file, source_chars: c }
   let initial = TokPos { pos: 0, interp_depth: [] }
   let final_state = tokenize_loop(source: src, tokens: [], annotations: [], pos: initial, fuel: source_len(source: src) + 1, env: env)
   let eof_end = last_code_token_end(tokens: final_state.tokens)
@@ -331,7 +330,7 @@ fn scan_token(source: SourceRef, pos: TokPos, ch: Int, env: std.syntax.ParseEnvi
     }
   }
 
-  let ch_text = substring(s: source.text, start: pos.pos, end: pos.pos + 1)
+  let ch_text = source_substring(source: source, start: pos.pos, end: pos.pos + 1)
   match lookup(single_punct, key: ch_text) {
     Present { value: sh } => emit(pos: pos, shape: sh, text: ch_text, len: 1, file: source.file)
     Absent => emit(pos: pos, shape: v1.std.core.ShUnknown, text: ch_text, len: 1, file: source.file)
@@ -569,7 +568,7 @@ fn unicode_escape_at(
     Absent => none
     Present { value: ch } =>
       if ch == 125 {
-        if digit_count > 0 && std.unicode.types.unicode_scalar(code_point: value) {
+        if digit_count > 0 && std.types.unicode_scalar(code_point: value) {
           Present { value: UnicodeEscape { code_point: value, next_pos: pos + 1 } }
         } else {
           none

@@ -229,19 +229,19 @@ test fn a_list_smaller_than_the_corpus_is_adopted() -> Bool {
 
 test fn the_two_allowances_are_distinguished_by_the_tier_authority() -> Bool {
   v2.std.integer.int_gt(
-    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
-    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
+    a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {})),
+    b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})),
   )
-    && match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
-         v2.workflow.required_floor.GrandfatheredTier {} => true
-         v2.workflow.required_floor.NewWitnessTier {} => false
+    && match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
+         v2.workflow.claim_step_budget.GrandfatheredTier {} => true
+         v2.workflow.claim_step_budget.NewWitnessTier {} => false
        }
 }
 
 test fn a_name_the_list_has_never_seen_answers_the_tighter_allowance() -> Bool {
-  match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses_post_cut_rename_of_the_same_witness") {
-    v2.workflow.required_floor.GrandfatheredTier {} => false
-    v2.workflow.required_floor.NewWitnessTier {} => true
+  match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses_post_cut_rename_of_the_same_witness") {
+    v2.workflow.claim_step_budget.GrandfatheredTier {} => false
+    v2.workflow.claim_step_budget.NewWitnessTier {} => true
   }
 }
 
@@ -266,12 +266,12 @@ test fn the_measured_population_report_is_adopted_by_the_verdict() -> Bool {
 }
 
 test fn the_previously_misclassified_check_sits_in_the_older_allowance() -> Bool {
-  match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
-    v2.workflow.required_floor.GrandfatheredTier {} => v2.std.integer.int_eq(
-      a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses")),
-      b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
+  match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses") {
+    v2.workflow.claim_step_budget.GrandfatheredTier {} => v2.std.integer.int_eq(
+      a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: "test.claim.bare_name_ambiguity_wall_witness_claim_scope_gap.bare_value_read_of_an_ambiguous_name_refuses")),
+      b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {})),
     )
-    v2.workflow.required_floor.NewWitnessTier {} => false
+    v2.workflow.claim_step_budget.NewWitnessTier {} => false
   }
 }
 
@@ -399,22 +399,22 @@ fn an_identity_no_roster_holds() -> String {
 }
 
 test fn the_recovered_check_is_tiered_as_older_work_at_this_roster() -> Bool {
-  match v2.workflow.required_floor.claim_ceiling_tier(identity: the_recovered_check_identity()) {
-    v2.workflow.required_floor.GrandfatheredTier {} => true
-    v2.workflow.required_floor.NewWitnessTier {} => false
+  match v2.workflow.claim_step_budget.claim_ceiling_tier(identity: the_recovered_check_identity()) {
+    v2.workflow.claim_step_budget.GrandfatheredTier {} => true
+    v2.workflow.claim_step_budget.NewWitnessTier {} => false
   }
 }
 
 test fn the_recovered_check_is_measured_against_the_older_allowance_at_this_roster() -> Bool {
   v2.std.integer.int_eq(
-    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: the_recovered_check_identity())),
-    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
+    a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: the_recovered_check_identity())),
+    b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.GrandfatheredTier {})),
   )
 }
 
 test fn an_identity_no_roster_holds_is_still_measured_against_the_new_witness_envelope() -> Bool {
   v2.std.integer.int_eq(
-    a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: an_identity_no_roster_holds())),
-    b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
+    a: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_eval_step_budget_for_identity(identity: an_identity_no_roster_holds())),
+    b: std.measure.eval_step_count_value(s: v2.workflow.claim_step_budget.claim_ceiling_eval_step_budget(tier: v2.workflow.claim_step_budget.NewWitnessTier {})),
   )
 }

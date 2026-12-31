@@ -243,7 +243,8 @@ test fn a_binding_gpu_kv_pool_floors_both_ends_to_the_pool() -> Bool {
 
 test fn the_controls_join_on_the_group_the_router_row_names() -> Bool {
   match first(gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
-    std.optional.Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0).id as String)
+    std.optional.Present { value: n } => (n.group as String) == (srv3_fixture_group() as String) && n.name == (gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String)
+      && match n.anchor { gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: p } => (p.id as String) == (gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0).id as String) }
     std.optional.Absent => false
   }
 }

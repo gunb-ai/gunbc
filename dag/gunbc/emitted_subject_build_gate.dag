@@ -31,20 +31,20 @@ type EntrySpecificCause
 
 type EmittedFileClass
   = SharedByEverySubject
-  | EntrySpecific { cause: EntrySpecificCause }
+  | EntrySpecific { cause: gunbc.emitted_subject_build_gate.EntrySpecificCause }
 
 type ClassifiedEmittedFile {
   path: String
-  class: EmittedFileClass
+  class: gunbc.emitted_subject_build_gate.EmittedFileClass
 }
 
 type ClassifiedSubjectEmission {
   label: extdeps.bazel.label.Label
-  files: std.types.List<ClassifiedEmittedFile>
+  files: std.types.List<gunbc.emitted_subject_build_gate.ClassifiedEmittedFile>
 }
 
 type EmittedFileClassification
-  = EmittedFilesClassified { subjects: std.types.List<ClassifiedSubjectEmission> }
+  = EmittedFilesClassified { subjects: std.types.List<gunbc.emitted_subject_build_gate.ClassifiedSubjectEmission> }
   | ClassificationNeedsTwoSubjects { count: Int }
   | EmissionMissingForSubject { label: extdeps.bazel.label.Label }
   | EmissionRepeatedForSubject { label: extdeps.bazel.label.Label }
@@ -59,78 +59,78 @@ type EmittedPathIndex {
 type IndexedSubjectEmission {
   label: extdeps.bazel.label.Label
   files: std.types.List<std.types.RenderedTextFile>
-  index: EmittedPathIndex
+  index: gunbc.emitted_subject_build_gate.EmittedPathIndex
 }
 
-fn emitted_path_index(files: std.types.List<std.types.RenderedTextFile>) -> EmittedPathIndex {
-  fold(files, init: EmittedPathIndex { contents: std.algebra.empty_map(), repeated: std.optional.Absent }, f: fn(acc, file) {
+fn emitted_path_index(files: std.types.List<std.types.RenderedTextFile>) -> gunbc.emitted_subject_build_gate.EmittedPathIndex {
+  fold(files, init: gunbc.emitted_subject_build_gate.EmittedPathIndex { contents: std.algebra.empty_map(), repeated: std.optional.Absent }, f: fn(acc, file) {
     match std.algebra.map_lookup(m: acc.contents, key: file.path) {
       std.optional.Present { value: _ } => match acc.repeated {
         std.optional.Present { value: _ } => acc
-        std.optional.Absent => EmittedPathIndex { contents: acc.contents, repeated: std.optional.Present { value: file.path } }
+        std.optional.Absent => gunbc.emitted_subject_build_gate.EmittedPathIndex { contents: acc.contents, repeated: std.optional.Present { value: file.path } }
       }
-      std.optional.Absent => EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path, value: file.content), repeated: acc.repeated }
+      std.optional.Absent => gunbc.emitted_subject_build_gate.EmittedPathIndex { contents: std.algebra.map_insert(m: acc.contents, key: file.path, value: file.content), repeated: acc.repeated }
     }
   })
 }
 
-fn emissions_of_label(emissions: std.types.List<EmittedSubjectEmission>, label: extdeps.bazel.label.Label) -> std.types.List<EmittedSubjectEmission> {
+fn emissions_of_label(emissions: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectEmission>, label: extdeps.bazel.label.Label) -> std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectEmission> {
   filter(emissions, e => extdeps.bazel.label.label_eq(a: e.label, b: label))
 }
 
-fn emitted_file_class(path: String, content: String, label: extdeps.bazel.label.Label, subjects: std.types.List<IndexedSubjectEmission>) -> EmittedFileClass {
-  fold(subjects, init: SharedByEverySubject, f: fn(acc, other) {
+fn emitted_file_class(path: String, content: String, label: extdeps.bazel.label.Label, subjects: std.types.List<gunbc.emitted_subject_build_gate.IndexedSubjectEmission>) -> gunbc.emitted_subject_build_gate.EmittedFileClass {
+  fold(subjects, init: gunbc.emitted_subject_build_gate.SharedByEverySubject, f: fn(acc, other) {
     match acc {
-      EntrySpecific { cause: _ } => acc
-      SharedByEverySubject =>
+      gunbc.emitted_subject_build_gate.EntrySpecific { cause: _ } => acc
+      gunbc.emitted_subject_build_gate.SharedByEverySubject =>
         if extdeps.bazel.label.label_eq(a: other.label, b: label) { acc }
         else {
           match std.algebra.map_lookup(m: other.index.contents, key: path) {
-            std.optional.Absent => EntrySpecific { cause: NotEmittedBySubject { label: other.label } }
+            std.optional.Absent => gunbc.emitted_subject_build_gate.EntrySpecific { cause: gunbc.emitted_subject_build_gate.NotEmittedBySubject { label: other.label } }
             std.optional.Present { value: theirs } =>
-              if theirs == content { acc } else { EntrySpecific { cause: EmittedDifferentlyBySubject { label: other.label } } }
+              if theirs == content { acc } else { gunbc.emitted_subject_build_gate.EntrySpecific { cause: gunbc.emitted_subject_build_gate.EmittedDifferentlyBySubject { label: other.label } } }
           }
         }
     }
   })
 }
 
-fn classified_subject_emission(subject: IndexedSubjectEmission, subjects: std.types.List<IndexedSubjectEmission>) -> ClassifiedSubjectEmission {
-  ClassifiedSubjectEmission {
+fn classified_subject_emission(subject: gunbc.emitted_subject_build_gate.IndexedSubjectEmission, subjects: std.types.List<gunbc.emitted_subject_build_gate.IndexedSubjectEmission>) -> gunbc.emitted_subject_build_gate.ClassifiedSubjectEmission {
+  gunbc.emitted_subject_build_gate.ClassifiedSubjectEmission {
     label: subject.label,
     files: std.algebra.list_map(xs: subject.files, f: fn(file) {
-      ClassifiedEmittedFile { path: file.path, class: emitted_file_class(path: file.path, content: file.content, label: subject.label, subjects: subjects) }
+      gunbc.emitted_subject_build_gate.ClassifiedEmittedFile { path: file.path, class: gunbc.emitted_subject_build_gate.emitted_file_class(path: file.path, content: file.content, label: subject.label, subjects: subjects) }
     }),
   }
 }
 
-fn indexed_emissions_classified(indexed: std.types.List<IndexedSubjectEmission>) -> EmittedFileClassification {
+fn indexed_emissions_classified(indexed: std.types.List<gunbc.emitted_subject_build_gate.IndexedSubjectEmission>) -> gunbc.emitted_subject_build_gate.EmittedFileClassification {
   match fold(indexed, init: std.optional.Absent, f: fn(acc, s) {
     match acc {
       std.optional.Present { value: _ } => acc
       std.optional.Absent => match s.index.repeated {
-        std.optional.Present { value: path } => std.optional.Present { value: PathRepeatedInEmission { label: s.label, path: path } }
+        std.optional.Present { value: path } => std.optional.Present { value: gunbc.emitted_subject_build_gate.PathRepeatedInEmission { label: s.label, path: path } }
         std.optional.Absent => std.optional.Absent
       }
     }
   }) {
     std.optional.Present { value: refusal } => refusal
-    std.optional.Absent => EmittedFilesClassified { subjects: std.algebra.list_map(xs: indexed, f: fn(s) { classified_subject_emission(subject: s, subjects: indexed) }) }
+    std.optional.Absent => gunbc.emitted_subject_build_gate.EmittedFilesClassified { subjects: std.algebra.list_map(xs: indexed, f: fn(s) { gunbc.emitted_subject_build_gate.classified_subject_emission(subject: s, subjects: indexed) }) }
   }
 }
 
-fn classify_emitted_files(rows: std.types.List<EmittedSubjectBuildRow>, emissions: std.types.List<EmittedSubjectEmission>) -> EmittedFileClassification {
-  let missing = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) == 0)
-  let repeated = filter(rows, r => count(emissions_of_label(emissions: emissions, label: r.label)) > 1)
+fn classify_emitted_files(rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>, emissions: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectEmission>) -> gunbc.emitted_subject_build_gate.EmittedFileClassification {
+  let missing = filter(rows, r => count(gunbc.emitted_subject_build_gate.emissions_of_label(emissions: emissions, label: r.label)) == 0)
+  let repeated = filter(rows, r => count(gunbc.emitted_subject_build_gate.emissions_of_label(emissions: emissions, label: r.label)) > 1)
   let undeclared = filter(emissions, e => !any(rows, r => extdeps.bazel.label.label_eq(a: r.label, b: e.label)))
   match first(missing) {
-    std.optional.Present { value: r } => EmissionMissingForSubject { label: r.label }
+    std.optional.Present { value: r } => gunbc.emitted_subject_build_gate.EmissionMissingForSubject { label: r.label }
     std.optional.Absent => match first(repeated) {
-      std.optional.Present { value: r } => EmissionRepeatedForSubject { label: r.label }
+      std.optional.Present { value: r } => gunbc.emitted_subject_build_gate.EmissionRepeatedForSubject { label: r.label }
       std.optional.Absent => match first(undeclared) {
-        std.optional.Present { value: e } => EmissionForUndeclaredSubject { label: e.label }
-        std.optional.Absent => if count(emissions) < 2 { ClassificationNeedsTwoSubjects { count: count(emissions) } } else { indexed_emissions_classified(indexed: std.algebra.list_map(xs: emissions, f: fn(e) {
-          IndexedSubjectEmission { label: e.label, files: e.files, index: emitted_path_index(files: e.files) }
+        std.optional.Present { value: e } => gunbc.emitted_subject_build_gate.EmissionForUndeclaredSubject { label: e.label }
+        std.optional.Absent => if count(emissions) < 2 { gunbc.emitted_subject_build_gate.ClassificationNeedsTwoSubjects { count: count(emissions) } } else { gunbc.emitted_subject_build_gate.indexed_emissions_classified(indexed: std.algebra.list_map(xs: emissions, f: fn(e) {
+          gunbc.emitted_subject_build_gate.IndexedSubjectEmission { label: e.label, files: e.files, index: gunbc.emitted_subject_build_gate.emitted_path_index(files: e.files) }
         })) }
       }
     }
@@ -277,8 +277,7 @@ fn emit_build_lane_blocking_lines(lane_blocks: Bool, required_context: String) -
     ]
   } else {
     [
-      "emit-build is a NON-REQUIRED detector lane. A red here does NOT block your merge:",
-      join(["the required context is `", required_context, "`, and this job is not an input to it."], ""),
+      join(["`", required_context, "` is started by hand. A red here does NOT block your merge."], ""),
     ]
   }
 }

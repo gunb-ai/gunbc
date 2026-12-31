@@ -1,0 +1,44 @@
+module product.fabric.delegated_admission
+
+
+type SharePortion<Q: std.measure.Quantity, S: std.measure.Scale> {
+  share: std.types.NonEmptyStr
+  amount: std.measure.Measure<Q, S, std.nat.Nat>
+}
+
+type FillAdmission<P, R: std.measure.Quantity, T: std.measure.Scale, Q: std.measure.Quantity, S: std.measure.Scale>
+  = FillAdmitted {
+      grant: product.fabric.execution.ExecutionGrant<P>,
+      account: product.fabric.budget.MoneyAccount,
+      ledger: extdeps.accounting.encumbrance.EncumbranceLedger<R, T>,
+      budget: product.capacity.delegated_budget.DelegatedBudget<Q, S>,
+    }
+  | FillGrantRefused { refusal: product.fabric.grant_issue.GrantIssueRefusal<P, R, T> }
+  | FillShareRefused { refusal: product.capacity.delegated_budget.DelegationRefusal<Q, S> }
+  | FillDrawsNothing
+
+fn admit_fill<P, R: std.measure.Quantity, T: std.measure.Scale, Q: std.measure.Quantity, S: std.measure.Scale>(
+  issue: product.fabric.grant_issue.GrantIssue<P, R, T>,
+  budget: product.capacity.delegated_budget.DelegatedBudget<Q, S>,
+  portions: std.types.List<SharePortion<Q, S>>,
+  at: std.types.EpochSecs,
+  term_seconds: std.nat.Nat,
+) -> FillAdmission<P, R, T, Q, S> {
+  match issue {
+    product.fabric.grant_issue.GrantRefused { refusal: r } => FillGrantRefused { refusal: r }
+    product.fabric.grant_issue.GrantCommitted { grant: g, account: a, ledger: l } =>
+      if !std.algebra.non_empty(xs: portions) {
+        FillDrawsNothing
+      } else {
+        match product.capacity.delegated_budget.draw_all(
+          budget: budget,
+          wanted: map(portions, p => product.capacity.delegated_budget.Draw { share: p.share, reference: g.id.key as String as std.types.NonEmptyStr, amount: p.amount }),
+          at: at,
+          term_seconds: term_seconds,
+        ) {
+          product.capacity.delegated_budget.BudgetRefused { refusal: r } => FillShareRefused { refusal: r }
+          product.capacity.delegated_budget.BudgetAdvanced { budget: b } => FillAdmitted { grant: g, account: a, ledger: l, budget: b }
+        }
+      }
+  }
+}

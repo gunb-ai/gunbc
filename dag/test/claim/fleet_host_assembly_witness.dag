@@ -63,11 +63,12 @@ test fn w_boards_and_processors_are_present() -> Bool {
 test fn w_cooler_host_must_match_installed_containment() -> Bool {
   let moved = map(gunbc.fleet.fleet_host_assembly.srv_assembly_components, row =>
     if product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_asset_identity.cooler_01) {
-      AssembledComponent {
+      gunbc.fleet.fleet_host_assembly.AssembledComponent {
         host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         component: row.component,
         catalog: row.catalog,
         acquisition: row.acquisition,
+        identified_by: row.identified_by,
       }
     } else { row }
   )
@@ -95,4 +96,151 @@ test fn w_srv1_supply_replacement_has_one_current_answer() -> Bool {
       containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_host_assembly.psu_srv1 }]),
     )
     && gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components.any(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.psu_srv1) && product.placement_supply.physical_asset_identity_eq(a: r.replaced_by, b: gunbc.fleet.fleet_host_assembly.psu_srv1_b))
+}
+
+test fn w_srv2s_old_case_holds_lionel_and_srv2_sits_in_its_cassette() -> Bool {
+  let c = gunbc.fleet.fleet_host_assembly.srv_assembly_containments
+  gunbc.fleet.fleet_host_assembly.containment_has_chassis(containments: c, chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42)
+    && gunbc.fleet.fleet_host_assembly.containment_has_chassis(containments: c, chassis: gunbc.fleet.fleet_asset_identity.cassette_01, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && !gunbc.fleet.fleet_host_assembly.containment_has_chassis(containments: c, chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
+    && gunbc.fleet.fleet_physical_inventory.fleet_host_spatial_facts.all(f => gunbc.fleet.fleet_host_assembly.containment_has_chassis(containments: c, chassis: f.asset, host: f.host))
+}
+
+test fn w_the_old_case_back_on_srv2_is_refused_by_the_recorded_move() -> Bool {
+  let old_edge = product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_02, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 }
+  let removed = gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components
+  let rows = gunbc.fleet.fleet_host_assembly.srv_assembly_components
+  gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows, containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [old_edge]))
+    && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: removed, rows: rows.filter(row => !product.host_identity.host_identity_eq(a: row.host, b: gunbc.fleet.fleet_host_identity.operator_host_c33c42)), containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+}
+
+test fn w_lionels_supply_names_its_catalogue_row_and_no_other_host_holds_it() -> Bool {
+  let c = gunbc.fleet.fleet_host_assembly.srv_assembly_containments
+  let row = gunbc.fleet.fleet_host_assembly.srv_assembly_components.filter(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.psu_lionel))
+  (map(row, r => r.catalog) == [product.inventory.CatalogRowExact { row: gunbc.fleet.fleet_host_assembly.psu_lionel_catalog_ref }])
+    && gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
+    && !gunbc.fleet.fleet_host_assembly.containment_has_component(containments: c, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, component: gunbc.fleet.fleet_host_assembly.psu_lionel)
+}
+
+fn holds(parts: std.types.List<product.placement_supply.PhysicalAssetIdentity>, part: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  std.list.list_member(xs: parts, x: part, eq: product.placement_supply.physical_asset_identity_eq)
+}
+
+test fn w_lionels_drive_and_the_card_that_holds_it_are_installed_parts() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  let parts = gunbc.fleet.fleet_host_assembly.host_installed_components(host: lionel)
+  holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_lionel) && holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_adapter_lionel) && !holds(parts: parts, part: gunbc.fleet.fleet_host_assembly.drive_srv4)
+    && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_20) && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_21) && holds(parts: parts, part: gunbc.fleet.fleet_asset_identity.gpu_board_22)
+}
+
+test fn w_lionels_drive_is_not_offered_as_a_disk_to_erase() -> Bool {
+  match gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: gunbc.fleet.fleet_host_identity.operator_host_c33c42) {
+    gunbc.provisioning.install_target_disk.NotRead { host: _, why: _ } => true
+    _ => false
+  }
+}
+
+type PartOnHost {
+  host: product.host_identity.HostIdentity
+  part: product.placement_supply.PhysicalAssetIdentity
+}
+
+data coolers_and_case_fans: std.types.List<PartOnHost> = [
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, part: gunbc.fleet.fleet_host_assembly.cooler_srv1 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, part: gunbc.fleet.fleet_host_assembly.case_fans_srv1 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, part: gunbc.fleet.fleet_host_assembly.cooler_srv2 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, part: gunbc.fleet.fleet_host_assembly.cooler_dan },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, part: gunbc.fleet.fleet_host_assembly.case_fans_dan },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, part: gunbc.fleet.fleet_host_assembly.cooler_ken },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, part: gunbc.fleet.fleet_host_assembly.case_fans_ken },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, part: gunbc.fleet.fleet_host_assembly.cooler_john },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, part: gunbc.fleet.fleet_host_assembly.case_fans_john },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, part: gunbc.fleet.fleet_host_assembly.cooler_lionel_cpu1 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, part: gunbc.fleet.fleet_host_assembly.cooler_lionel_cpu2 },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, part: gunbc.fleet.fleet_host_assembly.case_fans_lionel_80mm },
+  PartOnHost { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, part: gunbc.fleet.fleet_host_assembly.case_fans_lionel_120mm },
+]
+
+fn parts_missing_from_their_host(containments: std.types.List<product.placement_supply.PhysicalContainment>) -> std.types.List<PartOnHost> {
+  coolers_and_case_fans.filter(p => !std.list.list_member(xs: gunbc.fleet.fleet_host_assembly.installed_components_on(containments: containments, host: p.host), x: p.part, eq: product.placement_supply.physical_asset_identity_eq))
+}
+
+test fn w_six_hosts_hold_their_cooler_and_case_fans_and_a_removed_one_is_named() -> Bool {
+  let without_kens_cooler = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: k } => !product.placement_supply.physical_asset_identity_eq(a: k, b: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    _ => true
+  })
+  let missing = parts_missing_from_their_host(containments: without_kens_cooler)
+  parts_missing_from_their_host(containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments).length() == 0
+    && missing.length() == 1
+    && missing.all(p => product.placement_supply.physical_asset_identity_eq(a: p.part, b: gunbc.fleet.fleet_host_assembly.cooler_ken))
+}
+
+fn evidence_of(component: product.placement_supply.PhysicalAssetIdentity) -> gunbc.fleet.fleet_host_assembly.PartEvidence? {
+  match gunbc.fleet.fleet_host_assembly.srv_assembly_components.filter(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: component)).first() {
+    Present { value: r } => std.optional.Present { value: r.identified_by }
+    Absent => std.optional.Absent
+  }
+}
+
+fn is_stated(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.StatedByOperator { stated_on: _, said: _, still_to_read: _ } => true
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn is_inferred_with_a_reading_owed(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.InferredFrom { evidence: _, settled_by: s } => (s as String).length() > 0
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn is_decided_by_accounting(component: product.placement_supply.PhysicalAssetIdentity) -> Bool {
+  match evidence_of(component: component) {
+    std.optional.Present { value: e } => match e {
+      gunbc.fleet.fleet_host_assembly.DecidedByAccounting { delegated_on: _, said: _, reasons: rs, other_candidate: _, settled_by: _ } => rs.length() > 0
+      _ => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+test fn w_dans_case_is_decided_by_accounting_and_johns_same_case_is_stated() -> Bool {
+  is_decided_by_accounting(component: gunbc.fleet.fleet_asset_identity.chassis_05)
+    && !is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_05)
+    && is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_10)
+    && !is_decided_by_accounting(component: gunbc.fleet.fleet_asset_identity.chassis_10)
+}
+
+data inferred_2u_cases: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
+  gunbc.fleet.fleet_asset_identity.chassis_07, gunbc.fleet.fleet_asset_identity.chassis_08, gunbc.fleet.fleet_asset_identity.chassis_09, gunbc.fleet.fleet_asset_identity.chassis_11,
+]
+
+test fn w_inferred_cases_and_kens_inferred_cooler_and_supply_do_not_read_as_stated() -> Bool {
+  inferred_2u_cases.all(c => is_inferred_with_a_reading_owed(component: c) && !is_stated(component: c))
+    && is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    && !is_stated(component: gunbc.fleet.fleet_host_assembly.cooler_ken)
+    && is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_asset_identity.chassis_02)
+    && is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_host_assembly.psu_ken)
+    && !is_stated(component: gunbc.fleet.fleet_host_assembly.psu_ken)
+    && is_stated(component: gunbc.fleet.fleet_host_assembly.psu_john)
+    && is_stated(component: gunbc.fleet.fleet_asset_identity.chassis_06)
+    && !is_inferred_with_a_reading_owed(component: gunbc.fleet.fleet_asset_identity.chassis_06)
+}
+
+test fn w_the_rackchoice_cases_and_johns_supply_name_their_purchase_and_dans_supply_does_not() -> Bool {
+  let rows = gunbc.fleet.fleet_host_assembly.srv_assembly_components
+  gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_asset_identity.chassis_05, lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity)
+    && gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_asset_identity.chassis_10, lot: gunbc.fleet.fleet_acquisition_census.rackchoice_3u_oct_lot_identity)
+    && gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_host_assembly.psu_john, lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot_identity)
+    && !gunbc.fleet.fleet_host_assembly.component_acquired_from_lot(rows: rows, component: gunbc.fleet.fleet_host_assembly.psu_dan, lot: gunbc.fleet.fleet_acquisition_census.sf1000_nov_lot_identity)
 }

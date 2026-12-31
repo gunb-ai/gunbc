@@ -272,10 +272,10 @@ fn ordinary_front_end_retains_an_authored_annotation() {
 
 #[test]
 fn a_duplicate_variant_is_swept_wherever_it_is_a_module_and_is_data_only_in_the_witness() {
-    use v1_compiler::cli_run::{namespace_baseline::in_sweep_scope, run_dag_parse_sweep};
+    use v1_compiler::cli_run::{run_dag_parse_sweep, DAG_PARSE_SWEEP_ROOTS};
     let root = scratch_root("duplicate_variant_swept");
     let sibling = "dag/test/fixture/unit_variant_binding/other.dag";
-    assert!(in_sweep_scope(sibling));
+    assert!(DAG_PARSE_SWEEP_ROOTS.contains(&"dag"));
     std::fs::create_dir_all(root.join(sibling).parent().unwrap()).unwrap();
     std::fs::write(
         root.join(sibling),

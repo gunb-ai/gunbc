@@ -74,7 +74,7 @@ fn inhabitant_std_projection_symbol(inhabitant: v2.std.node.Node) -> v2.std.diag
         f: fn(atom_node) {
           match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
             std.optional.Present { value: sym } =>
-              v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+              v2.std.diagnostic.Accepted { value: sym, diagnostics: v2.std.diagnostic.None }
             std.optional.Absent =>
               v2.std.diagnostic.outcome_rejected(
                 inhabitant_neutralization_std_projection_missing_diagnostic(node: inhabitant)
@@ -91,7 +91,7 @@ fn inhabitant_type_atom_symbol(inhabitant: v2.std.node.Node) -> v2.std.diagnosti
     v2.std.diagnostic.Accepted { value: atom_node, diagnostics: _ } =>
       match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
         std.optional.Present { value: sym } =>
-          v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: sym, diagnostics: v2.std.diagnostic.None }
         std.optional.Absent =>
           v2.std.diagnostic.outcome_rejected(
             inhabitant_neutralization_type_atom_missing_diagnostic(node: inhabitant)
@@ -112,7 +112,7 @@ fn inhabitant_surface_spelling_symbol(inhabitant: v2.std.node.Node) -> v2.std.di
         v2.std.diagnostic.Accepted { value: atom_node, diagnostics: _ } =>
           match v2.std.grammar.node_atom_identity_optional(node: atom_node) {
             std.optional.Present { value: sym } =>
-              v2.std.diagnostic.Accepted { value: sym, diagnostics: None }
+              v2.std.diagnostic.Accepted { value: sym, diagnostics: v2.std.diagnostic.None }
             std.optional.Absent =>
               v2.std.diagnostic.outcome_rejected(
                 inhabitant_neutralization_surface_spelling_missing_diagnostic(
@@ -222,7 +222,7 @@ fn target_inhabitant_for_std_projection_with_selection_policy(
         inhabitant_neutralization_no_target_diagnostic(std_projection: std_projection)
       )
     v2.std.passing_candidate_fold.OnePassingCandidate { candidate: c } =>
-      v2.std.diagnostic.Accepted { value: c, diagnostics: None }
+      v2.std.diagnostic.Accepted { value: c, diagnostics: v2.std.diagnostic.None }
     v2.std.passing_candidate_fold.ManyPassingCandidates =>
       v2.std.diagnostic.outcome_rejected(
         inhabitant_neutralization_ambiguous_target_diagnostic(
@@ -278,7 +278,7 @@ fn target_inhabitant_for_std_projection(
             )
           )
         v2.std.passing_candidate_fold.OnePassingCandidate { candidate: c } =>
-          v2.std.diagnostic.Accepted { value: c, diagnostics: None }
+          v2.std.diagnostic.Accepted { value: c, diagnostics: v2.std.diagnostic.None }
         v2.std.passing_candidate_fold.ManyPassingCandidates =>
           v2.std.diagnostic.bind_outcome(
             o: v2.std.node_query.find_named_child(
@@ -316,7 +316,7 @@ fn neutralize_edges_for_target(
 ) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Edge>> {
   fold(
     edges,
-    init: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: None },
+    init: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
     f: fn(acc, edge) {
       match acc {
         v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
@@ -351,7 +351,7 @@ fn neutralize_node_for_target(
         f: fn(children) {
           v2.std.diagnostic.Accepted {
             value: v2.std.node.node_rebuild(n: node, children: children),
-            diagnostics: None
+            diagnostics: v2.std.diagnostic.None
           }
         }
       )

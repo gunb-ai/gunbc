@@ -353,3 +353,106 @@ fn fan_policy_against_duty_ceiling(standing: FanPolicyStanding, ceiling: std.mea
       duty_against_ceiling_in_excursion(drive: d, ceiling: ceiling, bound: OutlivedPostTransitionWindow { elapsed: e, window: w })
   }
 }
+
+fn converge_route_authority(route: FanDutyConvergeRoute) -> FanPolicyAuthority {
+  match route {
+    ConvergeRouteBound { authority: a, write_operation: _, transport: _, readback: _ } => a
+    ConvergeRouteUnbound { authority: a, read_obligation: _ } => a
+  }
+}
+
+type FanControlOccasion
+  = PowerOnBeforeTheHostRuns
+  | TemperatureInputNeverFitted
+  | FanSpeedReadingLost
+  | TemperatureReadingLost
+  | ControllerStops
+  | ManagementControllerRestarts
+  | FactoryReset
+
+data fan_control_occasions: std.types.List<FanControlOccasion> = [
+  PowerOnBeforeTheHostRuns, TemperatureInputNeverFitted, FanSpeedReadingLost, TemperatureReadingLost,
+  ControllerStops, ManagementControllerRestarts, FactoryReset,
+]
+
+fn fan_control_occasion_label(occasion: FanControlOccasion) -> std.types.NonEmptyStr {
+  match occasion {
+    PowerOnBeforeTheHostRuns => "power on, before the host runs"
+    TemperatureInputNeverFitted => "a temperature input was never fitted"
+    FanSpeedReadingLost => "a fan speed reading is lost"
+    TemperatureReadingLost => "a temperature reading is lost"
+    ControllerStops => "the fan controller stops"
+    ManagementControllerRestarts => "the management controller restarts"
+    FactoryReset => "factory reset"
+  }
+}
+
+type WorkWhileTheReadingIsLost
+  = WorkIsReduced { evidence: std.decl_ref.DeclarationRef }
+  | WorkGoesOn { read_obligation: std.types.NonEmptyStr }
+
+type FansWithoutControl
+  = FansKeepTheirOwnDuty { evidence: std.decl_ref.DeclarationRef }
+  | FansTurnAtFull { evidence: std.decl_ref.DeclarationRef, work: WorkWhileTheReadingIsLost }
+  | FansDrivenByTheBoard { duty: std.measure.Percent, evidence: std.decl_ref.DeclarationRef }
+  | FansWithoutControlUnread { read_obligation: std.types.NonEmptyStr }
+
+type FansWithoutControlRow {
+  occasion: FanControlOccasion
+  fans: FansWithoutControl
+}
+
+fn occasions_without_one_row(rows: std.types.List<FansWithoutControlRow>) -> std.types.List<FanControlOccasion> {
+  filter(fan_control_occasions, o => length(filter(rows, r => r.occasion == o)) != 1)
+}
+
+type KnownSafeGap
+  = TheBoardDrivesTheFans { duty: std.measure.Percent, evidence: std.decl_ref.DeclarationRef }
+  | FullCoolingNotInForce { evidence: std.decl_ref.DeclarationRef }
+  | FullCoolingNotWanted { evidence: std.decl_ref.DeclarationRef }
+  | LessHeatNotInForce { read_obligation: std.types.NonEmptyStr }
+  | FansNotReadYet { read_obligation: std.types.NonEmptyStr }
+
+fn answer_for_a_lost_reading(occasion: FanControlOccasion, answers: product.fleet_fan_policy.LostReadingAnswers) -> product.fleet_fan_policy.LostReadingAnswer? {
+  match occasion {
+    FanSpeedReadingLost => Present { value: answers.fan_speed }
+    TemperatureReadingLost => Present { value: answers.temperature }
+    PowerOnBeforeTheHostRuns => Absent
+    TemperatureInputNeverFitted => Absent
+    ControllerStops => Absent
+    ManagementControllerRestarts => Absent
+    FactoryReset => Absent
+  }
+}
+
+fn is_a_lost_reading(occasion: FanControlOccasion) -> Bool {
+  occasion == FanSpeedReadingLost || occasion == TemperatureReadingLost
+}
+
+fn known_safe_gap(row: FansWithoutControlRow, wanted: product.fleet_fan_policy.LostReadingResponse) -> KnownSafeGap? {
+  let full = wanted == product.fleet_fan_policy.FullCoolingAndLessHeat
+  match row.fans {
+    FansWithoutControlUnread { read_obligation: o } => Present { value: FansNotReadYet { read_obligation: o } }
+    FansKeepTheirOwnDuty { evidence: e } => if full { Present { value: FullCoolingNotInForce { evidence: e } } } else { Absent }
+    FansTurnAtFull { evidence: e, work: w } => if full {
+      match w {
+        WorkIsReduced { evidence: _ } => Absent
+        WorkGoesOn { read_obligation: o } => Present { value: LessHeatNotInForce { read_obligation: o } }
+      }
+    } else {
+      Present { value: FullCoolingNotWanted { evidence: e } }
+    }
+    FansDrivenByTheBoard { duty: d, evidence: e } => if full && std.measure.percent_count(d) == 100 { Absent } else { Present { value: TheBoardDrivesTheFans { duty: d, evidence: e } } }
+  }
+}
+
+fn known_safe_gap_text(row: FansWithoutControlRow, gap: KnownSafeGap) -> std.types.NonEmptyStr {
+  let why = match gap {
+    TheBoardDrivesTheFans { duty: d, evidence: e } => join(["the board drives the fans at ", to_string(std.measure.percent_count(d)), " % (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
+    FullCoolingNotInForce { evidence: e } => join(["the policy asks for full cooling and the fans keep their own duty (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
+    FullCoolingNotWanted { evidence: e } => join(["the policy asks for the fans' own duty and they turn at full (", std.decl_ref.declaration_ref_display_key(ref: e), ")"], "")
+    LessHeatNotInForce { read_obligation: o } => concat("the fans turn at full and the work goes on: ", o as String)
+    FansNotReadYet { read_obligation: o } => concat("not read: ", o as String)
+  }
+  join([fan_control_occasion_label(occasion: row.occasion) as String, ": ", why], "") as std.types.NonEmptyStr
+}

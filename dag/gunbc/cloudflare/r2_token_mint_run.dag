@@ -354,18 +354,8 @@ fn list_account_tokens(
     auth_token: bootstrap,
     account_id: account_id as String,
   ) {
-    extdeps.transports.rest.RestRefused { refusal } => match refusal {
-      extdeps.transports.rest.RestStatusRefused { status: _, body: body } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST REFUSED: ", body) as std.types.NonEmptyStr }
-      extdeps.transports.rest.RestTransportRefused { cause: cause } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST GOT NO RESPONSE: ", cause as String) as std.types.NonEmptyStr }
-      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST NOT SENT: ", cause as String) as std.types.NonEmptyStr }
-      }
-      extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } =>
-        R2AccountTokenListRefused { cause: concat("TOKEN LIST BODY DID NOT DECODE: ", cause as String) as std.types.NonEmptyStr }
-    }
+    extdeps.transports.rest.RestRefused { refusal } =>
+      gunbc.cloudflare.r2_token_mint_run.R2AccountTokenListRefused { cause: gunbc.cloudflare.r2_token_mint_run.token_list_refusal_text(refusal: refusal) }
     extdeps.transports.rest.RestAnswered { answer: listed } =>
       R2AccountTokensListed { tokens: listed.tokens }
   }
@@ -386,7 +376,7 @@ fn r2_token_mint_readback(
 
 fn r2_token_mint_refused_note(outcome: R2TokenMintOutcome, cause: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   let original = match outcome { std.delivery.Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as std.types.NonEmptyStr }
-  concat(original, concat("; the account token listing was refused: ", cause)) as std.types.NonEmptyStr
+  concat(original, concat("; the account token listing did not succeed: ", cause)) as std.types.NonEmptyStr
 }
 
 fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: std.types.List<extdeps.cloudflare.account_api_tokens.AccountTokenListRow>, intended_name: String) -> std.types.NonEmptyStr {
@@ -445,38 +435,20 @@ fn mint_r2_origin_token(
     expires_on: request.expires_on,
   ) {
     extdeps.transports.rest.RestRefused { refusal } => match refusal {
-      extdeps.transports.rest.RestStatusRefused { status: status, body: body } =>
+      extdeps.transports.rest.RestStatusRefused { status: status, body: _ } =>
         if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
-          std.delivery.uncertain(
-            concat(
-              "AccountTokens.Create answered with a server-error status, which does not establish that the mutation did not commit; a token may exist on the account whose value -- returned once -- was never read: ",
-              body) as std.types.NonEmptyStr,
-          )
+          std.delivery.uncertain(gunbc.cloudflare.r2_token_mint_run.token_create_refusal_text(refusal: refusal))
         } else {
           std.delivery.settled_by_answer(R2TokenMintStoreRefused {
-            cause: concat("Cloudflare refused the token create: ", body) as std.types.NonEmptyStr,
+            cause: gunbc.cloudflare.r2_token_mint_run.token_create_refusal_text(refusal: refusal),
           })
         }
-      extdeps.transports.rest.RestTransportRefused { cause: cause } =>
-        std.delivery.uncertain(
-          concat(
-            "no response arrived for AccountTokens.Create, so a token may exist on the account with nobody holding its value; reconcile by listing the account's tokens rather than creating again: ",
-            cause as String) as std.types.NonEmptyStr,
-        )
-      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-        std.delivery.proven_not_sent(
-          concat(
-            "AccountTokens.Create was not sent, so no token was created: ",
-            cause as String) as std.types.NonEmptyStr,
-        )
-      }
-      extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } =>
-        std.delivery.uncertain(
-          concat(
-            "AccountTokens.Create answered with a body this client could not decode, so the outcome is unread rather than known and the value -- returned once -- may be lost: ",
-            cause as String) as std.types.NonEmptyStr,
-        )
+      extdeps.transports.rest.RestTransportRefused { cause: _ } =>
+        std.delivery.uncertain(gunbc.cloudflare.r2_token_mint_run.token_create_refusal_text(refusal: refusal))
+      extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+        std.delivery.proven_not_sent(gunbc.cloudflare.r2_token_mint_run.token_create_refusal_text(refusal: refusal))
+      extdeps.transports.rest.RestBodyUndecodable { status: _, cause: _ } =>
+        std.delivery.uncertain(gunbc.cloudflare.r2_token_mint_run.token_create_refusal_text(refusal: refusal))
     }
     extdeps.transports.rest.RestAnswered { answer: created } =>
       match extdeps.cloudflare.account_api_tokens.created_account_token_from_create_response(
@@ -490,11 +462,7 @@ fn mint_r2_origin_token(
         })
       ) {
         std.optional.Absent =>
-          std.delivery.uncertain(
-            concat(
-              "AccountTokens.Create reported success with a status this model does not recognize, so a token exists whose state is unknown and whose value this run cannot safely store: ",
-              created.status) as std.types.NonEmptyStr,
-          )
+          std.delivery.uncertain(gunbc.cloudflare.r2_token_mint_run.create_unrecognized_status_sentence(status: created.status))
         std.optional.Present { value: token } =>
           std.delivery.settled_by_answer(R2TokenMinted {
             token: token,
@@ -507,14 +475,94 @@ fn mint_r2_origin_token(
 type R2MintedCustodyStanding
   = NothingWasWritten
   | WriteOutcomeUnknown
-  | VersionLandedUnverified { version: std.types.NonEmptyStr }
+  | VersionLandedUnverified
+
+fn create_unrecognized_status_sentence(status: String) -> std.types.NonEmptyStr {
+  "AccountTokens.Create reported success with a status this model does not recognize, so a token exists whose state is unknown and whose value this run cannot safely store" as std.types.NonEmptyStr
+}
+
+fn list_write_failure_reason(message: String) -> std.types.NonEmptyStr {
+  "LIST SUCCEEDED AND THE FILE COULD NOT BE WRITTEN; the file system's message is not shown" as std.types.NonEmptyStr
+}
+
+fn revoke_receipt_write_failure_reason(message: String) -> std.types.NonEmptyStr {
+  "REVOKE SUCCEEDED AND THE RECEIPT FILE COULD NOT BE WRITTEN; the file system's message is not shown" as std.types.NonEmptyStr
+}
+
+fn mint_store_write_failure_suffix(message: String) -> std.types.NonEmptyStr {
+  " || THE RECEIPT FILE COULD NOT BE WRITTEN EITHER, so this diagnostic is the only record of that id; the file system's message is not shown" as std.types.NonEmptyStr
+}
+
+fn nonsecret_receipt_write_failure_reason(message: String) -> std.types.NonEmptyStr {
+  "TOKEN WAS MINTED AND STORED BUT THE NON-SECRET RECEIPT FILE COULD NOT BE WRITTEN; the file system's message is not shown" as std.types.NonEmptyStr
+}
+
+fn token_list_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    extdeps.transports.rest.RestStatusRefused { status, body: _ } =>
+      concat(
+        "TOKEN LIST REFUSED: ",
+        concat("HTTP ", to_string(status as Int))) as std.types.NonEmptyStr
+    extdeps.transports.rest.RestTransportRefused { cause: _ } =>
+      "TOKEN LIST GOT NO RESPONSE" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+      "TOKEN LIST NOT SENT: the credential was refused before dispatch" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestBodyUndecodable { status, cause: _ } =>
+      concat("TOKEN LIST BODY DID NOT DECODE: status ", to_string(status as Int)) as std.types.NonEmptyStr
+  }
+}
+
+fn token_create_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    extdeps.transports.rest.RestStatusRefused { status, body: _ } =>
+      if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+        concat(
+          "AccountTokens.Create answered with a server-error status, which does not establish that the mutation did not commit; a token may exist on the account whose value -- returned once -- was never read: ",
+          concat("HTTP ", to_string(status as Int))) as std.types.NonEmptyStr
+      } else {
+        concat(
+          "Cloudflare refused the token create: ",
+          concat("HTTP ", to_string(status as Int))) as std.types.NonEmptyStr
+      }
+    extdeps.transports.rest.RestTransportRefused { cause: _ } =>
+      "no response arrived for AccountTokens.Create, so a token may exist on the account with nobody holding its value; reconcile by listing the account's tokens rather than creating again" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+      "AccountTokens.Create was not sent, so no token was created: the credential was refused before dispatch" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestBodyUndecodable { status, cause: _ } =>
+      concat(
+        "AccountTokens.Create answered with a body this client could not decode, so the outcome is unread rather than known and the value -- returned once -- may be lost: status ",
+        to_string(status as Int)) as std.types.NonEmptyStr
+  }
+}
+
+fn token_revoke_refusal_text(refusal: extdeps.transports.rest.RestRefusal) -> std.types.NonEmptyStr {
+  match refusal {
+    extdeps.transports.rest.RestStatusRefused { status, body: _ } =>
+      if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
+        concat(
+          "REVOKE OUTCOME UNKNOWN, AND THIS RUN WILL NOT DELETE AGAIN: ",
+          concat("HTTP ", to_string(status as Int))) as std.types.NonEmptyStr
+      } else {
+        concat(
+          "REVOKE REFUSED: ",
+          concat("HTTP ", to_string(status as Int))) as std.types.NonEmptyStr
+      }
+    extdeps.transports.rest.RestTransportRefused { cause: _ } =>
+      "REVOKE GOT NO RESPONSE, AND THIS RUN WILL NOT DELETE AGAIN" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestCredentialRefused { refusal: _ } =>
+      "REVOKE NOT SENT, SO NOTHING WAS DELETED: the credential was refused before dispatch" as std.types.NonEmptyStr
+    extdeps.transports.rest.RestBodyUndecodable { status, cause: _ } =>
+      concat(
+        "REVOKE BODY DID NOT DECODE, AND THIS RUN WILL NOT DELETE AGAIN: status ",
+        to_string(status as Int)) as std.types.NonEmptyStr
+  }
+}
 
 fn minted_custody_line(custody: R2MintedCustodyStanding) -> String {
   match custody {
     NothingWasWritten => "stored=no"
     WriteOutcomeUnknown => "stored=unknown"
-    VersionLandedUnverified { version: version } =>
-      join(["stored=unverified\nversion=", version as String], "")
+    VersionLandedUnverified => "stored=unverified"
   }
 }
 
@@ -523,9 +571,9 @@ fn minted_custody_action(custody: R2MintedCustodyStanding) -> String {
     NothingWasWritten =>
       "action=REVOKE THIS TOKEN: it is live on the account, its value was returned once and is lost, and nothing was written."
     WriteOutcomeUnknown =>
-      "action=DO NOT RE-RUN THE MINT. The version add may have committed with its answer lost, so a second mint would double-write. List the secret's versions first, then revoke this token only if no version carries it."
-    VersionLandedUnverified { version: _ } =>
-      "action=DISABLE THE VERSION NAMED ABOVE rather than rewriting it, then decide on the token: a version did land, so this is not the lost-value case."
+      "action=DO NOT RE-RUN THE MINT. The version add may have committed without this run being able to show it, so a second mint would double-write. List the secret's versions first, then revoke this token only if no version carries it."
+    VersionLandedUnverified =>
+      "action=DISABLE THE VERSION THIS RUN ADDED rather than rewriting it: list the secret's versions, and disable one only once it's shown to be this attempt's; then decide on the token: a version did land, so this is not the lost-value case."
   }
 }
 
@@ -578,11 +626,10 @@ fn store_minted_token(
                 cause: concat("THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: ", cause as String) as std.types.NonEmptyStr,
                 custody: WriteOutcomeUnknown,
               }
-            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedButUnverified { version: version, cause: cause }, running: _ } =>
+            std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedButUnverified { version: _, cause: cause }, running: _ } =>
               R2CredentialStoreRefused {
-                cause: concat(concat(concat("A VERSION LANDED AT ", version as String), " BUT DID NOT VERIFY: "),
-                  concat(cause as String, " -- disable that version rather than rewriting it")) as std.types.NonEmptyStr,
-                custody: VersionLandedUnverified { version: version as std.types.NonEmptyStr },
+                cause: gunbc.secret_provision_actuator.version_landed_unverified_text(secret_id: locus.secret, cause: cause as String),
+                custody: VersionLandedUnverified,
               }
             std.delivery.Answered { answer: gunbc.secret_provision_actuator.VersionAddedAndVerified { verified: verified }, running: _ } =>
               R2CredentialStoredAt { version_resource: gunbc.secret_provision_actuator.verified_exact_ref(verified) as String }
@@ -619,7 +666,7 @@ fn list_account_tokens_for_reconcile() -> std.process.ProcessExit {
           if written.success {
             std.process.ExitSuccess
           } else {
-            std.process.exit_failure(reason: concat("LIST SUCCEEDED AND THE FILE COULD NOT BE WRITTEN: ", written.error))
+            std.process.exit_failure(reason: gunbc.cloudflare.r2_token_mint_run.list_write_failure_reason(message: written.error) as String)
           }
         }
       }
@@ -674,28 +721,8 @@ fn revoke_unheld_object_read_token() -> std.process.ProcessExit {
                   account_id: account_id as String,
                   token_id: token_id,
                 ) {
-                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: body } } =>
-                    if extdeps.transports.rest.mutation_status_is_commit_ambiguous(status: status) {
-                      std.process.exit_failure(reason: concat(
-                        "REVOKE OUTCOME UNKNOWN, AND THIS RUN WILL NOT DELETE AGAIN: ",
-                        body))
-                    } else {
-                      std.process.exit_failure(reason: concat("REVOKE REFUSED: ", body))
-                    }
-                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: cause } } =>
-                    std.process.exit_failure(reason: concat(
-                      "REVOKE GOT NO RESPONSE, AND THIS RUN WILL NOT DELETE AGAIN: ",
-                      cause as String))
-                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } } => {
-                    let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
-                    std.process.exit_failure(reason: concat(
-                      "REVOKE NOT SENT, SO NOTHING WAS DELETED: ",
-                      cause as String))
-                  }
-                  extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause: cause } } =>
-                    std.process.exit_failure(reason: concat(
-                      "REVOKE BODY DID NOT DECODE, AND THIS RUN WILL NOT DELETE AGAIN: ",
-                      cause as String))
+                  extdeps.transports.rest.RestRefused { refusal } =>
+                    std.process.exit_failure(reason: gunbc.cloudflare.r2_token_mint_run.token_revoke_refusal_text(refusal: refusal))
                   extdeps.transports.rest.RestAnswered { answer: deleted } =>
                     if deleted.success == false {
                       std.process.exit_failure(reason: concat(
@@ -709,9 +736,7 @@ fn revoke_unheld_object_read_token() -> std.process.ProcessExit {
                       if written.success {
                         std.process.ExitSuccess
                       } else {
-                        std.process.exit_failure(reason: concat(
-                          "REVOKE SUCCEEDED AND THE RECEIPT FILE COULD NOT BE WRITTEN: ",
-                          written.error))
+                        std.process.exit_failure(reason: gunbc.cloudflare.r2_token_mint_run.revoke_receipt_write_failure_reason(message: written.error) as String)
                       }
                     }
                 }
@@ -821,7 +846,7 @@ type R2MintReceiptDirStanding
 
 fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStanding {
   let dir = r2_mint_receipt_dir(scope: scope)
-  let made = shell.Mkdir.Parents(path: dir as std.types.FilePath)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
   if made.success {
     R2MintReceiptDirReady
   } else {
@@ -835,10 +860,10 @@ fn ensure_r2_mint_receipt_dir(scope: R2MintReceiptScope) -> R2MintReceiptDirStan
 }
 
 fn r2_mint_receipt_scope_for_this_run() -> R2MintReceiptScope {
-  match shell.Env.Get(name: r2_mint_receipt_run_id_env).value {
+  match gunbc.environment_value.environment_value_trimmed(name: r2_mint_receipt_run_id_env) {
     std.optional.Absent => R2MintReceiptUnscoped
     std.optional.Present { value: run_id } =>
-      match shell.Env.Get(name: r2_mint_receipt_run_attempt_env).value {
+      match gunbc.environment_value.environment_value_trimmed(name: r2_mint_receipt_run_attempt_env) {
         std.optional.Absent => R2MintReceiptUnscoped
         std.optional.Present { value: run_attempt } =>
           if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" {
@@ -891,8 +916,7 @@ fn refuse_with_orphan_receipt(
       "STORE REFUSED AFTER THE TOKEN WAS MINTED, SO A LIVE CREDENTIAL EXISTS -- token_id=",
       token.id as String, " ", minted_custody_line(custody: custody), ": ", cause as String,
       " || ", minted_custody_action(custody: custody),
-      " || THE RECEIPT FILE COULD NOT BE WRITTEN EITHER, so this diagnostic is the only record of that id: ",
-      written.error,
+      gunbc.cloudflare.r2_token_mint_run.mint_store_write_failure_suffix(message: written.error) as String,
     ], ""))
   }
 }
@@ -979,9 +1003,7 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: gunbc.clo
               if written.success {
                 std.process.ExitSuccess
               } else {
-                std.process.exit_failure(reason: concat(
-                  "TOKEN WAS MINTED AND STORED BUT THE NON-SECRET RECEIPT FILE COULD NOT BE WRITTEN: ",
-                  written.error))
+                std.process.exit_failure(reason: gunbc.cloudflare.r2_token_mint_run.nonsecret_receipt_write_failure_reason(message: written.error) as String)
               }
             }
           }

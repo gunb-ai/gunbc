@@ -7,7 +7,7 @@ test fn w_mtjade1_rmedia_residue_is_sticky_after_empty_before() -> Bool {
   match gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_rmedia_general_residue() {
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: _ } => false
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueObserved { residue: r } =>
-      (r.subject as String) == "mtjade1"
+      (r.subject as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
         && r.share.server_address == "192.168.1.188"
         && r.share.source_path == "/srv/bmc"
         && r.share.share_type == "nfs"
@@ -42,10 +42,11 @@ test fn w_a_digest_mismatch_on_the_restore_get_refuses_the_residue() -> Bool {
   ) {
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => true
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _, share: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -68,11 +69,12 @@ test fn w_occupied_before_refuses_this_lane_residue() -> Bool {
     incident_path: "seq" as std.types.NonEmptyStr,
   ) {
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r, share: s } => (r as String) == "before" && s.server_address == "192.168.1.1"
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r } => (r as String) == "before"
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -145,11 +147,12 @@ test fn w_partial_before_is_not_an_empty_baseline() -> Bool {
   match decode_supplied(before: partial_empty_server_retained_path(), get: empty_general_json()) {
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueObserved { residue: _ } => false
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r, share: s } => (r as String) == "before" && s.source_path == "/srv/bmc" && s.server_address == ""
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r } => (r as String) == "before"
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -163,11 +166,12 @@ test fn w_partial_after_is_not_factory_empty() -> Bool {
       gunbc.machine_intake.mtjade1_access_observation.StickyAfterEmptyBefore { before_path: _, before_sha256: _, incident_receipt_path: _, incident_receipt_sha256: _ } => false
     }
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r, share: s } => (r as String) == "after" && s.server_address == "" && s.source_path == "/srv/bmc"
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r } => (r as String) == "after"
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -185,11 +189,12 @@ test fn w_empty_server_and_path_with_type_is_not_factory_empty() -> Bool {
       gunbc.machine_intake.mtjade1_access_observation.StickyAfterEmptyBefore { before_path: _, before_sha256: _, incident_receipt_path: _, incident_receipt_sha256: _ } => false
     }
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r, share: s } => (r as String) == "after" && s.share_type == "nfs" && s.server_address == "" && s.source_path == ""
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: r } => (r as String) == "after"
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -201,11 +206,12 @@ test fn w_http_500_trailer_refuses_the_share_decode() -> Bool {
   match decode_supplied(before: body, get: empty_general_json()) {
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueObserved { residue: _ } => false
     gunbc.machine_intake.mtjade1_access_observation.RmediaGeneralResidueRefused { gap: g } => match g {
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: t } => t == "HTTP_CODE:500"
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => true
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _, share: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => false
     }
@@ -235,11 +241,12 @@ test fn w_put_standing_refuses_when_get_matches_request() -> Bool {
     gunbc.machine_intake.mtjade1_access_observation.PutAcknowledgedNotApplied { firmware_wire: _, requested: _, persisted: _, request_path: _, request_sha256: _, response_path: _, response_sha256: _, get_path: _, get_sha256: _ } => false
     gunbc.machine_intake.mtjade1_access_observation.PutApplyUnread { gap: g } => match g {
       gunbc.machine_intake.mtjade1_access_observation.ResiduePutEchoOrPersistMismatch { cause: _ } => true
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { error: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureUnreadable { kind: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueDigestMismatch { expected: _, observed: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueJsonUnreadable { gap: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess { trailer: _ } => false
-      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _, share: _ } => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueTrailerUnread => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueCaptureHttpNotSuccess => false
+      gunbc.machine_intake.mtjade1_access_observation.ResidueShareIncomplete { role: _ } => false
       gunbc.machine_intake.mtjade1_access_observation.ResidueManagerUnread { cause: _ } => false
     }
   }

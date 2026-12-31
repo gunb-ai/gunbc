@@ -9,7 +9,6 @@
 #![allow(
     clippy::unneeded_struct_pattern,  // 1
     dead_code,  // 1
-    unused_imports,  // 0 -- pre-existing
 )]
 // cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
 // under it -- the same cascade this commit removed at the crate root, one level down.
@@ -17,6 +16,7 @@
 // warn so `-D warnings` still judges them here. A name moves from this list to the
 // allow list above only with a counted site, never silently.
 #![warn(
+    unused_imports,
     clippy::assertions_on_constants,
     clippy::clone_on_copy,
     clippy::cloned_ref_to_slice_refs,
@@ -44,182 +44,7 @@
 )]
 
 use super::*;
-use im::HashMap;
-use std::cell::Cell;
-use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::RwLock;
 
-use crate::coproduct_reflection::{decl_facts_corpus_walk, DeclFactRaw};
-use crate::module_path_index::{
-    parse_module_binding, ModuleBindingOutcome, ModuleBindingRefusal, ParsedModuleBinding,
-};
-use crate::std_node::compiler_recursive_types;
-use crate::std_syntax::LiteralValue;
-use crate::std_types::{kernel_type_set, SourceSpan};
-use crate::v1_compiler_compile;
-use crate::v1_compiler_infer;
-use crate::v1_compiler_infer_env::{
-    lookup_binding_by_name, lookup_type_by_name, qualified_all_but_last, symbol_index_insert,
-    symbol_index_lookup, GlobalBareLookupState, SymbolIndex, TypeEnv,
-};
-use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
-use crate::v1_compiler_infer_lookup::global_bare_callable_node;
-use crate::v1_compiler_infer_method::infer_builtin_call_type;
-use crate::v1_compiler_infer_sigs::{lookup_resolved_sig, ResolvedFuncEnv, ResolvedFuncSig};
-use crate::v1_compiler_normalize;
-use crate::v1_compiler_parse;
-use crate::v1_compiler_resolve;
-use crate::v1_compiler_tokenize;
-use crate::v1_interpreter;
-use crate::v1_interpreter::str_value;
-use crate::v1_interpreter::Value;
-use crate::v1_rt;
-use crate::v1_std_core::{
-    arg_name_at, arg_value, arm_body, arm_pattern, authored_name_at, block_stmts,
-    build_newline_index, byte_to_line_col, diagnostic_to_message, diagnostic_to_span,
-    empty_intern_table, empty_node_list, expr_call_func_at, expr_method_name_at, expr_var_name_at,
-    field_access_base, field_access_field_at, field_init_node_name_at, field_init_node_value,
-    has_child_named, inferred_to_node, intern, is_error_diagnostic,
-    is_interpreter_blocking_diagnostic, let_binding_name_at, let_value, make_error_node,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_items, no_span,
-    param_node_name_at, param_node_type_expr, Cardinality, CompilerDiagnostic, Connective,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, InternTable, MatchPattern, NewlineIndex,
-    Node,
-};
-use serde::Serialize;
-
-/// Process-wide counts of corpus-index clones and entries, scratch-map clones and entries,
-/// disk reads and bytes, and source-identity refusals. The local census cost test brackets
-/// each series of calls with a reset and checks the counters alongside the actual diagnostics.
-pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
-    (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-/// Zero the seven cost counters and return them (read-and-reset, so a caller brackets one
-/// census call or a run of them without subtracting an earlier snapshot).
-pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
-    (
-        crate::cli_run::CENSUS_COST_INDEX_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_INDEX_CLONED_ENTRIES
-            .swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_CLONES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READS.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_DISK_READ_BYTES.swap(0, std::sync::atomic::Ordering::Relaxed),
-        crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.swap(0, std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-/// Each call compiles the supplied source and its demand-acquired closure. The local
-/// `census_cost_step0_measurement` test measures repeated calls and checks that a
-/// virtual module sharing an existing module's name cannot change the next fixture's result.
-///
-/// Host realization backing the `compile_dag_diagnostic_census` builtin: compile an in-memory
-/// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline the
-/// fixture rows compile through), and report the full per-class diagnostic census the
-/// compile produced.
-///
-/// MEASUREMENT ONLY. Nothing here judges acceptance and nothing is filtered: every diagnostic the
-/// compile emitted appears, advisories included, with `blocking` carried **as data** read through
-/// the existing [`compile_clean_diagnostic_is_hard`] delegation so the severity policy keeps one
-/// home. Callers filter. The sibling builtin collapses this same information into a `bool`, which
-/// discards class identity, severity, and every advisory — the three facts a guarantee probe needs
-/// in order to state which judgment fired rather than merely that something refused.
-///
-/// Scope, stated so a receipt cannot claim coverage it does not have (gunbc.design_argument::guarantee_ladder): this is the v1
-/// pipeline to the Rust render target over a synthetic single-module source — `SyntheticProgram` ×
-/// `CompileAccept` × `V1Pipeline` in `GuaranteePath` axes — **with**
-/// [`crate::v1_rt::with_type_ref_hit_ne_bind_measure`] armed for the nested compile (N1a). That
-/// bracket is census-only: for masked, pool-present, non-authority type refs it can emit blocking
-/// `UnresolvedType` while the fixture-row compile (measure off) stays on the production
-/// fail-open / `UnlistedImportUse` advisory path. Census receipts therefore must not be read as
-/// production compile-clean behavior for those type positions. It observes nothing about the
-/// interpreter's disposition of the same program and nothing about other emission targets.
-pub fn compile_dag_diagnostic_census(source: &str) -> CompileDiagnosticCensus {
-    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || -> Result<_, FixtureRenderRefusal> {
-            crate::v1_rt::with_type_ref_hit_ne_bind_measure(
-                || -> Result<_, FixtureRenderRefusal> {
-                    let pool = fixture_acquisition()
-                        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-                    let sources =
-                        resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &pool)
-                            .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-                    // THE CENSUS RUNS ON THE COMPILED GRAPH'S DIAGNOSTICS AND REQUESTS NO
-                    // RENDER SUBJECT (mgr ruling msg_546ed998, after the #13037 floor repair
-                    // wired a render-selection demand into this route). A census asks "which
-                    // located diagnostics did the compile produce"; a render subject is not
-                    // one of its inputs, and demanding one made a parse-error fixture -- whose
-                    // own module never joins the compiled graph -- refuse the census instead of
-                    // reporting the parse diagnostics it exists to report. The route therefore
-                    // emits with an EMPTY selection: the fixed-point compile runs in full
-                    // (whole-graph checks and graph-level scans included, all before any
-                    // per-module work), and the empty selection renders no module, which is
-                    // exactly what a census needs and nothing more. It is NOT a catch of the
-                    // old refusal and a proceed, and it never widens to RenderEveryModule --
-                    // the counter below and the control test make a whole-graph census render
-                    // a refused regression rather than a slower pass.
-                    compile_fixture_rendering_nothing(sources, &pool)
-                },
-            )
-        },
-    ));
-    let result = match compiled {
-        Ok(Ok(r)) => r,
-        Ok(Err(refusal)) => {
-            return CompileDiagnosticCensus::NotRunnable(format!(
-                "compile_dag_diagnostic_census: {refusal}"
-            ));
-        }
-        Err(_) => {
-            return CompileDiagnosticCensus::NotRunnable(
-                "compile_dag_diagnostic_census: the compile panicked before producing diagnostics"
-                    .to_string(),
-            );
-        }
-    };
-    CompileDiagnosticCensus::Observed(compile_diagnostic_census_rows(&result.diagnostics))
-}
-
-/// Host realization backing the `compile_dag_multi_module_fixture` builtin: compile a
-/// CALLER-AUTHORED SET of `.dag` modules through the v1 pipeline to the Rust render target, with
-/// NO corpus roots, NO module index, and no filesystem read of any kind.
-///
-/// WHY THIS EXISTS BESIDE [`compile_dag_diagnostic_census`] RATHER THAN INSIDE IT. The census
-/// takes ONE synthetic module and resolves its imports against
-/// [`build_module_path_index_from_witness_roots`], which walks the live checkout. That makes it
-/// unable to answer any question whose subject is the RELATIONSHIP BETWEEN TWO MODULES — a
-/// cross-module name collision, an import that must not bind, a spelling held by both a local
-/// declaration and a corpus one — because the corpus is always in the pool and the second module
-/// can never be authored. Three lanes hit that wall independently before this instrument existed:
-/// invalid fixtures had to be relocated out of the corpus for want of it, an ambiguity arm was
-/// measured and deleted for want of it, and this repository's own DESIGN names the missing
-/// multi-module compile fixture as the next-rung trigger for the acyclicity class.
-///
-/// CORPUS ISOLATION IS BY CONSTRUCTION, not by a flag. The supplied manifest IS the source vector
-/// handed to `compile_to_resolved_with_options`; there is no code path here that consults a module
-/// index, so a fixture module may reuse a corpus module's spelling and bind its OWN declaration.
-/// That is the property control 5 of the witness pins, and it is what makes the instrument usable
-/// for resolution questions at all.
-///
-/// SCOPE, stated so a receipt cannot claim coverage it does not have (gunbc.design_argument::guarantee_ladder): the v1 pipeline
-/// to the Rust render target over an authored multi-module subject. It observes nothing about the
-/// interpreter's disposition of the same program, nothing about other emission targets, and
-/// nothing about corpus-grain prevalence. Unlike the census it does NOT arm
-/// `with_type_ref_hit_ne_bind_measure`: the census arms it to sharpen masked type refs against a
-/// corpus pool this instrument does not have, so arming it here would be a knob with no subject.
 pub fn compile_dag_multi_module_fixture(
     paths: &[String],
     contents: &[String],
@@ -242,47 +67,34 @@ pub fn compile_dag_multi_module_fixture(
                 .to_string(),
         };
     }
-    let sources: Vec<MultiModuleFixtureSource> = paths
-        .iter()
-        .zip(contents.iter())
-        .map(|(p, c)| MultiModuleFixtureSource {
-            path: p.clone(),
-            content: c.clone(),
-        })
-        .collect();
-    let mut seen: HashSet<&str> = HashSet::new();
-    for s in sources.iter() {
-        if s.path.trim().is_empty() {
+    let mut seen = HashSet::new();
+    for path in paths {
+        if path.trim().is_empty() {
             return MultiModuleCompileFixtureOutcome::InstrumentRefused {
                 cause: "compile_dag_multi_module_fixture: a supplied source has an empty path"
                     .to_string(),
             };
         }
-        if !seen.insert(s.path.as_str()) {
+        if !seen.insert(path.as_str()) {
             return MultiModuleCompileFixtureOutcome::InstrumentRefused {
-                cause: format!(
-                    "compile_dag_multi_module_fixture: path '{}' supplied twice; which bytes are \
-                     at that path is then undecidable and the digest would name neither",
-                    s.path
-                ),
+                cause: format!("compile_dag_multi_module_fixture: path '{path}' supplied twice"),
             };
         }
     }
-    if !sources.iter().any(|s| s.path == entry) {
+    if !seen.contains(entry) {
         return MultiModuleCompileFixtureOutcome::InstrumentRefused {
             cause: format!(
                 "compile_dag_multi_module_fixture: entry '{entry}' names no supplied source"
             ),
         };
     }
-    let source_digest = multi_module_fixture_source_digest(&sources, entry);
-    let compiler_digest = crate::closure_identity::transform_content_digest();
-    let files: Vec<Rc<v1_compiler_compile::SourceFile>> = sources
+    let files = paths
         .iter()
-        .map(|s| {
+        .zip(contents)
+        .map(|(path, content)| {
             Rc::new(v1_compiler_compile::SourceFile {
-                path: s.path.clone(),
-                content: s.content.clone(),
+                path: path.clone(),
+                content: content.clone(),
             })
         })
         .collect();
@@ -299,7 +111,7 @@ pub fn compile_dag_multi_module_fixture(
             },
         )
         .unwrap_or_else(|cause| unreachable!("an empty pool never asks for acquisition: {cause}"));
-        let module_count = match resolved.graph.clone() {
+        let module_count = match &resolved.graph {
             Some(g) => g.modules.len() as i64,
             None => 0,
         };
@@ -309,9 +121,8 @@ pub fn compile_dag_multi_module_fixture(
         // Walk per TypedModule registry. Bare Fn/Func names that collide across modules are
         // omitted (Absent) — never InstrumentRefused, never an un-expanded loser row.
         let resolved_rust_functions = project_resolved_rust_fn_signatures(resolved.as_ref());
-        let result = emit_resolved_for_target_counting(
+        let result = emit_fixture(
             resolved,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
             Rc::new(crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
         );
         (module_count, resolved_rust_functions, result)
@@ -326,27 +137,21 @@ pub fn compile_dag_multi_module_fixture(
             };
         }
     };
-    let rows = compile_diagnostic_census_rows(&result.diagnostics);
-    if rows.iter().any(|r| r.blocking) {
+    let rows = fixture_blocking_rows(&result.diagnostics);
+    if !rows.is_empty() {
         return MultiModuleCompileFixtureOutcome::CompileRefused {
             module_count,
             diagnostics: rows,
-            source_digest,
-            compiler_digest,
         };
     }
     MultiModuleCompileFixtureOutcome::CompileCompleted {
         module_count,
-        emitted_files: result.files.iter().map(|f| f.path.clone()).collect(),
         emitted_file_contents: result
             .files
             .iter()
             .map(|f| (f.path.clone(), f.content.clone()))
             .collect(),
         resolved_rust_functions,
-        diagnostics: rows,
-        source_digest,
-        compiler_digest,
     }
 }
 
@@ -378,14 +183,14 @@ pub fn compile_dag_multi_module_fixture(
 /// camelCase name the registry arms will hand to emit.
 fn project_resolved_rust_fn_signatures(
     resolved: &v1_compiler_compile::ResolvedPipelineResult,
-) -> Vec<crate::cli_run::ResolvedRustFnSignature> {
+) -> ResolvedRustFunctions {
     use crate::v1_compiler_artifact::RenderTarget;
     use crate::v1_compiler_emit::emit_ident;
     use crate::v1_compiler_infer_items::ItemKind;
     use crate::v1_std_core::param_node_name_at;
     use std::collections::HashMap;
     let Some(graph) = resolved.graph.as_ref() else {
-        return Vec::new();
+        return Rc::new(im::Vector::new());
     };
     let source_indices = resolved.source_indices.clone();
     // Bare Fn/Func name → how many TypedModules publish it. Count > 1 ⇒ omit every row for
@@ -398,7 +203,7 @@ fn project_resolved_rust_fn_signatures(
             }
         }
     }
-    let mut rows: Vec<crate::cli_run::ResolvedRustFnSignature> = Vec::new();
+    let mut rows = Vec::new();
     for typed in graph.modules.iter() {
         for local in typed.item_registry.values() {
             match local.kind {
@@ -422,26 +227,26 @@ fn project_resolved_rust_fn_signatures(
                         Some(expanded) if expanded.module_name == local.module_name => expanded,
                         _ => local,
                     };
-                    let mut ordered: Vec<String> = Vec::new();
+                    let mut ordered = im::Vector::new();
                     for p in info.params.iter() {
-                        ordered.push(emit_ident(
+                        ordered.push_back(emit_ident(
                             param_node_name_at(p.clone(), source_indices.clone()),
                             RenderTarget::Rust,
                         ));
                     }
                     for r in info.resource_requirements.iter() {
-                        ordered.push(emit_ident(r.binding_name.clone(), RenderTarget::Rust));
+                        ordered.push_back(emit_ident(r.binding_name.clone(), RenderTarget::Rust));
                     }
                     for sn in info.service_names.iter() {
-                        ordered.push(crate::v1_compiler_emit_core_support::service_var_name(
+                        ordered.push_back(crate::v1_compiler_emit_core_support::service_var_name(
                             sn.clone(),
                         ));
                     }
-                    rows.push(crate::cli_run::ResolvedRustFnSignature {
+                    rows.push(Rc::new(ResolvedRustFnSignature {
                         owner_module: info.module_name.clone(),
                         declaration_name: info.name.clone(),
-                        ordered_parameter_names: ordered,
-                    });
+                        ordered_parameter_names: Rc::new(ordered),
+                    }));
                 }
                 ItemKind::TypeItem
                 | ItemKind::DataItem
@@ -454,36 +259,9 @@ fn project_resolved_rust_fn_signatures(
     rows.sort_by(|a, b| {
         (&a.owner_module, &a.declaration_name).cmp(&(&b.owner_module, &b.declaration_name))
     });
-    rows
+    Rc::new(rows.into_iter().collect())
 }
 
-// ══════════════════════════════════════════════════════════════════════════════════════════
-// THE RUNNER'S FIXTURE COMPILE (gunbc.plans.interpreter_back_doors, layer 1:
-// emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
-// gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
-//
-// THE SAME COMPILE, REPORTED AS DATA. This drives the identical route the deleted untyped
-// compile-check builtin drove -- resolve the authored fixture's imports against the
-// corpus pool, compile to the Rust render target, read the emitted files -- and returns what the
-// compile DECIDED (its blocking rows, or the bytes it emitted) instead of the single Bool the
-// builtin returned to `.dag`. That inversion is the whole of the item: the claim is now a row
-// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the compiler runs under
-// the test runner, so the program never names a host function to compile its own subject.
-//
-// WHY THE BLOCKING ROWS ARE RETURNED RATHER THAN COUNTED. The builtin answered `false` for every
-// nonzero hard count, so a probe refusing for a typo in its own source read exactly like the wall
-// firing (gunbc.compile_diagnostic_census's header records the three costs of that). The runner
-// compares the located set the author recorded against the located set the compile produced, which
-// is what makes "refused for a different reason" a DID-NOT-HOLD rather than a green.
-//
-// WHY THIS DOES NOT REACH THE INTERPRETER. Nothing here is dispatched from `.dag`: `cli_run`'s
-// claim route calls it directly, under the same `FixtureRenderRefusal` vocabulary, and a refusal is
-// reported as the route's own typed refusal -- never as a held claim.
-// ══════════════════════════════════════════════════════════════════════════════════════════
-
-/// ONE BLOCKING DIAGNOSTIC OF A FIXTURE COMPILE, in the two halves of the host's own
-/// `compile_clean_diagnostic_histogram_key`: the class names the variant, the subject names what it
-/// fired on. Severity is not carried because only hard rows reach this type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FixtureBlockingRow {
     pub diagnostic_class: String,
@@ -528,11 +306,8 @@ pub fn compile_fixture_check_readout(
     entry_path: &str,
     read_path: Option<&str>,
 ) -> Result<FixtureCheckReadout, FixtureRenderRefusal> {
-    let module_index = fixture_acquisition()
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let sources = resolve_virtual_source_with_imports(entry_path, source, &module_index)
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let result = compile_fixture_rendering_only_what_is_read(sources, read_path, &module_index)?;
+    let resolved = settle_single_source_fixture(entry_path, source)?;
+    let result = compile_fixture_rendering_only_what_is_read(resolved, read_path)?;
     let rows = fixture_blocking_rows(&result.diagnostics);
     if !rows.is_empty() {
         return Ok(FixtureCheckReadout::Refused { rows });
@@ -546,268 +321,111 @@ pub fn compile_fixture_check_readout(
     })
 }
 
-/// The path the census and the emit check give the caller's fixture source in the source vector.
 pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 
-/// Lookup of a named corpus source and closure of supplied fixture imports.
-/// A virtual entry owns its module throughout that closure.
-pub(super) trait FixtureSources {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String>;
-}
-
-fn fixture_acquisition() -> Result<DemandAcquisition, String> {
-    DemandAcquisition::for_entry(
-        &default_source_roots(),
-        demand_acquire::CustomRootDuplicate::FirstRootWins,
-    )
-}
-
-impl FixtureSources for DemandAcquisition {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-        self.read_fixture_module(module)
-    }
-
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        self.seeded_closure_with(seeds, &|module| {
-            if module == virtual_module {
-                return Ok(None);
-            }
-            fixture_source(self, module)
-        })
-    }
-}
-
-// The provider controls can supply an indexed path whose bytes have disappeared.
-#[cfg(test)]
-impl FixtureSources for HashMap<String, String> {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let Some(path) = self.get(module) else {
-            return Ok(None);
-        };
-        let ws = process_workspace_root();
-        if let Some(source) =
-            demand_acquire::read_derived_roster_module_under(&ws, module, |_| true)?
-        {
-            return Ok(Some(source));
-        }
-        let content = std::fs::read_to_string(ws.join(path)).map_err(|e| {
-            format!("fixture closure: module {module} at {path} could not be read: {e}")
-        })?;
-        Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-            path: path.clone(),
-            content,
-        })))
-    }
-
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let session = fixture_acquisition()?;
-        session.seeded_closure_with(seeds, &|module| {
-            if module == virtual_module {
-                return Ok(None);
-            }
-            match fixture_source(self, module)? {
-                Some(source) => Ok(Some(source)),
-                None => session.read(module),
-            }
-        })
-    }
-}
-
-fn fixture_source(
-    pool: &impl FixtureSources,
-    module: &str,
-) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-    if let Some(source) = pool.lookup(module)? {
-        return Ok(Some(source));
-    }
-    let Some(stem) = module.strip_prefix("fixture.closure.rustc_") else {
-        return Ok(None);
-    };
-    let path = format!("fixtures/fixture_closure_rustc/{stem}.dag");
-    demand_acquire::read_source_snapshot(&process_workspace_root().join(&path), &path)
-        .map(|bytes| {
-            bytes.map(|content| {
-                Rc::new(v1_compiler_compile::SourceFile {
-                    path: path.clone(),
-                    content,
-                })
-            })
-        })
-        .map_err(|e| format!("fixture closure: module {module} at {path} could not be read: {e}"))
-}
-
-/// Close the fixture's explicitly imported or qualified corpus modules. The virtual entry
-/// keeps its authored import manifest and its own parse diagnostics for the fixture compiler.
-pub(super) fn resolve_virtual_source_with_imports(
+/// THE ONE ROUTE THAT ACQUIRES A SINGLE-SOURCE FIXTURE for the readout arm.
+///
+/// A fixture is a named request: the claim names one module, so it owes the dependencies that
+/// module's declarations reach and nothing else (`gunbc.design_ruling.a_named_run_checks_only_its_dependencies_2026_12_26`).
+/// It therefore settles through the run route's DECLARATION-GRAIN acquisition
+/// ([`DemandAcquisition::settle`], `gunbc.design_ruling.v1_runs_load_by_declaration_2026_12_23`),
+/// rooted at every declaration the fixture authors -- not through a second, module-grain closure of
+/// its imports. Only the scope is the fixture's demand; the compile options are the defaults.
+///
+/// Roots: every module-scope declaration of the fixture, possibly none. Selecting the fixture's
+/// module visits it (`gunbc.design_ruling.selecting_a_module_visits_its_import_lines_2026_12_28`),
+/// so a fixture that declares nothing still has its import lines checked: a whole import demands
+/// the imported module at header grain, a named import demands that name, and nothing else is
+/// fetched.
+///
+/// A fixture that does not parse needs no closure to report its parse diagnostics: it compiles
+/// alone, with no acquisition, and the compile reports them. That is the same compile the parse
+/// error would have produced inside any closure; it is not a second acquisition route.
+fn settle_single_source_fixture(
     entry_path: &str,
     content: &str,
-    pool: &impl FixtureSources,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let virtual_module = extract_module_path(content).unwrap_or_default();
-    let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
-    let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
-    if let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) {
-        if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
-            &virtual_module,
-            &mut |module| owns(module),
-            &tree,
-            &lines,
-        ) {
-            names.extend(refs.imports.iter().cloned());
-            names.extend(qualified_reference_module_paths(&refs, owns));
-        }
-    }
-    let mut seeds = Vec::new();
-    names.remove(&virtual_module);
-    for name in names {
-        if let Some(source) = fixture_source(pool, &name)? {
-            seeds.push(source);
-        }
-    }
-    let mut sources = pool.close(seeds, &virtual_module)?;
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
-    sources.push(Rc::new(v1_compiler_compile::SourceFile {
+) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
+    settle_single_source_fixture_over(&default_source_roots(), entry_path, content)
+        .map(|(_, resolved)| resolved)
+}
+
+/// [`settle_single_source_fixture`] over named source roots, returning the settled source list
+/// beside the result. Production passes the default roots; a test whose fixture imports modules
+/// held under another directory (the rustc fixture closures under `fixtures/`) names that root.
+pub(crate) fn settle_single_source_fixture_over(
+    source_roots: &[String],
+    entry_path: &str,
+    content: &str,
+) -> Result<
+    (
+        Vec<Rc<v1_compiler_compile::SourceFile>>,
+        Rc<v1_compiler_compile::ResolvedPipelineResult>,
+    ),
+    FixtureRenderRefusal,
+> {
+    // The fixture's own parse below is closure work: mark the demand path before it, not only
+    // once the settle starts.
+    super::pre_entry_phase::mark_demand_acquired_path();
+    let source = Rc::new(v1_compiler_compile::SourceFile {
         path: entry_path.to_owned(),
         content: content.to_owned(),
-    }));
-    Ok(sources)
-}
-
-// Generated providers on this surface must have authored bytes. An in-memory roster
-// is a valid fixture import, but has no physical provider source.
-fn fixture_provider_source(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let source = pool.lookup(module)?;
-    if let Some(file) = &source {
-        if super::derived_row_roster::is_derived_roster_path(&file.path) {
-            let path = process_workspace_root().join(&file.path);
-            let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read {}: {e}", path.display()))?;
-            return Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-                path: file.path.clone(),
-                content,
-            })));
-        }
-    }
-    Ok(source)
-}
-
-pub(super) fn fixture_pool_answer(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> super::provider_acquire::PoolAnswer {
-    use super::provider_acquire::PoolAnswer;
-    match fixture_provider_source(module, pool) {
-        Ok(None) => PoolAnswer::Lacks,
-        Ok(Some(_)) => PoolAnswer::Holds,
-        Err(_) => PoolAnswer::Unreadable,
-    }
-}
-
-pub(super) fn fixture_pool_closure_of(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, super::provider_acquire::ClosureOfError> {
-    use super::provider_acquire::ClosureOfError;
-    let source = fixture_provider_source(module, pool)
-        .ok()
-        .flatten()
-        .ok_or(ClosureOfError::Unreadable)?;
-    resolve_virtual_source_with_imports(
-        &workspace_relative_repo_path(&source.path),
-        &source.content,
-        pool,
+    });
+    let alone = |source: Rc<v1_compiler_compile::SourceFile>| {
+        let resolved =
+            v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![source.clone()]));
+        Ok((vec![source], resolved))
+    };
+    let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) else {
+        return alone(source);
+    };
+    let si = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
+    let module = extract_module_path(content).unwrap_or_default();
+    let roots: im::Vector<Rc<crate::std_decl_ref::DeclarationRef>> = tree
+        .children
+        .iter()
+        .map(|item| {
+            crate::std_decl_ref::decl_ref(
+                module.clone(),
+                crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
+            )
+        })
+        .collect();
+    let acquisition = DemandAcquisition::for_entry(
+        source_roots,
+        demand_acquire::CustomRootDuplicate::FirstRootWins,
     )
-    .map_err(ClosureOfError::Closure)
+    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
+    let options = Rc::new(v1_compiler_compile::CompilePipelineOptions {
+        declaration_scope: Rc::new(v1_compiler_infer::DeclarationScope::ReachableFrom {
+            requested: Rc::new(roots),
+        }),
+        ..(*v1_compiler_compile::default_compile_pipeline_options()).clone()
+    });
+    acquisition
+        .settle(&module, &source, options, None)
+        .map_err(|failure| FixtureRenderRefusal::ClosureUnresolvable {
+            cause: failure.into_message(),
+        })
 }
 
-/// Select fixture-owned modules and the module that emits the requested path. The
-/// judgement still sees the full closure. The agreement control compares against a full render.
 fn compile_fixture_rendering_only_what_is_read(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    read_path: Option<&str>,
-    pool: &impl FixtureSources,
-) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
-    // The witness-root module index is this surface's pool for generated providers.
-    let resolved = fixture_fixed_point(sources, pool)?;
-    // A COMPILE THAT ALREADY REFUSED IS ANSWERED BEFORE ANY RENDER IS ASKED FOR (mgr ruling
-    // msg_13bc1b98, on this route's unparseable negative controls).
-    //
-    // `fixture_render_selection` derives the render subject from the COMPILED graph, and a module
-    // that failed to parse never joins it. Asked for a subject on such a compile it refuses --
-    // "none of the 0 compiled module(s) is declared in fixture source" -- and the located parse
-    // diagnostic the compile had ALREADY PRODUCED goes on the floor with the refusal. That is the
-    // RUNNER being unable to compile, delivered as if it were a verdict about the fixture; keeping
-    // the two separate is the whole point of `FixtureCheckRefusal` in the route, and of
-    // gunbc.design_argument::fail_closed (refuse, and name what you refused, rather than answer a question you
-    // did not ask). The census route reached the same place from the other side and says it outright
-    // in [`compile_fixture_rendering_nothing`]: a parse-error fixture must REPORT its parse
-    // diagnostics rather than refuse for lack of a render subject.
-    //
-    // So the diagnostics of the compile are read FIRST, and when it produced any the emit request is
-    // the EMPTY selection: no module renders, no whole-graph render is bought (the counters at
-    // `emit_resolved_for_target_counting` keep that a control failure rather than a slower pass), and
-    // the caller reads the refusal off the diagnostics the compile itself attached. Nothing is
-    // fabricated -- the rows are `compile_clean_diagnostic_histogram_key` over the compile's own
-    // `ErrorNode`s, the same two halves the located expectations are written against.
-    if !fixture_blocking_rows(&resolved.diagnostics).is_empty() {
-        return Ok(emit_fixture_rendering_nothing(resolved));
-    }
-    let selection = fixture_render_selection(&resolved, read_path)?;
-    Ok(emit_resolved_for_target_counting(
-        resolved,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-        selection,
-    ))
-}
-
-/// THE FIXED-POINT COMPILE BOTH FIXTURE INSTRUMENTS SHARE: identical pool, identical closure
-/// authority, identical resolve. Split out only so the row route can look at the compile's
-/// diagnostics before a render subject is derived from what the compile managed to build.
-fn fixture_fixed_point(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pool: &impl FixtureSources,
-) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
-    super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })
-}
-
-/// THE EMPTY-SELECTION EMIT of a compile that already refused, mirroring the selection
-/// [`compile_fixture_rendering_nothing`] asks for: crate-level scans run, no module renders. It goes
-/// through the counted seam, so a widening to `RenderEveryModule` here would move the whole-graph
-/// counter the census control test reads.
-fn emit_fixture_rendering_nothing(
     resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
-) -> Rc<v1_compiler_compile::PipelineResult> {
-    emit_resolved_for_target_counting(
-        resolved,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
+    read_path: Option<&str>,
+) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
+    let selection = if resolved
+        .diagnostics
+        .iter()
+        .any(compile_clean_diagnostic_is_hard)
+    {
         Rc::new(
             crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
-                basenames: Rc::new(Vec::<String>::new().into()),
+                basenames: Rc::new(im::Vector::new()),
             },
-        ),
-    )
+        )
+    } else {
+        fixture_render_selection(&resolved, read_path)?
+    };
+    Ok(emit_fixture(resolved, selection))
 }
 
 /// THE HARD BLOCKING ROWS OF ONE COMPILE'S DIAGNOSTICS, in the same two halves a located
@@ -819,8 +437,7 @@ fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<Fixture
         .iter()
         .filter(|d| compile_clean_diagnostic_is_hard(d))
         .map(|d| {
-            let (diagnostic_class, subject_name, _) =
-                super::compile_clean::compile_clean_diagnostic_histogram_key(d);
+            let (diagnostic_class, subject_name) = super::compile_clean::fixture_diagnostic_key(d);
             let detail: String = format!("{:?}", d.diagnostic)
                 .chars()
                 .filter(|c| *c != '\n' && *c != '\r')
@@ -836,116 +453,17 @@ fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<Fixture
         .collect()
 }
 
-// RENDER-REQUEST COUNTERS AT THE HOST SEAM (floor repair C1 control, mgr ruling msg_546ed998).
-// These two thread_local Cells count every render REQUEST that passes through the host seam
-// `emit_resolved_for_target_counting`, by the shape requested: `RenderEveryModule` moves the
-// whole-graph counter, a `RenderSelectedMirrors` with at least one basename moves the selected
-// counter. They exist so the census route's claim "this route requests no render subject" is
-// executed evidence, not prose: `compile_fixture_rendering_nothing` -- the only render request
-// the census makes -- goes through the counting seam, so a census that widened to a whole-graph
-// render (re-buying the cost the empty selection exists to not-pay) moves a counter the control
-// test (`src/v1/stage0/tests/census_no_render_subject_control.rs`) reads, and the test's positive
-// control (a direct `RenderEveryModule` request through the same seam moves the whole-graph
-// counter by exactly one) proves the counter is not stuck at zero.
-//
-// WHY HERE AND NOT IN THE COMPILER: `v1_compiler_compile.rs` is a GENERATED file (its authority
-// is `src/v1/compile.dag`, which cannot express `thread_local`/`Cell`; the seed's hand-item law,
-// gunbc.recurring_failure_mode.regen_candidate_reverts_hand_authored_mirror, forbids hand items
-// in generated files, and a CI heal round has already executed that revert on this branch). The
-// census route's render REQUEST is authored in this hand file, so counting at the request site is
-// both law-abiding and exactly the level the control question lives at: what the census ASKED
-// for, not what the generated emit internals did internally.
-thread_local! {
-    static EVERY_MODULE_RENDER_CALLS: Cell<u64> = const { Cell::new(0) };
-    static NON_EMPTY_SELECTED_RENDER_CALLS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// How many renders through [`emit_resolved_for_target_counting`] requested `RenderEveryModule`.
-/// Per-thread; the census and the control test run on the thread that calls them.
-pub fn every_module_render_calls() -> u64 {
-    EVERY_MODULE_RENDER_CALLS.with(Cell::get)
-}
-
-/// How many renders through [`emit_resolved_for_target_counting`] requested a
-/// `RenderSelectedMirrors` selection carrying at least one basename.
-pub fn non_empty_selected_render_calls() -> u64 {
-    NON_EMPTY_SELECTED_RENDER_CALLS.with(Cell::get)
-}
-
-/// THE COUNTED RENDER REQUEST SEAM. Records the requested selection's shape in the counters
-/// above, then delegates unchanged to `v1_compiler_compile::emit_resolved_for_target_selected`.
-/// It adds no decision and changes no verdict -- the delegation is the same call the pre-counter
-/// code made directly -- so the counters observe, they do not gate. Every render request made by
-/// a fixture instrument in this file goes through this function:
-/// `compile_fixture_rendering_only_what_is_read`, `compile_fixture_rendering_nothing` (the census
-/// route), the multi-module fixture, the render-selection agreement receipt, and the
-/// full-closure emit tests. The production CLI compile paths (the render-requests verb in
-/// `cli_run.rs`, the compile command in `main.rs`) are not fixture instruments and do not pass
-/// here -- they emit what their request asks for. Within the instruments, a census route that
-/// re-widened to a whole-graph render -- by either compiler entry -- therefore moves the
-/// whole-graph counter, which the control test forbids.
-pub fn emit_resolved_for_target_counting(
+fn emit_fixture(
     resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
-    target: crate::v1_compiler_artifact::RenderTarget,
     selection: Rc<crate::v1_compiler_artifact::RustModuleRenderSelection>,
 ) -> Rc<v1_compiler_compile::PipelineResult> {
-    match &*selection {
-        crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule => {
-            EVERY_MODULE_RENDER_CALLS.with(|c| c.set(c.get() + 1));
-        }
-        crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
-            basenames,
-        } => {
-            if !basenames.is_empty() {
-                NON_EMPTY_SELECTED_RENDER_CALLS.with(|c| c.set(c.get() + 1));
-            }
-        }
-    }
-    // A fixture instrument has no replacement partition in flight -- the corpus it compiles is the
-    // fixture itself -- so it renders its crate roots against the seed's own compiled population.
-    // The counters above observe the SELECTION, never the population; passing the compiled rows
-    // here keeps that separation visible at the one place the render is requested. The output form
-    // is the standalone assembly: a fixture instrument reads the emitted files as a single-package
-    // population, so it keeps the crate root and the population manifest the workspace route
-    // supersedes.
     v1_compiler_compile::emit_resolved_for_target_selected(
         resolved,
-        target,
+        crate::v1_compiler_artifact::RenderTarget::Rust,
         selection,
         crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
         crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
     )
-}
-
-/// COMPILE A FIXTURE CLOSURE AND RENDER NOTHING. The census route: the same fixed-point compile
-/// as [`compile_fixture_rendering_only_what_is_read`] (identical pool, identical closure authority,
-/// identical resolve), but the emit requests NO render subject instead of deriving one from a read
-/// path. The census question -- "which located diagnostics did the compile produce" -- is answered
-/// by the diagnostics the compile and the crate-level emit scans attach before per-module work
-/// begins, so no module needs to render to answer it, and a fixture whose own module never joins
-/// the compiled graph (a parse-error fixture) reports its parse diagnostics instead of refusing for
-/// lack of a render subject. The selection is the empty one, never `RenderEveryModule`: widening
-/// would re-buy the whole-graph render cost this route exists to not-ask for, and the counter at
-/// `emit_resolved_for_target_counting` makes any such widening a control failure.
-fn compile_fixture_rendering_nothing(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pool: &impl FixtureSources,
-) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
-    let resolved = super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    Ok(emit_resolved_for_target_counting(
-        resolved,
-        crate::v1_compiler_artifact::RenderTarget::Rust,
-        Rc::new(
-            crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
-                basenames: Rc::new(Vec::<String>::new().into()),
-            },
-        ),
-    ))
 }
 
 /// Why a fixture compile could not be answered. Typed, so a caller states which arm fired.
@@ -956,13 +474,8 @@ pub enum FixtureRenderRefusal {
         fixture_path: String,
         closure_modules: usize,
     },
-    /// A clean compile emitted no file at the read path.
-    ReadPathNotEmitted {
-        read_path: String,
-        emitted: Vec<String>,
-    },
     /// The closure authority refused to close the fixture's imported modules
-    /// (`resolve_virtual_source_with_imports`), so there is no program to compile.
+    /// (`settle_single_source_fixture`), so there is no program to compile.
     ClosureUnresolvable { cause: String },
 }
 
@@ -977,13 +490,6 @@ impl std::fmt::Display for FixtureRenderRefusal {
                 "render selection refused: none of the {closure_modules} compiled module(s) is \
                  declared in fixture source '{fixture_path}', so there is no fixture module to \
                  render (refused rather than rendering every module)"
-            ),
-            FixtureRenderRefusal::ReadPathNotEmitted { read_path, emitted } => write!(
-                f,
-                "read path '{read_path}' names no module of the compiled closure and no \
-                 crate-level file; the compile was clean and emitted {} file(s): {}",
-                emitted.len(),
-                emitted.join(", ")
             ),
             FixtureRenderRefusal::ClosureUnresolvable { cause } => {
                 write!(
@@ -1073,33 +579,23 @@ mod fixture_closure_union_tests {
     /// The gunbc-reaching closure with a non-tail effectful self-call the rust emitter still refuses.
     const FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
 
-    // Resolve each control independently so its diagnostics cannot come from a previous fixture.
+    // Settle each control independently so its diagnostics cannot come from a previous fixture.
+    // The closure is the single-source fixture route's own (`settle_single_source_fixture`), so
+    // these controls render exactly what that route compiles.
     fn emit_fixture_closure(content: &str) -> Result<(), String> {
-        let module_index = fixture_acquisition()?;
-        let sources = resolve_virtual_source_with_imports(
+        let (_, resolved) = settle_single_source_fixture_over(
+            &default_source_roots(),
             FIXTURE_CLOSURE_UNION_CONTROL_PATH,
             content,
-            &module_index,
-        )?;
-        emit_members(sources)
+        )
+        .map_err(|refusal| refusal.to_string())?;
+        emit_settled(resolved)
     }
 
-    fn emit_members(mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>) -> Result<(), String> {
-        if sources.is_empty() {
-            return Err("cause=FixtureClosureUnionEmpty".into());
-        }
-        sources.sort_by(|a, b| a.path.cmp(&b.path));
-        for pair in sources.windows(2) {
-            if pair[0].path == pair[1].path && pair[0].content != pair[1].content {
-                return Err(format!(
-                    "cause=FixtureClosureUnionConflict path={}",
-                    pair[0].path
-                ));
-            }
-        }
-        sources.dedup_by(|a, b| a.path == b.path);
+    fn emit_settled(
+        resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
+    ) -> Result<(), String> {
         let refuse = |cause: &str, what: String| format!("cause={cause} -- {what}");
-        let resolved = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
         let located = |d: &Rc<ErrorNode>| {
             format!(
                 "module={} reason=`{}`",
@@ -1126,9 +622,8 @@ mod fixture_closure_union_tests {
             ));
         }
         let compile_diagnostics = resolved.diagnostics.len();
-        let rendered = emit_resolved_for_target_counting(
+        let rendered = emit_fixture(
             resolved,
-            crate::v1_compiler_artifact::RenderTarget::Rust,
             Rc::new(crate::v1_compiler_artifact::RustModuleRenderSelection::RenderEveryModule),
         );
         let emitted: Vec<&Rc<ErrorNode>> = rendered
@@ -1188,28 +683,6 @@ mod fixture_closure_union_tests {
         }
     }
 
-    #[test]
-    fn an_empty_union_refuses() {
-        assert_eq!(
-            emit_members(vec![]).unwrap_err(),
-            "cause=FixtureClosureUnionEmpty"
-        );
-    }
-
-    #[test]
-    fn a_path_recorded_with_two_contents_refuses() {
-        let sources = ["module a", "module b"].map(|content| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: "dag/x.dag".into(),
-                content: content.into(),
-            })
-        });
-        assert_eq!(
-            emit_members(sources.into()).unwrap_err(),
-            "cause=FixtureClosureUnionConflict path=dag/x.dag"
-        );
-    }
-
     const STDERR_CAPTURE_MEMBER: &str = "module efr_member\nimport std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }\nimport std.measure { byte_size }\nservice Bin {\n  operation Run {\n    input {\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16) }\n    }\n    output {\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n}\n";
 
     const STDERR_CAPTURE_UNMODELED_SIBLING: &str = "module efr_member\nimport std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }\nimport std.measure { byte_size }\nservice Bin {\n  operation Run {\n    input {\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16) }\n    }\n    output {\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n  operation Weird {\n    input { bin_path: String }\n    output { digest: String from \"stderr_digest_hex\" }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n}\n";
@@ -1227,36 +700,33 @@ mod fixture_closure_union_tests {
     const GUNBC_MODULE_REACH_MEMBER: &str =
         "module efr_member\nimport extdeps.gunbc { packages }\nfn ignore() -> Int { 0 }\n";
 
-    /// RED: extending a fixture through the process-shared index left that fixture's
-    /// both-closure in the caches the claim fold reads. GREEN: the same walk still
-    /// closes (syllogism reaches its reference provider) and the shared typed cache
-    /// and both-closure edge map do not grow.
     #[test]
     fn fixture_closure_extension_does_not_populate_the_process_shared_index() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let typed_before = shared.typed_module_cache.borrow().len();
+        let reads_before = shared.parsed_references.borrow().len();
         let edges_before = shared
             .both_closure_edges
             .borrow()
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-        let sources = crate::cli_run::resolve_virtual_source_with_imports(
+        let (sources, _) = settle_single_source_fixture_over(
+            &default_source_roots(),
             FIXTURE_SOURCE_PATH,
             FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
-            &module_index,
         )
         .unwrap_or_else(|e| panic!("fixture closure must still close: {e}"));
         assert!(
-            sources.len() > 1,
-            "the syllogism specimen must pull its provider, got {}",
-            sources.len()
+            sources
+                .iter()
+                .any(|s| s.path.ends_with("dag/std/graph.dag")),
+            "the syllogism specimen must pull its reference provider std.graph, got {:?}",
+            sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
-        let typed_after = shared.typed_module_cache.borrow().len();
+        let reads_after = shared.parsed_references.borrow().len();
         let edges_after = shared
             .both_closure_edges
             .borrow()
@@ -1264,8 +734,8 @@ mod fixture_closure_union_tests {
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
         assert_eq!(
-            typed_before, typed_after,
-            "fixture closure must not admit typed-cache rows on the process-shared index"
+            reads_before, reads_after,
+            "fixture closure must not admit parsed reference rows on the process-shared index"
         );
         assert_eq!(
             edges_before, edges_after,
@@ -1273,9 +743,8 @@ mod fixture_closure_union_tests {
         );
     }
 
-    /// THE DISCRIMINATING RED of the class: the pre-fix loader
-    /// (`try_index_for_run_or_owned_pool` over the layer roots) grows `both_closure_edges`
-    /// on the process-shared index. If this greens, the green control above has no red.
+    /// The same fixture import grows the process-wide edge cache when the
+    /// closure writes to the shared index. This checks the green control's probe.
     #[test]
     fn fixture_closure_extension_via_shared_index_grows_both_closure_edges() {
         let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
@@ -1288,12 +757,16 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-        let sources = crate::cli_run::extend_fixture_imports_on_process_shared_index(
-            FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
-            &module_index,
+        let imports = extract_import_paths(FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER);
+        assert_eq!(imports, ["std.syllogism"]);
+        let seed = super::demand_acquire::read_governed_layout_module(
+            &crate::cli_run::default_source_roots(),
+            &imports[0],
         )
-        .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
+        .expect("syllogism import reads")
+        .expect("syllogism import has a provider");
+        let sources = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![seed], &shared)
+            .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
         assert!(
             sources.len() > 1,
             "the syllogism specimen must pull its provider, got {}",
@@ -1321,10 +794,6 @@ mod fixture_closure_union_tests {
         let layers = crate::cli_run::witness_layer_roots();
         let shared = super::entry_resolve::try_process_shared_index(&layers)
             .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let scratch = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
         let rel = "dag/test/claim/host/megarac_managed_host_forged_probe_witness.dag";
         let content = std::fs::read_to_string(process_workspace_root().join(rel))
             .unwrap_or_else(|e| panic!("read {rel}: {e}"));
@@ -1332,9 +801,8 @@ mod fixture_closure_union_tests {
             path: rel.to_string(),
             content,
         });
-        let closed =
-            crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source.clone()], &scratch)
-                .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
+        let closed = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![source], &shared)
+            .unwrap_or_else(|e| panic!("witness-module closure must close: {e}"));
         let megarac: Vec<String> = closed
             .iter()
             .map(|s| s.path.replace('\\', "/"))
@@ -1346,34 +814,6 @@ mod fixture_closure_union_tests {
              forged_probe_source; pulled {megarac:?} (closure_len={})",
             closed.len()
         );
-    }
-
-    /// Scratch over an already-indexed name set is recorded as `ScratchCachesOverExistingSet`
-    /// and must not refuse as a second `NameSetIndex`.
-    #[test]
-    fn fixture_scratch_shell_is_not_a_second_index_of_the_name_set() {
-        let _serial = INDEX_TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let layers = crate::cli_run::witness_layer_roots();
-        let shared = super::entry_resolve::try_process_shared_index(&layers)
-            .unwrap_or_else(|e| panic!("process-shared index is the subject of this control: {e}"));
-        let before = crate::cli_run::multi_entry_index_builds();
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let _ = super::entry_resolve::new_multi_entry_index_scratch_over(
-            shared.source_files.clone(),
-            &shared.source_roots,
-        );
-        let after = crate::cli_run::multi_entry_index_builds();
-        assert_eq!(
-            after.len(),
-            before.len() + 2,
-            "scratches are countable constructions"
-        );
-        crate::cli_run::multi_entry_index_sharing_control(&after).unwrap_or_else(|e| {
-            panic!("scratch kind must not refuse as a second name-set index: {e}")
-        });
     }
 
     #[test]
@@ -1756,5 +1196,52 @@ mod qualified_type_reference_row_tests {
             )),
             "the qualifier that declares and exports the type survives"
         );
+    }
+}
+
+#[cfg(test)]
+mod fixture_parse_tests {
+    use super::*;
+
+    const RED_ARITY_ZERO_MEMBER_LIST: &str =
+        "module probe_arity_zero_import\nimport std.types {\n}\nfn answers() -> Int { 7 }\n";
+    const RED_DUPLICATE_RECORD_FIELD: &str = "module probe_duplicate_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, a: 2, b: 3 }\n  p.a\n}\n";
+    const RED_GEW_GENERIC_EFFECTFUL: &str = "module gew_wall_generic\n\ntype GewNet {\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n{\n  x\n}\n";
+    const RED_GEW_LEGACY_FUNC: &str =
+        "module gew_wall_legacy\n\nfunc gew_legacy() -> Int {\n  1\n}\n";
+    const GREEN_ONE_MEMBER: &str =
+        "module probe_arity_one_import\nimport std.types { Int }\nfn answers() -> Int { 7 }\n";
+    const GREEN_EACH_FIELD_ONCE: &str = "module probe_single_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, b: 3 }\n  p.a\n}\n";
+    const GREEN_GEW_PLAIN_EFFECTFUL: &str = "module gew_wall_effectful\n\ntype GewNet2 {\n  id: Int\n}\n\nfn gew_plain_effectful(x: Int) -> Int\n  uses net: GewNet2\n{\n  net.id\n}\n";
+
+    fn parse_errors(source: &str) -> Vec<String> {
+        match compile_fixture_check_readout(source, FIXTURE_SOURCE_PATH, None).unwrap() {
+            FixtureCheckReadout::Refused { rows } => rows
+                .into_iter()
+                .filter(|r| r.diagnostic_class == "ParseError")
+                .map(|r| r.subject_name)
+                .collect(),
+            FixtureCheckReadout::Compiled { .. } => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn parse_refusals_are_reported_even_without_a_render_target() {
+        for source in [
+            RED_ARITY_ZERO_MEMBER_LIST,
+            RED_GEW_GENERIC_EFFECTFUL,
+            RED_GEW_LEGACY_FUNC,
+        ] {
+            assert!(!parse_errors(source).is_empty(), "{source}");
+        }
+        let duplicate = parse_errors(RED_DUPLICATE_RECORD_FIELD);
+        assert!(duplicate.iter().any(|r| r == "duplicate field 'a' in record literal: first at 7:21, again at 7:27"), "{duplicate:?}");
+        for source in [
+            GREEN_ONE_MEMBER,
+            GREEN_EACH_FIELD_ONCE,
+            GREEN_GEW_PLAIN_EFFECTFUL,
+        ] {
+            assert!(parse_errors(source).is_empty(), "{source}");
+        }
     }
 }

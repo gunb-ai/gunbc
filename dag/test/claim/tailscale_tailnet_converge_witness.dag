@@ -24,7 +24,7 @@ fn is_live_unreadable(p: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> 
 fn token_unreadable(body: String) -> Bool {
   match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
     extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => true
-    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: _, expires_in: _ } => false
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: _, expires_in: _, scopes: _ } => false
   }
 }
 
@@ -143,7 +143,7 @@ fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: Str
 }
 
 fn witness_verdict_of(dump: String) -> std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
-  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: extdeps.http.header_dump.HeaderDumpRead { text: dump })), body: "")
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: extdeps.http.header_dump.HeaderDumpRead { text: dump })))
 }
 
 fn verdict_kind(v: std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr>) -> String {
@@ -338,8 +338,8 @@ test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
 }
 
 test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set() -> Bool {
-  let change = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
-  let untagged = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: [], desired: ["tag:ci"] }
+  let change = gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
+  let untagged = gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: [], desired: ["tag:ci"] }
   let readback_ok = match gunbc.tailscale_tailnet_converge.tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:serving", "tag:ci"]) {
     gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMatches => true
     gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: _, read_back: _ } => false
@@ -394,7 +394,7 @@ fn witness_policy_approval() -> gunbc.tailscale_tailnet_converge.TailnetPolicyWr
 
 fn witness_tags_approval() -> gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
   gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
-    changes: [gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
+    changes: [gunbc.tailscale_tailnet_converge.TailnetTagChange { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
     execution_revision: "rev-1" as std.types.NonEmptyStr,
   }
 }
@@ -455,25 +455,37 @@ fn a_rerun_attempt_slots(run_id: String) -> Bool {
   }
 }
 
+fn admin_client_recorded_as(client_id: std.types.NonEmptyStr?) -> gunbc.tailscale_oauth_client.TailscaleOAuthClient {
+  let client = gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client()
+  gunbc.tailscale_oauth_client.TailscaleOAuthClient {
+    purpose: client.purpose,
+    recorded_as: client.recorded_as,
+    client_id: client_id,
+    secret: client.secret,
+    scopes: client.scopes,
+    tags: client.tags,
+  }
+}
+
 test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
-  let refused = match gunbc.tailscale_tailnet_admin_credential.tailnet_admin_client_standing(client_id: std.optional.Absent) {
-    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: o } =>
+  let refused = match gunbc.tailscale_oauth_client.tailscale_oauth_client_standing(client: admin_client_recorded_as(client_id: std.optional.Absent)) {
+    gunbc.tailscale_oauth_client.OAuthClientOwed { obligation: o } =>
       std.algebra.string_contains(s: o as String, pattern: gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_id as String)
         && std.algebra.string_contains(s: o as String, pattern: "policy_file")
         && std.algebra.string_contains(s: o as String, pattern: "devices:core")
         && std.algebra.string_contains(s: o as String, pattern: "tag:serving")
         && std.algebra.string_contains(s: o as String, pattern: "tag:dashboard")
-    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdentified { client_id: _ } => false
+    gunbc.tailscale_oauth_client.OAuthClientRecorded { client_id: _ } => false
   }
-  let identified = match gunbc.tailscale_tailnet_admin_credential.tailnet_admin_client_standing(client_id: (std.optional.Present { value: "kWitnessClient" as std.types.NonEmptyStr })) {
-    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdentified { client_id: c } => (c as String) == "kWitnessClient"
-    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: _ } => false
+  let identified = match gunbc.tailscale_oauth_client.tailscale_oauth_client_standing(client: admin_client_recorded_as(client_id: std.optional.Present { value: "kWitnessClient" as std.types.NonEmptyStr })) {
+    gunbc.tailscale_oauth_client.OAuthClientRecorded { client_id: c } => (c as String) == "kWitnessClient"
+    gunbc.tailscale_oauth_client.OAuthClientOwed { obligation: _ } => false
   }
   refused && identified
 }
 
 test fn the_client_is_created_with_the_derived_scopes_and_tags() -> Bool {
-  (gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_scope_wires() == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
+  (gunbc.tailscale_oauth_client.tailscale_oauth_client_scope_wires(client: gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client()) == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
     && (map(extdeps.tailscale.oauth.tailscale_oauth_scopes_to_create(wanted: [extdeps.tailscale.oauth.PolicyFileRead]), sc => extdeps.tailscale.oauth.tailscale_oauth_scope_wire(scope: sc) as String)
           == ["policy_file:read", "devices:core:read", "devices:posture_attributes:read"])
     && (map(gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_tags(), t => t as String) == [extdeps.tailscale.acl.tag_ci as String, extdeps.tailscale.acl.tag_serving as String, extdeps.tailscale.acl.tag_dashboard as String])
@@ -488,7 +500,7 @@ test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool
     std.optional.Absent => false
   }
   let issued = match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: "{\"access_token\":\"tskey-api-x\",\"token_type\":\"Bearer\",\"expires_in\":3600}") {
-    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: n } => ((t as String) == "tskey-api-x") && (n == 3600)
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: n, scopes: s } => ((t as String) == "tskey-api-x") && (n == 3600) && (s == std.optional.Absent)
     extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => false
   }
   form_ok && issued

@@ -46,7 +46,6 @@ fn census_program_on_medium(nocloud_dir: std.types.NonEmptyStr, program_file: st
 
 fn census_live_commands(nocloud_dir: std.types.NonEmptyStr, program_file: std.types.NonEmptyStr) -> extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
   extdeps.os.ubuntu_autoinstall.UbuntuAutoinstallLiveCommands {
-    autoinstall_version: 1,
     early_commands: [concat("sh ", census_program_on_medium(nocloud_dir: nocloud_dir, program_file: program_file) as String) as std.types.NonEmptyStr],
   }
 }
@@ -175,7 +174,7 @@ fn census_medium_qualification(image_stem: std.types.NonEmptyStr, volume_id: std
   let labelled = match medium.terminal {
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: l } => (l as String) == (volume_id as String)
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => false
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => false
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _, architecture: _ } => false
   }
   if !(labelled && (medium.image_name as String) == (census.image_name as String)) {
     CensusMediumNotCensus
@@ -208,7 +207,7 @@ fn census_served_check(medium: gunbc.host.boot_medium.BootMedium, image: CensusI
           }
       }
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: _, architecture: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedMeasureOnly
   }
 }
 

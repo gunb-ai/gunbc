@@ -31,6 +31,7 @@ type HostSmbiosReadRefusal
   | BoardSerialPathsDisagree { sysfs: std.types.NonEmptyStr, table: std.types.NonEmptyStr }
   | BoardSerialBlank
   | BoardSerialNotAttributedToARead
+  | HostHasNoAllocatedName { machine: product.host_identity.HostIdentity }
   | HostAnsweredAsAnotherHost { asked: std.types.NonEmptyStr, answered_as: std.types.NonEmptyStr }
   | BoardModelNotTheFleetRow { asked: std.types.NonEmptyStr, board_read: std.types.NonEmptyStr, fleet_row: std.types.NonEmptyStr }
   | BoardModelUnreadable { detail: std.types.NonEmptyStr }
@@ -80,64 +81,62 @@ fn host_smbios_board_serial_standing(
 ) -> HostSmbiosBoardSerialStanding {
   if !board_serial_read_is_attributed(invocations: reading.invocations) {
     BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialNotAttributedToARead }
-  } else if !host_identity_named_as(reading: reading) {
-    BoardSerialReadRefused {
-      machine: reading.machine,
-      cause: HostAnsweredAsAnotherHost { asked: reading.machine as std.types.NonEmptyStr, answered_as: reading.kernel_hostname },
-    }
   } else {
-    match reading.board_name {
-      SmbiosFieldUnreadable { detail: d } =>
-        BoardSerialReadRefused { machine: reading.machine, cause: BoardModelUnreadable { detail: d } }
-      SmbiosFieldBlank =>
-        BoardSerialReadRefused {
-          machine: reading.machine,
-          cause: BoardModelNotTheFleetRow { asked: reading.machine as std.types.NonEmptyStr, board_read: "(blank)", fleet_row: fleet_board_row },
-        }
-      SmbiosFieldValue { value: name } =>
-        if !std.algebra.string_contains(s: fleet_board_row as String, pattern: name as String) {
-          BoardSerialReadRefused {
-            machine: reading.machine,
-            cause: BoardModelNotTheFleetRow { asked: reading.machine as std.types.NonEmptyStr, board_read: name, fleet_row: fleet_board_row },
-          }
-        } else {
-          match reading.board_serial {
-            SmbiosFieldUnreadable { detail: d } =>
-              BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialUnreadable { detail: d } }
-            SmbiosFieldBlank => BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialBlank }
-            SmbiosFieldValue { value: serial } => {
-              match reading.board_serial_from_smbios_table {
-                SmbiosFieldValue { value: table_serial } =>
-                  if table_serial != (serial as String) {
-                    BoardSerialReadRefused {
-                      machine: reading.machine,
-                      cause: BoardSerialPathsDisagree { sysfs: serial, table: table_serial },
-                    }
-                  } else {
-                    BoardSerialObserved {
-                      machine: reading.machine,
-                      observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
-                      observed_at_utc: reading.observed_at_utc,
-                      evidence: reading.transcript,
-                    }
+    match gunbc.hostname_allocation.host_name_verdict(machine: reading.machine, reported_name: reading.kernel_hostname) {
+      gunbc.hostname_allocation.HostNameUnallocated { machine: _ } =>
+        BoardSerialReadRefused { machine: reading.machine, cause: HostHasNoAllocatedName { machine: reading.machine } }
+      gunbc.hostname_allocation.HostNameAnsweredAsAnother { asked: a, answered_as: b } =>
+        BoardSerialReadRefused { machine: reading.machine, cause: HostAnsweredAsAnotherHost { asked: a, answered_as: b } }
+      gunbc.hostname_allocation.HostNameMatches =>
+        match reading.board_name {
+          SmbiosFieldUnreadable { detail: d } =>
+            BoardSerialReadRefused { machine: reading.machine, cause: BoardModelUnreadable { detail: d } }
+          SmbiosFieldBlank =>
+            BoardSerialReadRefused {
+              machine: reading.machine,
+              cause: BoardModelNotTheFleetRow { asked: reading.kernel_hostname, board_read: "(blank)", fleet_row: fleet_board_row },
+            }
+          SmbiosFieldValue { value: name } =>
+            if !std.algebra.string_contains(s: fleet_board_row as String, pattern: name as String) {
+              BoardSerialReadRefused {
+                machine: reading.machine,
+                cause: BoardModelNotTheFleetRow { asked: reading.kernel_hostname, board_read: name, fleet_row: fleet_board_row },
+              }
+            } else {
+              match reading.board_serial {
+                SmbiosFieldUnreadable { detail: d } =>
+                  BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialUnreadable { detail: d } }
+                SmbiosFieldBlank => BoardSerialReadRefused { machine: reading.machine, cause: BoardSerialBlank }
+                SmbiosFieldValue { value: serial } => {
+                  match reading.board_serial_from_smbios_table {
+                    SmbiosFieldValue { value: table_serial } =>
+                      if table_serial != (serial as String) {
+                        BoardSerialReadRefused {
+                          machine: reading.machine,
+                          cause: BoardSerialPathsDisagree { sysfs: serial, table: table_serial },
+                        }
+                      } else {
+                        BoardSerialObserved {
+                          machine: reading.machine,
+                          observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
+                          observed_at_utc: reading.observed_at_utc,
+                          evidence: reading.transcript,
+                        }
+                      }
+                    _ =>
+                      BoardSerialObserved {
+                        machine: reading.machine,
+                        observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
+                        observed_at_utc: reading.observed_at_utc,
+                        evidence: reading.transcript,
+                      }
                   }
-                _ =>
-                  BoardSerialObserved {
-                    machine: reading.machine,
-                    observation: gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial },
-                    observed_at_utc: reading.observed_at_utc,
-                    evidence: reading.transcript,
-                  }
+                }
               }
             }
-          }
         }
     }
   }
-}
-
-fn host_identity_named_as(reading: HostSmbiosReading) -> Bool {
-  std.algebra.trim(s: reading.kernel_hostname as String) == (reading.machine as String)
 }
 
 fn host_smbios_board_serial_observations(standing: HostSmbiosBoardSerialStanding) -> std.types.List<gunbc.machine_intake.subject.BoardSerialObservation> {
@@ -483,7 +482,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     owed: "in-band SMBIOS base-board serial over SSH, and the BMC FRU cross-check its fleet_intent row implies",
     blocker: "ssh briansrls@srv3 and node@srv3, with and without the fleet automation key, from this container and again from srv1: Permission denied (publickey,password). No BMC credential is held either.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "srv3_host_smbios_reading"),
@@ -494,7 +493,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_5b57b9,
     owed: "in-band SMBIOS base-board serial over SSH -- the only producer these units have, having no BMC",
     blocker: "No route to host from srv1 to 192.168.1.236 (and .237-.239); .235 refuses port 22. No route from this container either.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "srv9_host_smbios_reading"),
@@ -505,7 +504,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_6967b0,
     owed: "in-band SMBIOS base-board serial over SSH -- the only producer these units have, having no BMC",
     blocker: "No route to host from srv1 to 192.168.1.237. No route from this container either.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "srv10_host_smbios_reading"),
@@ -516,7 +515,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_f1a125,
     owed: "in-band SMBIOS base-board serial over SSH -- the only producer these units have, having no BMC",
     blocker: "No route to host from srv1 to 192.168.1.238. No route from this container either.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "srv11_host_smbios_reading"),
@@ -527,7 +526,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_8d4987,
     owed: "in-band SMBIOS base-board serial over SSH -- the only producer these units have, having no BMC",
     blocker: "No route to host from srv1 to 192.168.1.239. No route from this container either.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "srv12_host_smbios_reading"),
@@ -538,7 +537,7 @@ data observation_deferrals: std.types.List<ObservationDeferral> = [
     machine: gunbc.fleet.fleet_host_identity.operator_host_6ce85c,
     owed: "in-band SMBIOS base-board serial over SSH, and the ATEN BMC's FRU cross-check once a route exists",
     blocker: "No route or principal held from this container or from srv1.",
-    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12,
+    decided: gunbc.design_ruling.fleet_observation_deferral_2026_11_12.fleet_observation_deferral_2026_11_12,
     restore_when: std.dissolution.BoundDissolution {
       trigger: std.dissolution.DeclarationAppears {
         ref: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_host_smbios_observation", decl_name: "host_6ce85c_host_smbios_reading"),

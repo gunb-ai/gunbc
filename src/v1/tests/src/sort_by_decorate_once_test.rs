@@ -35,8 +35,8 @@ fn emit_probe() -> String {
     );
     let emission = run.emissions.first().unwrap_or_else(|| {
         panic!(
-            "the probe entry must reach emission; disposition: {}",
-            run.measurement_line("sort-by-decorate-once-probe")
+            "the probe entry must reach emission; disposition: {:?}",
+            run.disposition
         )
     });
     emission

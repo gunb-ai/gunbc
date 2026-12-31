@@ -516,10 +516,46 @@ fn unit_files_agree_wholly(a: extdeps.systemd.unit_file.SystemdUnitFile, b: extd
   unit_files_agree_on_reads(a: a, b: b) && unit_service_directives(a) == unit_service_directives(b)
 }
 
+fn srv1_with_pair_delivery(mode: gunbc.live_deploy.spec.PairDelivery) -> gunbc.live_deploy.spec.DeploymentSpec {
+  let base = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  gunbc.live_deploy.desired.selected_deployment_spec(gunbc.live_deploy.desired.DesiredDeployment {
+    instance: base.instance,
+    target: base.target,
+    names: base.names,
+    selected_identity: base.selected_identity,
+    admitted_branch: base.admitted_branch,
+    pair_delivery: mode,
+  })
+}
+
+fn exec_start_command_of_unit_file(file: extdeps.systemd.unit_file.SystemdUnitFile) -> String {
+  match file {
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: ds, install: _ } =>
+      match std.list.first_where(xs: ds, keep: fn(d) { match d { extdeps.systemd.unit_file.ExecStart { command: _ } => true, _ => false } }) {
+        Present { value: extdeps.systemd.unit_file.ExecStart { command: cmd } } => cmd as String
+        _ => ""
+      }
+    _ => ""
+  }
+}
+
+fn serve_unit_starts_the_installed_binary(spec: gunbc.live_deploy.spec.DeploymentSpec, want: String) -> Bool {
+  let f = gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: spec, revision: srv1_rev(), oidc_env: [])
+  match gunbc.live_deploy.spec.deployment_pair_root(mode: spec.service.pair_delivery) {
+    Absent => unit_argv0(f) == want
+    Present { value: _ } =>
+      unit_argv0(f) == (gunbc.live_deploy.release_pair_launcher_cli.release_pair_launcher_interpreter_path as String)
+        && contains(exec_start_command_of_unit_file(file: f), want)
+  }
+}
+
 test fn the_serve_unit_reads_the_installed_serve_binary() -> Bool {
   let want = installed_serve_binary()
-  let f = gunbc.live_deploy.emit.live_deploy_serve_unit_file_over(spec: srv1_spec(), revision: srv1_rev(), oidc_env: [])
-  want != "" && unit_argv0(f) == want
+  let direct = srv1_with_pair_delivery(mode: gunbc.live_deploy.spec.NotPairDelivered)
+  want != ""
+    && match gunbc.live_deploy.spec.deployment_pair_root(mode: srv1_spec().service.pair_delivery) { Present { value: _ } => true, Absent => false }
+    && serve_unit_starts_the_installed_binary(spec: srv1_spec(), want: want)
+    && serve_unit_starts_the_installed_binary(spec: direct, want: want)
 }
 
 test fn the_broker_read_set_is_derived_from_its_own_unit_file() -> Bool {
@@ -690,7 +726,7 @@ test fn the_gate_halts_a_secret_read_the_custody_roster_does_not_declare() -> Bo
 }
 
 test fn a_custody_any_runner_host_row_declares_its_path_on_any_host() -> Bool {
-  let row = gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.TailscaleFleetAuthKey)
+  let row = gunbc.fleet.host_credential_custody_roster.host_credential_custody_row(c: gunbc.fleet.host_credential_custody_roster.FabricStateWriterKey)
   gunbc.fleet.host_credential_custody_roster.custody_roster_declares(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, path: row.path as String)
     && gunbc.fleet.host_credential_custody_roster.custody_roster_declares(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, path: row.path as String)
 }
@@ -718,4 +754,52 @@ test fn the_broker_refuses_when_its_required_env_file_is_absent() -> Bool {
         && is_allowed(gunbc.live_deploy.deploy_artifact_closure.deploy_closure_halts(rows: [row], installed: complete))
     }
   }
+}
+
+fn srv1_spec_handing(steps: List<gunbc.live_deploy.spec.DeploymentStep>) -> gunbc.live_deploy.spec.DeploymentSpec {
+  let spec = srv1_spec()
+  gunbc.live_deploy.spec.DeploymentSpec {
+    target: spec.target, steps: steps, service: spec.service, approval_broker: spec.approval_broker,
+    names: spec.names, instance_id: spec.instance_id, directories: spec.directories, role_singletons: spec.role_singletons,
+  }
+}
+
+fn gate_over_no_legs(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.deploy_artifact_closure_gate(
+    spec: spec,
+    plan: gunbc.live_deploy.member_identity.converged_effect_plan(roster: [], target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec)),
+    result: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [] },
+  )
+}
+
+fn is_broker_front_door_step(step: gunbc.live_deploy.spec.DeploymentStep) -> Bool {
+  match step {
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => match art.kind { gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor } => true, _ => false }
+    gunbc.live_deploy.spec.Dependency { step: _ } => false
+  }
+}
+
+fn broker_front_door_steps() -> List<gunbc.live_deploy.spec.DeploymentStep> {
+  filter(srv1_spec().steps, s => is_broker_front_door_step(step: s))
+}
+
+fn step_reader_label(step: gunbc.live_deploy.spec.DeploymentStep) -> String {
+  match step {
+    gunbc.live_deploy.spec.ArtifactStep { step: art } => join(["read by [", art.path as String, "]"], "")
+    gunbc.live_deploy.spec.Dependency { step: _ } => ""
+  }
+}
+
+test fn the_artifact_closure_gate_checks_the_steps_of_the_spec_it_is_handed() -> Bool {
+  let front = broker_front_door_steps()
+  let none_handed = match gate_over_no_legs(spec: srv1_spec_handing(steps: [])) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => count(legs) == 0
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+  }
+  let front_handed = match gate_over_no_legs(spec: srv1_spec_handing(steps: front)) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step, reason } =>
+      step == "deploy-artifact-gate" && all(front, f => contains(reason, step_reader_label(step: f)))
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+  }
+  count(front) == 1 && none_handed && front_handed
 }

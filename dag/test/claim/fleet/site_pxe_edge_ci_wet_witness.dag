@@ -1,0 +1,144 @@
+module test.claim.fleet.site_pxe_edge_ci_wet_witness
+
+
+data edge_host_word: String = "operator-host-021171"
+data edge_missing_host_word: String = "host-9f-not-registered"
+data edge_clock_detail: String = "the observer answered after its deadline"
+data edge_subject_cause: String = "site_pxe_edge_converge: the subject row for this host is missing"
+
+fn edge_exit_is_failure(exit: std.process.ProcessExit) -> Bool {
+  match exit {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => true
+  }
+}
+
+fn edge_receipt_of_record_is(mode_word: String, host_word: String, reason_pattern: String) -> Bool {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path)
+  read.success
+    && std.algebra.string_contains(s: read.content, pattern: "site_pxe_edge_converge CI: NOT RUN")
+    && std.algebra.string_contains(s: read.content, pattern: concat("mode=", mode_word))
+    && std.algebra.string_contains(s: read.content, pattern: concat("host=", host_word))
+    && std.algebra.string_contains(s: read.content, pattern: reason_pattern)
+    && ends_with(s: read.content, suffix: gunbc.host.network_install_ci_receipt_text.network_install_ci_receipt_closing_line)
+}
+
+test fn w_an_edge_host_row_refusal_writes_the_receipt_of_record() -> Bool {
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_env_refusal(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    variable: gunbc.actions_run_binding.fleet_converge_expected_host_env_name,
+    detail: "not set",
+  )
+  edge_exit_is_failure(exit: exit)
+    && edge_receipt_of_record_is(
+      mode_word: "apply",
+      host_word: gunbc.actions_run_binding.fleet_converge_expected_host_env_name,
+      reason_pattern: "one host per run, named by the dispatch",
+    )
+}
+
+test fn w_an_edge_unregistered_refusal_writes_the_receipt_of_record() -> Bool {
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_unregistered_refusal(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly,
+    raw_host: edge_missing_host_word,
+  )
+  edge_exit_is_failure(exit: exit)
+    && edge_receipt_of_record_is(
+      mode_word: "observe",
+      host_word: edge_missing_host_word,
+      reason_pattern: "registered machine handle",
+    )
+}
+
+test fn w_an_edge_subject_refusal_writes_the_receipt_of_record() -> Bool {
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_refuse(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    host_word: edge_host_word,
+    reason: edge_subject_cause,
+  )
+  edge_exit_is_failure(exit: exit)
+    && edge_receipt_of_record_is(
+      mode_word: "apply",
+      host_word: edge_host_word,
+      reason_pattern: "subject row for this host is missing",
+    )
+}
+
+test fn w_an_edge_ssh_context_refusal_writes_the_receipt_of_record() -> Bool {
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_refuse(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply,
+    host_word: edge_host_word,
+    reason: "site_pxe_edge_converge: the ssh context is unavailable",
+  )
+  edge_exit_is_failure(exit: exit)
+    && edge_receipt_of_record_is(
+      mode_word: "apply",
+      host_word: edge_host_word,
+      reason_pattern: "ssh context is unavailable",
+    )
+}
+
+test fn w_an_edge_clock_refusal_writes_the_receipt_of_record() -> Bool {
+  let exit = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_clock_refusal(
+    mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly,
+    raw_host: edge_host_word,
+    detail: edge_clock_detail,
+  )
+  edge_exit_is_failure(exit: exit)
+    && edge_receipt_of_record_is(
+      mode_word: "observe",
+      host_word: edge_host_word,
+      reason_pattern: "the observer clock is unreadable",
+    )
+}
+
+test fn w_the_edge_entry_refusal_reaches_the_receipt_of_record() -> Bool {
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariablePresent { value: _ } => false
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: _ } => {
+      let marker = extdeps.filesystem.filesystem_io.Filesystem.Write(
+        path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path,
+        content: "MARKER-EDGE-RECEIPT-OF-RECORD-MUST-BE-REPLACED\n",
+      )
+      marker.success
+        && match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_ci_wet(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply) {
+             std.process.ExitSuccess => false
+             std.process.ExitFailure { code: _, reason: _ } => {
+               let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path)
+               read.success
+                 && !std.algebra.string_contains(s: read.content, pattern: "MARKER-EDGE-RECEIPT-OF-RECORD-MUST-BE-REPLACED")
+                 && std.algebra.string_contains(s: read.content, pattern: "mode=apply")
+                 && std.algebra.string_contains(s: read.content, pattern: v)
+                 && ends_with(s: read.content, suffix: "end of receipt\n")
+             }
+           }
+    }
+  }
+}
+
+test fn w_the_edge_receipt_of_record_is_the_path_the_generated_upload_uploads() -> Bool {
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_site_pxe_edge_receipt_upload_step() {
+    extdeps.github.actions.UsesStep { name: _, id: step_id, uses: _, with: with_map, env: _, if_condition: cond, continue_on_error: _, timeout_minutes: _ } =>
+      (match step_id {
+        std.optional.Present { value: "site_pxe_edge_receipt_upload" } => true
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => false
+      })
+        && (match cond {
+          std.optional.Present { value: c } =>
+            std.algebra.string_contains(s: c, pattern: "always()")
+              && std.algebra.string_contains(s: c, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_site_pxe_edge_any_step_if)
+          std.optional.Absent => false
+        })
+        && (match with_map {
+          std.optional.Present { value: kvs } => any(xs: kvs, where: kv =>
+            kv.key == "path"
+              && match kv.value {
+                extdeps.languages.yaml.types.YamlString { value: v } => v == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_converge_receipt_path
+                _ => false
+              })
+          std.optional.Absent => false
+        })
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+  }
+}

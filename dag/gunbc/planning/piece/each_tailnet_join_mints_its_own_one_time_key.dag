@@ -1,0 +1,33 @@
+module gunbc.planning.piece.each_tailnet_join_mints_its_own_one_time_key
+
+
+data each_tailnet_join_mints_its_own_one_time_key: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-tailnet-join-mints-its-own-one-time-key"),
+  identity: gunbc.planning.piece.minted(s: "rn_J9C2A72YFR3NCYSGC7VVEVSZ9S"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Each join mints its own one-time tagged key, and no shared key is stored",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_key_credential", decl_name: "tailscale_join_key_client"),
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_key", decl_name: "make_join_key"),
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_key", decl_name: "remove_unused_join_keys"),
+    gunbc.planning.piece.changes(module_path: "gunbc.tailscale_join_converge", decl_name: "tailscale_join_key_access"),
+  ],
+  delivers: [],
+  needs: [
+    gunbc.planning.piece.a_refusal_of_a_credential_bearing_call_carries_only_status_and_codes.a_refusal_of_a_credential_bearing_call_carries_only_status_and_codes.id,
+    gunbc.planning.piece.a_join_binds_this_machine_and_leaves_no_key.a_join_binds_this_machine_and_leaves_no_key.id,
+    gunbc.planning.piece.operator_tailnet_join_key_credential.operator_tailnet_join_key_credential.id,
+    gunbc.planning.piece.a_nightly_update_does_not_restart_the_served_units.a_nightly_update_does_not_restart_the_served_units.id,
+  ],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "only_a_credential_with_exactly_the_declared_scope_is_used"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "a_token_is_used_only_when_its_answer_states_exactly_the_declared_scope"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "no_tag_lets_a_credential_with_other_tags_make_the_join_key"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "a_one_time_key_that_a_later_run_can_find_is_used"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "a_key_of_another_kind_or_role_is_deleted_and_not_used"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "a_key_that_no_later_run_could_find_is_deleted_and_not_used"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.tailnet_join_key_per_join_witness", anchor: "a_deletion_counts_only_when_a_second_list_shows_it"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_run_witness", anchor: "a_join_without_the_credential_is_refused_before_it_changes_anything"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.tailscale_join_run_witness", anchor: "a_key_of_an_earlier_run_that_stays_usable_stops_the_next_run"),
+  ],
+}

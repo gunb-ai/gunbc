@@ -1,15 +1,15 @@
 module v2.test.claim.long.typescript_import_pipeline
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ts_import_pipeline_source: String = "module v2.test.import_pipeline\nimport std.algebra { Cons, Empty }\n"
-data ts_import_pipeline_canonical_text: String = "import { Cons, Empty } from \"v2/std/algebra\";"
+data ts_import_pipeline_canonical_text: String = "import { Cons, Empty } from \"std/algebra\";"
 
 data ts_import_pipeline_other_source: String = "module v2.test.import_pipeline_b\nimport v2.std.witness { Cons, Empty }\n"
 data ts_import_pipeline_other_text: String = "import { Cons, Empty } from \"v2/std/witness\";"
 
-fn ts_import_pipeline_spellings(third_seg: Symbol, third_spell: String) -> Map<Symbol, String> {
+fn ts_import_pipeline_spellings(third_seg: v2.std.node.Symbol, third_spell: String) -> Map<v2.std.node.Symbol, String> {
   map_insert(
     map_insert(
       map_insert(
@@ -28,24 +28,24 @@ fn ts_import_pipeline_spellings(third_seg: Symbol, third_spell: String) -> Map<S
   )
 }
 
-fn ts_import_pipeline_target(third_seg: Symbol, third_spell: String) -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: ts_target_model_node(),
-    lex: ts_lex(),
+fn ts_import_pipeline_target(third_seg: v2.std.node.Symbol, third_spell: String) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.extdeps.languages.typescript.ts_target_model_node(),
+    lex: v2.extdeps.languages.typescript.ts_lex(),
     binding_spellings: ts_import_pipeline_spellings(
       third_seg: third_seg,
       third_spell: third_spell
     ),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
     authority_source_text: "",
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   }
 }
 
-fn ts_import_pipeline_find_import_node_children(tree: Node) -> Optional<Node> {
-  fold(tree.children, init: optional_absent(), f: fn(acc, edge) {
+fn ts_import_pipeline_find_import_node_children(tree: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  fold(tree.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
     match acc {
       Present { value: _ } => acc
       Absent => ts_import_pipeline_find_import_node(tree: edge.target)
@@ -53,11 +53,11 @@ fn ts_import_pipeline_find_import_node_children(tree: Node) -> Optional<Node> {
   })
 }
 
-fn ts_import_pipeline_find_import_node(tree: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: tree) {
+fn ts_import_pipeline_find_import_node(tree: v2.std.node.Node) -> Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: tree) {
     Present { value: id } =>
       if id == ^dag_surface_import_decl {
-        optional_present(value: tree)
+        std.optional.optional_present(value: tree)
       } else {
         ts_import_pipeline_find_import_node_children(tree: tree)
       }
@@ -65,27 +65,27 @@ fn ts_import_pipeline_find_import_node(tree: Node) -> Optional<Node> {
   }
 }
 
-fn ts_import_pipeline_parse_import_node(source: String) -> Outcome<Node> {
-  let lm = dag_language_model()
-  bind_outcome(
-    o: tokenize(
+fn ts_import_pipeline_parse_import_node(source: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(
       text: source,
       file: ^ts_import_pipeline_probe,
       rules: lm.lex
     ),
     f: fn(token_stream) {
-      bind_outcome(
-        o: parse(tokens: token_stream, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse(tokens: token_stream, grammar: lm.grammar),
         f: fn(tree) {
           match ts_import_pipeline_find_import_node(tree: tree) {
             Absent =>
-              outcome_rejected(Diagnostic {
+              v2.std.diagnostic.outcome_rejected(v2.std.diagnostic.Diagnostic {
                 reason: ^ts_import_pipeline_no_import_found,
-                at: invariant_port_locus(port: ^ts_import_pipeline_probe, invariant: ^ts_import_pipeline_no_import_found),
-                correction: Unavailable { reason: ExternalContractUnknown }
+                at: v2.std.diagnostic.invariant_port_locus(port: ^ts_import_pipeline_probe, invariant: ^ts_import_pipeline_no_import_found),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
               })
             Present { value: import_node } =>
-              outcome_accepted(value: import_node)
+              v2.std.diagnostic.outcome_accepted(value: import_node)
           }
         }
       )
@@ -95,17 +95,17 @@ fn ts_import_pipeline_parse_import_node(source: String) -> Outcome<Node> {
 
 fn ts_import_pipeline_emit(
   source: String,
-  third_seg: Symbol,
+  third_seg: v2.std.node.Symbol,
   third_spell: String
-) -> Outcome<String> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: ts_import_pipeline_parse_import_node(source: source),
     f: fn(import_node) {
-      bind_outcome(
-        o: translate_import_production_to_carrier(import_node: import_node),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.translate.translate_import_production_to_carrier(import_node: import_node),
         f: fn(carrier) {
-          bind_outcome(
-            o: target_serialize_source_from_model(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.target_serialize_source_from_model(
               target: ts_import_pipeline_target(
                 third_seg: third_seg,
                 third_spell: third_spell
@@ -113,7 +113,7 @@ fn ts_import_pipeline_emit(
               emitted: carrier
             ),
             f: fn(medium) {
-              outcome_accepted(value: medium.carried)
+              v2.std.diagnostic.outcome_accepted(value: medium.carried)
             }
           )
         }
@@ -128,8 +128,8 @@ test fn ts_import_pipeline_exact_holds() -> Bool {
     third_seg: ^algebra,
     third_spell: "algebra"
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: text, diagnostics: _ } => text == ts_import_pipeline_canonical_text
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == ts_import_pipeline_canonical_text
   }
 }
 
@@ -139,15 +139,15 @@ test fn ts_import_pipeline_discriminating_red_holds() -> Bool {
     third_seg: ^algebra,
     third_spell: "algebra"
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: canonical, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: canonical, diagnostics: _ } =>
       match ts_import_pipeline_emit(
         source: ts_import_pipeline_other_source,
         third_seg: ^witness,
         third_spell: "witness"
       ) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: other, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: other, diagnostics: _ } =>
           (canonical == ts_import_pipeline_canonical_text)
             && (other == ts_import_pipeline_other_text)
             && (canonical != other)

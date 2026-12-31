@@ -103,8 +103,8 @@ test fn w_a_secured_account_beside_another_controllers_access_is_admitted_for_no
 }
 
 test fn w_a_host_that_is_not_managed_is_refused_for_every_operation() -> Bool {
-  megarac_operations |> all(op => match gunbc.host.megarac_managed_host.megarac_host_admission_in(hosts: gunbc.host.managed_host.managed_hosts(), host: "mtjade1", operation: op) {
-    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotManaged { host: x } } => (x as String) == "mtjade1"
+  megarac_operations |> all(op => match gunbc.host.megarac_managed_host.megarac_host_admission_in(hosts: gunbc.host.managed_host.managed_hosts(), host: (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as std.types.NonEmptyStr), operation: op) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: gunbc.host.megarac_managed_host.MegaRacHostNotManaged { host: x } } => (x as String) == (gunbc.fleet.fleet_host_identity.operator_host_61f0b4 as String)
     _ => false
   }) && count(gunbc.host.managed_host.managed_hosts()) == 1
 }
@@ -191,7 +191,7 @@ test fn w_an_account_is_released_only_with_the_controller_it_was_bound_to() -> B
         && (match gunbc.host.managed_host.managed_host_account_driving(lookup: lookup, endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-other-bmc" })) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
         && (match gunbc.host.managed_host.managed_host_account_driving(lookup: crossed_lookup, endpoint: (extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-other-bmc" })) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
         && (match gunbc.host.managed_host.managed_host_account_driving(lookup: crossed_lookup, endpoint: o.endpoint) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
-        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: gunbc.host.managed_host.managed_host_binding_for(host: "mtjade1"), endpoint: o.endpoint) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+        && (match gunbc.host.managed_host.managed_host_account_driving(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_61f0b4), endpoint: o.endpoint) { std.optional.Present { value: _ } => false  std.optional.Absent => true })
     }
   })
 }

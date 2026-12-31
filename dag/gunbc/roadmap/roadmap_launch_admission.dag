@@ -186,6 +186,9 @@ type LaunchRefusal
   | LaunchGateNotEvaluated { gate: String }
   | LaunchNoPlacementGrant { detail: String }
   | LaunchNodeRetired { by: String, reason: String }
+  | LaunchClaimStillOpen { claim: String, holder: String }
+  | LaunchClaimStandsNoAttempt { claim: String, holder: String }
+  | LaunchClaimStateUnreadable { reason: String }
 
 type LaunchAdmission
   = LaunchAdmitted { identity: LaunchIdentity }
@@ -213,6 +216,9 @@ fn launch_refusal_label(r: LaunchRefusal) -> String {
     LaunchGateNotEvaluated { gate: _ } => "gate_not_evaluated"
     LaunchNoPlacementGrant { detail: _ } => "no_placement_grant"
     LaunchNodeRetired { by: _, reason: _ } => "node_retired"
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: _, holder: _ } => "claim_still_open"
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: _, holder: _ } => "claim_stands_no_attempt"
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: _ } => "claim_state_unreadable"
   }
 }
 
@@ -238,6 +244,9 @@ fn launch_refusal_reason(r: LaunchRefusal) -> String {
     LaunchGateNotEvaluated { gate } => join(["gate ", gate, " was not evaluated; fail-closed"], "")
     LaunchNoPlacementGrant { detail } => join(["the agent session holds no placement grant, so it is not spawned: ", detail], "")
     LaunchNodeRetired { by, reason } => join(["the node's lineage was retired by ", by, ": ", reason], "")
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim, holder } => join(["a further attempt of this item waits for its open claim ", claim, ", held by ", holder, "; no second claim is opened while the latest one is open"], "")
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim, holder } => join(["claim ", claim, " stands, held by ", holder, ", but this item has no attempt to continue; a person decides whether to continue it or release the claim"], "")
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason } => join(["the belt cannot tell whether this item has an open claim: ", reason, "; a start is refused rather than guessed"], "")
   }
 }
 
@@ -262,6 +271,9 @@ fn launch_refusal_exemplars() -> std.types.List<LaunchRefusal> {
     LaunchGateNotEvaluated { gate: "g" },
     LaunchNoPlacementGrant { detail: "d" },
     LaunchNodeRetired { by: "op", reason: "operator ended the lineage" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStillOpen { claim: "evt-3", holder: "session-claim-holder" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStandsNoAttempt { claim: "evt-4", holder: "session-claim-holder" },
+    gunbc.roadmap.roadmap_launch_admission.LaunchClaimStateUnreadable { reason: "the claim history is unorderable" },
   ]
 }
 

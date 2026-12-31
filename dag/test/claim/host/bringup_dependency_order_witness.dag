@@ -1,0 +1,94 @@
+module test.claim.host.bringup_dependency_order_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn enrolled(provisioning: gunbc.fleet.fleet_host_backing.OwnedProvisioning) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+  gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    participation: [gunbc.fleet.fleet_enrollment.RemoteBuildServingParticipation],
+    backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: provisioning },
+    apply_mode: gunbc.fleet.fleet_enrollment.FreshStandup,
+    reach_policy: gunbc.fleet.fleet_enrollment.HostKeyLoginAdmitted { evidence: gunbc.fleet.fleet_enrollment.AdmittedByFleetRead { receipt: gunbc.fleet.fleet_enrollment.AdministratorAccessReadReceipt {
+      control: std.decl_ref.decl_ref(module_path: "test.claim.host.bringup_dependency_order_witness", decl_name: "enrolled"),
+      run: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 1 },
+      artifact_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    } } },
+    run_scoped_federation: gunbc.fleet.fleet_enrollment.NoRunScopedFederation,
+  }
+}
+
+fn unmet_with(provisioning: gunbc.fleet.fleet_host_backing.OwnedProvisioning, available: std.types.List<gunbc.host.bringup_dependency.BringupResource>) -> std.types.List<gunbc.host.bringup_dependency.UnmetBringupNeed> {
+  gunbc.host.host_assimilation_program.assimilation_program_with(intent: enrolled(provisioning: provisioning), available: available).unmet
+}
+
+fn without(resource: gunbc.host.bringup_dependency.BringupResource) -> std.types.List<gunbc.host.bringup_dependency.BringupResource> {
+  filter(gunbc.host.bringup_dependency.established_fleet_resources, r => r != resource)
+}
+
+fn link(label: std.types.NonEmptyStr, needs: std.types.List<gunbc.host.bringup_dependency.BringupNeed>, provides: std.types.List<gunbc.host.bringup_dependency.BringupResource>) -> gunbc.host.bringup_dependency.BringupLink {
+  gunbc.host.bringup_dependency.BringupLink { label: label, reach: gunbc.host.bringup_dependency.BringupReach { needs: needs, provides: provides, standing: gunbc.host.bringup_dependency.ReachRead } }
+}
+
+data joins: gunbc.host.bringup_dependency.BringupLink = link(label: "joins", needs: [], provides: [gunbc.host.bringup_dependency.TailnetMembership])
+data uses: gunbc.host.bringup_dependency.BringupLink = link(label: "uses", needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.TailnetMembership)], provides: [])
+
+test fn a_need_met_by_an_earlier_phase_is_accepted() -> Bool {
+  std.algebra.length(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [joins, uses], available: [])) == 0
+}
+
+test fn a_need_met_only_by_a_later_phase_is_refused_and_names_it() -> Bool {
+  map(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [uses, joins], available: []), u => gunbc.host.bringup_dependency.unmet_bringup_need_line(unmet: u))
+    == ["phase=uses unmet=tailnet-membership/executor provided-only-by=joins"]
+}
+
+test fn a_phase_cannot_meet_its_own_need() -> Bool {
+  let both = link(label: "both", needs: [gunbc.host.bringup_dependency.executor_needs(resource: gunbc.host.bringup_dependency.TailnetMembership)], provides: [gunbc.host.bringup_dependency.TailnetMembership])
+  std.algebra.length(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [both], available: [])) == 1
+}
+
+test fn a_need_nothing_provides_is_refused() -> Bool {
+  map(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [uses], available: []), u => gunbc.host.bringup_dependency.unmet_bringup_need_line(unmet: u))
+    == ["phase=uses unmet=tailnet-membership/executor provided-by-nothing"]
+}
+
+test fn a_download_is_refused_where_there_is_no_internet() -> Bool {
+  let download = link(label: "download", needs: [gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.GithubReleaseDownloads)], provides: [])
+  std.algebra.length(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [download], available: gunbc.host.bringup_dependency.established_fleet_resources)) == 0
+    && map(gunbc.host.bringup_dependency.unmet_bringup_needs(links: [download], available: without(resource: gunbc.host.bringup_dependency.InternetRoute)), u => u.need) == [gunbc.host.bringup_dependency.new_machine_needs(resource: gunbc.host.bringup_dependency.InternetRoute)]
+}
+
+test fn an_established_fleet_can_network_boot_a_build_host() -> Bool {
+  std.algebra.length(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot(), available: gunbc.host.bringup_dependency.established_fleet_resources)) == 0
+}
+
+test fn a_network_boot_with_no_boot_edge_on_the_site_is_refused() -> Bool {
+  map(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot(), available: without(resource: gunbc.host.bringup_dependency.SiteBootEdge)), u => gunbc.host.bringup_dependency.unmet_bringup_need_line(unmet: u))
+    == ["phase=prefix:os-install-actuated unmet=site-boot-edge/new-machine provided-by-nothing"]
+}
+
+test fn an_install_by_virtual_media_needs_no_boot_edge() -> Bool {
+  std.algebra.length(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media(), available: without(resource: gunbc.host.bringup_dependency.SiteBootEdge))) == 0
+}
+
+test fn a_first_machine_with_no_machine_to_converge_it_is_refused() -> Bool {
+  any(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot(), available: without(resource: gunbc.host.bringup_dependency.ConvergeExecutor)), u => u.step == "prefix:bmc-credential-converge")
+}
+
+test fn an_appliance_arrives_with_its_operating_system() -> Bool {
+  std.algebra.length(unmet_with(provisioning: gunbc.fleet.fleet_host_backing.provisioning_self_installed_from_appliance_image(), available: gunbc.host.bringup_dependency.established_fleet_resources)) == 0
+}
+
+test fn the_codex_phase_waits_on_the_deployed_checkout_and_nothing_else() -> Bool {
+  let intent = gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    participation: gunbc.fleet.fleet_enrollment.ci_runner_enrollment_participation,
+    backing: enrolled(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot()).backing,
+    apply_mode: gunbc.fleet.fleet_enrollment.FreshStandup,
+    reach_policy: enrolled(provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_network_boot()).reach_policy,
+    run_scoped_federation: gunbc.fleet.fleet_enrollment.NoRunScopedFederation,
+  }
+  let supplied = concat(gunbc.host.bringup_dependency.established_fleet_resources, [gunbc.host.bringup_dependency.DeployedGunbcCheckout])
+  std.algebra.length(gunbc.host.host_assimilation_program.assimilation_program_with(intent: intent, available: supplied).unmet) == 0
+    && all(gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).unmet, u => u.step == "P1c:codex-runtime-provision" && u.need.resource == gunbc.host.bringup_dependency.DeployedGunbcCheckout)
+}

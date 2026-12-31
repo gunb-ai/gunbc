@@ -1,0 +1,44 @@
+module extdeps.power.corsair_sf
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.corsair.com/us/en/p/psu/cp-9020257-na/sf-series-sf1000-fully-modular-80-plus-platinum-sfx-power-supply-cp-9020257-na"
+  }
+}
+
+data corsair_sf_2024_specification_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.corsair.com/explorer/diy-builder/power-supply-units/sf750sf850sf1000-platinum-atx-31-everything-you-need-to-know/"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.power.corsair_sf",
+      decl_name: "corsair_sf1000_2024_catalog",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [corsair_sf_2024_specification_authority]
+}
+
+data corsair_sf1000_2024_catalog: extdeps.power.types.PowerSupplyCatalogRow = extdeps.power.types.PowerSupplyCatalogRow {
+  model: "SF1000 (2024)",
+  manufacturer: extdeps.vendor.corsair.corsair,
+  rated_output: std.measure.watt(count: 1000),
+  efficiency_certifications: [
+    extdeps.power.types.EightyPlusCertified { level: extdeps.power.eighty_plus.Platinum },
+    extdeps.power.types.CybeneticsEtaCertified { level: extdeps.cybenetics.psu_efficiency.EtaPlatinum, input: extdeps.cybenetics.psu_efficiency.EtaInputUnstated, standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor } },
+  ],
+}
+
+data corsair_sf1000_2024_built_to_the_guide: extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide = extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide {
+  supply: std.decl_ref.decl_ref(module_path: "extdeps.power.corsair_sf", decl_name: "corsair_sf1000_2024_catalog"),
+  column: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector,
+  claimed_by: extdeps_external_authority_anchor,
+}

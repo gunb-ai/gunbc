@@ -3,25 +3,344 @@
 
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DependencyPoolIndex {
+    Strict,
+    PrimaryPrecedence,
+}
+
+pub(super) fn parse_dependency_pool_index(value: &str) -> DependencyPoolIndex {
+    match value {
+        "strict" => DependencyPoolIndex::Strict,
+        "primary-precedence" => DependencyPoolIndex::PrimaryPrecedence,
+        other => {
+            eprintln!(
+                "unknown --dependency-pool-index: {} (expected strict | primary-precedence)",
+                other
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn render_target_from_name(
+    target: &str,
+) -> Option<v1_compiler::v1_compiler_artifact::RenderTarget> {
+    match target {
+        "rust" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Rust),
+        "python" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Python),
+        "go" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Go),
+        "dag" => Some(v1_compiler::v1_compiler_artifact::RenderTarget::Dag),
+        _ => None,
+    }
+}
+
+pub(super) fn parse_render_targets(
+    target: &str,
+) -> Vec<v1_compiler::v1_compiler_artifact::RenderTarget> {
+    let mut targets = Vec::new();
+    for part in target.split('+') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match render_target_from_name(trimmed) {
+            Some(render_target) => targets.push(render_target),
+            None => {
+                eprintln!(
+                    "unknown target: {}. supported: rust, python, go, dag, rust+dag",
+                    target
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+    if targets.is_empty() {
+        eprintln!("error: --target must name at least one target");
+        std::process::exit(1);
+    }
+    targets
+}
+
+// The workspace writer supplies its own manifest and crate root.
+pub(super) fn workspace_final_files_output_form(
+) -> v1_compiler::v1_compiler_artifact::RustEmitOutputForm {
+    v1_compiler::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles
+}
+
+// Share the verdict and its process exit across the bootstrap and candidate CLIs.
+pub(super) struct Verdict {
+    pub(super) status: i32,
+    pub(super) message: Option<String>,
+}
+
+impl Verdict {
+    pub(super) fn apply(self) -> ! {
+        if let Some(message) = self.message {
+            eprintln!("{}", message);
+        }
+        cli_run::pre_entry_phase::print_invocation_receipt();
+        end_process_without_teardown(self.status)
+    }
+}
+
+/// Print the invocation receipt before calling this function. _exit skips exit hooks.
+pub(super) fn end_process_without_teardown(status: i32) -> ! {
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+    }
+    // SAFETY: _exit accepts every status and never returns. Both streams are flushed.
+    unsafe { libc::_exit(status) }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum OutputWriteRefusal {
+    OutputDirectoryNotCreated {
+        path: String,
+        cause: String,
+    },
+    ParentDirectoryNotCreated {
+        path: String,
+        file: String,
+        cause: String,
+    },
+    FileNotWritten {
+        path: String,
+        cause: String,
+    },
+    /// A Rust emission is written as its partitioned Cargo workspace, and the writer refused.
+    WorkspaceNotWritten {
+        path: String,
+        cause: String,
+    },
+}
+
+impl std::fmt::Display for OutputWriteRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "gunbc compile: output write refused: ")?;
+        match self {
+            Self::OutputDirectoryNotCreated { path, cause } => {
+                write!(f, "could not create output directory {}: {}", path, cause)
+            }
+            Self::ParentDirectoryNotCreated { path, file, cause } => write!(
+                f,
+                "could not create parent directory {} for {}: {}",
+                path, file, cause
+            ),
+            Self::FileNotWritten { path, cause } => {
+                write!(f, "could not write {}: {}", path, cause)
+            }
+            Self::WorkspaceNotWritten { path, cause } => write!(
+                f,
+                "could not write the emitted Rust workspace at {}: {}",
+                path, cause
+            ),
+        }
+    }
+}
+
+impl OutputWriteRefusal {
+    /// Status 3 distinguishes output failures from a compiler refusal (1).
+    pub(super) fn verdict(self) -> Verdict {
+        Verdict {
+            status: 3,
+            message: Some(self.to_string()),
+        }
+    }
+}
+
+pub(super) fn write_output_files(
+    output_dir: &str,
+    result: &PipelineResult,
+) -> Result<(), OutputWriteRefusal> {
+    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,
+    // written by the one workspace writer every emitted-Rust route uses. The top package sits at
+    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.
+    if let (1, Some(rust_crate)) = (result.rust_crates.len(), result.rust_crates.front()) {
+        if let Err(e) = std::fs::create_dir_all(output_dir) {
+            return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
+                path: output_dir.to_string(),
+                cause: e.to_string(),
+            });
+        }
+        return cli_run::write_emitted_workspace(
+            &result.files,
+            &result.emitted_edges,
+            &result.rust_crates,
+            std::path::Path::new(output_dir),
+            &rust_crate.crate_name,
+        )
+        .map(|_| ())
+        .map_err(|cause| OutputWriteRefusal::WorkspaceNotWritten {
+            path: output_dir.to_string(),
+            cause,
+        });
+    }
+    let src_dir = format!("{}/src", output_dir);
+    if let Err(e) = std::fs::create_dir_all(&src_dir) {
+        return Err(OutputWriteRefusal::OutputDirectoryNotCreated {
+            path: src_dir,
+            cause: e.to_string(),
+        });
+    }
+    for file in result.files.iter() {
+        let out_path = format!("{}/{}", output_dir, file.path);
+        if let Some(parent) = std::path::Path::new(&out_path).parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Err(OutputWriteRefusal::ParentDirectoryNotCreated {
+                    path: parent.display().to_string(),
+                    file: out_path,
+                    cause: e.to_string(),
+                });
+            }
+        }
+        if let Err(e) = std::fs::write(&out_path, &*file.content) {
+            return Err(OutputWriteRefusal::FileNotWritten {
+                path: out_path,
+                cause: e.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn render_diagnostics(result: &PipelineResult) {
+    use v1_compiler::gunbc_cli_diagnostic::diagnostic_summary;
+    use v1_compiler::v1_compiler_compile::{cli_diagnostic, source_indices_by_file};
+    if result.diagnostics.is_empty() {
+        return;
+    }
+    let indices = source_indices_by_file(result.newline_indices.clone());
+    let written = write_advisories();
+    let mut blocking = 0;
+    for diagnostic in result.diagnostics.iter() {
+        let row = cli_diagnostic(diagnostic.clone(), indices.clone(), blocking, written);
+        blocking = row.blocking;
+        if !row.text.is_empty() {
+            eprintln!("{}", row.text);
+        }
+    }
+    eprintln!(
+        "\n{}",
+        diagnostic_summary(result.diagnostics.len() as i64, blocking, written)
+    );
+}
+
+pub(super) fn compile_local(
+    source_roots: Vec<String>,
+    output_dir: Option<String>,
+    target: Option<String>,
+    dependency_pool_index: String,
+    entry: Option<String>,
+    repository: Option<String>,
+    measured_root_demands: Option<String>,
+    missing_subject: fn() -> !,
+) -> ! {
+    let target = target.unwrap_or_else(|| cli_run::COMPILE_TARGET_WHEN_UNNAMED.to_string());
+    let render_targets = parse_render_targets(&target);
+    let pool_index = parse_dependency_pool_index(&dependency_pool_index);
+    let subject = match (entry, source_roots.first()) {
+        (Some(path), _) => cli_run::CompileSubject::Entry(path),
+        (None, Some(root)) => cli_run::CompileSubject::PrimaryRoot(root.clone()),
+        (None, None) => missing_subject(),
+    };
+    let run = cli_run::compile_emission(&cli_run::CompileRequest {
+        subject,
+        root_demand: cli_run::RootDemandDeclaration {
+            repository,
+            measured_root_demands,
+        },
+        source_roots,
+        primary_precedence: matches!(pool_index, DependencyPoolIndex::PrimaryPrecedence),
+        render_targets,
+        output_form: workspace_final_files_output_form(),
+    });
+    if !matches!(
+        &run.disposition,
+        cli_run::CompileDisposition::NotExecuted { .. }
+    ) {
+        eprintln!(
+            "resolved {} sources ({})",
+            run.closure_modules,
+            run.subject.scope_receipt().render()
+        );
+    }
+    let status = match &run.disposition {
+        cli_run::CompileDisposition::NotExecuted {
+            earlier_phase,
+            cause,
+        } => {
+            eprintln!("gunbc compile: {}: {}", earlier_phase, cause);
+            1
+        }
+        cli_run::CompileDisposition::Refused { phase, cause } => {
+            eprintln!("gunbc compile: refused at {}: {}", phase, cause);
+            for emission in &run.emissions {
+                render_diagnostics(&emission.result);
+            }
+            1
+        }
+        cli_run::CompileDisposition::Completed { emitted_count } => {
+            let multi_target = run.emissions.len() > 1;
+            let mut total_diagnostics = 0usize;
+            for emission in &run.emissions {
+                if let Some(output_dir) = &output_dir {
+                    let target_dir = if multi_target {
+                        format!("{}/{}", output_dir, emission.target_name)
+                    } else {
+                        output_dir.clone()
+                    };
+                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) {
+                        refusal.verdict().apply();
+                    }
+                }
+                if multi_target {
+                    eprintln!(
+                        "compiled[{}]: {} files emitted, {} diagnostics",
+                        emission.target_name,
+                        emission.result.files.len(),
+                        emission.result.diagnostics.len()
+                    );
+                }
+                render_diagnostics(&emission.result);
+                total_diagnostics += emission.result.diagnostics.len();
+            }
+            eprintln!(
+                "compiled: {} files emitted, {} diagnostics",
+                emitted_count, total_diagnostics
+            );
+            if output_dir.is_none() {
+                eprintln!("gunbc compile: checked here; no --output-dir was named, so nothing was written");
+            }
+            0
+        }
+    };
+    Verdict {
+        status,
+        message: None,
+    }
+    .apply()
+}
+
 pub fn run_verb_host_body(
     host: &RetainedCliHost,
     source_roots: Vec<String>,
+    native: bool,
     functions: Vec<String>,
     entry: Option<String>,
     args: Vec<String>,
 ) -> ! {
-    // The body the seed kept by hand. The command grammar, this parameter list and the
-    // types in it are the model's, from gunbc.cli_dispatch_surface. What is host-side is
-    // what the body REACHES: the host's run machinery, the host's dry_run field, and the
-    // run verdict that decides the exit.
-    super::run_verb(
+    let cli_run::RunVerdict { status, message } = cli_run::run_verb(
         &source_roots,
+        native,
         &functions,
         entry.as_deref(),
         host.dry_run,
         &args,
-    )
-    .apply()
+    );
+    Verdict { status, message }.apply()
 }
 
 pub fn compiler_identity_verb_host_body(
@@ -95,40 +414,7 @@ pub fn invoke_bound_target_producer_host_body(
     local: bool,
     host: Option<String>,
 ) -> ! {
-    // The body the seed kept by hand, now emitted. The command grammar, this parameter
-    // list and the types in it are the model's, from gunbc.cli_dispatch_surface. What is
-    // host-side is what the body REACHES: the routing it decides (`test_route`, and the
-    // remote dispatch that route chooses), the producer kernel it hands the request to,
-    // and the test verdict that decides the exit through the host's own apply, which is
-    // the one place the exit code becomes a process exit.
-    match super::test_route(
-        &operands,
-        local,
-        wet,
-        record,
-        cli_host.dry_run,
-        &fixture_store,
-        &source_roots,
-        &host,
-        &|name| std::env::var(name).ok(),
-    ) {
-        super::TestRoute::Local => {}
-        super::TestRoute::Remote => super::run_remotely(
-            super::RemoteVerb::TEST,
-            &operands,
-            host.as_deref().unwrap_or(""),
-        )
-        .apply(),
-        super::TestRoute::Refused(why) => super::Verdict {
-            status: 2,
-            message: Some(format!("gunbc test: REFUSED: {why}")),
-        }
-        .apply(),
-    }
-    // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
-    // added to a request that named none (the route applies the default pair), and no mode
-    // word is spelled for a request that named none (the route's default is hermetic).
-    let outcome = v1_compiler::cli_run::target_invocation_host::test_verb_checked(
+    let cli_run::RunVerdict { status, message } = cli_run::dispatch_test(
         &v1_compiler::cli_run::target_invocation_host::TestInvocationOptions {
             operands,
             hermetic,
@@ -139,12 +425,8 @@ pub fn invoke_bound_target_producer_host_body(
             eval_step_standing,
             dry_run: cli_host.dry_run,
         },
+        local,
+        host,
     );
-    super::Verdict {
-        status: v1_compiler::gunbc_invocation_termination::invocation_exit_status(
-            outcome.termination,
-        ) as i32,
-        message: Some(outcome.message),
-    }
-    .apply()
+    Verdict { status, message }.apply()
 }

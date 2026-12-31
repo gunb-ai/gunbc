@@ -34,13 +34,32 @@ type RestrictedCompileArchitectureWork
 
 type RestrictedCompileArchitectureWorkRow {
   architecture: extdeps.toolchain.types.Architecture
+  processors: std.types.List<extdeps.cpu.types.CpuModelCatalogRow>
   work: RestrictedCompileArchitectureWork
 }
 
 data restricted_compile_work_by_architecture: std.types.List<RestrictedCompileArchitectureWorkRow> = [
-  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } },
-  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, work: RestrictedCompileWorkMeasured { build: restricted_compile_x86_64_build_work, setup: restricted_compile_x86_64_setup_work } },
+  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.Aarch64, processors: [extdeps.cpu.ampere.altra_max_m12830_catalog, extdeps.cpu.ampere.altra_q8030_catalog], work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } },
+  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, processors: [extdeps.cpu.amd.epyc_7702p_catalog], work: RestrictedCompileWorkMeasured { build: restricted_compile_x86_64_build_work, setup: restricted_compile_x86_64_setup_work } },
+  RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, processors: [extdeps.cpu.amd.opteron_6376_catalog], work: RestrictedCompileWorkUnmeasured { read_obligation: restricted_compile_opteron_6376_read_obligation } },
 ]
+
+data restricted_compile_opteron_6376_read_obligation: std.types.NonEmptyStr = "three cold builds one at a time on lionel (operator_host_c33c42, two Opteron 6376) in its measuring standing, each build unit's span (acquire of its cgroup to its end) times the clock its busy cores read, and each request's wall before and after its build unit, as ken's x86_64 reads were taken; until then lionel is served only by a pin"
+
+fn restricted_compile_host_processor(host: product.host_identity.HostIdentity) -> extdeps.cpu.types.CpuModelCatalogRow? {
+  match gunbc.fleet.fleet_cpu_cooling_subject.cooling_subject_for(host: host) {
+    std.optional.Absent => none
+    std.optional.Present { value: s } =>
+      match s.processor {
+        gunbc.fleet.fleet_cpu_cooling_subject.ProcessorKnown { cpu } => std.optional.Present { value: cpu }
+        gunbc.fleet.fleet_cpu_cooling_subject.ProcessorUnread { read_obligation: _ } => none
+      }
+  }
+}
+
+fn restricted_compile_work_rows_for(table: std.types.List<RestrictedCompileArchitectureWorkRow>, arch: extdeps.toolchain.types.Architecture, processor: extdeps.cpu.types.CpuModelCatalogRow) -> std.types.List<RestrictedCompileArchitectureWorkRow> {
+  table |> filter(r => r.architecture == arch && any(r.processors, p => extdeps.cpu.types.cpu_model_catalog_row_eq(a: p, b: processor)))
+}
 
 type RestrictedCompileHostWork
   = RestrictedCompileHostMeasured { host: product.host_identity.HostIdentity, architecture: extdeps.toolchain.types.Architecture, build: RestrictedCompileWorkRead, setup: RestrictedCompileWorkRead }
@@ -48,26 +67,32 @@ type RestrictedCompileHostWork
   | RestrictedCompileHostWorkUndeclared { host: product.host_identity.HostIdentity, reason: String }
 
 fn restricted_compile_host_work(host: product.host_identity.HostIdentity) -> RestrictedCompileHostWork {
-  restricted_compile_host_work_in(table: restricted_compile_work_by_architecture, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host))
+  restricted_compile_host_work_in(table: restricted_compile_work_by_architecture, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host), processor: restricted_compile_host_processor(host: host))
 }
 
-fn restricted_compile_host_work_in(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, architecture: gunbc.fabric.fabric_executor_class.HostArchitecture) -> RestrictedCompileHostWork {
+fn restricted_compile_host_work_in(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, architecture: gunbc.fabric.fabric_executor_class.HostArchitecture, processor: extdeps.cpu.types.CpuModelCatalogRow?) -> RestrictedCompileHostWork {
   match architecture {
     gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["the fabric executor class has not classified host ", host as String, ", so no architecture's work applies to it"], "") }
-    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } => {
-      let rows = table |> filter(r => r.architecture == arch)
-      if count(rows) > 1 {
-        RestrictedCompileHostWorkUndeclared { host: host, reason: join(["two work rows are declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: arch) as String], "") }
-      } else {
-        match rows |> first {
-          std.optional.Absent => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["no work row is declared for ", extdeps.toolchain.types.architecture_diagnostic_name(arch: arch) as String, " (host ", host as String, ")"], "") }
-          std.optional.Present { value: r } =>
-            match r.work {
-              RestrictedCompileWorkMeasured { build, setup } => RestrictedCompileHostMeasured { host: host, architecture: arch, build: build, setup: setup }
-              RestrictedCompileWorkUnmeasured { read_obligation } => RestrictedCompileHostMeasuring { host: host, architecture: arch, read_obligation: read_obligation }
-            }
-        }
+    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } =>
+      match processor {
+        std.optional.Absent => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["no processor is bound for host ", host as String, " in gunbc.fleet.fleet_cpu_cooling_subject, so no processor's work applies to it"], "") }
+        std.optional.Present { value: cpu } => restricted_compile_host_work_of(rows: restricted_compile_work_rows_for(table: table, arch: arch, processor: cpu), host: host, arch: arch, cpu: cpu)
       }
+  }
+}
+
+fn restricted_compile_host_work_of(rows: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, arch: extdeps.toolchain.types.Architecture, cpu: extdeps.cpu.types.CpuModelCatalogRow) -> RestrictedCompileHostWork {
+  let core = join([extdeps.toolchain.types.architecture_diagnostic_name(arch: arch) as String, " ", cpu.model_number as String], "")
+  if count(rows) > 1 {
+    RestrictedCompileHostWorkUndeclared { host: host, reason: join(["two work rows are declared for ", core], "") }
+  } else {
+    match rows |> first {
+      std.optional.Absent => RestrictedCompileHostWorkUndeclared { host: host, reason: join(["no work row is declared for ", core, " (host ", host as String, ")"], "") }
+      std.optional.Present { value: r } =>
+        match r.work {
+          RestrictedCompileWorkMeasured { build, setup } => RestrictedCompileHostMeasured { host: host, architecture: arch, build: build, setup: setup }
+          RestrictedCompileWorkUnmeasured { read_obligation } => RestrictedCompileHostMeasuring { host: host, architecture: arch, read_obligation: read_obligation }
+        }
     }
   }
 }
@@ -159,7 +184,7 @@ fn restricted_compile_part_cycles(part: RestrictedCompileWorkPart, build: Restri
 }
 
 fn restricted_compile_host_seconds(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity, part: RestrictedCompileWorkPart, maximum: Int) -> RestrictedCompileSeconds {
-  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host)) {
+  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host), processor: restricted_compile_host_processor(host: host)) {
     RestrictedCompileHostMeasured { host: h, architecture: _, build, setup } =>
       restricted_compile_seconds_at(cycles: restricted_compile_part_cycles(part: part, build: build, setup: setup), clock: restricted_compile_slowest_clock(hosts: [h]), maximum: maximum)
     RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } => RestrictedCompileSecondsUnmeasured { host: h, architecture: architecture, read_obligation: read_obligation }
@@ -183,19 +208,33 @@ fn restricted_compile_longer(acc: RestrictedCompileSeconds, next: RestrictedComp
   }
 }
 
-fn restricted_compile_same_architecture_hosts(hosts: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> std.types.List<product.host_identity.HostIdentity> {
-  match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host) {
-    gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => [host]
-    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } =>
-      concat([host], hosts |> filter(h => h as String != host as String && match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: h) {
-        gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch: other } => other == arch
-        gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => false
+fn restricted_compile_same_work_hosts(table: std.types.List<RestrictedCompileArchitectureWorkRow>, hosts: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> std.types.List<product.host_identity.HostIdentity> {
+  match restricted_compile_host_work_row(table: table, host: host) {
+    std.optional.Absent => [host]
+    std.optional.Present { value: row } =>
+      concat([host], hosts |> filter(h => h as String != host as String && match restricted_compile_host_work_row(table: [row], host: h) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }))
   }
 }
 
+fn restricted_compile_host_work_row(table: std.types.List<RestrictedCompileArchitectureWorkRow>, host: product.host_identity.HostIdentity) -> RestrictedCompileArchitectureWorkRow? {
+  match gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host) {
+    gunbc.fabric.fabric_executor_class.HostArchitectureUnclassified { host: _ } => none
+    gunbc.fabric.fabric_executor_class.HostArchitectureKnown { host: _, arch } =>
+      match restricted_compile_host_processor(host: host) {
+        std.optional.Absent => none
+        std.optional.Present { value: cpu } => {
+          let rows = restricted_compile_work_rows_for(table: table, arch: arch, processor: cpu)
+          if count(rows) == 1 { rows |> first } else { none }
+        }
+      }
+  }
+}
+
 fn restricted_compile_build_seconds_for(table: std.types.List<RestrictedCompileArchitectureWorkRow>, intended: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> RestrictedCompileSeconds {
-  restricted_compile_seconds_over(table: table, hosts: restricted_compile_same_architecture_hosts(hosts: intended, host: host), part: RestrictedCompileBuildPart, maximum: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum())
+  restricted_compile_seconds_over(table: table, hosts: restricted_compile_same_work_hosts(table: table, hosts: intended, host: host), part: RestrictedCompileBuildPart, maximum: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum())
 }
 
 fn restricted_compile_request_seconds_over(table: std.types.List<RestrictedCompileArchitectureWorkRow>, cutover: std.types.List<product.host_identity.HostIdentity>) -> RestrictedCompileSeconds {
@@ -231,7 +270,7 @@ fn restricted_compile_times_windowed(windows: std.types.List<RestrictedCompileTi
 }
 
 fn restricted_compile_times_for(table: std.types.List<RestrictedCompileArchitectureWorkRow>, intended: std.types.List<product.host_identity.HostIdentity>, cutover: std.types.List<product.host_identity.HostIdentity>, host: product.host_identity.HostIdentity) -> RestrictedCompileTimes {
-  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host)) {
+  match restricted_compile_host_work_in(table: table, host: host, architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: host), processor: restricted_compile_host_processor(host: host)) {
     RestrictedCompileHostWorkUndeclared { host: _, reason } => RestrictedCompileTimesRefused { reason: reason }
     RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } =>
       match restricted_compile_measuring_times() {
@@ -252,12 +291,12 @@ type RestrictedCompileTimeGrantWindow {
 data restricted_compile_measuring_window_command_seconds: Int = 2320
 
 data restricted_compile_time_grant_windows: std.types.List<RestrictedCompileTimeGrantWindow> = [
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_021171, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_021171, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileTimeGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, command_seconds: restricted_compile_measuring_window_command_seconds, ruling: gunbc.design_ruling.remote_build_per_build_time_window_operator_approved_2026_12_17.remote_build_per_build_time_window_operator_approved_2026_12_17.reference },
 ]
 
 fn restricted_compile_time_grant_window_in(windows: std.types.List<RestrictedCompileTimeGrantWindow>, host: product.host_identity.HostIdentity) -> RestrictedCompileTimeGrantWindow? {

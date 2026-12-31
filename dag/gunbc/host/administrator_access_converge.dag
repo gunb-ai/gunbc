@@ -1,0 +1,311 @@
+module gunbc.host.administrator_access_converge
+
+
+data administrator_login_drop_in_path: std.types.NonEmptyStr = "/etc/ssh/sshd_config.d/00-gunbc-administrator-login.conf"
+
+data password_login_settings_closed: std.types.List<gunbc.host.sshd_drop_in_converge.SshdSetting> = [
+  gunbc.host.sshd_drop_in_converge.SshdSetting { keyword: "passwordauthentication", value: "no" },
+  gunbc.host.sshd_drop_in_converge.SshdSetting { keyword: "kbdinteractiveauthentication", value: "no" },
+]
+
+fn password_login_closed_drop_in() -> gunbc.host.sshd_drop_in_converge.SshdDropIn {
+  gunbc.host.sshd_drop_in_converge.SshdDropIn {
+    file: gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+      subject: "sshd_config.d drop-in: no account logs in with a password",
+      path: administrator_login_drop_in_path as String as std.types.FilePath,
+      scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
+      content: join(map(password_login_settings_closed, s => join([s.keyword as String, " ", s.value as String, "\n"], "")), ""),
+      mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+      validation: gunbc.typed_remote_file_write.NoValidation,
+    },
+    settings: password_login_settings_closed,
+  }
+}
+
+type AdministratorAccessChange {
+  host: product.host_identity.HostIdentity
+  login: std.types.NonEmptyStr
+  keys_path: std.types.FilePath
+  keys_before: String
+  keys_after: String
+  added_principals: std.types.List<String>
+  closes_password_login: Bool
+  password_logins: String
+}
+
+type AdministratorAccessPlan
+  = AccessAsWanted
+  | AccessChanges { change: AdministratorAccessChange }
+  | AccessPlanRefused { cause: String }
+
+type AdministratorAccessReadings {
+  read: gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead
+  account: gunbc.host_command_binding.HostLeg
+  keys_dump: gunbc.host_command_binding.HostLeg
+  password_logins: gunbc.host_command_binding.HostLeg
+}
+
+fn keys_path_in_home(home: String) -> std.types.FilePath {
+  concat(home, "/.ssh/authorized_keys") as std.types.FilePath
+}
+
+fn home_of_account(login: std.types.NonEmptyStr, account: gunbc.host_command_binding.HostLeg) -> String? {
+  match account {
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: _ } =>
+      if x != 0 { none } else {
+        match extdeps.linux.etc_passwd.etc_passwd_home_of(entries: extdeps.linux.etc_passwd.etc_passwd_entries(text: o), name: login) {
+          std.optional.Present { value: h } => if starts_with(s: h, prefix: "/") && h != "/" { std.optional.Present { value: h } } else { none }
+          std.optional.Absent => none
+        }
+      }
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => none
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => none
+  }
+}
+
+fn missing_principals(observed: std.types.List<gunbc.fleet.fleet_multi_principal_probe.ObservedAuthorizedKey>) -> std.types.List<extdeps.ssh.keys.SshPublicKey> {
+  filter(
+    gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator),
+    k => !any(observed, o => o.key.material == k.material),
+  )
+}
+
+fn unrostered_keys(observed: std.types.List<gunbc.fleet.fleet_multi_principal_probe.ObservedAuthorizedKey>) -> std.types.List<gunbc.fleet.fleet_multi_principal_probe.ObservedAuthorizedKey> {
+  filter(
+    observed,
+    o => !any(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), k => k.material == o.key.material),
+  )
+}
+
+fn principal_name(k: extdeps.ssh.keys.SshPublicKey) -> String {
+  match gunbc.fleet.fleet_multi_principal_probe.administrator_access_key_principal(k: k) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => k.comment
+  }
+}
+
+fn keys_text_with(before: String, added: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> String {
+  let ended = if before == "" || ends_with(s: before, suffix: "\n") { before } else { concat(before, "\n") }
+  concat(ended, join(map(added, k => concat(extdeps.ssh.keys.ssh_public_key_line(k: k), "\n")), ""))
+}
+
+fn password_login_users(text: String) -> std.types.List<String> {
+  fold(split(s: text, delimiter: "\n"), init: [] as std.types.List<String>, f: (acc, line) =>
+    match filter(split(s: std.algebra.trim(s: line), delimiter: " "), w => w != "").skip(n: 3).first() {
+      std.optional.Absent => acc
+      std.optional.Present { value: user } =>
+        if !starts_with(s: std.algebra.trim(s: line), prefix: "Accepted password for ") || any(acc, u => u == user) { acc } else { concat(acc, [user]) }
+    }
+  )
+}
+
+fn password_logins_text(leg: gunbc.host_command_binding.HostLeg) -> String {
+  match leg {
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => "not read"
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => "not read"
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: o, stderr: e } => {
+      let users = password_login_users(text: o)
+      if users.length() > 0 { join(users, ", ") }
+      else if x == 0 || (x == 1 && std.algebra.trim(s: e) == "") { "none" }
+      else { "not read" }
+    }
+  }
+}
+
+fn access_plan_of(host: product.host_identity.HostIdentity, readings: AdministratorAccessReadings) -> AdministratorAccessPlan {
+  match readings.read {
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorSubjectUnresolved { reason: r } => AccessPlanRefused { cause: r }
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRefused { host: _, reason: r } => AccessPlanRefused { cause: r }
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessPolicyRefused { host: _, setting: k, observed: _, admits: a } => AccessPlanRefused { cause: join(["sshd's ", k, " admits ", a], "") }
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessObserved { host: _, account: user, observed_keys: observed, password_login_refused: refused, scope: _, verdict: verdict, read_at: _ } => {
+      let strangers = unrostered_keys(observed: observed)
+      let missing = missing_principals(observed: observed)
+      let verdict_word = gunbc.fleet.fleet_multi_principal_probe.host_access_outcome_wire(outcome: verdict)
+      if verdict_word == "account-not-grounded" {
+        AccessPlanRefused { cause: join(["the account ", user.name as String, " uid=", to_string(user.uid), " gid=", to_string(user.gid), " is not the one on record for this machine"], "") }
+      } else if strangers.length() > 0 {
+        AccessPlanRefused { cause: concat("the account carries keys no principal is granted, and this step removes none: ", join(map(strangers, o => o.fingerprint), ", ")) }
+      } else if missing.length() == 0 && refused {
+        if gunbc.fleet.fleet_multi_principal_probe.host_access_outcome_is_grounded(outcome: verdict) { AccessAsWanted } else { AccessPlanRefused { cause: verdict_word } }
+      } else {
+        access_changes(host: host, login: user.name, missing: missing, refused: refused, readings: readings)
+      }
+    }
+  }
+}
+
+type KeysFile
+  = KeysFileRead { text: String }
+  | KeysFileNotRead { cause: String }
+
+fn keys_file_of_dump(dump: gunbc.host_command_binding.HostLeg) -> KeysFile {
+  match dump {
+    gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: hex, stderr: _ } =>
+      match extdeps.tools.coreutils_od.od_hex_dump_text(stdout: hex) {
+        extdeps.tools.coreutils_od.OdDumpDecoded { text: t } => KeysFileRead { text: t }
+        extdeps.tools.coreutils_od.OdDumpNotWholeBytes => KeysFileNotRead { cause: "the answer is not a dump of whole bytes" }
+        extdeps.tools.coreutils_od.OdDumpNotAscii => KeysFileNotRead { cause: "the file holds a non-ASCII byte" }
+      }
+    other => KeysFileNotRead { cause: gunbc.host.sshd_drop_in_converge.answer_text(a: other) }
+  }
+}
+
+fn access_changes(host: product.host_identity.HostIdentity, login: std.types.NonEmptyStr, missing: std.types.List<extdeps.ssh.keys.SshPublicKey>, refused: Bool, readings: AdministratorAccessReadings) -> AdministratorAccessPlan {
+  match home_of_account(login: login, account: readings.account) {
+    std.optional.Absent => AccessPlanRefused { cause: concat("no home directory was read for ", login as String) }
+    std.optional.Present { value: home } =>
+      match keys_file_of_dump(dump: readings.keys_dump) {
+        KeysFileRead { text: before } => AccessChanges { change: AdministratorAccessChange {
+          host: host,
+          login: login,
+          keys_path: keys_path_in_home(home: home),
+          keys_before: before,
+          keys_after: if missing.length() == 0 { before } else { keys_text_with(before: before, added: missing) },
+          added_principals: map(missing, k => principal_name(k: k)),
+          closes_password_login: !refused,
+          password_logins: password_logins_text(leg: readings.password_logins),
+        } }
+        KeysFileNotRead { cause: why } => AccessPlanRefused { cause: concat("the account's authorized_keys was not read: ", why) }
+      }
+  }
+}
+
+type OperatorLoginLegs {
+  account: fn() -> gunbc.host_command_binding.HostLeg
+  keys: fn(std.types.FilePath) -> gunbc.host_command_binding.HostLeg
+}
+
+data getent_key_not_found_exit: Int = 2
+
+fn operator_key_in(text: String) -> Bool {
+  any(gunbc.fleet.fleet_multi_principal_probe.authorized_keys_content_lines(text: text), ln =>
+    match gunbc.fleet.fleet_multi_principal_probe.authorized_key_of_line(line: ln) {
+      std.optional.Present { value: k } => k.material == gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key.material
+      std.optional.Absent => false
+    })
+}
+
+fn operator_locked_out_by_closing(legs: OperatorLoginLegs) -> String? {
+  let login = gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name
+  let read_account = legs.account
+  let read_keys = legs.keys
+  let account = read_account()
+  match account {
+    gunbc.host_command_binding.LegAnswered { exit_code: x, stdout: _, stderr: _ } =>
+      if x == getent_key_not_found_exit { none } else {
+        match home_of_account(login: login, account: account) {
+          std.optional.Absent => std.optional.Present { value: join(["no home directory was read for ", login as String], "") }
+          std.optional.Present { value: home } =>
+            match read_keys(keys_path_in_home(home: home)) {
+              gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: text, stderr: _ } =>
+                if operator_key_in(text: text) { none } else { std.optional.Present { value: join([login as String, " has no unrestricted entry for the operator's key, so closing password login could lock the operator out"], "") } }
+              other => std.optional.Present { value: join(["the keys of ", login as String, " were not read: ", gunbc.host.sshd_drop_in_converge.answer_text(a: other)], "") }
+            }
+        }
+      }
+    other => std.optional.Present { value: join(["the account ", login as String, " was not read: ", gunbc.host.sshd_drop_in_converge.answer_text(a: other)], "") }
+  }
+}
+
+type AccessChangeAnswer
+  = AccessChangeApproved { escalation: std.types.NonEmptyStr, decided_by: std.types.NonEmptyStr }
+  | AccessChangeNotApproved { cause: String }
+
+type AdministratorAccessLegs {
+  read: fn() -> AdministratorAccessReadings
+  operator: OperatorLoginLegs
+  approve: fn(AdministratorAccessChange) -> AccessChangeAnswer
+  write_keys: fn(AdministratorAccessChange) -> gunbc.fleet.host_boot_script_step.FileStanding
+  close_password_login: fn() -> gunbc.host.sshd_drop_in_converge.SshdDropInRun
+  read_again: fn() -> gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead
+}
+
+fn change_text(c: AdministratorAccessChange) -> String {
+  join([
+    "adds=[", join(c.added_principals, ","), "] to ", c.keys_path as String,
+    " closes_password_login=", if c.closes_password_login { "true" } else { "false" },
+    " password_logins_last_30_days=[", c.password_logins, "]",
+  ], "")
+}
+
+fn report(holds: Bool, lines: std.types.List<String>) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  gunbc.fleet.host_boot_script_step.HostStepReport { holds: holds, text: join(lines, "\n") }
+}
+
+fn converge_administrator_access(host: product.host_identity.HostIdentity, legs: AdministratorAccessLegs) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let read = legs.read
+  match access_plan_of(host: host, readings: read()) {
+    AccessAsWanted => report(holds: true, lines: ["already as wanted; nothing written"])
+    AccessPlanRefused { cause: c } => report(holds: false, lines: [concat("refused, nothing written: ", c)])
+    AccessChanges { change: change } => {
+      match lockout_of(change: change, legs: legs.operator) {
+        std.optional.Present { value: why } => report(holds: false, lines: [change_text(c: change), concat("refused, nothing written: ", why)])
+        std.optional.Absent => {
+          let approve = legs.approve
+          match approve(change) {
+            AccessChangeNotApproved { cause: c } => report(holds: false, lines: [change_text(c: change), concat("not approved, nothing written: ", c)])
+            AccessChangeApproved { escalation: e, decided_by: by } =>
+              apply_access_change(change: change, legs: legs, said: [change_text(c: change), join(["approved escalation=", e as String, " by=", by as String], "")])
+          }
+        }
+      }
+    }
+  }
+}
+
+fn lockout_of(change: AdministratorAccessChange, legs: OperatorLoginLegs) -> String? {
+  if change.closes_password_login { operator_locked_out_by_closing(legs: legs) } else { none }
+}
+
+fn keys_written(change: AdministratorAccessChange, legs: AdministratorAccessLegs) -> String? {
+  let write_keys = legs.write_keys
+  if change.added_principals.length() == 0 { none } else {
+    match write_keys(change) {
+      gunbc.fleet.host_boot_script_step.FileAsWanted { written: _ } => none
+      gunbc.fleet.host_boot_script_step.FileNotSettled { cause: c } => std.optional.Present { value: c }
+    }
+  }
+}
+
+fn apply_access_change(change: AdministratorAccessChange, legs: AdministratorAccessLegs, said: std.types.List<String>) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  match keys_written(change: change, legs: legs) {
+    std.optional.Present { value: why } => report(holds: false, lines: concat(said, [concat("the keys were not settled, and password login was left alone: ", why)]))
+    std.optional.Absent => {
+      let with_keys = concat(said, ["keys=as wanted"])
+      if !change.closes_password_login {
+        read_back(legs: legs, said: with_keys, holds: true)
+      } else {
+        match operator_locked_out_by_closing(legs: legs.operator) {
+          std.optional.Present { value: why } => report(holds: false, lines: concat(with_keys, [concat("password login left alone: ", why)]))
+          std.optional.Absent => {
+            let close = legs.close_password_login
+            let closed = close()
+            read_back(
+              legs: legs,
+              said: concat(with_keys, [gunbc.host.sshd_drop_in_converge.sshd_drop_in_run_text(name: "password_login_closed", r: closed)]),
+              holds: gunbc.host.sshd_drop_in_converge.sshd_drop_in_outcome_holds(o: closed.outcome),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+fn read_back(legs: AdministratorAccessLegs, said: std.types.List<String>, holds: Bool) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  let again = legs.read_again
+  let after = again()
+  report(
+    holds: holds && read_is_grounded(read: after),
+    lines: concat(said, [concat("read back:\n", gunbc.fleet.fleet_multi_principal_probe.administrator_access_receipt_text(read: after))]),
+  )
+}
+
+fn read_is_grounded(read: gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead) -> Bool {
+  match read {
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: v, read_at: _ } => gunbc.fleet.fleet_multi_principal_probe.host_access_outcome_is_grounded(outcome: v)
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorSubjectUnresolved { reason: _ } => false
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRefused { host: _, reason: _ } => false
+    gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => false
+  }
+}

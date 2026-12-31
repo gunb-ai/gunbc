@@ -1,0 +1,65 @@
+module gunbc.tailscale_api_token
+
+
+data tailscale_oauth_post_timeout: std.measure.Second = std.measure.second(count: 30)
+
+fn tailscale_oauth_client_token(client: gunbc.tailscale_oauth_client.TailscaleOAuthClient, form_file_name: String) -> gunbc.tailscale_tailnet_answer.TailscaleApiToken uses net: std.resources.Network {
+  match gunbc.tailscale_oauth_client.tailscale_oauth_client_standing(client: client) {
+    gunbc.tailscale_oauth_client.OAuthClientOwed { obligation: o } => gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: o as String }
+    gunbc.tailscale_oauth_client.OAuthClientRecorded { client_id: id } =>
+      gunbc.tailscale_api_token.tailscale_recorded_client_token(client_id: id, client_secret_ref: client.secret, form_file_name: form_file_name)
+  }
+}
+
+fn tailscale_recorded_client_token(
+  client_id: std.types.NonEmptyStr,
+  client_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef,
+  form_file_name: String,
+) -> gunbc.tailscale_tailnet_answer.TailscaleApiToken uses net: std.resources.Network {
+  match gunbc.auth.access_token_source.resolve_access_token() {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
+      gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: concat("no GCP access token: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) }
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: concat("no GCP access token: ", r as String) }
+    gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } =>
+      match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: client_secret_ref, access_token: gcp_token) {
+        gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
+          gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: "the OAuth client secret could not be read: the access ensure requires an interactive authentication this run cannot perform" }
+        gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: r } => gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: concat("the OAuth client secret could not be read: ", r as String) }
+        gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+          gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: "the OAuth client secret could not be read: the access response did not decode" }
+        gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: q, resolved: _ } =>
+          gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: join(["the OAuth client secret read answered about another version than the one asked for: ", q, "; the version it answered about is not shown"], "") }
+        gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: secret, resolved_version: _ } =>
+          gunbc.tailscale_api_token.tailscale_api_token_minted(client_id: client_id, client_secret: secret, form_file_name: form_file_name)
+      }
+  }
+}
+
+fn tailscale_api_token_minted(
+  client_id: std.types.NonEmptyStr,
+  client_secret: Secret,
+  form_file_name: String,
+) -> gunbc.tailscale_tailnet_answer.TailscaleApiToken uses net: std.resources.Network {
+  let tmp = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_runner_temp_variable_name as std.types.NonEmptyStr)
+  if tmp == "" {
+    return gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: "RUNNER_TEMP is unset; the token request cannot be staged" }
+  }
+  match extdeps.tailscale.oauth.tailscale_oauth_client_credentials_form(client_id: client_id, client_secret: client_secret) {
+    std.optional.Absent => gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: "the token request could not be form-encoded" }
+    std.optional.Present { value: form } => {
+      let path = join([tmp, "/", form_file_name], "")
+      let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: form)
+      if !written.success {
+        gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: join(["the token request could not be staged at ", path], "") }
+      } else {
+        let got = extdeps.http.client.http.Client.PostFormFromFile(url: extdeps.tailscale.oauth.tailscale_oauth_token_endpoint, request_body_file: path as std.types.NonEmptyStr, max_seconds: to_string(std.measure.second_count(s: tailscale_oauth_post_timeout)) as std.types.NonEmptyStr)
+        let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+        if !removed.success {
+          gunbc.tailscale_tailnet_answer.TailscaleApiTokenRefused { cause: join(["the staged token request (it holds the client secret) could not be removed at ", path], "") }
+        } else {
+          gunbc.tailscale_tailnet_answer.tailscale_api_token_of_answer(succeeded: got.success, body: got.body)
+        }
+      }
+    }
+  }
+}

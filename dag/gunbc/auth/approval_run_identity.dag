@@ -39,3 +39,17 @@ fn run_attempt() -> std.scoped_authorization.AttemptIdentity? {
     Absent => none
   }
 }
+
+type RunIdentity
+  = RunIdentified { attempt: std.scoped_authorization.AttemptIdentity, revision: std.types.NonEmptyStr }
+  | RunUnidentified { cause: String }
+
+fn run_identity() -> RunIdentity {
+  let sha = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_sha_variable_name as std.types.NonEmptyStr)
+  match run_attempt() {
+    Absent => RunUnidentified { cause: "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must both be decimal (gunbc.auth.approval_run_identity); the approval slot binds the run attempt" }
+    Present { value: attempt } =>
+      if sha == "" { RunUnidentified { cause: "GITHUB_SHA is unset; the approved revision binds it" } }
+      else { RunIdentified { attempt: attempt, revision: sha as std.types.NonEmptyStr } }
+  }
+}

@@ -9,23 +9,49 @@ fn apply_string_escape_pairs(s: String, pairs: List<StringEscapePair>) -> String
   pairs |> fold(init: s, f: (acc, pair) => acc |> split(delimiter: pair.from) |> join(separator: pair.to))
 }
 
+fn cooked_string_literal_escape_pairs() -> std.types.List<extdeps.languages.string_literal.StringEscapePair> {
+  [
+    extdeps.languages.string_literal.StringEscapePair { from: "\\", to: "\\\\" },
+    extdeps.languages.string_literal.StringEscapePair { from: "\"", to: "\\\"" },
+    extdeps.languages.string_literal.StringEscapePair { from: "\n", to: "\\n" },
+    extdeps.languages.string_literal.StringEscapePair { from: "\r", to: "\\r" },
+    extdeps.languages.string_literal.StringEscapePair { from: "\t", to: "\\t" },
+    extdeps.languages.string_literal.StringEscapePair { from: "\x00", to: "\\x00" }
+  ]
+}
+
+type StringEscapeScalarPair {
+  from_scalar: std.types.Char
+  to_scalars: std.types.List<std.types.Char>
+}
+
+fn cooked_escape_scalar_pairs() -> std.types.List<extdeps.languages.string_literal.StringEscapeScalarPair> {
+  fold(extdeps.languages.string_literal.cooked_string_literal_escape_pairs(), init: [], f: (acc, pair) => match std.algebra.list_head(xs: std.host_text.chars(text: pair.from)) {
+    std.optional.Present { value: first } => std.algebra.list_push(xs: acc, item: extdeps.languages.string_literal.StringEscapeScalarPair { from_scalar: first, to_scalars: std.host_text.chars(text: pair.to) })
+    std.optional.Absent => acc
+  })
+}
+
+fn cooked_escape_replacement_scalars_of(cp: std.types.Char, pairs: std.types.List<extdeps.languages.string_literal.StringEscapeScalarPair>) -> std.optional.Optional<std.types.List<std.types.Char>> {
+  fold(pairs, init: std.optional.Absent, f: (acc, pair) => match acc {
+    std.optional.Present { value: chosen } => std.optional.Present { value: chosen }
+    std.optional.Absent => if pair.from_scalar == cp { std.optional.Present { value: pair.to_scalars } } else { std.optional.Absent }
+  })
+}
+
+fn cooked_escape_push_scalars(acc: std.types.List<std.types.Char>, spelled: std.types.List<std.types.Char>) -> std.types.List<std.types.Char> {
+  fold(spelled, init: acc, f: (a, c) => std.algebra.list_push(xs: a, item: c))
+}
+
+fn cooked_escape_scalars(s: String, pairs: std.types.List<extdeps.languages.string_literal.StringEscapeScalarPair>) -> std.types.List<std.types.Char> {
+  fold(std.host_text.chars(text: s), init: [], f: (acc, cp) => match extdeps.languages.string_literal.cooked_escape_replacement_scalars_of(cp: cp, pairs: pairs) {
+    std.optional.Present { value: spelled } => extdeps.languages.string_literal.cooked_escape_push_scalars(acc: acc, spelled: spelled)
+    std.optional.Absent => std.algebra.list_push(xs: acc, item: cp)
+  })
+}
+
 fn escape_cooked_string_literal_body(s: String) -> String {
-  replace(
-    replace(
-      replace(
-        replace(
-          replace(
-            replace(s, "\\", "\\\\"),
-            "\"", "\\\""
-          ),
-          "\n", "\\n"
-        ),
-        "\r", "\\r"
-      ),
-      "\t", "\\t"
-    ),
-    "\x00", "\\x00"
-  )
+  std.host_text.text_of_chars(scalars: extdeps.languages.string_literal.cooked_escape_scalars(s: s, pairs: extdeps.languages.string_literal.cooked_escape_scalar_pairs()))
 }
 
 fn escape_cooked_interp_string_literal_body(s: String, pairs: List<StringEscapePair>) -> String {

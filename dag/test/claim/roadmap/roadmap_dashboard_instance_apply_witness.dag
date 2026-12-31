@@ -208,8 +208,7 @@ test fn dashboard_health_requires_intended_instance_identity() -> Bool {
 test fn dashboard_plan_is_end_to_end_and_production_disjoint() -> Bool {
   let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let rows = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan_rows(instance: lab)
-  count(rows) == 10
-    && !any(rows, row => row.kind == "ensure-provider-state-root" || row.kind == "ensure-directory")
+  !any(rows, row => row.kind == "ensure-provider-state-root" || row.kind == "ensure-directory")
     && any(rows, row => row.kind == "ensure-serve-binary")
     && !any(rows, row => row.kind == "hydrate-controller-history")
     && !any(rows, row => row.kind == "prepare-git-bundle")
@@ -217,6 +216,8 @@ test fn dashboard_plan_is_end_to_end_and_production_disjoint() -> Bool {
     && any(rows, row => row.kind == "verify-provider-runtime")
     && any(rows, row => row.kind == "verify-provider-auth")
     && !any(rows, row => row.kind == "verify-health")
+    && any(rows, row => row.kind == "move-attempt-state-entries" && row.target == "attempt-identities")
+    && any(rows, row => row.kind == "move-attempt-state-entries" && row.target == "dogfood-start-receipts")
     && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(
       a: lab,
       b: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),

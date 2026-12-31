@@ -50,7 +50,7 @@ type TransitionalCiSlot {
 data transitional_ci_slots: std.types.List<TransitionalCiSlot> = [
   TransitionalCiSlot {
     identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 },
-    ruling: gunbc.design_ruling.srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves.reference,
+    ruling: gunbc.design_ruling.srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves.srv1_transitional_ci_slot_is_kept_until_the_deploy_slot_serves.reference,
   },
 ]
 
@@ -72,46 +72,51 @@ data ruled_ci_widths: std.types.List<RuledCiWidth> = [
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
     slots: 0,
-    ruling: gunbc.design_ruling.hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
+    ruling: gunbc.design_ruling.hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.hosted_ci_bridges_to_remote_builds_and_adopts_work_execution_redesign.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
     slots: 0,
-    ruling: gunbc.design_ruling.ken_build_pool_one_seat_default_approved_2026_11_26.reference,
+    ruling: gunbc.design_ruling.ken_build_pool_one_seat_default_approved_2026_11_26.ken_build_pool_one_seat_default_approved_2026_11_26.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     slots: 0,
-    ruling: gunbc.design_ruling.srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
+    ruling: gunbc.design_ruling.srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.srv2_leaves_ci_its_split_leaves_no_runner_room_operator_ruled_2026_12_13.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_33d28b,
     slots: 0,
-    ruling: gunbc.design_ruling.remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.remote_build_sam_restricted_pool_seven_seats_operator_ruled_2026_12_16.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     slots: 0,
-    ruling: gunbc.design_ruling.remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.remote_build_bobo_restricted_pool_eight_seats_operator_admitted_2026_12_16.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     slots: 8,
-    ruling: gunbc.design_ruling.srv3_ci_width_eight_while_its_memory_is_degraded_operator_ruled_2026_12_23.reference,
+    ruling: gunbc.design_ruling.srv3_ci_width_eight_while_its_memory_is_degraded_operator_ruled_2026_12_23.srv3_ci_width_eight_while_its_memory_is_degraded_operator_ruled_2026_12_23.reference,
+  },
+  RuledCiWidth {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    slots: 10,
+    ruling: gunbc.design_ruling.srv4_ci_width_ten_then_eight_if_its_memory_stays_above_80_c_operator_adopted_2026_12_28.srv4_ci_width_ten_then_eight_if_its_memory_stays_above_80_c_operator_adopted_2026_12_28.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     slots: 4,
-    ruling: gunbc.design_ruling.remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
+    ruling: gunbc.design_ruling.remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.remote_build_srv1_restricted_pool_seven_seats_ci_width_two_operator_ruled_2026_12_16.reference,
   },
   RuledCiWidth {
     host: gunbc.fleet.fleet_host_identity.operator_host_c7692b,
     slots: 0,
-    ruling: gunbc.design_ruling.remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
+    ruling: gunbc.design_ruling.remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.remote_build_john_tok_restricted_pool_seven_seats_operator_ruled_2026_12_17.reference,
   },
 ]
 
-fn host_ruled_ci_width(host: product.host_identity.HostIdentity) -> Optional<Int> {
+fn host_ruled_ci_width(host: product.host_identity.HostIdentity) -> std.optional.Optional<Int> {
   match filter(ruled_ci_widths, r => (r.host as String) == (host as String)) |> first() {
     Present { value: r } => Present { value: r.slots }
     Absent => Absent
@@ -254,7 +259,7 @@ fn runner_memory_envelope_of(f: HostWidthFacts) -> RunnerMemoryEnvelope {
   runner_memory_envelope_of_optional(f: f, serving: gunbc.serving.serving_reservation.host_memory_reserved(host: f.host))
 }
 
-fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: Optional<std.measure.ByteSize>) -> RunnerMemoryEnvelope {
+fn runner_memory_envelope_of_optional(f: HostWidthFacts, serving: std.optional.Optional<std.measure.ByteSize>) -> RunnerMemoryEnvelope {
   match serving {
     Present { value: s } => runner_memory_envelope_of_with_serving(f: f, serving: s)
     Absent => RunnerMemoryEnvelopeUnestablished {
@@ -812,7 +817,7 @@ fn committed_width_of_over(f: HostWidthFacts, rows: std.types.List<MicrovmSlotRe
   committed_width_with_serving(f: f, serving: gunbc.serving.serving_reservation.host_memory_reserved(host: f.host), rows: rows)
 }
 
-fn committed_width_with_serving(f: HostWidthFacts, serving: Optional<std.measure.ByteSize>, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
+fn committed_width_with_serving(f: HostWidthFacts, serving: std.optional.Optional<std.measure.ByteSize>, rows: std.types.List<MicrovmSlotRealizationRow>) -> RunnerWidthResolution {
   match runner_slot_shape_standing(d: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired()) {
     RunnerSlotShapeRefusedZeroMemoryMax =>
       RunnerWidthUnresolved {

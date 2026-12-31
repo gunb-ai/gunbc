@@ -1,15 +1,14 @@
 module test.claim.fleet.fleet_converge_plan_witness
 
-
-
-
 data witness_artifact_dir: String = "/run/gunbc-fleet-plan-witness"
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_host_srv1: std.types.NonEmptyStr = "srv1" as std.types.NonEmptyStr
+data witness_srv1_identity: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr
 
-data witness_host_srv2: std.types.NonEmptyStr = "srv2" as std.types.NonEmptyStr
+data witness_srv2_identity: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as std.types.NonEmptyStr
+
+data witness_srv3_identity: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr
 
 test fn timer_retirement_plan_shows_refused_removal_for_foreign_cap() -> Bool {
   let foreign = gunbc.host.host_axis_caps.CapMember {
@@ -18,7 +17,7 @@ test fn timer_retirement_plan_shows_refused_removal_for_foreign_cap() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [foreign],
@@ -27,7 +26,7 @@ test fn timer_retirement_plan_shows_refused_removal_for_foreign_cap() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -52,7 +51,7 @@ test fn plan_artifact_hash_is_stable_for_fixed_observation() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 3,
     observed_timers: [],
     observed_caps: [observed_cap],
@@ -61,13 +60,13 @@ test fn plan_artifact_hash_is_stable_for_fixed_observation() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: a1 } => {
   {
         match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-        host: witness_host_srv1,
+        host: witness_srv1_identity,
         prior_generation: 3,
         observed_timers: [],
         observed_caps: [observed_cap],
@@ -76,7 +75,7 @@ test fn plan_artifact_hash_is_stable_for_fixed_observation() -> Bool {
         observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
       observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
       ) {
           std.optional.Absent => false
           std.optional.Present { value: a2 } => {
@@ -101,7 +100,7 @@ test fn observed_baseline_cas_refuses_after_drift() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [observed_cap],
@@ -110,7 +109,7 @@ test fn observed_baseline_cas_refuses_after_drift() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -122,7 +121,7 @@ test fn observed_baseline_cas_refuses_after_drift() -> Bool {
       !gunbc.fleet.fleet_converge_plan.fleet_converge_observed_baseline_matches(
         observed_baseline_hex: artifact.observed_baseline_hex,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [drifted],
           observed_slots: [],
@@ -130,7 +129,7 @@ test fn observed_baseline_cas_refuses_after_drift() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
         observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
         observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       )
     }
@@ -141,7 +140,7 @@ test fn observed_baseline_cas_refuses_after_drift() -> Bool {
 test fn plan_body_names_subject_host_and_generation() -> Bool {
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 4,
     observed_timers: [],
     observed_caps: [],
@@ -150,13 +149,13 @@ test fn plan_body_names_subject_host_and_generation() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
-  std.algebra.string_contains(s: artifact.plan_body, pattern: "subject_host:srv1")
+  std.algebra.string_contains(s: artifact.plan_body, pattern: join(["subject_host:", witness_srv1_identity as String], ""))
         && std.algebra.string_contains(s: artifact.plan_body, pattern: "plan_generation:5")
-        && std.algebra.string_contains(s: artifact.plan_body, pattern: "lease_key:fleet-converge-plan:srv1")
+        && std.algebra.string_contains(s: artifact.plan_body, pattern: join(["lease_key:fleet-converge-plan:", witness_srv1_identity as String], ""))
         && artifact.plan_lease.epoch.generation == 5
         && artifact.observed_baseline_hex != "0000000000000000"
         }
@@ -170,7 +169,7 @@ test fn cross_host_apply_refuses_subject_identity() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [observed_cap],
@@ -179,14 +178,14 @@ test fn cross_host_apply_refuses_subject_identity() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
   !gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_admits(
         planned_subject: artifact.subject,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv2,
+          host: witness_srv2_identity,
           observed_timers: [],
           observed_caps: [observed_cap],
           observed_slots: [],
@@ -194,7 +193,7 @@ test fn cross_host_apply_refuses_subject_identity() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
         observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
         observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv2),
+        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv2_identity),
         },
       )
         }
@@ -208,7 +207,7 @@ test fn same_host_different_generation_changes_plan_hash() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [observed_cap],
@@ -217,13 +216,13 @@ test fn same_host_different_generation_changes_plan_hash() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: gen0 } => {
   {
         match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-        host: witness_host_srv1,
+        host: witness_srv1_identity,
         prior_generation: 1,
         observed_timers: [],
         observed_caps: [observed_cap],
@@ -232,7 +231,7 @@ test fn same_host_different_generation_changes_plan_hash() -> Bool {
         observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
       observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
       ) {
           std.optional.Absent => false
           std.optional.Present { value: gen1 } => {
@@ -265,7 +264,7 @@ test fn member_set_fingerprint_mismatch_refuses_identity() -> Bool {
   }
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [observed_cap],
@@ -274,7 +273,7 @@ test fn member_set_fingerprint_mismatch_refuses_identity() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -286,7 +285,7 @@ test fn member_set_fingerprint_mismatch_refuses_identity() -> Bool {
       !gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint_matches(
         planned_fingerprint_text: std.content_hash.serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [drifted],
           observed_slots: [],
@@ -294,7 +293,7 @@ test fn member_set_fingerprint_mismatch_refuses_identity() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
         observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
         observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       )
     }
@@ -304,7 +303,7 @@ test fn member_set_fingerprint_mismatch_refuses_identity() -> Bool {
 
 test fn member_set_drift_refusal_is_located_at_the_row() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -313,14 +312,14 @@ test fn member_set_drift_refusal_is_located_at_the_row() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: artifact } => {
       let drifted = gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_drift_text(
         plan_body: artifact.plan_body,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [],
           observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1))],
@@ -328,13 +327,13 @@ test fn member_set_drift_refusal_is_located_at_the_row() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
           observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
           observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-          observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+          observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       )
       let unchanged = gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_drift_text(
         plan_body: artifact.plan_body,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [],
           observed_slots: [],
@@ -342,7 +341,7 @@ test fn member_set_drift_refusal_is_located_at_the_row() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
           observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
           observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-          observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+          observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       )
       std.algebra.string_contains(s: drifted, pattern: "\n+ slot:srv1-01=")
@@ -366,7 +365,7 @@ test fn plan_cli_surfaces_content_hash_for_apply_dispatch() -> Bool {
 test fn bundle_hash_binds_apply_shell_not_plan_body_only() -> Bool {
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -375,7 +374,7 @@ test fn bundle_hash_binds_apply_shell_not_plan_body_only() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -420,15 +419,15 @@ test fn parse_nonneg_generation_refuses_corrupt_and_negative() -> Bool {
 }
 
 test fn generation_observation_separates_absent_from_unreadable() -> Bool {
-  match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: false, content: "") {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: false, content: "") {
     gunbc.fleet.fleet_converge_plan.GenerationStoreAbsent => true
     _ => false
   }
-    && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: true, content: "garbage") {
+    && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: true, content: "garbage") {
       gunbc.fleet.fleet_converge_plan.GenerationUnobserved { reason: _ } => true
       _ => false
     }
-    && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: true, content: "7") {
+    && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: true, content: "7") {
       gunbc.fleet.fleet_converge_plan.GenerationObserved { generation: n } => n == 7
       _ => false
     }
@@ -436,19 +435,19 @@ test fn generation_observation_separates_absent_from_unreadable() -> Bool {
 
 test fn generation_admission_admits_absent_as_first_and_refuses_unreadable() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_admission(
-    observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: false, content: ""),
+    observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: false, content: ""),
   ) {
     gunbc.fleet.fleet_converge_plan.GenerationAdmitted { generation: n } => n == gunbc.fleet.fleet_converge_plan.fleet_converge_first_generation
     gunbc.fleet.fleet_converge_plan.GenerationAdmissionRefused { reason: _ } => false
   }
     && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_admission(
-      observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: true, content: "garbage"),
+      observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: true, content: "garbage"),
     ) {
       gunbc.fleet.fleet_converge_plan.GenerationAdmissionRefused { reason: _ } => true
       gunbc.fleet.fleet_converge_plan.GenerationAdmitted { generation: _ } => false
     }
     && match gunbc.fleet.fleet_converge_plan.fleet_converge_generation_admission(
-      observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: "srv1" as std.types.NonEmptyStr, store_present: true, content: "9"),
+      observation: gunbc.fleet.fleet_converge_plan.fleet_converge_generation_observation(subject_host: witness_srv1_identity, store_present: true, content: "9"),
     ) {
       gunbc.fleet.fleet_converge_plan.GenerationAdmitted { generation: n } => n == 9
       gunbc.fleet.fleet_converge_plan.GenerationAdmissionRefused { reason: _ } => false
@@ -457,7 +456,7 @@ test fn generation_admission_admits_absent_as_first_and_refuses_unreadable() -> 
 
 test fn locked_apply_script_serializes_generation_under_flock() -> Bool {
   let script = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -465,7 +464,7 @@ test fn locked_apply_script_serializes_generation_under_flock() -> Bool {
     invoker: gunbc.fleet.fleet_converge_plan.InvokerIsLeaseOwner,
   )
   let inner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_inner_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -480,14 +479,14 @@ test fn locked_apply_script_serializes_generation_under_flock() -> Bool {
 
 test fn locked_apply_inner_program_is_quoted_not_spliced() -> Bool {
   let inner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_inner_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
     plan_hash: "0123456789abcdef",
   )
   let script = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -500,7 +499,7 @@ test fn locked_apply_inner_program_is_quoted_not_spliced() -> Bool {
 
 test fn locked_apply_guard_does_not_coerce_an_unreadable_store_to_zero() -> Bool {
   let inner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_inner_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -514,7 +513,7 @@ test fn locked_apply_guard_does_not_coerce_an_unreadable_store_to_zero() -> Bool
 
 test fn locked_apply_guard_compares_the_modelled_prior_generation() -> Bool {
   let inner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_inner_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -527,17 +526,17 @@ test fn locked_apply_guard_compares_the_modelled_prior_generation() -> Bool {
 }
 
 test fn subject_host_matches_same_host() -> Bool {
-  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_host_matches(planned_host: witness_host_srv1, observed_host: witness_host_srv1)
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_host_matches(planned_host: witness_srv1_identity, observed_host: witness_srv1_identity)
 }
 
 test fn subject_host_matches_refuses_cross_host() -> Bool {
-  !gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_host_matches(planned_host: witness_host_srv1, observed_host: witness_host_srv2)
+  !gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_host_matches(planned_host: witness_srv1_identity, observed_host: witness_srv2_identity)
 }
 
 test fn apply_shell_carries_dissolve_on_marker_not_host_gate() -> Bool {
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -546,7 +545,7 @@ test fn apply_shell_carries_dissolve_on_marker_not_host_gate() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -570,7 +569,7 @@ fn apply_shell_admission_gate_line(apply_shell: String) -> String {
 
 test fn the_top_admission_gate_line_names_retirement_not_add_only() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -579,7 +578,7 @@ test fn the_top_admission_gate_line_names_retirement_not_add_only() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: artifact } => {
@@ -595,7 +594,7 @@ test fn the_top_admission_gate_line_names_retirement_not_add_only() -> Bool {
 
 test fn the_full_host_apply_script_carries_the_hosts_own_executor_grants() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -604,7 +603,7 @@ test fn the_full_host_apply_script_carries_the_hosts_own_executor_grants() -> Bo
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: rostered } => {
@@ -632,7 +631,7 @@ test fn the_full_host_apply_script_carries_the_hosts_own_executor_grants() -> Bo
 
 test fn the_slot_family_header_names_every_disposition_the_fold_can_emit() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -641,7 +640,7 @@ test fn the_slot_family_header_names_every_disposition_the_fold_can_emit() -> Bo
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: artifact } => {
@@ -654,7 +653,7 @@ test fn the_slot_family_header_names_every_disposition_the_fold_can_emit() -> Bo
 
 test fn locked_apply_stale_diagnostic_keeps_observed_value_in_one_word() -> Bool {
   let inner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_inner_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -663,7 +662,6 @@ test fn locked_apply_stale_diagnostic_keeps_observed_value_in_one_word() -> Bool
   !std.algebra.string_contains(s: inner, pattern: "observed= ")
     && std.algebra.string_contains(s: inner, pattern: "observed=")
 }
-
 
 test fn an_unmodeled_host_refuses_in_the_slot_section() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_slot_lines(
@@ -680,14 +678,14 @@ test fn an_unmodeled_host_refuses_in_the_slot_section() -> Bool {
 }
 
 test fn a_modeled_host_proposes_the_slots_it_is_missing() -> Bool {
-  let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_slot_lines(host: witness_host_srv1, observed_slots: [], retirement_evidence: witness_no_retirement_evidence())
+  let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_slot_lines(host: witness_srv1_identity, observed_slots: [], retirement_evidence: witness_no_retirement_evidence())
   any(lines, l => std.algebra.string_contains(s: l, pattern: "ADD runner-slot srv1-01"))
     && (any(lines, l => std.algebra.string_contains(s: l, pattern: "REFUSED-UNMODELED-HOST")) == false)
 }
 
 test fn an_unowned_observed_slot_is_refused_removal_not_removed() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_slot_lines(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 99))],
     retirement_evidence: witness_no_retirement_evidence(),
   )
@@ -698,7 +696,7 @@ test fn an_unowned_observed_slot_is_refused_removal_not_removed() -> Bool {
 test fn a_slot_add_reaches_the_emitted_apply_script() -> Bool {
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -707,7 +705,7 @@ test fn a_slot_add_reaches_the_emitted_apply_script() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
@@ -722,7 +720,7 @@ test fn a_slot_add_reaches_the_emitted_apply_script() -> Bool {
 test fn slot_drift_breaks_the_member_set_fingerprint() -> Bool {
   {
     match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -731,14 +729,14 @@ test fn slot_drift_breaks_the_member_set_fingerprint() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
       std.optional.Absent => false
       std.optional.Present { value: artifact } => {
   gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint_matches(
         planned_fingerprint_text: std.content_hash.serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [],
           observed_slots: [],
@@ -746,13 +744,13 @@ test fn slot_drift_breaks_the_member_set_fingerprint() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
         observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
         observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       )
       && (gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint_matches(
         planned_fingerprint_text: std.content_hash.serialize_content_hash(hash: artifact.subject.member_set_fingerprint) as String,
         observed: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-          host: witness_host_srv1,
+          host: witness_srv1_identity,
           observed_timers: [],
           observed_caps: [],
           observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1))],
@@ -760,7 +758,7 @@ test fn slot_drift_breaks_the_member_set_fingerprint() -> Bool {
           observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
         observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
         observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+        observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
         },
       ) == false)
         }
@@ -776,7 +774,7 @@ fn sudo_n_word(spelling: String) -> String {
 
 test fn lease_guard_sudoes_only_granted_binaries() -> Bool {
   let script = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_script(
-    subject_host: "srv1" as std.types.NonEmptyStr,
+    subject_host: witness_srv1_identity,
     prior_generation: 4,
     planned_generation: 5,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -835,7 +833,6 @@ test fn ci_runner_grants_derive_from_the_closed_vocabulary() -> Bool {
     }))
     && std.algebra.length(xs: grants) == std.algebra.length(xs: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binaries)
 }
-
 
 fn fabric_witness_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
   fold(
@@ -998,7 +995,7 @@ fn fabric_fingerprint_with(population: gunbc.fabric.fabric_cell_observation_admi
   std.content_hash.serialize_content_hash(
     hash: gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(
       request: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_timers: [],
         observed_caps: [],
         observed_slots: [],
@@ -1006,7 +1003,7 @@ fn fabric_fingerprint_with(population: gunbc.fabric.fabric_cell_observation_admi
         observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
       observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv1" as std.types.NonEmptyStr),
+      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
       },
     ),
   ) as String
@@ -1049,25 +1046,25 @@ test fn witness_fabric_cell_unreadable_population_is_not_an_empty_one() -> Bool 
 
 test fn witness_fabric_cell_refusal_is_rendered_and_counted_not_silent() -> Bool {
   let refused_lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
   )
   let empty_lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: fabric_cells_observed_empty(),
   )
   std.algebra.length(xs: refused_lines) == 1
     && std.algebra.length(xs: empty_lines) == std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_desired_members(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) + 1
     && gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_refusal_count(
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
       ) == 1
     && gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_refusal_count(
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_fabric_cells: fabric_cells_observed_converged(),
       ) == 0
     && gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_refusal_count(
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_fabric_cells: fabric_cells_observed_empty(),
       ) == 0
 }
@@ -1080,10 +1077,10 @@ test fn witness_fabric_cell_plan_and_apply_project_the_same_effects() -> Bool {
   match gunbc.fabric.fabric_cell_effect.fabric_cell_realization(actions: actions) {
     gunbc.fabric.fabric_cell_effect.CellPlanRealizable { effects: es } =>
       gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_fabric_cells: fabric_cells_observed_empty(),
       ) == gunbc.fleet.fleet_converge_plan.fabric_cell_effect_plan_lines(effects: es)
-        && gunbc.fleet.fleet_converge_plan.fabric_cell_apply_executable_lines(host: "srv1" as std.types.NonEmptyStr, effects: es)
+        && gunbc.fleet.fleet_converge_plan.fabric_cell_apply_executable_lines(host: witness_srv1_identity, effects: es)
           == concat(
             [gunbc.fleet.fleet_converge_plan.fabric_cell_apply_effects_header],
             gunbc.fleet.fleet_converge_plan.fabric_cell_effect_apply_command_lines(
@@ -1098,7 +1095,7 @@ test fn witness_fabric_cell_plan_and_apply_project_the_same_effects() -> Bool {
 test fn witness_fabric_cell_converged_population_plans_nothing() -> Bool {
   std.algebra.length(
     xs: gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-      host: "srv1" as std.types.NonEmptyStr,
+      host: witness_srv1_identity,
       observed_fabric_cells: fabric_cells_observed_converged(),
     )
   ) == 0
@@ -1129,11 +1126,11 @@ fn fabric_cells_observed_on_srv4() -> gunbc.fabric.fabric_cell_observation_admis
 
 test fn witness_fabric_cell_population_from_another_host_is_refused_not_reconciled() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: fabric_cells_observed_on_srv4(),
   )
   let count = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_refusal_count(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: fabric_cells_observed_on_srv4(),
   )
   std.algebra.length(xs: lines) == 1
@@ -1142,7 +1139,7 @@ test fn witness_fabric_cell_population_from_another_host_is_refused_not_reconcil
         != fabric_fingerprint_with(population: fabric_cells_observed_empty())
 }
 
-fn refused_read_probe(address: FabricCellResourceAddress, cause: String) -> gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision {
+fn refused_read_probe(address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress, cause: String) -> gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision {
   gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: fabric_probe_of(
     entries: [gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: fabric_witness_slot())],
     addresses: map(
@@ -1266,7 +1263,7 @@ fn fabric_boundary_realize_line() -> String {
 
 test fn witness_fabric_cell_drifted_address_plans_change_and_never_add() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: fabric_probe_boundary_drifted()),
   )
   std.algebra.length(xs: lines) == 2
@@ -1279,14 +1276,14 @@ test fn witness_fabric_cell_drifted_address_plans_change_and_never_add() -> Bool
         target: fabric_boundary_realize_line(),
       ) == 0
     && gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_refusal_count(
-        host: "srv1" as std.types.NonEmptyStr,
+        host: witness_srv1_identity,
         observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: fabric_probe_boundary_drifted()),
       ) == 1
 }
 
 test fn witness_fabric_cell_absent_address_plans_add_and_never_change() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: fabric_probe_boundary_absent()),
   )
   std.algebra.length(xs: lines) == 2
@@ -1398,7 +1395,6 @@ test fn witness_fabric_cell_duplicate_unexpected_readbacks_are_one_subject() -> 
     && fabric_refusal_lines(entries: once) == fabric_refusal_lines(entries: twice)
 }
 
-
 test fn witness_fabric_cell_unexpected_evidence_is_order_independent() -> Bool {
   let forward = concat(fabric_cell_readbacks_all_present(), [unexpected_readback_at(offset: 0), unexpected_readback_at(offset: 1),
   ])
@@ -1468,7 +1464,7 @@ test fn witness_fabric_cell_contradiction_remedy_is_not_the_unread_remedy() -> B
     ],
   }])
   let unread_lines = gunbc.fleet.fleet_converge_plan.fleet_converge_fabric_cell_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
   )
   std.algebra.string_contains(s: contradicted_lines, pattern: "WAS read and its observations disagree")
@@ -1528,7 +1524,7 @@ test fn witness_fabric_cell_supplied_refusals_render_as_refusals() -> Bool {
 test fn witness_scope_changes_subject_identity() -> Bool {
   let population = gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let full = gunbc.fleet.fleet_converge_plan.FullHostConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
@@ -1536,10 +1532,10 @@ test fn witness_scope_changes_subject_identity() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv3" as std.types.NonEmptyStr),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv3_identity),
   }
   let fabric_only = gunbc.fleet.fleet_converge_plan.FabricExecutionCellsConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_fabric_cells: population,
   }
   std.content_hash.compare_content_hash(
@@ -1552,7 +1548,7 @@ test fn witness_scope_changes_subject_identity() -> Bool {
 test fn witness_request_scope_is_its_arm() -> Bool {
   let population = gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   scope_is_full_host(s: gunbc.fleet.fleet_converge_plan.fleet_converge_request_scope(request: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
@@ -1560,10 +1556,10 @@ test fn witness_request_scope_is_its_arm() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv3" as std.types.NonEmptyStr),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv3_identity),
   }))
     && scope_is_fabric_only(s: gunbc.fleet.fleet_converge_plan.fleet_converge_request_scope(request: gunbc.fleet.fleet_converge_plan.FabricExecutionCellsConverge {
-        host: "srv3" as std.types.NonEmptyStr,
+        host: witness_srv3_identity,
         observed_fabric_cells: population,
       }))
 }
@@ -1572,7 +1568,7 @@ test fn witness_scope_row_is_what_separates_the_two_baselines() -> Bool {
   let population = gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let full_lines = split(
     gunbc.fleet.fleet_converge_plan.observed_baseline_text(request: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-      host: "srv3" as std.types.NonEmptyStr,
+      host: witness_srv3_identity,
       observed_timers: [],
       observed_caps: [],
       observed_slots: [],
@@ -1580,13 +1576,13 @@ test fn witness_scope_row_is_what_separates_the_two_baselines() -> Bool {
       observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv3" as std.types.NonEmptyStr),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv3_identity),
     }),
     separator: "\n",
   )
   let fabric_lines = split(
     gunbc.fleet.fleet_converge_plan.observed_baseline_text(request: gunbc.fleet.fleet_converge_plan.FabricExecutionCellsConverge {
-      host: "srv3" as std.types.NonEmptyStr,
+      host: witness_srv3_identity,
       observed_fabric_cells: population,
     }),
     separator: "\n",
@@ -1597,7 +1593,7 @@ test fn witness_scope_row_is_what_separates_the_two_baselines() -> Bool {
     && std.algebra.length(xs: filter(fabric_lines, l => line_is_a_scope_row(l: l))) == 1
     && std.algebra.length(xs: filter(full_lines, l => l == "scope:full-host")) == 1
     && std.algebra.length(xs: filter(fabric_lines, l => l == "scope:fabric-execution-cells-only")) == 1
-    && std.algebra.length(xs: filter(full_lines, l => l == "host:srv3")) == 1
+    && std.algebra.length(xs: filter(full_lines, l => l == join(["host:", witness_srv3_identity as String], ""))) == 1
     && std.algebra.length(xs: filter(full_lines, l => line_is_a_units_row(l: l))) == 1
     && std.algebra.length(xs: filter(fabric_lines, l => line_is_a_units_row(l: l))) == 0
     && std.algebra.length(xs: filter(full_lines, l => line_is_a_retirement_row(l: l))) > 0
@@ -1652,11 +1648,11 @@ fn scope_is_fabric_only(s: gunbc.fleet.fleet_converge_scope.FleetConvergeScope) 
 test fn witness_subject_carries_scope_as_a_readable_fact() -> Bool {
   let population = gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   scope_is_fabric_only(s: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: gunbc.fleet.fleet_converge_plan.FabricExecutionCellsConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_fabric_cells: population,
   }).scope)
     && scope_is_full_host(s: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-        host: "srv3" as std.types.NonEmptyStr,
+        host: witness_srv3_identity,
         observed_timers: [],
         observed_caps: [],
         observed_slots: [],
@@ -1664,18 +1660,18 @@ test fn witness_subject_carries_scope_as_a_readable_fact() -> Bool {
         observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
       observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv3" as std.types.NonEmptyStr),
+      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv3_identity),
       }).scope)
 }
 
 test fn witness_apply_refuses_a_scope_crossing_and_admits_its_own_scope() -> Bool {
   let population = gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let fabric_request = gunbc.fleet.fleet_converge_plan.FabricExecutionCellsConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_fabric_cells: population,
   }
   let full_request = gunbc.fleet.fleet_converge_plan.FullHostConverge {
-    host: "srv3" as std.types.NonEmptyStr,
+    host: witness_srv3_identity,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
@@ -1683,7 +1679,7 @@ test fn witness_apply_refuses_a_scope_crossing_and_admits_its_own_scope() -> Boo
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
   observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
   observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv3" as std.types.NonEmptyStr),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv3_identity),
   }
   gunbc.fleet.fleet_converge_plan.fleet_converge_apply_subject_admits(
     planned_subject: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: fabric_request),
@@ -1698,7 +1694,6 @@ test fn witness_apply_refuses_a_scope_crossing_and_admits_its_own_scope() -> Boo
         observed: fabric_request,
       )
 }
-
 
 test fn witness_an_undecodable_scope_wire_refuses_and_never_defaults_to_full_host() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_scope_of_wire(wire: "") {
@@ -1825,7 +1820,7 @@ test fn witness_a_foreign_artifact_reports_its_host_before_its_scope() -> Bool {
 }
 
 test fn generation_store_is_keyed_by_subject_host() -> Bool {
-  let a = gunbc.fleet.fleet_converge_plan.fleet_converge_generation_store_path(subject_host: "srv1" as std.types.NonEmptyStr)
+  let a = gunbc.fleet.fleet_converge_plan.fleet_converge_generation_store_path(subject_host: witness_srv1_identity)
   let b = gunbc.fleet.fleet_converge_plan.fleet_converge_generation_store_path(subject_host: "srv5" as std.types.NonEmptyStr)
   a != b
     && std.algebra.string_contains(s: a, pattern: "/var/lib/gunbc/fleet-converge/plan_generation.srv1")
@@ -1841,7 +1836,7 @@ test fn generation_store_is_keyed_by_subject_host() -> Bool {
 test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool {
   let owner = gunbc.fleet.fleet_converge_plan.fleet_converge_lease_owner()
   let as_owner = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_script(
-    subject_host: "srv2" as std.types.NonEmptyStr,
+    subject_host: witness_srv2_identity,
     prior_generation: 0,
     planned_generation: 1,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -1849,7 +1844,7 @@ test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool
     invoker: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_invoker(effective_user: owner),
   )
   let as_operator = gunbc.fleet.fleet_converge_plan.fleet_converge_locked_apply_script(
-    subject_host: "srv2" as std.types.NonEmptyStr,
+    subject_host: witness_srv2_identity,
     prior_generation: 0,
     planned_generation: 1,
     apply_shell_path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_apply_shell_path(dir: witness_artifact_dir),
@@ -1867,7 +1862,6 @@ test fn locked_apply_runs_the_guard_as_the_lease_owner_for_any_invoker() -> Bool
     && std.algebra.string_contains(s: as_operator, pattern: impersonation)
 }
 
-
 test fn converge_mode_deploy_refuses_with_the_typed_dissolution() -> Bool {
   match gunbc.fleet.fleet_converge_plan_cli.fleet_converge_deploy_retired() {
     std.process.ExitFailure { code: _, reason: r } =>
@@ -1877,7 +1871,6 @@ test fn converge_mode_deploy_refuses_with_the_typed_dissolution() -> Bool {
     std.process.ExitSuccess => false
   }
 }
-
 
 fn witness_open_transition_delta_units() -> std.types.List<std.types.NonEmptyStr> {
   match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
@@ -1968,75 +1961,170 @@ fn emits_mask_command(lines: std.types.List<String>) -> Bool {
   any(lines, l => std.algebra.string_contains(s: l, pattern: "'mask'"))
 }
 
-fn removes_retired_tree(lines: std.types.List<String>) -> Bool {
-  any(lines, l => std.algebra.string_contains(s: l, pattern: "-rf") && std.algebra.string_contains(s: l, pattern: join(["/opt/actions-runner/", witness_open_transition_delta_instance(offset: 0)], "")))
+fn removes_retired_tree(lines: std.types.List<String>, instance: std.types.NonEmptyStr) -> Bool {
+  let expected = gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(
+    op: gunbc.executor_privileged_operation.RemoveDirectoryTree { path: gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: instance) },
+  )
+  any(lines, l => l == expected)
+}
+
+fn slot_family_was_planned(lines: std.types.List<String>) -> Bool {
+  any(lines, l => std.algebra.string_contains(s: l, pattern: "# runner-slot:"))
+    && !any(lines, l => std.algebra.string_contains(s: l, pattern: "derives to zero slots"))
 }
 
 fn witness_open_transition_delta_apply(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> std.types.List<String> {
   gunbc.fleet.fleet_converge_plan.slot_apply_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_slots: witness_open_transition_delta_members(),
     retirement_evidence: witness_srv1_evidence(standings: standings),
   )
 }
+fn witness_removal_candidate_slot() -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 16 }
+}
+
+fn witness_removal_candidate_instance() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_registration_name(slot: witness_removal_candidate_slot())
+}
+
+fn witness_removal_candidate_unit() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_slot_unit_name(slot: witness_removal_candidate_slot())
+}
+
+fn witness_removal_candidate_member() -> gunbc.runner.runner_slot_provision.RunnerSlotMember {
+  gunbc.runner.runner_slot_provision.runner_slot_member_observed(
+    instance_name: witness_removal_candidate_instance() as String,
+    provenance: gunbc.runner.runner_slot_provision.SlotProvenanceObserved {
+      in_host_grammar: true,
+      registration: gunbc.runner.runner_slot_provision.SlotUnregistered,
+      unit_active: false,
+      unit_enabled: false,
+    },
+  )
+}
+
+fn witness_removal_candidate_members() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
+  [witness_removal_candidate_member()]
+}
+
+fn witness_candidate_covered_evidence(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
+  gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, standings: standings, jobs: [] }
+}
+
+fn witness_removal_candidate_apply(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_plan.slot_apply_lines(
+    host: witness_srv1_identity,
+    observed_slots: witness_removal_candidate_members(),
+    retirement_evidence: witness_candidate_covered_evidence(standings: standings),
+  )
+}
+
+fn witness_candidate_complete_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: witness_removal_candidate_unit(),
+      unit_file_state: "masked",
+      active_state: "inactive",
+      occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
+    ),
+  )
+}
+
+fn witness_candidate_populated_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.runner_retirement_standing(
+    o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
+      unit: witness_removal_candidate_unit(),
+      unit_file_state: "masked",
+      active_state: "inactive",
+      occupancy: gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(
+        directory_test: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: true, stderr: none },
+        events_read: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "populated 1\nfrozen 0\n", success: true, stderr: none },
+      ),
+    ),
+  )
+}
+
+fn witness_candidate_pending_standing() -> gunbc.runner.runner_slot_retirement.RunnerRetirementStanding {
+  gunbc.runner.runner_slot_retirement.RetirementPendingDrain { unit: witness_removal_candidate_unit() as String, cause: "occupied" }
+}
 
 test fn the_first_pass_does_not_act_on_an_unpermitted_required_retiree() -> Bool {
   let lines = witness_open_transition_delta_apply(standings: [])
-  witness_open_transition_delta_is_a_required_retiree()
+  slot_family_was_planned(lines: lines)
+    && witness_open_transition_delta_is_a_required_retiree()
     && !emits_mask_command(lines: lines)
-    && !removes_retired_tree(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
 }
 
 test fn the_second_pass_does_not_remove_an_unpermitted_required_retiree() -> Bool {
   let lines = witness_open_transition_delta_apply(standings: [witness_open_transition_delta_complete_standing()])
-  !removes_retired_tree(lines: lines)
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
     && !emits_mask_command(lines: lines)
 }
 
+test fn a_covered_removed_retiree_with_complete_standing_removes_its_own_tree() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_complete_standing()])
+  slot_family_was_planned(lines: lines)
+    && removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
+test fn the_removal_candidate_is_observed_not_desired_and_covered() -> Bool {
+  let inst = witness_removal_candidate_instance() as String
+  let unit = witness_removal_candidate_unit() as String
+  !any(gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: wt_srv1_deploy()), m => (m.instance_name as String) == inst)
+    && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_transition_interruption_authorization, unit: unit)
+    && (gunbc.runner.runner_slot_provision.slot_member_unit_name(m: witness_removal_candidate_member()) as String) == unit
+    && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, unit: unit)
+}
+
+
+test fn an_uncovered_removed_retiree_with_complete_standing_removes_no_tree() -> Bool {
+  let lines = gunbc.fleet.fleet_converge_plan.slot_apply_lines(
+    host: witness_srv1_identity,
+    observed_slots: witness_removal_candidate_members(),
+    retirement_evidence: gunbc.runner.runner_slot_retirement.SlotRetirementEvidencePresent { authorization: gunbc.runner.runner_slot_retirement.srv1_width_cut_2026_10_16_interruption_authorization, standings: [witness_candidate_complete_standing()], jobs: [] },
+  )
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
 test fn a_populated_cgroup_removes_no_tree_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
-    gunbc.runner.runner_slot_retirement.runner_retirement_standing(
-      o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
-        unit: witness_open_transition_delta_unit(offset: 0),
-        unit_file_state: "masked",
-        active_state: "inactive",
-        occupancy: gunbc.runner.runner_slot_retirement.cgroup_occupancy_from_reads(
-          directory_test: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "", success: true, stderr: none },
-          events_read: gunbc.host.host_operation_exec.HostOperationObserved { stdout: "populated 1\nfrozen 0\n", success: true, stderr: none },
-        ),
-      ),
-    ),
-  ])
-  !removes_retired_tree(lines: lines)
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_populated_standing()])
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn another_slots_completion_removes_nothing_at_the_renderer() -> Bool {
-  let lines = witness_open_transition_delta_apply(standings: [
-    gunbc.runner.runner_slot_retirement.runner_retirement_standing(
-      o: gunbc.runner.runner_slot_retirement.retirement_observation_from_readings(
-        unit: witness_open_transition_delta_unit(offset: 1),
-        unit_file_state: "masked",
-        active_state: "inactive",
-        occupancy: gunbc.runner.runner_slot_retirement.CgroupAbsent,
-      ),
-    ),
+  let lines = witness_removal_candidate_apply(standings: [
+    witness_candidate_pending_standing(),
+    witness_open_transition_delta_complete_standing(),
   ])
-  !removes_retired_tree(lines: lines)
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
+}
+
+test fn another_unit_completion_alone_removes_nothing_at_the_renderer() -> Bool {
+  let lines = witness_removal_candidate_apply(standings: [witness_open_transition_delta_complete_standing()])
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn absent_evidence_neither_masks_nor_removes_at_the_renderer() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.slot_apply_lines(
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_slots: witness_open_transition_delta_members(),
     retirement_evidence: witness_no_retirement_evidence(),
   )
-  !removes_retired_tree(lines: lines)
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_open_transition_delta_instance(offset: 0))
     && !emits_mask_command(lines: lines)
 }
 
 fn srv2_slot_lines() -> std.types.List<String> {
   gunbc.fleet.fleet_converge_plan.slot_apply_lines(
-    host: "srv2" as std.types.NonEmptyStr,
+    host: witness_srv2_identity,
     observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "srv2-01")],
     retirement_evidence: witness_no_retirement_evidence(),
   )
@@ -2053,7 +2141,7 @@ fn ken_slot_lines() -> std.types.List<String> {
 fn supplied_refused_slot_lines() -> std.types.List<String> {
   gunbc.fleet.fleet_converge_plan.slot_family_apply_lines(family: gunbc.fleet.fleet_converge_plan.fleet_converge_slot_family_of(
     resolution: gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, cause: "witness: a supplied width refusal" },
-    host: "srv2" as std.types.NonEmptyStr,
+    host: witness_srv2_identity,
     observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "srv2-01")],
     retirement_evidence: witness_no_retirement_evidence(),
   ))
@@ -2068,16 +2156,15 @@ fn no_membership_effect(lines: std.types.List<String>) -> Bool {
 test fn a_width_zero_host_reaches_no_membership_effect_and_a_refused_host_is_refused_first() -> Bool {
   let zero = srv2_slot_lines()
   let refused = supplied_refused_slot_lines()
-  any(zero, l => std.algebra.string_contains(s: l, pattern: "srv2 derives to zero slots"))
+  any(zero, l => std.algebra.string_contains(s: l, pattern: join([witness_srv2_identity as String, " derives to zero slots"], "")))
     && no_membership_effect(lines: zero)
     && any(refused, l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
     && no_membership_effect(lines: refused)
 }
 
-
 fn drift_request(standings: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementStanding>) -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
   gunbc.fleet.fleet_converge_plan.FullHostConverge {
-    host: "srv1" as std.types.NonEmptyStr,
+    host: witness_srv1_identity,
     observed_timers: [],
     observed_caps: [],
     observed_slots: witness_open_transition_delta_members(),
@@ -2085,7 +2172,7 @@ fn drift_request(standings: std.types.List<gunbc.runner.runner_slot_retirement.R
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: witness_srv1_evidence(standings: standings),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv1" as std.types.NonEmptyStr),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   }
 }
 
@@ -2117,7 +2204,7 @@ test fn an_unchanged_retirement_subject_keeps_the_same_fingerprint() -> Bool {
 test fn absent_evidence_and_observed_pending_are_different_subjects() -> Bool {
   let absent = gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(
     request: gunbc.fleet.fleet_converge_plan.FullHostConverge {
-      host: "srv1" as std.types.NonEmptyStr,
+      host: witness_srv1_identity,
       observed_timers: [],
       observed_caps: [],
       observed_slots: witness_open_transition_delta_members(),
@@ -2125,26 +2212,29 @@ test fn absent_evidence_and_observed_pending_are_different_subjects() -> Bool {
       observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
       observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
       observed_retirement: witness_no_retirement_evidence(),
-      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: "srv1" as std.types.NonEmptyStr),
+      observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
     },
   )
   let pending = gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: drift_request(standings: [drift_populated_standing()]))
   std.content_hash.serialize_content_hash(hash: absent) != std.content_hash.serialize_content_hash(hash: pending)
 }
 
-
 test fn a_refused_host_produces_no_cap_plan() -> Bool {
   let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: "host-e2d4b7" as std.types.NonEmptyStr, observed_caps: [])
-  let zero = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: "srv2" as std.types.NonEmptyStr, observed_caps: [])
+  let zero = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: witness_srv2_identity, observed_caps: [])
   any(lines, l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED cap-axis"))
     && gunbc.fleet.fleet_converge_plan.fleet_converge_cap_refusal_count(host: "host-e2d4b7" as std.types.NonEmptyStr, observed_caps: []) == 1
-    && any(zero, l => std.algebra.string_contains(s: l, pattern: "ZERO-WIDTH cap-axis host=srv2"))
-    && gunbc.fleet.fleet_converge_plan.fleet_converge_cap_refusal_count(host: "srv2" as std.types.NonEmptyStr, observed_caps: []) == 0
+    && any(zero, l => std.algebra.string_contains(s: l, pattern: join(["ZERO-WIDTH cap-axis host=", witness_srv2_identity as String], "")))
+    && gunbc.fleet.fleet_converge_plan.fleet_converge_cap_refusal_count(host: witness_srv2_identity, observed_caps: []) == 0
 }
 
 test fn an_admitted_host_still_produces_a_cap_plan() -> Bool {
-  let lines = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: "srv1" as std.types.NonEmptyStr, observed_caps: [])
-  !any(lines, l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_cap_axis(host: witness_srv1_identity, observed_caps: []) {
+    gunbc.fleet.fleet_converge_plan.CapAxisPlanned { plan: _ } =>
+      !any(gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: witness_srv1_identity, observed_caps: []), l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
+    gunbc.fleet.fleet_converge_plan.CapAxisZeroWidth { host: _ } => false
+    gunbc.fleet.fleet_converge_plan.CapAxisHostRefused { host: _, cause: _ } => false
+  }
 }
 
 test fn a_refused_hosts_existing_caps_are_not_proposed_for_removal() -> Bool {
@@ -2156,7 +2246,7 @@ test fn a_refused_hosts_existing_caps_are_not_proposed_for_removal() -> Bool {
     ),
   ]
   let refused = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: "host-e2d4b7" as std.types.NonEmptyStr, observed_caps: observed)
-  let zero = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: "srv2" as std.types.NonEmptyStr, observed_caps: observed)
+  let zero = gunbc.fleet.fleet_converge_plan.fleet_converge_cap_lines(host: witness_srv2_identity, observed_caps: observed)
   !any(refused, l => std.algebra.string_contains(s: l, pattern: "REMOVE"))
     && any(refused, l => std.algebra.string_contains(s: l, pattern: "REFUSED-HOST-NOT-ADMITTED"))
     && !any(zero, l => std.algebra.string_contains(s: l, pattern: "REMOVE"))
@@ -2179,9 +2269,9 @@ test fn a_refused_host_keeps_the_fleet_result_incomplete() -> Bool {
          observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "host-e2d4b7-01")],
          retirement_evidence: witness_no_retirement_evidence(),
        ) > 0
-    && gunbc.fleet.fleet_converge_plan.fleet_converge_cap_refusal_count(host: "srv2" as std.types.NonEmptyStr, observed_caps: []) == 0
+    && gunbc.fleet.fleet_converge_plan.fleet_converge_cap_refusal_count(host: witness_srv2_identity, observed_caps: []) == 0
     && gunbc.fleet.fleet_converge_plan.fleet_converge_slot_refusal_count(
-         host: "srv2" as std.types.NonEmptyStr,
+         host: witness_srv2_identity,
          observed_slots: [gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: "srv2-01")],
          retirement_evidence: witness_no_retirement_evidence(),
        ) == 0
@@ -2194,7 +2284,7 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     runner_user: "unadmitted",
     unit_user: "unadmitted",
     job_user: "unadmitted",
-    app: gunbc_ci_github_app,
+    app: gunbc.runner.runner_host_deploy.gunbc_ci_github_app,
     runner_count: 1,
   }
 }
@@ -2213,14 +2303,13 @@ fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
   }
 }
 
-
 fn witness_identity_request(
   slots: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>,
   standings: gunbc.runner.runner_service_activation.RunnerUnitStandings,
   retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence,
 ) -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
   gunbc.fleet.fleet_converge_plan.FullHostConverge {
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     observed_timers: [],
     observed_caps: [],
     observed_slots: slots,
@@ -2228,13 +2317,13 @@ fn witness_identity_request(
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: standings,
     observed_retirement: retirement,
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   }
 }
 
 fn witness_retirement_plan_body(planned: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence) -> String {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -2243,7 +2332,7 @@ fn witness_retirement_plan_body(planned: gunbc.runner.runner_slot_retirement.Slo
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: planned,
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => ""
     std.optional.Present { value: artifact } => artifact.plan_body
@@ -2302,7 +2391,7 @@ test fn slot_population_change_still_moves_the_subject_identity() -> Bool {
 
 test fn unit_standings_stay_printed_in_the_plan_as_observed() -> Bool {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
@@ -2311,7 +2400,7 @@ test fn unit_standings_stay_printed_in_the_plan_as_observed() -> Bool {
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: (gunbc.runner.runner_service_activation.UnitStandingsObserved { units: [(gunbc.runner.runner_service_activation.RunnerUnitStanding { unit: witness_open_transition_delta_unit(offset: 0), active: true, enabled: true })] }),
     observed_retirement: witness_no_retirement_evidence(),
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => false
     std.optional.Present { value: artifact } =>
@@ -2345,7 +2434,9 @@ test fn retirement_pending_then_unobserved_refuses() -> Bool {
 }
 
 test fn retirement_pending_plan_renders_no_teardown_for_the_unit() -> Bool {
-  !removes_retired_tree(lines: witness_open_transition_delta_apply(standings: [witness_pending()]))
+  let lines = witness_removal_candidate_apply(standings: [witness_candidate_pending_standing()])
+  slot_family_was_planned(lines: lines)
+    && !removes_retired_tree(lines: lines, instance: witness_removal_candidate_instance())
 }
 
 test fn retirement_unknown_wire_in_plan_refuses_as_undecodable_not_drift() -> Bool {
@@ -2365,7 +2456,7 @@ test fn retirement_unknown_wire_in_plan_refuses_as_undecodable_not_drift() -> Bo
 
 fn witness_retirement_plan_body_with_cap(planned: gunbc.runner.runner_slot_retirement.SlotRetirementEvidence, cap_content: String) -> String {
   match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
-    host: witness_host_srv1,
+    host: witness_srv1_identity,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [(gunbc.host.host_axis_caps.CapMember { dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr, content: cap_content })],
@@ -2374,7 +2465,7 @@ fn witness_retirement_plan_body_with_cap(planned: gunbc.runner.runner_slot_retir
     observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
     observed_retirement: planned,
-    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_srv1_identity),
   ) {
     std.optional.Absent => ""
     std.optional.Present { value: artifact } => artifact.plan_body

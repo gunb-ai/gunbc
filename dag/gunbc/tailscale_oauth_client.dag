@@ -1,0 +1,64 @@
+module gunbc.tailscale_oauth_client
+
+
+data tailscale_oauth_client_id_annotation: std.types.NonEmptyStr = "client-id"
+
+type TailscaleOAuthClient {
+  purpose: std.types.NonEmptyStr
+  recorded_as: std.decl_ref.DeclarationRef
+  client_id: std.types.NonEmptyStr?
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  scopes: std.types.List<extdeps.tailscale.oauth.TailscaleOAuthScope>
+  tags: std.types.List<std.types.NonEmptyStr>
+}
+
+fn tailscale_oauth_client_scope_wires(client: TailscaleOAuthClient) -> std.types.List<String> {
+  map(
+    extdeps.tailscale.oauth.tailscale_oauth_scopes_to_create(wanted: client.scopes),
+    s => extdeps.tailscale.oauth.tailscale_oauth_scope_wire(scope: s) as String,
+  )
+}
+
+fn tailscale_oauth_client_tag_wires(client: TailscaleOAuthClient) -> std.types.List<String> {
+  map(client.tags, t => t as String)
+}
+
+type TailscaleOAuthClientStanding
+  = OAuthClientRecorded { client_id: std.types.NonEmptyStr }
+  | OAuthClientOwed { obligation: std.types.NonEmptyStr }
+
+fn tailscale_oauth_client_standing(client: TailscaleOAuthClient) -> TailscaleOAuthClientStanding {
+  match client.client_id {
+    std.optional.Present { value: id } => OAuthClientRecorded { client_id: id }
+    std.optional.Absent => OAuthClientOwed {
+      obligation: join([
+        "no Tailscale OAuth client id is recorded (", std.decl_ref.declaration_ref_display_key(ref: client.recorded_as),
+        "): create the OAuth client with scopes [", join(tailscale_oauth_client_scope_wires(client: client), ", "),
+        "] and tags [", join(tailscale_oauth_client_tag_wires(client: client), ", "),
+        "], store its secret as version ", client.secret.version as String, " of ", client.secret.secret as String,
+        ", and record its id in that row",
+      ], "") as std.types.NonEmptyStr,
+    }
+  }
+}
+
+fn tailscale_same_members(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  all(a, x => any(b, y => y == x)) && all(b, x => any(a, y => y == x))
+}
+
+type TailscaleOAuthClientVerdict
+  = OAuthClientAsDeclared
+  | OAuthClientDiffers { cause: String }
+
+fn tailscale_oauth_client_verdict(client: TailscaleOAuthClient, granted: std.types.List<String>?) -> TailscaleOAuthClientVerdict {
+  let wanted = tailscale_oauth_client_scope_wires(client: client)
+  match granted {
+    std.optional.Absent => OAuthClientDiffers { cause: "Tailscale's answer does not state the credential's scopes" }
+    std.optional.Present { value: scopes } =>
+      if tailscale_same_members(a: scopes, b: wanted) {
+        OAuthClientAsDeclared
+      } else {
+        OAuthClientDiffers { cause: concat("the credential's scope is not exactly ", join(wanted, ", ")) }
+      }
+  }
+}

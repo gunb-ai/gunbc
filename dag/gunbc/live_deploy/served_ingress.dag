@@ -1,0 +1,222 @@
+module gunbc.live_deploy.served_ingress
+
+
+type ServedIngressRole
+  = DashboardServe
+  | DashboardTailnetDoor
+  | DashboardAgentDoor
+  | FabricStorageDoor
+  | ApprovalBroker
+
+type ServedIngressAnswer
+  = AnswersJsonStringMember { status: std.types.HttpStatus, member: String, value: String }
+  | AnswersInWireProtocol { protocol: String }
+  | AnswersStatus { status: std.types.HttpStatus }
+
+type ServedIngressDelivery
+  = ReleaseBound
+  | OwnInstallRoute { route: std.decl_ref.DeclarationRef }
+
+type ServedIngressProbe {
+  path: std.types.NonEmptyStr
+  answer: ServedIngressAnswer
+}
+
+type ServedIngress {
+  role: ServedIngressRole
+  unit: std.types.NonEmptyStr
+  entry: std.types.NonEmptyStr
+  binding_function: std.types.NonEmptyStr
+  handler: std.types.NonEmptyStr
+  listener: gunbc.http_ingress.HttpIngressListener
+  cpu_limit: std.evaluation_budget.EvaluationLimit
+  wall_limit: std.evaluation_budget.EvaluationLimit
+  startup_bound: std.measure.Second
+  probe: ServedIngressProbe
+  delivery: ServedIngressDelivery
+}
+
+fn served_ingress_role_word(role: ServedIngressRole) -> String {
+  match role {
+    DashboardServe => "dashboard"
+    DashboardTailnetDoor => "tailnet_door"
+    DashboardAgentDoor => "agent_door"
+    FabricStorageDoor => "fabric_storage"
+    ApprovalBroker => "approval_broker"
+  }
+}
+
+fn dashboard_instance_document_probe(spec: gunbc.live_deploy.spec.DeploymentSpec) -> ServedIngressProbe {
+  ServedIngressProbe {
+    path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_document_path,
+    answer: AnswersJsonStringMember {
+      status: 200,
+      member: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_id_member,
+      value: spec.instance_id as String,
+    },
+  }
+}
+
+fn dashboard_ingress_over(
+  spec: gunbc.live_deploy.spec.DeploymentSpec, role: ServedIngressRole, unit: std.types.NonEmptyStr, handler: std.types.NonEmptyStr,
+  listener: gunbc.http_ingress.HttpIngressListener,
+  cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
+) -> ServedIngress {
+  ServedIngress {
+    role: role,
+    unit: unit,
+    entry: spec.service.serve_entry,
+    binding_function: gunbc.live_deploy.spec.roadmap_ingress_function,
+    handler: handler,
+    listener: listener,
+    cpu_limit: cpu_limit,
+    wall_limit: wall_limit,
+    startup_bound: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
+    probe: dashboard_instance_document_probe(spec: spec),
+    delivery: ReleaseBound,
+  }
+}
+
+fn dashboard_serve_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec) -> ServedIngress {
+  dashboard_ingress_over(
+    spec: spec, role: DashboardServe, unit: spec.names.unit_name, handler: spec.service.serve_function,
+    listener: gunbc.http_ingress.HttpIngressTcp { host: spec.service.listen.host, port: spec.service.listen.port as Int },
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
+  )
+}
+
+fn dashboard_tailnet_door_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, socket: String) -> ServedIngress {
+  dashboard_ingress_over(
+    spec: spec, role: DashboardTailnetDoor, unit: gunbc.live_deploy.spec.deployment_tailnet_door_unit_name(names: spec.names),
+    handler: concat(spec.service.serve_function as String, gunbc.live_deploy.spec.deployment_tailnet_door_function_suffix) as std.types.NonEmptyStr,
+    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket as std.types.NonEmptyStr, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
+    cpu_limit: spec.service.serve_cpu_limit, wall_limit: spec.service.serve_wall_limit,
+  )
+}
+
+fn dashboard_agent_door_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, socket: String) -> ServedIngress {
+  dashboard_ingress_over(
+    spec: spec, role: DashboardAgentDoor, unit: gunbc.live_deploy.spec.deployment_agent_door_unit_name(names: spec.names),
+    handler: concat(spec.service.serve_function as String, gunbc.live_deploy.spec.deployment_agent_door_function_suffix) as std.types.NonEmptyStr,
+    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: socket as std.types.NonEmptyStr, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
+    cpu_limit: gunbc.live_deploy.spec.lab_agent_door_cpu_limit(), wall_limit: gunbc.live_deploy.spec.lab_agent_door_wall_limit(),
+  )
+}
+
+fn fabric_storage_door_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, door_socket: std.types.NonEmptyStr) -> ServedIngress {
+  ServedIngress {
+    role: FabricStorageDoor,
+    unit: gunbc.live_deploy.spec.deployment_fabric_storage_unit_name(names: spec.names),
+    entry: gunbc.live_deploy.spec.fabric_storage_ingress_entry_file,
+    binding_function: gunbc.live_deploy.spec.fabric_storage_ingress_function,
+    handler: gunbc.live_deploy.spec.fabric_storage_handler_function,
+    listener: gunbc.http_ingress.HttpIngressUnixSocket { path: door_socket, mode: gunbc.http_ingress.http_ingress_unix_socket_mode },
+    cpu_limit: spec.service.serve_cpu_limit,
+    wall_limit: spec.service.serve_wall_limit,
+    startup_bound: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
+    probe: ServedIngressProbe {
+      path: gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix as std.types.NonEmptyStr,
+      answer: AnswersInWireProtocol { protocol: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_protocol },
+    },
+    delivery: ReleaseBound,
+  }
+}
+
+fn approval_broker_ingress(spec: gunbc.live_deploy.spec.DeploymentSpec, port: std.types.Port) -> ServedIngress {
+  let svc = spec.approval_broker
+  ServedIngress {
+    role: ApprovalBroker,
+    unit: svc.unit_name,
+    entry: svc.serve_entry,
+    binding_function: gunbc.live_deploy.spec.approval_broker_ingress_function,
+    handler: svc.serve_function,
+    listener: gunbc.http_ingress.HttpIngressTcp { host: svc.listen.host, port: port as Int },
+    cpu_limit: svc.serve_cpu_limit,
+    wall_limit: svc.serve_wall_limit,
+    startup_bound: gunbc.live_deploy.service_ready.approval_broker_readback_poll_bound,
+    probe: ServedIngressProbe {
+      path: gunbc.site.brand.site_favicon_path as std.types.NonEmptyStr,
+      answer: AnswersStatus { status: 200 },
+    },
+    delivery: OwnInstallRoute { route: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "approval_broker_dark_install_wet") },
+  }
+}
+
+fn deployment_optional_ingress(socket: std.types.NonEmptyStr?, row: fn(std.types.NonEmptyStr) -> ServedIngress) -> std.types.List<ServedIngress> {
+  match socket {
+    std.optional.Absent => []
+    std.optional.Present { value: s } => [row(s)]
+  }
+}
+
+fn deployment_served_ingresses(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<ServedIngress> {
+  concat([dashboard_serve_ingress(spec: spec)], concat(
+    deployment_optional_ingress(socket: gunbc.live_deploy.spec.deployment_tailnet_door_socket(names: spec.names), row: fn(s) { dashboard_tailnet_door_ingress(spec: spec, socket: s as String) }),
+    concat(
+      deployment_optional_ingress(socket: gunbc.live_deploy.spec.deployment_agent_door_socket_of(spec: spec), row: fn(s) { dashboard_agent_door_ingress(spec: spec, socket: s as String) }),
+      concat(
+        deployment_optional_ingress(socket: gunbc.live_deploy.spec.deployment_fabric_storage_door_socket(spec: spec), row: fn(s) { fabric_storage_door_ingress(spec: spec, door_socket: s) }),
+        if gunbc.live_deploy.spec.deployment_owns_the_host_approval_broker(spec: spec) { [approval_broker_ingress(spec: spec, port: spec.approval_broker.listen.port)] } else { [] },
+      ),
+    ),
+  ))
+}
+
+fn served_ingress_release_bound(ingress: ServedIngress) -> Bool {
+  match ingress.delivery {
+    ReleaseBound => true
+    OwnInstallRoute { route: _ } => false
+  }
+}
+
+fn deployment_release_bound_units(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<ServedIngress> {
+  filter(deployment_served_ingresses(spec: spec), i => served_ingress_release_bound(ingress: i))
+}
+
+fn ingress_limit_ms(limit: std.evaluation_budget.EvaluationLimit) -> Int? {
+  match limit {
+    std.evaluation_budget.LimitUnset => none
+    std.evaluation_budget.LimitSet { limit: l } => std.optional.Present { value: std.measure.positive_millisecond_count(m: l) }
+  }
+}
+
+fn ingress_selector_arguments(entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr) -> std.types.List<String> {
+  concat(
+    concat(["run"], fold(gunbc.live_deploy.spec.deployment_serve_source_roots, init: [], f: (acc, r) => concat(acc, ["--source-root", r]))),
+    ["--entry", entry as String, "--function", binding_function as String],
+  )
+}
+
+fn ingress_identity_arguments(
+  entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr, handler: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
+  cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
+) -> std.types.List<String> {
+  concat(ingress_selector_arguments(entry: entry, binding_function: binding_function), concat(
+    gunbc.http_ingress.http_ingress_binding_identity_arguments(handler: handler as String, listener: listener),
+    gunbc.http_ingress.http_ingress_binding_limit_arguments(cpu_limit_ms: ingress_limit_ms(limit: cpu_limit), wall_limit_ms: ingress_limit_ms(limit: wall_limit)),
+  ))
+}
+
+fn ingress_run_arguments(
+  entry: std.types.NonEmptyStr, binding_function: std.types.NonEmptyStr, handler: std.types.NonEmptyStr, listener: gunbc.http_ingress.HttpIngressListener,
+  release_revision: String, cpu_limit: std.evaluation_budget.EvaluationLimit, wall_limit: std.evaluation_budget.EvaluationLimit,
+) -> std.types.List<String> {
+  concat(ingress_selector_arguments(entry: entry, binding_function: binding_function), gunbc.http_ingress.http_ingress_binding_arguments(
+    handler: handler as String, listener: listener, release_revision: release_revision,
+    cpu_limit_ms: ingress_limit_ms(limit: cpu_limit), wall_limit_ms: ingress_limit_ms(limit: wall_limit),
+  ))
+}
+
+fn served_ingress_identity_arguments(ingress: ServedIngress) -> std.types.List<String> {
+  ingress_identity_arguments(
+    entry: ingress.entry, binding_function: ingress.binding_function, handler: ingress.handler, listener: ingress.listener,
+    cpu_limit: ingress.cpu_limit, wall_limit: ingress.wall_limit,
+  )
+}
+
+fn served_ingress_run_arguments_over(ingress: ServedIngress, listener: gunbc.http_ingress.HttpIngressListener, release_revision: String) -> std.types.List<String> {
+  ingress_run_arguments(
+    entry: ingress.entry, binding_function: ingress.binding_function, handler: ingress.handler, listener: listener,
+    release_revision: release_revision, cpu_limit: ingress.cpu_limit, wall_limit: ingress.wall_limit,
+  )
+}

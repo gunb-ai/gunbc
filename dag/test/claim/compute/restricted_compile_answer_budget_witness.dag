@@ -68,7 +68,7 @@ fn w_summary_line(labels: std.types.List<String>) -> String {
 }
 
 fn w_module_output(labels: std.types.List<String>, located: std.types.List<String>) -> String {
-  join(concat(concat(concat([gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: labels)], w_run_fixed_lines), located), [w_summary_line(labels: labels), ""]), "\n")
+  join(concat(concat(concat([gunbc.compute.restricted_compile_units.restricted_compile_claim_trace_line(labels: labels)], w_run_fixed_lines), located), [w_summary_line(labels: labels), gunbc.compute.restricted_compile_units.restricted_compile_claim_recorded_line(labels: labels), ""]), "\n")
 }
 
 fn w_cargo_output() -> String {
@@ -87,6 +87,13 @@ fn w_over_bound(a: gunbc.compute.restricted_compile_serve.RestrictedCompileAnswe
     gunbc.compute.restricted_compile_serve.RestrictedCompileStartRefused { step: _, detail: _ } => false
     gunbc.compute.restricted_compile_serve.RestrictedCompileNoResult { reason: _ } => false
   }
+}
+
+test fn each_extra_label_byte_is_paid_for_in_trace_verdict_summary_and_recorded_command() -> Bool {
+  let label = "//test/claim/runner/runner_capacity_plan_witness:a"
+  let short = gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: [label])
+  let longer = gunbc.compute.restricted_compile_units.restricted_compile_answer_claims_module_bytes(labels: [concat(label, "b")])
+  longer - short == 4
 }
 
 test fn a_claims_answer_shaped_like_the_capacity_plan_fits_its_derived_bound() -> Bool {

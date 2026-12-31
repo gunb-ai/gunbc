@@ -1,0 +1,199 @@
+module test.claim.std.file_listing_records_wet_witness
+
+
+fn wet_folder(prefix: String) -> std.optional.Optional<String> {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/", prefix, ".XXXXXX"], ""))
+  if made.success {
+    std.optional.Present { value: made.path as String }
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn write_file(dir: String, folder: String, name: String, content: String) -> Bool {
+  let parent = if folder == "" { dir } else { join([dir, "/", folder], "") }
+  extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/", name], ""), content: content).success
+}
+
+fn listed_paths(dir: String) -> std.types.List<String> {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+  if !found.success {
+    []
+  } else {
+    match extdeps.shell.file_listing_records(output: found.stdout) {
+      extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => []
+      extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String)
+    }
+  }
+}
+
+fn listing_raw(dir: String) -> String {
+  let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+  if found.success {
+    found.stdout
+  } else {
+    ""
+  }
+}
+
+fn null_count(s: String) -> Int {
+  length(split(s: s, delimiter: "\0")) - 1
+}
+
+test fn a_name_with_line_feed_and_tab_is_listed_unchanged() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-weird") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "li\nne\t.txt", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["li\nne\t.txt"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_orders_names_with_space_dash_and_dot_after_the_shorter_name() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-order") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a-b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a.b", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "ab", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["a", "a b", "a-b", "a.b", "ab"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_returns_a_name_ending_in_a_tab_unchanged() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-tabtail") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let listed = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "a\t", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.listed_paths(dir: dir) == ["a\t", "a"]
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      listed && removed
+    }
+  }
+}
+
+test fn the_listing_ends_each_record_of_its_own_folder_with_a_null_byte() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-rawnul") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let shaped = test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "one.txt", content: "hello")
+        && test.claim.std.file_listing_records_wet_witness.write_file(dir: dir, folder: "", name: "two\nlines.txt", content: "hello")
+        && ends_with(s: test.claim.std.file_listing_records_wet_witness.listing_raw(dir: dir), suffix: "\0")
+        && test.claim.std.file_listing_records_wet_witness.null_count(s: test.claim.std.file_listing_records_wet_witness.listing_raw(dir: dir)) == 2
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      shaped && removed
+    }
+  }
+}
+
+test fn a_regular_file_record_with_a_link_target_is_a_fault() -> Bool {
+  match extdeps.shell.listing_record_of(record: "f\t644\tpath\t//5\ttarget") {
+    extdeps.shell.RecordFault { fault: f } => extdeps.shell.file_listing_fault_words(fault: f) == "a regular file record carries a link target"
+    _ => false
+  }
+}
+
+test fn a_symlink_record_without_a_target_is_a_fault() -> Bool {
+  match extdeps.shell.listing_record_of(record: "l\t777\tpath\t//0\t") {
+    extdeps.shell.RecordFault { fault: f } => extdeps.shell.file_listing_fault_words(fault: f) == "a symlink record carries no link target"
+    _ => false
+  }
+}
+
+test fn a_regular_file_record_without_a_target_still_decodes() -> Bool {
+  match extdeps.shell.listing_record_of(record: "f\t644\tpath\t//5\t") {
+    extdeps.shell.RecordOk { record: r } =>
+      r.kind == "f" && (r.path as String) == "path" && r.link_target == ""
+        && std.measure.measure_count(m: r.size) == 5
+    _ => false
+  }
+}
+
+test fn a_symlink_record_with_a_target_still_decodes() -> Bool {
+  match extdeps.shell.listing_record_of(record: "l\t777\tpath\t//0\tlink\ttarget") {
+    extdeps.shell.RecordOk { record: r } =>
+      r.kind == "l" && (r.path as String) == "path" && r.link_target == "link\ttarget"
+    _ => false
+  }
+}
+
+fn run_bash(script: String, arg: String) -> Bool {
+  match extdeps.posix.sh_invocation.posix_sh_exec_with_operand_command(command: ["bash", "-c", script, "bash"], operand: [extdeps.posix.sh_invocation.PosixShOperandText { text: arg }]) {
+    extdeps.posix.sh_invocation.PosixShExecWithOperandReady { command } =>
+      gunbc.command_runner.run_shell_commands(commands: [command], transport: extdeps.exec.command.LocalExec) == std.process.ExitSuccess
+    extdeps.posix.sh_invocation.PosixShExecWithOperandRefused { reason: _ } => false
+  }
+}
+
+test fn a_listing_refuses_a_later_malformed_record_with_its_own_number() -> Bool {
+  match extdeps.shell.file_listing_records(output: "f\t644\tok.txt\t//3\t\0oops\0") {
+    extdeps.shell.FileListingMalformed { record_number: n, fault: _ } => n == 2
+    extdeps.shell.FileListingRecords { records: _ } => false
+  }
+}
+
+test fn a_relative_root_beginning_with_a_dash_lists_its_own_tree() -> Bool {
+  let folder = "-Lgunbc-relative-listing-witness"
+  let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: folder as std.types.FilePath)
+  if made.success == false {
+    false
+  } else {
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([folder, "/one"], ""), content: "hello").success
+    let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: folder as std.types.FilePath)
+    let listed = wrote && found.success
+      && match extdeps.shell.file_listing_records(output: found.stdout) {
+        extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+        extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String) == ["one"]
+      }
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: folder as std.types.FilePath).success
+    listed && removed
+  }
+}
+
+test fn two_names_differing_only_in_an_invalid_byte_refuse_the_listing() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-inv") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let seeded = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/invA\"", arg: dir)
+      let good = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let good_lists_the_one_name = seeded && good.success
+        && match extdeps.shell.file_listing_records(output: good.stdout) {
+          extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+          extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String) == ["invA"]
+        }
+      let planted = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/inv$(printf \"\\377\")a\" && printf x > \"$1/inv$(printf \"\\376\")a\"", arg: dir)
+      let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      good_lists_the_one_name && planted && found.success == false && found.exit_code == 65 && removed
+    }
+  }
+}
+
+test fn a_name_above_the_private_use_area_refuses_the_listing() -> Bool {
+  match test.claim.std.file_listing_records_wet_witness.wet_folder(prefix: "list-f4") {
+    std.optional.Absent => false
+    std.optional.Present { value: dir } => {
+      let seeded = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/widex\"", arg: dir)
+      let good = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let good_lists_the_one_name = seeded && good.success
+        && match extdeps.shell.file_listing_records(output: good.stdout) {
+          extdeps.shell.FileListingMalformed { record_number: _, fault: _ } => false
+          extdeps.shell.FileListingRecords { records: records } => records.map(r => r.path as String) == ["widex"]
+        }
+      let planted = test.claim.std.file_listing_records_wet_witness.run_bash(script: "printf x > \"$1/wide$(printf \"\\364\\220\\200\\200\")x\"", arg: dir)
+      let found = extdeps.shell.shell.Find.FilesAndSymlinksWithMode(root: dir as std.types.FilePath)
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir as std.types.FilePath).success
+      good_lists_the_one_name && planted && found.success == false && found.exit_code == 65 && removed
+    }
+  }
+}

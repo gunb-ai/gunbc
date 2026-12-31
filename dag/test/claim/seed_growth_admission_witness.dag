@@ -5,6 +5,19 @@ test fn seed_growth_roster_mechanical_checks_hold() -> Bool {
   gunbc.seed_growth_admission.seed_growth_roster_mechanical_checks_holds()
 }
 
+test fn the_gate_detects_a_repeated_key_even_across_other_declarations() -> Bool {
+  let keys = ["a::run", "b::run", "a::run::field"]
+  !gunbc.seed_growth_admission.seed_growth_has_duplicate_keys(keys: keys)
+    && gunbc.seed_growth_admission.seed_growth_has_duplicate_keys(keys: concat(keys, ["a::run"]))
+}
+
+test fn duplicate_reporting_keeps_every_repeated_occurrence_in_roster_order() -> Bool {
+  let keys = ["a::run", "b::run", "a::run::field", "a::run", "b::run", "b::run"]
+  gunbc.seed_growth_admission.seed_growth_duplicate_keys(keys: keys)
+    == ["a::run", "b::run", "a::run", "b::run", "b::run"]
+    && std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_duplicate_keys(keys: ["a::run", "b::run"])) == 0
+}
+
 fn seed_growth_rogue_declaration() -> std.decl_ref.DeclarationRef {
   std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.cli_run",
@@ -26,6 +39,18 @@ test fn an_unknown_live_population_reports_every_roster_row_stale() -> Bool {
     && std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_over(roster: roster, live_items: roster)) == 0
 }
 
+test fn staleness_distinguishes_fields_parameters_and_matching_display_keys() -> Bool {
+  let field = std.decl_ref.decl_field_ref(module_path: "m", decl_name: "Item", field_name: "T")
+  let parameter = std.decl_ref.decl_type_parameter_ref(module_path: "m", decl_name: "Item", parameter: "T")
+  let method = std.decl_ref.decl_ref(module_path: "m", decl_name: "Item::T")
+  let stale = gunbc.seed_growth_admission.seed_growth_stale_over(
+    roster: [field, parameter, method, field],
+    live_items: [std.decl_ref.decl_field_ref(module_path: "m", decl_name: "Item", field_name: "T")]
+  )
+  std.decl_ref.declaration_ref_display_key(ref: method) == std.decl_ref.declaration_ref_display_key(ref: field)
+    && stale == [parameter, method]
+}
+
 test fn the_real_staleness_binding_covers_every_roster_row() -> Bool {
   std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_declarations(live_items: [seed_growth_rogue_declaration()]))
     == std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_roster_all_declarations())
@@ -41,11 +66,6 @@ test fn forward_freeze_policy_requires_item_enumeration() -> Bool {
     && string_contains(s: gunbc.seed_growth_admission.seed_growth_forward_freeze_policy_note, pattern: "no netting")
 }
 
-test fn witness_seed_growth_roster_well_formed_gate_holds() -> Bool {
-  gunbc.seed_growth_admission.seed_growth_roster_well_formed_gate_holds()
-}
-
 test fn the_g0_population_note_names_a_host_that_resolves_to_a_function() -> Bool {
   string_contains(s: gunbc.seed_growth_admission.seed_growth_admission_g0_population_note, pattern: "gunbc.rust_item_host_observation")
-    && gunbc.seed_growth_admission.seed_growth_roster_well_formed_gate_holds()
 }

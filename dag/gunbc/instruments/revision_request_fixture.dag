@@ -28,7 +28,7 @@ data revision_request_native_registry_frontier: std.types.List<std.roster_fronti
 
 fn revision_request_fixture_handle(method: String, path: String, body: String, tailscale_identity: String,
   authorization: String, release_revision: std.types.CommitSha) -> extdeps.http.server.ServeWireResponse {
-  let root = match extdeps.shell.shell.Env.Get(name: "GUNBC_HANDOFF_TEST_TREE").value {
+  let root = match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_HANDOFF_TEST_TREE") {
     std.optional.Present { value: value } => value std.optional.Absent => ""
   }
   if root == "" { return gunbc.durable_handoff_rest.host_request_outcome_response(request_id: "", outcome: gunbc.durable_handoff_rest.OutcomeUnknown { detail: "fixture tree missing" }, result: extdeps.languages.json.emit.JsonNull) }

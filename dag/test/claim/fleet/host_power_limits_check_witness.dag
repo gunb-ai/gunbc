@@ -1,0 +1,242 @@
+module test.claim.fleet.host_power_limits_check_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data first_boot: String = "11111111-1111-4111-8111-111111111111"
+data later_boot: String = "22222222-2222-4222-8222-222222222222"
+data cap_unit: std.types.NonEmptyStr = "card-cap.service"
+data clock_unit: std.types.NonEmptyStr = "clock-cap.service"
+
+fn answered(stdout: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
+
+fn clock_text(khz: String, boot: String) -> String {
+  join([
+    "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq:", khz, "\n",
+    "/sys/devices/system/cpu/cpufreq/policy1/scaling_max_freq:", khz, "\n",
+    "/sys/devices/system/cpu/cpufreq/boost:0\n",
+    extdeps.linux.kernel_random.kernel_boot_id_path, ":", boot, "\n",
+  ], "")
+}
+
+fn clock_read(stdout: String) -> gunbc.fleet.cpu_clock_cap_converge.ClockLegs {
+  gunbc.fleet.cpu_clock_cap_converge.ClockLegs { values: answered(stdout: stdout), entries: answered(stdout: "/sys/devices/system/cpu/cpufreq/policy0\n/sys/devices/system/cpu/cpufreq/policy1\n/sys/devices/system/cpu/cpufreq/boost\n") }
+}
+
+fn units_text(state: String) -> String { join(["Id=", clock_unit as String, "\nActiveState=", state, "\n\nId=", cap_unit as String, "\nActiveState=", state, "\n"], "") }
+
+fn green_card(approved: std.measure.Watt?) -> gunbc.fleet.card_limit_reading.ExpectedCard {
+  gunbc.fleet.card_limit_reading.ExpectedCard {
+    name: "green",
+    address: gunbc.fleet.card_limit_reading.NvidiaCard { uuid: std.optional.Present { value: "GPU-green" as std.types.NonEmptyStr }, pci: "0000:c1:00.0" as extdeps.pci.identity.PciAddress },
+    approved: approved,
+  }
+}
+
+fn slot_card() -> gunbc.fleet.card_limit_reading.ExpectedCard {
+  gunbc.fleet.card_limit_reading.ExpectedCard {
+    name: "slot",
+    address: gunbc.fleet.card_limit_reading.NvidiaCard { uuid: std.optional.Absent, pci: "0004:c1:00.0" as extdeps.pci.identity.PciAddress },
+    approved: std.optional.Present { value: std.measure.watt(count: 30) },
+  }
+}
+
+fn red_card() -> gunbc.fleet.card_limit_reading.ExpectedCard {
+  gunbc.fleet.card_limit_reading.ExpectedCard {
+    name: "red",
+    address: gunbc.fleet.card_limit_reading.AmdCard { pci: "0000:83:00.0" as extdeps.pci.identity.PciAddress, limit_file: "power1_cap" as std.types.NonEmptyStr },
+    approved: std.optional.Present { value: std.measure.watt(count: 210) },
+  }
+}
+
+fn expecting(cards: std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>) -> gunbc.fleet.host_power_limits_check.ExpectedLimits {
+  gunbc.fleet.host_power_limits_check.ExpectedLimits {
+    clock: gunbc.fleet.cpu_clock_cap_converge.ClockWanted { ceiling: std.measure.hertz(count: 1500000000), boost: gunbc.fleet.power_rule_parts.BoostSwitchedOff, notes: [] },
+    cards: cards,
+    plan: ["what the plan says" as String],
+    clock_unit: clock_unit,
+    card_units: [cap_unit],
+  }
+}
+
+fn all_cards() -> std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard> {
+  [green_card(approved: std.optional.Present { value: std.measure.watt(count: 150) }), slot_card(), red_card()]
+}
+
+data green_row: String = "GPU-green, 00000000:C1:00.0, 150.00\n"
+data slot_row: String = "GPU-slot, 00000004:C1:00.0, 30.00\n"
+data red_line: String = "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:210000000\n"
+
+fn legs(nvidia: gunbc.host_command_binding.HostLeg, amd: String, khz: String, last_boot: String) -> gunbc.fleet.host_power_limits_check.LimitReadLegs {
+  gunbc.fleet.host_power_limits_check.LimitReadLegs {
+    read_clock_first: fn() { clock_read(stdout: clock_text(khz: khz, boot: first_boot)) },
+    read_cards: fn() { gunbc.fleet.card_limit_reading.CardLimitLegs { nvidia: nvidia, amd: answered(stdout: amd) } },
+    read_units: fn() { answered(stdout: units_text(state: "active")) },
+    read_clock_last: fn() { clock_read(stdout: clock_text(khz: khz, boot: last_boot)) },
+  }
+}
+
+fn checked(nvidia_rows: String, amd: String) -> gunbc.fleet.host_power_limits_check.LimitsCheck {
+  gunbc.fleet.host_power_limits_check.check_limits(expected: expecting(cards: all_cards()), legs: legs(nvidia: answered(stdout: nvidia_rows), amd: amd, khz: "1500000", last_boot: first_boot))
+}
+
+fn fails_saying(c: gunbc.fleet.host_power_limits_check.LimitsCheck, words: String) -> Bool {
+  !gunbc.fleet.host_power_limits_check.check_passes(c: c) && contains(gunbc.fleet.host_power_limits_check.check_text(c: c), words)
+}
+
+test fn a_host_with_every_limit_in_place_passes_and_names_its_boot() -> Bool {
+  let c = checked(nvidia_rows: concat(green_row, slot_row), amd: red_line)
+  gunbc.fleet.host_power_limits_check.check_passes(c: c)
+    && starts_with(s: gunbc.fleet.host_power_limits_check.check_text(c: c), prefix: concat("PASS, read on boot ", first_boot))
+}
+
+test fn a_missing_card_fails() -> Bool {
+  fails_saying(c: checked(nvidia_rows: slot_row, amd: red_line), words: "NOT READ: card green: the card did not answer")
+    && fails_saying(c: checked(nvidia_rows: green_row, amd: red_line), words: "NOT READ: card slot: the card did not answer")
+    && fails_saying(c: checked(nvidia_rows: concat(green_row, slot_row), amd: ""), words: "NOT READ: card red: the card did not answer")
+}
+
+test fn a_card_that_does_not_answer_fails() -> Bool {
+  let broken = gunbc.host_command_binding.LegAnswered { exit_code: 15, stdout: slot_row, stderr: "GPU is lost" }
+  fails_saying(c: checked(nvidia_rows: concat("GPU-green, 00000000:C1:00.0, [Unknown Error]\n", slot_row), amd: red_line), words: "NOT READ: card green: the card did not answer; nvidia-smi printed [Unknown Error]")
+    && fails_saying(
+      c: gunbc.fleet.host_power_limits_check.check_limits(expected: expecting(cards: all_cards()), legs: legs(nvidia: broken, amd: red_line, khz: "1500000", last_boot: first_boot)),
+      words: "NOT READ: card green: the read did not end well, so none of its answers counts: the read exited 15: GPU is lost",
+    )
+}
+
+test fn an_active_unit_whose_limit_is_gone_fails() -> Bool {
+  let c = checked(nvidia_rows: concat("GPU-green, 00000000:C1:00.0, 300.00\n", slot_row), amd: red_line)
+  fails_saying(c: c, words: "WRONG: card green: stands at 300 W, approved is 150 W; card-cap.service says active")
+    && fails_saying(c: checked(nvidia_rows: concat(green_row, slot_row), amd: "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:300000000\n"), words: "WRONG: card red: stands at 300 W, approved is 210 W")
+    && fails_saying(
+      c: gunbc.fleet.host_power_limits_check.check_limits(expected: expecting(cards: all_cards()), legs: legs(nvidia: answered(stdout: concat(green_row, slot_row)), amd: red_line, khz: "3000000", last_boot: first_boot)),
+      words: "should be 1500 MHz with boost off; clock-cap.service says active",
+    )
+}
+
+test fn a_restart_between_the_two_boot_reads_fails() -> Bool {
+  fails_saying(
+    c: gunbc.fleet.host_power_limits_check.check_limits(expected: expecting(cards: all_cards()), legs: legs(nvidia: answered(stdout: concat(green_row, slot_row)), amd: red_line, khz: "1500000", last_boot: later_boot)),
+    words: "the machine restarted during the check",
+  )
+}
+
+test fn a_card_without_an_approved_limit_is_reported_and_is_no_pass() -> Bool {
+  let unapproved = expecting(cards: [green_card(approved: std.optional.Absent)])
+  let unlisted = expecting(cards: [] as std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard>)
+  let read = legs(nvidia: answered(stdout: green_row), amd: "", khz: "1500000", last_boot: first_boot)
+  fails_saying(c: gunbc.fleet.host_power_limits_check.check_limits(expected: unapproved, legs: read), words: "NO APPROVED LIMIT: card green: stands at 150 W")
+    && fails_saying(c: gunbc.fleet.host_power_limits_check.check_limits(expected: unlisted, legs: read), words: "NO APPROVED LIMIT: card GPU-green, which is not on record for this machine: stands at 150 W")
+}
+
+fn approved_watts(host: product.host_identity.HostIdentity) -> std.types.List<std.nat.Nat> {
+  flat_map(gunbc.fleet.card_limit_reading.expected_cards(host: host), c => match c.approved {
+    std.optional.Present { value: w } => [std.measure.watt_count(w: w)]
+    std.optional.Absent => [] as std.types.List<std.nat.Nat>
+  })
+}
+
+test fn john_is_held_to_the_limits_the_operator_approved_card_by_card() -> Bool {
+  let john = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  let cards = gunbc.fleet.card_limit_reading.expected_cards(host: john)
+  approved_watts(host: john) == [150, 125, 100]
+    && all(cards, c => match c.address {
+      gunbc.fleet.card_limit_reading.NvidiaCard { uuid: std.optional.Present { value: _ }, pci: _ } => true
+      _ => false
+    })
+    && any(gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: john), u => (u as String) == "gpu-power-cap.service")
+}
+
+fn dans_cards() -> std.types.List<gunbc.fleet.card_limit_reading.ExpectedCard> { gunbc.fleet.card_limit_reading.expected_cards(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) }
+
+test fn dans_two_amd_cards_are_read_from_their_own_limit_files() -> Bool {
+  join(gunbc.fleet.card_limit_reading.amd_limits_argv(cards: dans_cards()), " ")
+    == "grep -r -H -E . --include=power1_cap /sys/bus/pci/devices/0000:83:00.0/hwmon /sys/bus/pci/devices/0000:c3:00.0/hwmon"
+}
+
+fn with_a_made_up_card(row: gunbc.fleet.host_power_constraints.HostPowerConstraints) -> gunbc.fleet.host_power_constraints.HostPowerConstraints {
+  gunbc.fleet.host_power_constraints.HostPowerConstraints { host: row.host, psu: row.psu, non_gpu_draw: row.non_gpu_draw, unidentified_gpus: [
+    gunbc.fleet.host_power_constraints.UnidentifiedInstalledGpu {
+      host: row.host, reported: "made-up card" as std.types.NonEmptyStr, count: 2, reading: "seen in the machine" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: "read it" as std.types.NonEmptyStr },
+      identity_obligation: "read serial and UUID" as std.types.NonEmptyStr,
+    },
+  ] }
+}
+
+test fn a_fitted_card_without_an_identity_counts_as_not_read_and_stops_a_raise() -> Bool {
+  let john = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  let rows = [with_a_made_up_card(row: gunbc.fleet.host_power_constraints.john_ba61f9_power_constraints)]
+  let nothing = answered(stdout: "")
+  let said = gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: gunbc.fleet.card_limit_reading.cards_without_identity(host: john, rows: rows), nvidia: nothing, amd: nothing)
+  said == ["the limit of card 2 x made-up card was not read: it is fitted and has no identity on record, so no reading can be matched to it: read serial and UUID"]
+    && gunbc.fleet.card_limit_reading.cards_without_identity(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, rows: rows).length() == 0
+}
+
+data dans_t10_row: String = "GPU-c0409f0b-1f5f-7492-c389-004674f1d67e, 00000000:01:00.0, 100.00\n"
+data dans_first_amd_line: String = "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:210000000\n"
+
+fn against_dans_raise(nvidia: String, second_amd_line: String) -> std.types.List<String> {
+  gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: dans_cards(), nvidia: answered(stdout: nvidia), amd: answered(stdout: concat(dans_first_amd_line, second_amd_line)))
+}
+
+data dans_t10_objection: String = "card gpu-board-19 has no approved limit; it stands at 100 W"
+
+test fn dans_three_cards_answer_and_only_the_t10s_missing_approval_stops_a_raise() -> Bool {
+  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:210000000\n") == [dans_t10_objection]
+}
+
+test fn a_limit_that_dan_lost_is_reported_although_his_cap_units_say_active() -> Bool {
+  let lost = gunbc.fleet.card_limit_reading.card_readings(nvidia: answered(stdout: dans_t10_row), amd: answered(stdout: "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon4/power1_cap:300000000\n"))
+  let units = map(gunbc.fleet.gpu_power_cap_boot_state.gpu_cap_units_on(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), u => u as String)
+  map(filter(dans_cards(), c => c.name == "gpu-board-02"), c => match gunbc.fleet.host_power_limits_check.card_finding(card: c, readings: lost, active: units) {
+    gunbc.fleet.host_power_limits_check.LimitWrong { device: _, cause: w } => w
+    _ => ""
+  }) == ["stands at 300 W, approved is 210 W; r9700-power-cap.service and t10-power-cap.service say active, which does not show that the limit is in place"]
+}
+
+test fn an_r9700_of_dan_that_lost_its_limit_or_does_not_answer_stops_a_raise() -> Bool {
+  against_dans_raise(nvidia: dans_t10_row, second_amd_line: "/sys/bus/pci/devices/0000:c3:00.0/hwmon/hwmon5/power1_cap:300000000\n") == ["card gpu-board-03 stands at 300 W, above the 210 W it should stand at", dans_t10_objection]
+    && against_dans_raise(nvidia: dans_t10_row, second_amd_line: "") == ["the limit of card gpu-board-03 was not read: the card did not answer", dans_t10_objection]
+}
+
+fn findings(nvidia_rows: String, amd: String) -> std.types.List<gunbc.fleet.host_power_limits_check.LimitFinding> {
+  match checked(nvidia_rows: nvidia_rows, amd: amd) {
+    gunbc.fleet.host_power_limits_check.LimitsRead { boot: _, findings: fs, notes: _ } => fs
+    gunbc.fleet.host_power_limits_check.LimitsUnread { stage: _, cause: _ } => [] as std.types.List<gunbc.fleet.host_power_limits_check.LimitFinding>
+  }
+}
+
+test fn a_wrong_limit_and_one_that_was_not_read_are_two_answers() -> Bool {
+  let fs = findings(nvidia_rows: "GPU-green, 00000000:C1:00.0, 300.00\n", amd: red_line)
+  let wrong = flat_map(fs, f => match f { gunbc.fleet.host_power_limits_check.LimitWrong { device: d, cause: _ } => [d]  _ => [] as std.types.List<String> })
+  let unread = flat_map(fs, f => match f { gunbc.fleet.host_power_limits_check.LimitNotRead { device: d, cause: _ } => [d]  _ => [] as std.types.List<String> })
+  join(wrong, ",") == "card green" && join(unread, ",") == "card slot"
+}
+
+test fn the_check_prints_what_the_plan_says_of_the_machine() -> Bool {
+  contains(gunbc.fleet.host_power_limits_check.check_text(c: checked(nvidia_rows: concat(green_row, slot_row), amd: red_line)), "NOTE: what the plan says")
+}
+
+test fn peaks_nobody_read_stop_nothing() -> Bool {
+  gunbc.fleet.peak_text.peaks_line(peaks: product.peak_power.MachinePeaks { moments: [], estimated: ["a", "b"], standing: product.peak_power.PeakNotKnown { cards: ["a", "b"] } }) == "short peaks not known for a, b; no processor clock goes up; nothing is stopped"
+}
+
+test fn the_check_and_the_step_aim_at_the_same_clock() -> Bool {
+  let point = test.fixture.power_machine.point_of(parts: test.fixture.power_machine.a_machine(host: test.fixture.power_machine.host_a(), cards: [], supply: 1000))
+  let record = std.optional.Present { value: std.measure.hertz(count: 2400000000) }
+  let expected = gunbc.fleet.host_power_limits_check.ExpectedLimits { clock: gunbc.fleet.cpu_clock_cap_converge.effective_clock(point: point, on_record: record), cards: [], plan: [], clock_unit: clock_unit, card_units: [] }
+  let at = khz => gunbc.fleet.host_power_limits_check.check_limits(expected: expected, legs: legs(nvidia: answered(stdout: ""), amd: "", khz: khz, last_boot: first_boot))
+  gunbc.fleet.host_power_limits_check.check_passes(c: at("2000000"))
+    && fails_saying(c: at("2400000"), words: "WRONG: CPU clock: stands at 2 policies at 2400 MHz, boost off, should be 2000 MHz")
+}
+
+test fn two_answers_for_one_card_or_an_answer_from_a_failed_read_are_not_a_reading() -> Bool {
+  let twice = join([green_row, "GPU-green, 00000000:C1:00.0, 300.00\n", slot_row], "")
+  let failed = gunbc.host_command_binding.LegAnswered { exit_code: 15, stdout: green_row, stderr: "GPU is lost" }
+  let two_files = concat(red_line, "/sys/bus/pci/devices/0000:83:00.0/hwmon/hwmon5/power1_cap:300000000\n")
+  fails_saying(c: checked(nvidia_rows: twice, amd: red_line), words: "NOT READ: card green: the card answered 2 times, and one answer is needed")
+    && fails_saying(c: checked(nvidia_rows: concat(green_row, slot_row), amd: two_files), words: "NOT READ: card red: the card answered 2 times, and one answer is needed")
+    && gunbc.fleet.card_limit_reading.cards_against_a_raise(cards: [green_card(approved: std.optional.Present { value: std.measure.watt(count: 150) })], nvidia: failed, amd: answered(stdout: "")) == ["the limit of card green was not read: the read did not end well, so none of its answers counts: the read exited 15: GPU is lost"]
+}

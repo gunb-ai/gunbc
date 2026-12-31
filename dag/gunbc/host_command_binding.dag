@@ -25,13 +25,137 @@ fn host_leg_of_local(outcome: extdeps.shell.exec.ProcessRunOutcome) -> HostLeg {
   }
 }
 
+data host_long_remote_bound: std.measure.Second = std.measure.second(count: 780)
+data host_long_remote_kill_after: std.measure.Second = std.measure.second(count: 30)
+data host_long_remote_kill_after_exit_status: Int = 137
+
+type HostProgramScan { skip_next: Bool, program: String, found: Bool }
+
+fn host_path_basename(word: String) -> String {
+  match std.algebra.list_last(xs: word.split(delimiter: "/")) {
+    std.optional.Present { value: s } => s
+    std.optional.Absent => word
+  }
+}
+
+fn host_command_effective_program(command: extdeps.exec.command.ArgvCommand) -> String {
+  let sudo = extdeps.sudo.elevation.sudo_program().invocation as String
+  let run_as_user = extdeps.sudo.elevation.sudo_run_as_user_flag as String
+  let scan = std.algebra.fold_list(
+    xs: extdeps.exec.command.argv_words(command: command),
+    empty: HostProgramScan { skip_next: false, program: "", found: false },
+    cons: fn(acc, w) {
+      if acc.found { acc }
+      else if acc.skip_next { HostProgramScan { skip_next: false, program: "", found: false } }
+      else if w == sudo { acc }
+      else if w == run_as_user { HostProgramScan { skip_next: true, program: "", found: false } }
+      else if starts_with(s: w, prefix: "-") { acc }
+      else { HostProgramScan { skip_next: false, program: w, found: true } }
+    },
+  )
+  if scan.found { host_path_basename(scan.program) } else { host_path_basename(command.program.invocation as String) }
+}
+
+fn host_command_argv_has_recursive_flag(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  any(xs: extdeps.exec.command.argv_words(command: command), predicate: w =>
+    w == "--recursive"
+    || (starts_with(s: w, prefix: "-") && !starts_with(s: w, prefix: "--") && (string_contains(s: w, pattern: "r") || string_contains(s: w, pattern: "R")))
+  )
+}
+
+fn host_command_is_long(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  let program = host_command_effective_program(command: command)
+  program == (extdeps.crypto.hash.sha256sum_program().invocation as String)
+    || program == (extdeps.tools.curl.curl_program().invocation as String)
+    || program == (extdeps.tools.gnu_coreutils.cp_program().invocation as String)
+    || program == (extdeps.tools.gnu_coreutils.install_program().invocation as String)
+    || program == (extdeps.tools.tar.tar_program().invocation as String)
+    || program == (extdeps.tools.xorriso.xorriso_program().invocation as String)
+    || program == (extdeps.ssh.openssh_client_commands.scp_program().invocation as String)
+    || ((program == (extdeps.tools.chmod.chmod_path_resolved_program as String) || program == (extdeps.tools.gnu_coreutils.rm_program().invocation as String)) && host_command_argv_has_recursive_flag(command: command))
+}
+
+fn host_command_is_elevated(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  extdeps.sudo.elevation.argv_command_is_sudo_elevated(command: command)
+}
+
+fn host_command_is_wrapped(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  host_command_is_long(command: command) && !host_command_is_elevated(command: command)
+}
+
+fn host_command_fleet_leg_kind(command: extdeps.exec.command.ArgvCommand) -> gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind {
+  if host_command_is_long(command: command) { gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg } else { gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg }
+}
+
+fn host_command_remote_command(command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+  if host_command_is_wrapped(command: command) {
+    extdeps.tools.gnu_coreutils.timeout_command(duration: host_long_remote_bound, kill_after: host_long_remote_kill_after, command: command)
+  } else {
+    command
+  }
+}
+
+fn host_remote_bounds_fit_fleet_wall() -> Bool {
+  std.measure.second_count(s: host_long_remote_bound) + std.measure.second_count(s: host_long_remote_kill_after)
+    < std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg))
+}
+
+fn host_command_expired_cause(command: extdeps.exec.command.ArgvCommand) -> String {
+  concat(
+    concat("the ", host_command_effective_program(command: command)),
+    concat(" command did not finish within the remote bound of ", to_string(std.measure.second_count(s: host_long_remote_bound)), "s"),
+  )
+}
+
+fn host_command_killed_cause(command: extdeps.exec.command.ArgvCommand) -> String {
+  concat(
+    concat("the ", host_command_effective_program(command: command)),
+    " command ended with status 137; whether the command was stopped is not known",
+  )
+}
+
+fn host_command_elevated_overrun_cause(command: extdeps.exec.command.ArgvCommand) -> String {
+  concat(
+    concat(
+      concat("the ", host_command_effective_program(command: command)),
+      concat(" command gave no answer within ", to_string(std.measure.second_count(s: gunbc.fleet.fleet_known_hosts_anchor.fleet_leg_wall_deadline(kind: gunbc.fleet.fleet_known_hosts_anchor.ProvisioningLeg)))),
+    ),
+    "s of the connection; the remote end is not bounded, and whether the command ran or was stopped is not known",
+  )
+}
+
+fn host_leg_of_fleet_argv(command: extdeps.exec.command.ArgvCommand, outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> HostLeg {
+  match outcome {
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+      if host_command_is_wrapped(command: command) && r.exit_code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
+        LegUnanswered { cause: host_command_expired_cause(command: command) }
+      } else if host_command_is_wrapped(command: command) && r.exit_code == host_long_remote_kill_after_exit_status {
+        LegUnanswered { cause: host_command_killed_cause(command: command) }
+      } else {
+        host_leg_of_typed_argv(outcome: outcome)
+      }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } =>
+      if host_command_is_long(command: command) && host_command_is_elevated(command: command) {
+        LegUnanswered { cause: host_command_elevated_overrun_cause(command: command) }
+      } else {
+        host_leg_of_typed_argv(outcome: outcome)
+      }
+    _ => host_leg_of_typed_argv(outcome: outcome)
+  }
+}
+
 fn host_run(host: CommandHost, command: extdeps.exec.command.ArgvCommand) -> HostLeg {
   match host {
     LocalCommandHost => host_leg_of_local(outcome: gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec))
     FleetSshCommandHost { target: t, context: c } =>
-      host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: t, context: c, argv: extdeps.exec.command.argv_words(command: command)))
+      if host_command_is_wrapped(command: command) && !host_remote_bounds_fit_fleet_wall() {
+        LegNotDispatched { reason: "the remote bound plus kill-after is not below the provisioning wall" }
+      } else {
+        host_leg_of_fleet_argv(command: command, outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: host_command_fleet_leg_kind(command: command), target: t, context: c, argv: extdeps.exec.command.argv_words(command: host_command_remote_command(command: command))))
+      }
   }
 }
+
 
 fn host_label(host: CommandHost) -> String {
   match host {
@@ -147,10 +271,16 @@ type ScratchAcquisition
   = ScratchAcquired { dir: std.types.NonEmptyStr }
   | ScratchNotAcquired { outcome: ScratchOutcome }
 
+fn scratch_path_is_safe(path: String) -> Bool {
+  !string_contains(s: path, pattern: "\n")
+    && !string_contains(s: path, pattern: " ")
+    && !string_contains(s: path, pattern: "\t")
+    && !string_contains(s: path, pattern: "/..")
+}
+
 fn admitted_scratch_path(prefix: String, stdout: String) -> String? {
   let dir = std.algebra.trim(s: stdout)
-  if !starts_with(s: dir, prefix: prefix) || dir == prefix
-      || string_contains(s: dir, pattern: "\n") || string_contains(s: dir, pattern: " ") || string_contains(s: dir, pattern: "/..") {
+  if !starts_with(s: dir, prefix: prefix) || dir == prefix || !scratch_path_is_safe(path: dir) {
     none
   } else {
     std.optional.Present { value: dir }
@@ -210,5 +340,26 @@ fn render_scratch_outcome(label: String, prefix: String, o: ScratchOutcome) -> S
     RemovalUnconfirmed { dir: d, exit_code: c, stderr: e } => concat(label, "=", d as String, " REMOVAL UNCONFIRMED exit=", to_string(c), " ", std.algebra.trim(s: e), " (the reply was lost; the path may or may not remain)\n")
     RemovalUnanswered { dir: d, cause: c } => concat(label, "=", d as String, " REMOVAL DISPATCHED, NO ANSWER (effect unknown): ", c, " (the path may remain; never re-attempted)\n")
     RemovalNotDispatched { dir: d, reason: r } => concat(label, "=", d as String, " NOT REMOVED: rm was not dispatched (residue outstanding): ", r, "\n")
+  }
+}
+
+
+type HostScratchParentAdmission
+  = HostScratchParentAdmitted { directory: std.types.NonEmptyStr }
+  | HostScratchParentRefused { directory: String, cause: String }
+
+fn host_admit_scratch_parent(parent: std.types.NonEmptyStr) -> HostScratchParentAdmission {
+  let text = parent as String
+  let parts = filter(xs: text.split(delimiter: "/"), predicate: x => x != "")
+  if !starts_with(s: text, prefix: "/") {
+    HostScratchParentRefused { directory: text, cause: "the scratch parent is not an absolute directory" }
+  } else if string_contains(s: text, pattern: "//") || ends_with(s: text, suffix: "/") {
+    HostScratchParentRefused { directory: text, cause: "the scratch parent has an empty or trailing path segment" }
+  } else if any(xs: parts, predicate: x => x == "." || x == "..") {
+    HostScratchParentRefused { directory: text, cause: "the scratch parent is not a normalized directory" }
+  } else if !scratch_path_is_safe(path: text) {
+    HostScratchParentRefused { directory: text, cause: "the scratch parent has whitespace or a parent-directory segment in a path segment" }
+  } else {
+    HostScratchParentAdmitted { directory: parent }
   }
 }

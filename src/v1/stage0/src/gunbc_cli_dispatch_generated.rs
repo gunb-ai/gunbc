@@ -66,11 +66,17 @@ pub enum Commands {
         #[arg(long)]
         host: Option<String>,
     },
-    /// Execute a .dag program directly (interpreter)
+    /// Run a .dag function or the entry's native CLI program
     Run {
         /// Source root directories (searched recursively for .dag files)
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
+        /// Build and execute the entry's declared NativeCliDriver. Each --arg supplies one
+        /// literal argv word in order. Use --arg=--flag for a word starting with a dash.
+        /// Incompatible with --function and --dry-run.
+        /// A failed preparation stops the run before execution.
+        #[arg(long)]
+        native: bool,
         /// Entry function to execute, repeatable: every named function runs in ONE process over
         /// ONE load of the entry's closure, in the order given. Absent, an ordinary run executes
         /// `main`. Claims are not executed by this verb: the `gunbc test` route is the one claim entrypoint.
@@ -80,7 +86,7 @@ pub enum Commands {
         /// (not every file under --source-root). Required for scoped TestClaim runs.
         #[arg(long)]
         entry: Option<String>,
-        /// Named argument for the entry function, repeatable: `--arg name=value`.
+        /// With --native, one argv word. Otherwise a named argument, repeatable: `--arg name=value`.
         /// Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse.
         #[arg(long = "arg")]
         args: Vec<String>,
@@ -238,6 +244,7 @@ pub trait CliDispatchHost {
     fn run_verb(
         &self,
         source_roots: Vec<String>,
+        native: bool,
         functions: Vec<String>,
         entry: Option<String>,
         args: Vec<String>,
@@ -297,12 +304,13 @@ pub fn dispatch<H: CliDispatchHost>(
         (
             Commands::Run {
                 source_roots,
+                native,
                 functions,
                 entry,
                 args,
             },
             _,
-        ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
+        ) => __gunbc_dispatch_executor_0.run_verb(source_roots, native, functions, entry, args),
         (
             Commands::CompilerIdentity {
                 subject_root,

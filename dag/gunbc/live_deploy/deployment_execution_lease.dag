@@ -863,28 +863,6 @@ data deployment_execution_lease_child_role_env: std.types.NonEmptyStr = "GUNBC_D
 
 data deployment_execution_lease_child_role_value: std.types.NonEmptyStr = "continuation"
 
-type DeploymentExecutionLeaseRoute
-  = RouteWrapAsOuter {}
-  | RouteChildAdmitted { inode_identity: std.types.NonEmptyStr }
-  | RouteChildRefusedTerminal { cause: std.types.NonEmptyStr }
-
-fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutionLeaseHolding) -> DeploymentExecutionLeaseRoute {
-  match marker {
-    std.optional.Absent => RouteWrapAsOuter {}
-    std.optional.Present { value: value } =>
-      if value != (deployment_execution_lease_child_role_value as String) {
-        RouteChildRefusedTerminal {
-          cause: concat("the execution-lease role marker carries a value outside the named continuation role: ", value) as std.types.NonEmptyStr
-        }
-      } else {
-        match holding {
-          LeaseHoldingAdmitted { inode_identity: inode } => RouteChildAdmitted { inode_identity: inode }
-          LeaseHoldingRefused { cause: cause } => RouteChildRefusedTerminal { cause: cause }
-        }
-      }
-  }
-}
-
 data deployment_execution_lease_self_digest_env: std.types.NonEmptyStr = "GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST"
 
 fn deployment_execution_lease_invocation_capture_command(pid: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {

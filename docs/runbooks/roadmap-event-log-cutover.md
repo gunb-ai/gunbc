@@ -142,11 +142,13 @@ the retirements of step 4. Appending one of them twice is not a no-op — a seco
 terminal event on that chain, and a receipt recorded twice is an audit trail that lies. The append route beneath
 this book does refuse a duplicate by identity, but it refuses DURING the write, after earlier steps of the same
 attempt have already landed, which is the worst moment to learn the migration ran before. So the book asks the
-question FIRST, read-only, through the two readers production itself uses (`roadmap_retired_identities_load`,
-`roadmap_acceptance_event_history_load`), and refuses the whole attempt if any fact it is about to add is already
+question FIRST, read-only, through the one carrier read production itself uses — `roadmap_authority_carrier_render`,
+whose retired half answers through `roadmap_retired_identities_of_read` and whose acceptance-history half answers
+through `roadmap_operator_acceptance_history_of_read` — and refuses the whole attempt if any fact it is about to add is already
 live. The decision is the model's — `gunbc.roadmap.roadmap_cutover_cli::roadmap_cutover_precheck_cli` over
 `roadmap_cutover_precheck_decide`: each reader's answer is matched by its own TYPE, a reader that cannot read is
-a refusal and never an empty log, and the shell below only forwards the exit code. A refusal writes NOTHING —
+a refusal and never an empty log, and the shell below only forwards the exit code. Its halves answer from one carrier read, so the two questions are
+asked at the same log head. A refusal writes NOTHING —
 neither report nor roster — so a second run cannot leave artifacts that look like an admitted attempt.
 
 The same entry emits the roster the retirement step iterates, one node id per line, read from the model
@@ -598,7 +600,7 @@ gunbc run --source-root dag --source-root src/v2 \
 row whose control reads `RedControlTreeUnrecorded`): same entry, `--arg kind=red_tree`, text
 `<arm> <red_at> <green_at>` for `on_main` or `<arm> <red_at> <green_at> <red_base> <probe_ref>` for `probe`.
 Until that event lands, the receipt is accepted but is not valid red evidence
-(`gunbc.design_ruling::executed_red_control_names_its_failing_commit`).
+(`gunbc.design_ruling.executed_red_control_names_its_failing_commit`).
 
 **No line of JSON is interpolated into a shell string anywhere in this runbook.** Each line is handed to
 the modeled route through the **environment** (`RUNE` in the preamble, `systemd-run --setenv=`), so nothing
@@ -1061,7 +1063,7 @@ decode, because it is stopped before the first append and never started again.
 
 **The decision, taken; the prerequisite; the command; and what it does to the store's unit.** The operator
 ruled on 2026-11-10, recorded in-model as
-`gunbc.design_ruling::t6_fabric_storage_excluded_from_live_deploy_2026_11_10`: the modeled deploy is the route,
+`gunbc.design_ruling.t6_fabric_storage_excluded_from_live_deploy_2026_11_10`: the modeled deploy is the route,
 and `gunbc-roadmap-fabric-storage` keeps its existing unit fragment and process untouched. Today's model does
 not honour that -- `gunbc.live_deploy.spec` names the unit as a member -- so **gunb-ai/gunbc#16256** first takes
 it out of the membership in-model (spec, emitter, apply leg, retract leg, role-singleton member), keeping what
@@ -1488,14 +1490,15 @@ visible. Its URL and port belong to the deployment model (the dashboard serve ma
 `gunbc.live_deploy.spec`), not to this runbook, so the observation is taken from there and recorded beside the
 export rather than being hardcoded here.
 
-Then the same three facts entered DIRECTLY, as exits — the doors this runbook used to name as
-`roadmap_retired_identities_load`, `roadmap_acceptance_event_history_load` and
-`roadmap_event_standing_report`, which the runner cannot enter at all: `gunbc run` requires a `ProcessExit`
-(`src/v1/stage0/src/cli_run.rs:17584`, "function returned `X`, not ProcessExit") and those three return DATA —
-their return types are exactly what `gunbc.roadmap.roadmap_page`, `roadmap_forecast`, `roadmap_runtime_plan`,
-`roadmap_acceptance_inbox` and the instruments read. Narrowing a production authority to an exit shape to make
-it runnable would bend the reader to the runner, so `gunbc.roadmap.roadmap_event_cli` stands three entries
-beside them that decide nothing and only report:
+Then the same three facts are asked directly. `gunbc run` cannot report `roadmap_authority_carrier_render`: it returns
+data, and the runner refuses that return type. So `gunbc.roadmap.roadmap_event_cli` has three entries that decide
+nothing and only report:
+
+- `roadmap_event_log_retired_report_cli` opens a read of its own and answers through `roadmap_retired_identities_of_read`.
+- `roadmap_event_log_acceptance_report_cli` opens a read of its own and answers through
+  `roadmap_operator_acceptance_history_of_read`.
+- `roadmap_event_log_read_back_cli` opens the root it is given through `roadmap_acceptance_migration_snapshot`. History,
+  retired set and standings all come from that one read.
 
 ```bash
 # THE REPORT IS REBUILT OR ABSENT. The standing count at the end of this fence reads $D/read-back.after.out, which
@@ -1547,14 +1550,13 @@ cat "$D/read-back.after.out"
 # without `set -e` that merely displays "0" reports a successful observation while serving the old carriers. A
 # roster that arrived empty would make the comparison pass at zero, so an empty roster is its own refusal.
 EXPECTED_STANDING=$(printf '%s\n' "$ROSTER" | tr ',' '\n' | grep -c '[^[:space:]]')
-STANDING=$(grep -c 'retired by the event log' "$D/read-back.after.out")
+STANDING=$(grep -cE '^[^:[:space:]]+: retired by ' "$D/read-back.after.out")
 [ "$STANDING" = "$EXPECTED_STANDING" ] || { echo "OBSERVATION REFUSED: the log's own standing renderer shows $STANDING of $EXPECTED_STANDING roster nodes retired — the page is NOT accepted as migrated"; exit 1; }
 echo "STANDING ADMITTED: $STANDING of $EXPECTED_STANDING roster nodes retired by the event log"
 ```
 
-One thing the doors deliberately do NOT need: a row in `gunbc.auth.privileged_effect_census`. That census
-lists sites whose effect is a credential read, a fleet or host mutation, a deploy or a grant (its one
-roadmap-adjacent row is `branch_run_grant_apply_wet`, the wet apply, not the file it writes). These entries read
+One thing the doors deliberately do NOT need: a row in `gunbc.auth.privileged_effect_registry`. That registry
+lists sites whose effect is a credential read, a fleet or host mutation, a deploy or a grant. These entries read
 one log through the readers the page already uses and write one report document to a path the operator names —
 the same class as `extdeps.tools.sha256sum` writing its checksum file or the grant writing its output, neither of
 which is censused. Nothing here mints, reads or moves authority.
@@ -1562,7 +1564,7 @@ which is censused. Nothing here mints, reads or moves authority.
 The claim population that holds these doors honest, at this head:
 `a_retired_verdict_maps_to_the_exit_the_log_earned`,
 `an_acceptance_history_verdict_maps_to_the_exit_the_log_earned`,
-`the_migration_verdict_admits_only_verified_unrefused_text`, and
+`the_migration_gate_admits_only_the_verified_outcome`, and
 `the_read_back_refuses_when_any_single_part_refuses` (each in
 `dag/test/claim/roadmap/roadmap_receipt_continuity_acceptance.dag`). They are pure-verified here because no
 throwaway fixture can be a dashboard instance (`dashboard_instance_for_repo_root` folds
@@ -1800,7 +1802,7 @@ exit status 1
 roadmap_cutover_precheck_cli: the cutover REFUSES to write — 22 fact(s) of this one-time migration are already
 live or the log could not be read:
   retirement is ALREADY LIVE for entry-graph-union-construction (authority:
-    gunbc.design_ruling::plans_reset_and_audit_recommendations_2026_11_08) — this migration is one-time; …
+    gunbc.design_ruling.plans_reset_and_audit_recommendations_2026_11_08) — this migration is one-time; …
   an acceptance is ALREADY LIVE for acceptance|{"node": "2-scm-git-upstream-model", …} — this migration is
     one-time; re-running it would record the receipt twice
 …

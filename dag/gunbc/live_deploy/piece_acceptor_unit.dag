@@ -1,0 +1,72 @@
+module gunbc.live_deploy.piece_acceptor_unit
+
+
+fn source_url() -> String { concat("https://github.com/", gunbc.ci.repository_ci_profile.gunbc_repository_slug as String) }
+
+type Standing = NotHere | SwitchedOff | Running
+
+fn standing(spec: gunbc.live_deploy.spec.DeploymentSpec, mode: gunbc.roadmap.piece_switch.Mode) -> Standing {
+  if spec.instance_id != gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id { gunbc.live_deploy.piece_acceptor_unit.NotHere }
+  else if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { gunbc.live_deploy.piece_acceptor_unit.Running }
+  else { gunbc.live_deploy.piece_acceptor_unit.SwitchedOff }
+}
+
+fn state_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(spec.service.instance_root as String, "/piece-acceptor") }
+
+fn source_root(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String { concat(gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec), "/source") }
+
+fn preparation(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<String> {
+  let state = gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec)
+  let source = gunbc.live_deploy.piece_acceptor_unit.source_root(spec: spec)
+  [
+    join(["/usr/bin/git init --quiet --bare ", state, "/probes.git"], ""),
+    concat("/usr/bin/git init --quiet ", source),
+    join(["/usr/bin/git -C ", source, " config remote.origin.url ", gunbc.live_deploy.piece_acceptor_unit.source_url()], ""),
+    join(["/usr/bin/git -C ", source, " fetch --quiet origin +refs/heads/main:refs/remotes/origin/main"], ""),
+    join(["/usr/bin/git -C ", source, " checkout --quiet --force --detach refs/remotes/origin/main"], ""),
+  ]
+}
+
+fn command(spec: gunbc.live_deploy.spec.DeploymentSpec) -> String {
+  let source = gunbc.live_deploy.piece_acceptor_unit.source_root(spec: spec)
+  join([
+    "/usr/bin/env -C ", source, " ", gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary),
+    " run --source-root dag --source-root src/v2 --entry ", gunbc.live_deploy.spec.piece_acceptor_entry_file, " --function ", gunbc.live_deploy.spec.piece_acceptor_function,
+    " --arg source=", source, " --arg state=", gunbc.live_deploy.piece_acceptor_unit.state_root(spec: spec), " --arg cutover=", spec.service.instance_root as String, "/piece-cutover.json",
+  ], "")
+}
+
+fn service_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  let svc = spec.service
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [
+      extdeps.systemd.unit_file.Description { text: "gunbc piece acceptor (one pass over finished pieces, from current main)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
+    ],
+    service: concat(concat([
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+      extdeps.systemd.unit_file.TimeoutStartSec { duration: extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.piece_acceptor_run_bound) },
+      extdeps.systemd.unit_file.ServiceUser { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceGroup { name: svc.service_user },
+      extdeps.systemd.unit_file.ServiceSlice { name: gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.WorkingDirectory { path: svc.instance_root },
+    ], gunbc.live_deploy.emit.user_manager_environment_directives(uid: svc.service_uid)),
+      concat(map(gunbc.live_deploy.piece_acceptor_unit.preparation(spec: spec), c => extdeps.systemd.unit_file.ExecStartPre { command: c as std.types.NonEmptyStr }),
+        [extdeps.systemd.unit_file.ExecStart { command: gunbc.live_deploy.piece_acceptor_unit.command(spec: spec) as std.types.NonEmptyStr }])),
+    install: extdeps.systemd.unit_file.NotInstallable,
+  }
+}
+
+fn timer_file(spec: gunbc.live_deploy.spec.DeploymentSpec) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  let pause = extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.piece_acceptor_pause)
+  extdeps.systemd.unit_file.TimerUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: "gunbc piece acceptor timer" as std.types.NonEmptyStr }],
+    timer: [
+      extdeps.systemd.unit_file.TimerUnit { target: gunbc.live_deploy.spec.deployment_piece_acceptor_unit_name(names: spec.names) },
+      extdeps.systemd.unit_file.OnBootSec { duration: pause },
+      extdeps.systemd.unit_file.OnUnitInactiveSec { duration: pause },
+    ],
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "timers.target" as std.types.NonEmptyStr }] },
+  }
+}

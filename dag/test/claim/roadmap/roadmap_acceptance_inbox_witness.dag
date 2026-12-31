@@ -8,12 +8,12 @@ fn fixture_events() -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> 
     text: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_fixture_text,
   ) {
     gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => []
-    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events } => events
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => replay.events
   }
 }
 
-fn transport_receipt() -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
-  match gunbc.roadmap.roadmap_model.project_live_acceptance_receipts(history: fixture_events()) {
+fn transport_receipt(events: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt? {
+  match gunbc.roadmap.roadmap_model.project_live_acceptance_receipts(history: events) {
     gunbc.roadmap.roadmap_model.LiveAcceptanceReceiptsReplayRefused => Absent
     gunbc.roadmap.roadmap_model.LiveAcceptanceReceiptsReplayed { live: live } =>
       match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: gunbc.roadmap.roadmap_authority.nid(s: "namespace-occurrence-transport")) {
@@ -45,7 +45,7 @@ fn no_retired_nodes() -> gunbc.roadmap.roadmap_event_log.RoadmapRetiredIdentitie
 }
 
 fn fixture_history() -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
-  gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: fixture_events() }
+  gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: fixture_events())
 }
 
 fn drifted_copy(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
@@ -70,11 +70,11 @@ test fn witness_inbox_load_refused_is_refused_not_empty() -> Bool {
 }
 
 test fn witness_inbox_unreplayable_history_is_refused_not_empty() -> Bool {
-  match transport_receipt() {
+  match transport_receipt(events: fixture_events()) {
     Absent => false
     Present { value: r } =>
       match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: [revocation_of(receipt: r)] }),
+        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: [revocation_of(receipt: r)])),
         retired: no_retired_nodes(),
       ) {
         gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => true
@@ -83,65 +83,95 @@ test fn witness_inbox_unreplayable_history_is_refused_not_empty() -> Bool {
   }
 }
 
-test fn witness_inbox_live_receipt_removes_node_from_rows() -> Bool {
-  match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-    history: fixture_history(),
+type OpenRow {
+  events: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>
+  node: gunbc.roadmap.roadmap_model.RoadmapNode
+  receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt
+  count: Int
+}
+
+fn inbox_of(events: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInbox {
+  gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
+    history: gunbc.roadmap.roadmap_acceptance_history_carrier.roadmap_acceptance_event_history_loaded(events: events),
     retired: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_retired_ids(),
-  ) {
-    gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
-    gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
-      count(rows) > 0 && !(rows |> any(row => row.node.node == gunbc.roadmap.roadmap_authority.nid(s: "namespace-occurrence-transport")))
+  )
+}
+
+fn open_row(events: List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> OpenRow? {
+  match inbox_of(events: events) {
+    gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => Absent
+    gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } => match first(rows) {
+      Absent => Absent
+      Present { value: row } => match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: row.node) {
+        Absent => Absent
+        Present { value: digest } => match transport_receipt(events: events) {
+          Absent => Absent
+          Present { value: r } => Present { value: OpenRow {
+            events: events,
+            node: row.node,
+            receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+              identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node),
+              criteria_digest: digest,
+              red_control: r.red_control,
+              handback: r.handback,
+              accepted_by: r.accepted_by,
+              accepted_on: r.accepted_on,
+            },
+            count: count(rows),
+          } }
+        }
+      }
+    }
+  }
+}
+
+test fn witness_inbox_live_receipt_removes_node_from_rows() -> Bool {
+  match open_row(events: fixture_events()) {
+    Absent => false
+    Present { value: open } => match inbox_of(events: concat(open.events, [gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: open.receipt }])) {
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
+        count(rows) == open.count - 1 && !(rows |> any(row => row.node.node == open.node.node))
+    }
   }
 }
 
 test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
-  match transport_receipt() {
+  match open_row(events: fixture_events()) {
     Absent => false
-    Present { value: r } =>
-      match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-          events: concat(fixture_events(), [revocation_of(receipt: r)]),
-        }),
-        retired: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_retired_ids(),
-      ) {
-        gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
-        gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
-          rows |> any(row =>
-            row.node.node == gunbc.roadmap.roadmap_authority.nid(s: "namespace-occurrence-transport")
-              && match row.prior {
-                gunbc.roadmap.roadmap_acceptance_inbox.PriorReceiptRevoked { receipt: _ } => true
-                gunbc.roadmap.roadmap_acceptance_inbox.NoReceiptEverRecorded => false
-              }
-          )
-      }
+    Present { value: open } => match inbox_of(events: concat(open.events, [(gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: open.receipt }), revocation_of(receipt: open.receipt)])) {
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
+        rows |> any(row =>
+          row.node.node == open.node.node
+            && match row.prior {
+              gunbc.roadmap.roadmap_acceptance_inbox.PriorReceiptRevoked { receipt: _ } => true
+              gunbc.roadmap.roadmap_acceptance_inbox.NoReceiptEverRecorded => false
+            }
+        )
+    }
   }
 }
 
 test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool {
-  match transport_receipt() {
+  match open_row(events: fixture_events()) {
     Absent => false
-    Present { value: r } =>
-      match gunbc.roadmap.roadmap_acceptance_inbox.roadmap_acceptance_inbox(
-        history: (gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded {
-          events: concat(fixture_events(), [revocation_of(receipt: r), (gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: r) })]),
-        }),
-        retired: test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture.receipt_continuity_acceptance_carrier_retired_ids(),
-      ) {
-        gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
-        gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
-          count(rows) > 1
-            && count(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == r.identity)) == 1
-            && all(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == r.identity), row => match row.status {
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => true
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => false
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => false
-            })
-            && all(rows |> filter(row => !(gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == r.identity)), row => match row.status {
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => false
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => true
-              gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => true
-            })
-      }
+    Present { value: open } => match inbox_of(events: concat(open.events, [(gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: open.receipt }), revocation_of(receipt: open.receipt), (gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: drifted_copy(receipt: open.receipt) })])) {
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjectionRefused { detail: _ } => false
+      gunbc.roadmap.roadmap_acceptance_inbox.AcceptanceInboxProjected { rows: rows } =>
+        count(rows) > 1
+          && count(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity)) == 1
+          && all(rows |> filter(row => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity), row => match row.status {
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => true
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => false
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => false
+          })
+          && all(rows |> filter(row => !(gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: row.node) == open.receipt.identity)), row => match row.status {
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxReceiptMismatched => false
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxAwaiting => true
+            gunbc.roadmap.roadmap_acceptance_inbox.InboxWithheld => true
+          })
+    }
   }
 }
 

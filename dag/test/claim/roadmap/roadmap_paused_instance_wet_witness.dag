@@ -5,6 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 data paused_node: String = "paused-wet-node"
 data paused_attempt: String = "paused-wet-node-k1"
+data paused_request_node: String = "rn_paused_wet_node"
 
 fn instance_in_mode(tag: String, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path
@@ -327,11 +328,11 @@ test fn an_order_dispatch_naming_no_order_is_refused_before_any_read() -> Bool {
 test fn a_paused_instance_answers_a_claimed_unit_request_refused() -> Bool {
   let i = instance_in_mode(tag: "p5", mode: gunbc.roadmap.roadmap_spawn_mode.Paused)
   let root = i.instance_root as String
-  let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: paused_node, attempt_key: paused_attempt, ordinal: 0)
+  let entry = gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_request_entry_name(node_id: test.claim.roadmap.roadmap_paused_instance_wet_witness.paused_request_node, attempt_key: paused_attempt, ordinal: 0)
   let claimed = join([root, "/claimed-fixture/", entry], "")
   let made = extdeps.shell.shell.Mkdir.Parents(path: claimed as std.types.FilePath).success && extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_layout.attempt_unit_spool_answer_dir(instance_root: root) as std.types.FilePath).success
-  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartDetached, request: (gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
-    node_id: paused_node, attempt_key: paused_attempt, ordinal: 0, granted: std.measure.kibibyte(count: 1), inner_argv: ["/bin/false"], nonce: "n1",
+  match gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_encode_start(verb: gunbc.roadmap.attempt_system_unit_launch.StartChecked, request: (gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartRequest {
+    node_id: test.claim.roadmap.roadmap_paused_instance_wet_witness.paused_request_node, attempt_key: paused_attempt, ordinal: 0, granted: std.measure.kibibyte(count: 1), inner_argv: ["/bin/false"], slot_generation: 1,
   })) {
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartUnencodable { cause: _ } => false
     gunbc.roadmap.attempt_system_unit_launch.AttemptSystemUnitStartEncoded { body } => {
@@ -372,7 +373,7 @@ fn worker_end_found(root: String, attempt_key: String) -> Bool {
 }
 
 fn worker_unit_ended(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt_key: String) -> Bool {
-  match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
+  match gunbc.roadmap.session_unit_naming.session_unit_wire(node_id: paused_node, attempt_key: attempt_key, ordinal: 0) {
     std.optional.Absent => false
     std.optional.Present { value: unit } =>
       gunbc.compute.attempt_lifecycle.unit_lifecycle_ended(u: gunbc.roadmap.roadmap_session_placement.session_worker_unit_lifecycle_with_standing(

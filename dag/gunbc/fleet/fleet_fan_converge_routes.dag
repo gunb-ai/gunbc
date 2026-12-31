@@ -1,53 +1,148 @@
 module gunbc.fleet.fleet_fan_converge_routes
 
 
-data openbmc_fan_converge_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteBound {
-  authority: product.fan_policy_standing.FanPolicyAuthority {
-    declaration: std.decl_ref.decl_ref("extdeps.bmc.phosphor_fan_control", "phosphor_fan_zone_policy_contract"),
+type BoardFanControl {
+  board: std.types.NonEmptyStr
+  policy: std.decl_ref.DeclarationRef
+  route: product.fan_policy_standing.FanDutyConvergeRoute
+  without_control: std.types.List<product.fan_policy_standing.FansWithoutControlRow>
+}
+
+data altrad8ud_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_catalog.model_label,
+  policy: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_tier_policy", "host_fan_tier_policy"),
+  route: product.fan_policy_standing.ConvergeRouteBound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "BmcFanControlProgram") },
+    write_operation: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "fan_apply"),
+    transport: std.decl_ref.decl_ref("extdeps.bmc.openbmc_fan_control", "openbmc_upload_file"),
+    readback: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "fan_check_session"),
   },
-  write_operation: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "fan_apply"),
-  transport: std.decl_ref.decl_ref("extdeps.bmc.openbmc_fan_control", "openbmc_upload_file"),
-  readback: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "fan_check_session"),
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "altrad8ud_fan_program_document") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "altrad8ud_fan_program_document") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "altrad8ud_fan_program_document") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansTurnAtFull { evidence: std.decl_ref.decl_ref("gunbc.bmc.altrad8ud_fan_program", "altrad8ud_fan_program_document"), work: product.fan_policy_standing.WorkGoesOn { read_obligation: "nothing takes work off a machine whose fan controller lost a temperature; the admission that would do it is cut 2 of gunbc.plans.host_thermal_operating_point" } } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansKeepTheirOwnDuty { evidence: std.decl_ref.decl_ref("extdeps.bmc.pid_control_program", "phosphor_pid_control_outputs_after_it_stops") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the fan speeds from the start of the management controller until phosphor-pid-control writes its first duty: read the tachometers once a second across one restart" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(75), evidence: std.decl_ref.decl_ref("extdeps.boards.asrock_rack", "asrock_altrad8ud_factory_temp_soc_fan_curve") } },
+  ],
 }
 
-data megarac_fan_converge_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteUnbound {
-  authority: product.fan_policy_standing.FanPolicyAuthority {
-    declaration: std.decl_ref.decl_ref("extdeps.bmc.megarac_fan_policy", "megarac_fan_mode_surface"),
+data h11ssl_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_catalog.model_label,
+  policy: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_tier_policy", "host_fan_tier_policy"),
+  route: product.fan_policy_standing.ConvergeRouteBound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.supermicro_oem_fan", "SupermicroFanMode") },
+    write_operation: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h11_fan_actuation", "supermicro_h11_fan_apply"),
+    transport: std.decl_ref.decl_ref("gunbc.host.export_host_reader_converge", "elevated"),
+    readback: std.decl_ref.decl_ref("gunbc.host.ipmi_held_bytes", "hold_check"),
   },
-  read_obligation: "bind extdeps.bmc.megarac_fan_policy megarac_fan_mode_surface to a wet write/readback fold that POSTs set_fan_speed (fan_pwm_all) and set_manager_status and reads get_fan_info pwm echo plus thermal-guard dwell; catalog rows megarac_op_fan_set_fan_speed and megarac_op_session_login are shape, not that fold",
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(67), evidence: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", "supermicro_h11ssl_unit3_case_zone_left_alone_reported") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether an empty temperature input raises either zone in Heavy IO: read the zone duties on a machine whose sensor list has an input without a reading" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the duty of both zones after a fitted fan header stops giving a speed: read them before and after unplugging one case fan" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the duty of the processor zone after the processor temperature is lost: Supermicro publishes no statement for the Heavy IO mode" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(67), evidence: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", "supermicro_h11ssl_unit3_case_zone_left_alone_reported") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the fan mode and the duty of both zones after an ipmitool mc reset cold, before the next run of the host unit" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the fan mode the board has after a factory reset of its management controller" } },
+  ],
 }
 
-data supermicro_fan_converge_route: product.fan_policy_standing.FanDutyConvergeRoute = product.fan_policy_standing.ConvergeRouteUnbound {
-  authority: product.fan_policy_standing.FanPolicyAuthority {
-    declaration: std.decl_ref.decl_ref("extdeps.bmc.supermicro_oem_fan", "SupermicroFanMode"),
+data h8dg6_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.boards.h8dg6_layout.h8_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h8dg6_fan_control", "h8dg6_fan_unit_writes"),
+  route: product.fan_policy_standing.ConvergeRouteBound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.linux.w83795", "w83795_register_address") },
+    write_operation: std.decl_ref.decl_ref("gunbc.fleet.supermicro_h8dg6_fan_actuation", "supermicro_h8dg6_fan_apply"),
+    transport: std.decl_ref.decl_ref("extdeps.bmc.ipmi_master_write_read", "master_write_read_argv"),
+    readback: std.decl_ref.decl_ref("gunbc.host.ipmi_held_bytes", "hold_check"),
   },
-  read_obligation: "bind extdeps.bmc.supermicro_oem_fan SetFanMode/SetZoneDuty to a wet write/readback fold that echoes GetFanMode and GetZoneDuty per zone, after supermicro_unwritten_duty_standing is read",
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the fan speeds from power-on until the host unit runs: the registers read after a start hold full duty on all eight outputs, and nobody read them before that" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansDrivenByTheBoard { duty: std.measure.percent(100), evidence: std.decl_ref.decl_ref("gunbc.machine_intake.supermicro_h8dg6_fan_control", "h8dg6_fan_chip_after_a_start") } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether the fan chip changes an output when a tachometer stops: read the eight output duty registers before and after unplugging one case fan" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the output duty registers while a processor gives the fan chip no temperature" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "what the fans do while the machine hangs: the chip follows the two processors by itself, 30 % up to 55 C and full at 65 C, and no temperature of a card reaches it" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether the fan chip keeps its registers over a reset of the management controller, and whether the controller writes its own at its start; the same with a management controller that no longer answers" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the output duty registers after a factory reset of the management controller" } },
+  ],
 }
 
-fn fan_converge_route_for_family(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> product.fan_policy_standing.FanDutyConvergeRoute {
-  match family {
-    extdeps.bmc.endpoint.OpenBmc => openbmc_fan_converge_route
-    extdeps.bmc.endpoint.AmiMegaRac => megarac_fan_converge_route
-    extdeps.bmc.endpoint.SupermicroAten => supermicro_fan_converge_route
-  }
+data mt_collins_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.ampere.mt_collins_1u_product_brief.specifications.collins_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
+  route: product.fan_policy_standing.ConvergeRouteBound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.bmc.megarac_fan_policy", "megarac_fan_policy_standing") },
+    write_operation: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_boot_gate", "megarac_fans_written"),
+    transport: std.decl_ref.decl_ref("gunbc.machine_intake.megarac_session", "megarac_in_session"),
+    readback: std.decl_ref.decl_ref("gunbc.fleet.fleet_fan_megarac_reader", "megarac_fan_observation_read"),
+  },
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "the operator hears this board drive its fans to full speed at a start; the route now writes the fleet's duty before the start and no start has run under it: read get_fan_info from the power-on until the host runs" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether the empty second socket or an empty memory slot raises the fans: read get_fan_info and get_manager_status with the host on" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "fan_pwm of the remaining fans after one fan is unplugged" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "what the cooling manager writes when a sensor it follows gives no reading" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether manual duty stays in force after the session that wrote it ends" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "whether manager_disabled and the manual duty survive a restart of the management controller" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "manager_disabled and fan_pwm after a factory reset of the management controller" } },
+  ],
 }
 
-data megarac_fan_observation_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
-  declaration: std.decl_ref.decl_ref("extdeps.bmc.megarac_fan_policy", "megarac_fan_policy_standing"),
+data mt_jade_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.ocp.mt_jade.platform.jade_physical_layout.subject,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
+  route: product.fan_policy_standing.ConvergeRouteUnbound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("gunbc.machine_intake.mtjade1_access_observation", "mtjade1_firmware_family_standing") },
+    read_obligation: "this unit's management controller is a MegaRAC of another build than the Mt. Collins one: read whether it answers extdeps.bmc.megarac megarac_op_fan_get_manager_status and megarac_op_fan_get_fan_info, then bind the write and the readback; until then the repository does not start this machine, because its fans ran at full speed the last time it was on, without memory, which gunbc.machine_intake.mtjade1_fan_standing records",
+  },
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no fan request was made to this unit's management controller, so what its fans do is unread" } },
+  ],
 }
 
-data openbmc_fan_observation_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
-  declaration: std.decl_ref.decl_ref("extdeps.bmc.phosphor_fan_control", "phosphor_fan_zone_policy_contract"),
+data p10dre_fan_control: BoardFanControl = BoardFanControl {
+  board: extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_catalog.model_label,
+  policy: std.decl_ref.decl_ref("product.fleet_fan_policy", "fleet_fan_policy"),
+  route: product.fan_policy_standing.ConvergeRouteUnbound {
+    authority: product.fan_policy_standing.FanPolicyAuthority { declaration: std.decl_ref.decl_ref("extdeps.boards.jwipc_p10dre_n4i", "jwipc_p10dre_n4i_catalog") },
+    read_obligation: "read which chip drives this board's fan headers and what it does at power-on; the board has no management controller route and is not in service",
+  },
+  without_control: [
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.PowerOnBeforeTheHostRuns, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureInputNeverFitted, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FanSpeedReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.TemperatureReadingLost, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ControllerStops, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.ManagementControllerRestarts, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+    product.fan_policy_standing.FansWithoutControlRow { occasion: product.fan_policy_standing.FactoryReset, fans: product.fan_policy_standing.FansWithoutControlUnread { read_obligation: "no reading of this board's fan control exists" } },
+  ],
 }
 
-data supermicro_fan_observation_authority: product.fan_policy_standing.FanPolicyAuthority = product.fan_policy_standing.FanPolicyAuthority {
-  declaration: std.decl_ref.decl_ref("extdeps.bmc.supermicro_oem_fan", "SupermicroFanMode"),
+data board_fan_controls: std.types.List<BoardFanControl> = [
+  altrad8ud_fan_control,
+  h11ssl_fan_control,
+  h8dg6_fan_control,
+  mt_collins_fan_control,
+  mt_jade_fan_control,
+  p10dre_fan_control,
+]
+
+fn board_fan_control(board: std.types.NonEmptyStr) -> BoardFanControl? {
+  filter(board_fan_controls, c => c.board == board).first()
 }
 
-fn fan_observation_authority_for_family(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> product.fan_policy_standing.FanPolicyAuthority {
-  match family {
-    extdeps.bmc.endpoint.OpenBmc => openbmc_fan_observation_authority
-    extdeps.bmc.endpoint.AmiMegaRac => megarac_fan_observation_authority
-    extdeps.bmc.endpoint.SupermicroAten => supermicro_fan_observation_authority
+fn host_fan_control(host: product.host_identity.HostIdentity) -> BoardFanControl? {
+  match filter(gunbc.fleet.machine_board.machine_board_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } => match gunbc.fleet.machine_board.machine_board_label(board: row.board) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: board } => board_fan_control(board: board)
+    }
   }
 }

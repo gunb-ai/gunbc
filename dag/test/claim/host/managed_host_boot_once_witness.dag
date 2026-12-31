@@ -1,163 +1,126 @@
 module test.claim.host.managed_host_boot_once_witness
 
 
-fn a_matching_readback() -> gunbc.host.managed_host_boot_once.BootOnceReadback {
-  gunbc.host.managed_host_boot_once.BootOnceReadbackObserved { setting: gunbc.host.managed_host_boot_once.boot_once_intended_setting(target: extdeps.bmc.types.BootTargetPxe) }
+data forged_legacy_selection_source: String = "module probe_ipmi_legacy_selection\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, IpmiBootPxe, IpmiBootLegacy, IpmiBootOnce }\nfn forged() -> IpmiBootSelection { IpmiBootSelection { device: IpmiBootPxe, firmware_mode: IpmiBootLegacy, persistence: IpmiBootOnce } }\n"
+
+data forged_persistent_selection_source: String = "module probe_ipmi_persistent_selection\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, IpmiBootPxe, IpmiBootEfi, IpmiBootPersistent }\nfn forged() -> IpmiBootSelection { IpmiBootSelection { device: IpmiBootPxe, firmware_mode: IpmiBootEfi, persistence: IpmiBootPersistent } }\n"
+
+data accepted_uefi_once_selection_source: String = "module probe_ipmi_uefi_once_control\nimport extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, IpmiBootPxe, uefi_once_boot_selection }\nfn made() -> IpmiBootSelection { uefi_once_boot_selection(device: IpmiBootPxe) }\n"
+
+test fn w_a_legacy_boot_once_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_legacy_selection_source)),
+    "src/probe_ipmi_legacy_selection.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "IpmiBootSelection")])
 }
 
-fn a_stuck_readback() -> gunbc.host.managed_host_boot_once.BootOnceReadback {
-  gunbc.host.managed_host_boot_once.BootOnceReadbackObserved {
-    setting: gunbc.host.managed_host_boot_once.BootOnceSetting {
-      target: extdeps.bmc.types.BootTargetPxe,
-      enabled: extdeps.bmc.types.BootOverrideContinuous,
-      mode: extdeps.bmc.types.BootOverrideModeUefi,
-    },
+test fn a_persistent_boot_selection_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_persistent_selection_source)),
+    "src/probe_ipmi_persistent_selection.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "IpmiBootSelection")])
+}
+
+test fn the_uefi_once_boot_selection_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: accepted_uefi_once_selection_source)),
+    "src/probe_ipmi_uefi_once_control.rs",
+    ["uefi_once_boot_selection("],
+    [])
+}
+
+fn pxe_once() -> extdeps.bmc.ipmi_boot_selection.IpmiBootSelection {
+  extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootPxe)
+}
+
+fn cdrom_once() -> extdeps.bmc.ipmi_boot_selection.IpmiBootSelection {
+  extdeps.bmc.ipmi_boot_selection.uefi_once_boot_selection(device: extdeps.bmc.ipmi_boot_selection.IpmiBootCdrom)
+}
+
+fn matching_readback(selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection) -> String {
+  join(
+    [
+      extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_flag_rendering(selection: selection) as String,
+      extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_persistence_rendering(selection: selection) as String,
+      extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_mode_rendering(selection: selection) as String,
+      extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_device_rendering(selection: selection) as String,
+    ],
+    "\n")
+}
+
+fn permanent_override_readback() -> String {
+  join(["Boot Flag Valid", "Options apply to all future boots", "BIOS EFI boot", "Force PXE"], "\n")
+}
+
+fn another_device_readback() -> String {
+  join(["Boot Flag Valid", "Options apply to only next boot", "BIOS EFI boot", "Force Boot from CD/DVD"], "\n")
+}
+
+test fn the_live_verdict_confirms_a_uefi_once_boot() -> Bool {
+  match gunbc.machine_intake.oob_boot_handoff.boot_readback_verdict(readback: matching_readback(selection: pxe_once()), selection: pxe_once()) {
+    gunbc.machine_intake.oob_boot_handoff.BootReadbackConfirmed =>
+      match gunbc.machine_intake.oob_boot_handoff.boot_readback_verdict(readback: matching_readback(selection: cdrom_once()), selection: cdrom_once()) {
+        gunbc.machine_intake.oob_boot_handoff.BootReadbackConfirmed => true
+        _ => false
+      }
+    _ => false
   }
 }
 
-fn mtcollins1_row() -> gunbc.host.managed_host.ManagedHost {
-  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
-    std.optional.Present { value: gunbc.host.managed_host.OrdinaryMember { host: h } } => h
-    std.optional.Present { value: gunbc.host.managed_host.MemberUnderDeclaredDrop { drop: _, standing_subject: _, current_subject: _, host: h } } => h
-    std.optional.Absent => mtcollins1_row()
+test fn a_permanent_override_read_back_resets_nothing() -> Bool {
+  match gunbc.machine_intake.oob_boot_handoff.boot_readback_verdict(readback: permanent_override_readback(), selection: pxe_once()) {
+    gunbc.machine_intake.oob_boot_handoff.BootReadbackNotOneShot => true
+    _ => false
   }
 }
 
-test fn w_a_host_that_is_not_a_managed_member_is_refused() -> Bool {
-  match gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "srv1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  ) {
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => true
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
+test fn an_unreadable_read_back_is_flag_invalid() -> Bool {
+  match gunbc.machine_intake.oob_boot_handoff.boot_readback_verdict(readback: "", selection: pxe_once()) {
+    gunbc.machine_intake.oob_boot_handoff.BootReadbackFlagInvalid => true
+    _ => false
   }
 }
 
-test fn w_the_managed_member_gets_a_boot_once() -> Bool {
-  let staged = gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  )
-  match gunbc.host.managed_host_boot_once.settle_boot_once_read_back(plan: staged, observed: a_matching_readback()) {
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => true
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
+test fn a_read_back_for_another_device_is_selector_absent() -> Bool {
+  match gunbc.machine_intake.oob_boot_handoff.boot_readback_verdict(readback: another_device_readback(), selection: pxe_once()) {
+    gunbc.machine_intake.oob_boot_handoff.BootReadbackSelectorAbsent => true
+    _ => false
   }
 }
 
-test fn w_a_legacy_boot_once_is_refused() -> Bool {
-  match gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeLegacy,
-  ) {
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => true
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
+test fn an_unbound_host_gets_no_controller() -> Bool {
+  let unbound = gunbc.host.bmc_control_binding.BmcControlAccessUnobserved {
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "fixture-unbound-bmc" as std.types.NonEmptyStr },
+  }
+  match gunbc.host.managed_host_boot_once.bound_controller_of(standing: unbound) {
+    gunbc.host.managed_host_boot_once.BoundControllerAbsent => true
+    _ => false
   }
 }
 
-test fn w_the_uefi_boot_once_is_staged() -> Bool {
-  match gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  ) {
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => true
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
-  }
-}
+data nbd_fixture_system_locator: std.types.NonEmptyStr = "/redfish/v1/Systems/1" as std.types.NonEmptyStr
 
-test fn w_the_planner_alone_resets_nothing_before_the_observation() -> Bool {
-  let staged = gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  )
-  !gunbc.host.managed_host_boot_once.boot_once_has_reset(plan: staged) && !gunbc.host.managed_host_boot_once.boot_once_issued_set(plan: staged)
-}
-
-test fn w_the_read_back_precedes_the_reset() -> Bool {
-  let staged = gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  )
-  let settled = gunbc.host.managed_host_boot_once.settle_boot_once_read_back(plan: staged, observed: a_matching_readback())
-  gunbc.host.managed_host_boot_once.boot_once_has_reset(plan: settled) && gunbc.host.managed_host_boot_once.boot_once_read_back_precedes_reset(plan: settled)
+fn nbd_boot_body(enabled: String) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "@odata.id", value: extdeps.languages.json.emit.json_string(s: nbd_fixture_system_locator as String)),
+    extdeps.languages.json.emit.json_kv(key: "Boot", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideEnabled", value: extdeps.languages.json.emit.json_string(s: enabled)),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideTarget", value: extdeps.languages.json.emit.json_string(s: "Cd")),
+      extdeps.languages.json.emit.json_kv(key: "BootSourceOverrideMode", value: extdeps.languages.json.emit.json_string(s: "UEFI")),
+    ])),
+  ]))
 }
 
 test fn w_a_mismatched_read_back_resets_nothing() -> Bool {
-  let staged = gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  )
-  let settled = gunbc.host.managed_host_boot_once.settle_boot_once_read_back(plan: staged, observed: a_stuck_readback())
-  match settled {
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } =>
-      !gunbc.host.managed_host_boot_once.boot_once_has_reset(plan: settled) && gunbc.host.managed_host_boot_once.boot_once_issued_set(plan: settled)
-        && gunbc.host.managed_host_boot_once.boot_once_read_back_precedes_reset(plan: settled)
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-  }
-}
-
-test fn w_an_absent_read_back_resets_nothing() -> Bool {
-  let staged = gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "mtcollins1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  )
-  let settled = gunbc.host.managed_host_boot_once.settle_boot_once_read_back(plan: staged, observed: gunbc.host.managed_host_boot_once.BootOnceReadbackAbsent)
-  match settled {
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } =>
-      !gunbc.host.managed_host_boot_once.boot_once_has_reset(plan: settled) && gunbc.host.managed_host_boot_once.boot_once_issued_set(plan: settled)
-        && gunbc.host.managed_host_boot_once.boot_once_read_back_precedes_reset(plan: settled)
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-  }
-}
-
-test fn w_a_second_managed_host_gets_a_boot_once_from_its_rows() -> Bool {
-  let source = mtcollins1_row()
-  let second = gunbc.host.managed_host.managed_host_fixture(
-    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
-    access: source.access,
-    secure: source.secure,
-    smpro: source.smpro,
-  )
-  let control = gunbc.host.bmc_control_binding.bmc_control_binding(observed: second.access, secured: second.secure)
-  let staged = gunbc.host.managed_host_boot_once.plan_boot_once_on_standing(control: control, target: extdeps.bmc.types.BootTargetPxe, mode: extdeps.bmc.types.BootOverrideModeUefi)
-  let settled = gunbc.host.managed_host_boot_once.settle_boot_once_read_back(plan: staged, observed: a_matching_readback())
-  match settled {
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } =>
-      gunbc.host.managed_host_boot_once.boot_once_has_reset(plan: settled) && gunbc.host.managed_host_boot_once.boot_once_read_back_precedes_reset(plan: settled)
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
-  }
-}
-
-test fn w_a_second_host_is_planned_only_from_a_bound_row_not_a_name() -> Bool {
-  match gunbc.host.managed_host_boot_once.boot_once_plan_for_managed_host(
-    host: "srv1" as std.types.NonEmptyStr,
-    target: extdeps.bmc.types.BootTargetPxe,
-    mode: extdeps.bmc.types.BootOverrideModeUefi,
-  ) {
-    gunbc.host.managed_host_boot_once.BootOnceRefused { cause: _ } => true
-    gunbc.host.managed_host_boot_once.BootOnceStaged { account: _, controller: _, setting: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetAdmitted { account: _, steps: _ } => false
-    gunbc.host.managed_host_boot_once.BootOnceResetRefused { account: _, steps: _, cause: _ } => false
+  match gunbc.provisioning.nbd_boot_readback.nbd_boot_system_readback(system_locator: nbd_fixture_system_locator, body: nbd_boot_body(enabled: "Continuous")) {
+    gunbc.provisioning.nbd_boot_readback.NbdBootReadbackWrongOverride =>
+      match gunbc.provisioning.nbd_boot_readback.nbd_boot_system_readback(system_locator: nbd_fixture_system_locator, body: nbd_boot_body(enabled: "Once")) {
+        gunbc.provisioning.nbd_boot_readback.NbdBootReadbackMatched => true
+        _ => false
+      }
+    _ => false
   }
 }

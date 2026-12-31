@@ -44,7 +44,7 @@ type UnitPropertyReading
   | UnitPropertyUnread { property: std.types.NonEmptyStr, detail: String }
 
 fn show_property(unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr) -> UnitPropertyReading {
-  let r = systemd.Systemctl.ShowProperty(unit: unit, property: property)
+  let r = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: property)
   if !r.success {
     UnitPropertyUnread { property: property, detail: join(["systemctl show -p ", property as String, " ", unit as String, " failed"], "") }
   } else {
@@ -136,7 +136,7 @@ fn microvm_unit_start_run(subject: MicrovmUnitStartSubject) -> MicrovmSlotStartR
 
 fn microvm_unit_start_on_its_host(subject: MicrovmUnitStartSubject) -> MicrovmSlotStartRun {
   let unit = subject.unit
-  if systemd.Systemctl.IsActive(unit: unit).active {
+  if extdeps.systemd.systemctl.systemd.Systemctl.IsActive(unit: unit).active {
     SlotStartAlreadyActive { unit: unit, invocation: invocation_property(unit: unit) }
   } else {
     match invocation_property(unit: unit) {

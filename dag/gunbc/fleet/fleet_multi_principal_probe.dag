@@ -127,8 +127,8 @@ fn multi_principal_host_block_agent_backed(host: String) -> String {
 }
 
 fn probe_agent_socket() -> std.types.NonEmptyStr? {
-  match extdeps.shell.shell.Env.Get(name: "SSH_AUTH_SOCK" as std.types.NonEmptyStr).value {
-    std.optional.Present { value: raw } => if std.algebra.trim(s: raw) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: raw) as std.types.NonEmptyStr } }
+  match gunbc.environment_value.environment_value_trimmed(name: "SSH_AUTH_SOCK" as std.types.NonEmptyStr) {
+    std.optional.Present { value: value } => std.optional.Present { value: value as std.types.NonEmptyStr }
     std.optional.Absent => none
   }
 }
@@ -186,16 +186,6 @@ fn probe_attempt_identity(raw: String) -> gunbc.fleet.fleet_known_hosts_anchor.F
   gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_attempt_identity(raw: raw)
 }
 
-fn env_var_nonempty(name: std.types.NonEmptyStr) -> String? {
-  match extdeps.shell.shell.Env.Get(name: name).value {
-    std.optional.Present { value: raw } => {
-      let line = std.algebra.trim(s: raw)
-      if line == "" { none } else { std.optional.Present { value: line } }
-    }
-    std.optional.Absent => none
-  }
-}
-
 fn compose_fleet_ssh_attempt_raw(run_id: String, run_attempt: String) -> String? {
   if run_id == "" || run_attempt == "" {
     none
@@ -205,13 +195,13 @@ fn compose_fleet_ssh_attempt_raw(run_id: String, run_attempt: String) -> String?
 }
 
 fn fleet_ssh_attempt_raw_from_env() -> String? {
-  match env_var_nonempty(name: "GUNBC_FLEET_SSH_ATTEMPT_RAW" as std.types.NonEmptyStr) {
+  match gunbc.environment_value.environment_value_trimmed(name: "GUNBC_FLEET_SSH_ATTEMPT_RAW" as std.types.NonEmptyStr) {
     std.optional.Present { value: explicit } => std.optional.Present { value: explicit }
     std.optional.Absent =>
-      match env_var_nonempty(name: "GITHUB_RUN_ID" as std.types.NonEmptyStr) {
+      match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ID" as std.types.NonEmptyStr) {
         std.optional.Absent => none
         std.optional.Present { value: run_id } =>
-          match env_var_nonempty(name: "GITHUB_RUN_ATTEMPT" as std.types.NonEmptyStr) {
+          match gunbc.environment_value.environment_value_trimmed(name: "GITHUB_RUN_ATTEMPT" as std.types.NonEmptyStr) {
             std.optional.Absent => none
             std.optional.Present { value: run_attempt } =>
               compose_fleet_ssh_attempt_raw(run_id: run_id, run_attempt: run_attempt)
@@ -231,7 +221,7 @@ type SparkConvergeTargetSelection =
 
 fn spark_converge_target_selection(execute_apply: Bool) -> SparkConvergeTargetSelection {
   spark_converge_target_selection_of(
-    raw: env_var_nonempty(name: spark_converge_target_env_name),
+    raw: gunbc.environment_value.environment_value_trimmed(name: spark_converge_target_env_name),
     execute_apply: execute_apply,
   )
 }
@@ -265,7 +255,7 @@ fn spark_converge_target_selection_of(
 }
 
 fn spark_converge_execute_apply_from_env() -> Bool {
-  match env_var_nonempty(name: spark_converge_execute_env_name) {
+  match gunbc.environment_value.environment_value_trimmed(name: spark_converge_execute_env_name) {
     std.optional.Present { value: v } => v == "1"
     std.optional.Absent => false
   }
@@ -569,29 +559,18 @@ fn spark_managed_access_standing_for_attempt(
   attempt: gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptIdentity,
 ) -> std.process.ProcessExit
 {
-  match probe_agent_credential_verification(attempt: attempt) {
-    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed } =>
-      std.process.exit_failure(
-        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
-          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialIdentityMismatch { expected_line: expected, observed_line: observed },
-        ),
-      )
-    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause } =>
-      std.process.exit_failure(
-        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
-          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialDerivationRefused { cause: cause },
-        ),
-      )
-    gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o } =>
-      std.process.exit_failure(
-        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_verification_refusal_reason(
-          verification: gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialAdmissionEmpty { observed_line: o },
-        ),
-      )
+  let agent_verification = probe_agent_credential_verification(attempt: attempt)
+  match agent_verification {
     gunbc.fleet.fleet_ssh_credential_verify.FleetSshCredentialVerified { binding: binding } =>
       spark_managed_access_standing_with_verified_credential(
         attempt_raw: attempt_raw,
         credential_identity: gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_credential_identity(binding: binding),
+      )
+    _ =>
+      std.process.exit_failure(
+        reason: gunbc.fleet.fleet_ssh_credential_verify.fleet_ssh_credential_agent_verification_reason(
+          verification: agent_verification,
+        ),
       )
   }
 }
@@ -946,7 +925,7 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
       let keys = map(observed, o => o.key)
       let tally = gunbc.membership_reconcile.membership_tally(plan: gunbc.host.host_authorized_keys_reconcile.host_authorized_keys_reconcile(observed: keys))
       join([
-        "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " read_at=", at as String, "\n",
+        "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " gid=", to_string(user.gid), " read_at=", at as String, "\n",
         join(map(observed, o => administrator_access_observed_key_line(o: o)), ""),
         join(map(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
         "plan adds=", to_string(tally.adds), " changes=", to_string(tally.changes), " removals=", to_string(tally.removals), " refusals=", to_string(tally.refusals), "\n",

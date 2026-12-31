@@ -69,7 +69,9 @@ test fn w_root_wire_round_trips_and_unknown_refuses() -> Bool {
 }
 
 test fn w_the_duct_roots_are_enumerated_from_the_card_roster() -> Bool {
-  std.algebra.length(xs: product.printed_chassis.printable_assembly_selection.printed_assembly_roots) == 2 + std.algebra.length(xs: product.printed_chassis.duct_card_catalog.duct_cards) * std.algebra.length(xs: product.printed_chassis.printable_assembly.duct_root_kinds) + std.algebra.length(xs: product.printed_chassis.group_duct.group_duct_plans) * std.algebra.length(xs: product.printed_chassis.printable_assembly.group_root_kinds)
+  count(filter(product.printed_chassis.printable_assembly_selection.printed_assembly_roots,r=>match r {
+    product.printed_chassis.printable_assembly.DuctCardRoot {card:_,kind:_}=>true product.printed_chassis.printable_assembly.CardGroupRoot {plan:_,kind:_}=>true _=>false
+  })) == std.algebra.length(xs: product.printed_chassis.duct_card_catalog.duct_cards) * std.algebra.length(xs: product.printed_chassis.printable_assembly.duct_root_kinds) + std.algebra.length(xs: product.printed_chassis.group_duct.group_duct_plans) * std.algebra.length(xs: product.printed_chassis.printable_assembly.group_root_kinds)
     && all(product.printed_chassis.duct_card_catalog.duct_cards, c => all(product.printed_chassis.printable_assembly.duct_root_kinds, k =>
       match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s: product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: k))) {
         Present { value: back } => product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: back) == product.printed_chassis.printable_assembly.printed_assembly_root_wire(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: c, kind: k))
@@ -198,4 +200,14 @@ test fn w_an_unread_slot_count_refuses_only_the_blower_shapes() -> Bool {
 
 test fn w_the_read_slot_count_admits_the_blower_shape() -> Bool {
   ready(s: product.printed_chassis.printable_assembly_selection.blower_selection(root: product.printed_chassis.printable_assembly_selection.duct_card_root(card: product.printed_chassis.duct_card_catalog.a16_duct_card, kind: product.printed_chassis.printable_assembly.BlowerDuct), card: product.printed_chassis.duct_card_catalog.a16_duct_card))
+}
+
+test fn the_collins_tray_is_refused_until_its_mounts_are_read_closely() -> Bool {
+ match product.printed_chassis.printable_assembly_selection.printed_assembly_root_from_wire(s:"mt-collins-tray") {
+  Absent=>false
+  Present {value:r}=>match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:r) {
+   product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:c}=>string_contains(s:c as String,pattern:": MH1, MH3, MH5, MH8, MH9, MH11, MH12, MH14, N1, N2")
+   product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:_}=>false
+  }
+ }
 }

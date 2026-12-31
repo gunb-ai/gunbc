@@ -27,6 +27,7 @@
 // src/extdeps_languages_string_literal.rs
 // src/extdeps_linux_cgroup_v2_memory.rs
 // src/extdeps_posix_clock_gettime.rs
+// src/extdeps_process_posix_exit.rs
 // src/extdeps_rust_cargo.rs
 // src/extdeps_rust_version.rs
 // src/extdeps_units_dimensionless.rs
@@ -37,16 +38,20 @@
 // src/extdeps_uri_path.rs
 // src/extdeps_version.rs
 // src/extdeps_version_semver.rs
+// src/gunbc_cli_diagnostic.rs
 // src/gunbc_cli_dispatch_generated.rs
 // src/gunbc_cli_dispatch_host_generated.rs
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
 // src/gunbc_host_memory_policy.rs
+// src/gunbc_host_placement.rs
 // src/gunbc_instruments_multi_module_compile_fixture.rs
 // src/gunbc_invocation_termination.rs
 // src/gunbc_namespace_cut_namespace_reference_derived_closure_admission.rs
 // src/gunbc_namespace_cut_reference_derived_candidate.rs
+// src/gunbc_native_claim_program.rs
+// src/gunbc_native_hit_evidence.rs
 // src/gunbc_rust_crate_package_ident.rs
 // src/gunbc_rust_decl_type_overlay.rs
 // src/gunbc_rust_emitted_crate.rs
@@ -58,7 +63,6 @@
 // src/gunbc_stage0_stage0_emitted_edge_admission.rs
 // src/gunbc_stage0_stage0_emitted_population_manifest.rs
 // src/gunbc_stage0_stage0_executable_assembly_generated.rs
-// src/gunbc_stage0_stage0_host_shell_modules.rs
 // src/gunbc_stage0_stage0_partition_package_graph.rs
 // src/gunbc_structural_realization_bindings.rs
 // src/gunbc_test_admission.rs
@@ -109,6 +113,7 @@
 // src/std_operator_realization.rs
 // src/std_optional.rs
 // src/std_primitive_projection.rs
+// src/std_process.rs
 // src/std_reference_binding_observation.rs
 // src/std_render_repeat_string_bootstrap.rs
 // src/std_repair_input_origin.rs
@@ -121,7 +126,6 @@
 // src/std_trait_derive_shape.rs
 // src/std_types.rs
 // src/std_unicode_scalar.rs
-// src/std_unicode_types.rs
 // src/std_workspace_artifact.rs
 // src/v1_compiler_annotation_bind.rs
 // src/v1_compiler_artifact.rs
@@ -153,6 +157,7 @@
 // src/v1_compiler_infer_method.rs
 // src/v1_compiler_infer_occurrence_binding.rs
 // src/v1_compiler_infer_patterns.rs
+// src/v1_compiler_infer_queries.rs
 // src/v1_compiler_infer_resolve.rs
 // src/v1_compiler_infer_service.rs
 // src/v1_compiler_infer_sigs.rs

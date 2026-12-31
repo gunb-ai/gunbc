@@ -1,0 +1,27 @@
+module gunbc.planning.piece.serving_selection_skips_a_card_without_room
+
+
+data serving_selection_skips_a_card_without_room_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.harness.card_without_room_is_no_candidate_witness")
+
+data live_router_refuses_a_card_without_room_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.live_router_refuses_a_card_without_room_witness")
+
+data serving_selection_skips_a_card_without_room: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "serving-selection-skips-a-card-without-room"),
+  identity: gunbc.planning.piece.minted(s: "rn_5MNVF6BDAR51P48NMTJGK47ASD"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Fabric serving selection skips a card without room; the live router enforces it",
+  produces: [
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.serving_selection_skips_a_card_without_room.serving_selection_skips_a_card_without_room_witness_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.piece.serving_selection_skips_a_card_without_room.live_router_refuses_a_card_without_room_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.harness.harness_seat", decl_name: "harness_add_serving_candidate"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_access_lines"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.one_check_answers_whether_a_machine_has_room.one_check_answers_whether_a_machine_has_room.id, gunbc.planning.piece.machines_on_one_circuit_or_cooler_share_one_budget.machines_on_one_circuit_or_cooler_share_one_budget.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.serving_selection_skips_a_card_without_room.serving_selection_skips_a_card_without_room_witness_module),
+    gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.serving_selection_skips_a_card_without_room.live_router_refuses_a_card_without_room_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.router_realization_witness", anchor: "the_router_may_not_select_a_host_or_fabricate_a_placement"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.serving.turn_admission_witness", anchor: "a_held_seat_is_occupancy_even_when_the_gauges_read_zero"),
+  ],
+}

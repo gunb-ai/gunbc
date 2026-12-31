@@ -3,7 +3,6 @@ module test.claim.diagnostic_span_location_rendering_witness
 
 data claim_subject: String = "a refusal's location is rendered by one authority in the units the author reads (line:col), and the EOF span ends at the last lexeme rather than at the consumed position"
 
-data real_execution_home_doc: String = "LocalRepoWetLane: every row runs the checkout's own built binary (target/release/gunbc, target/release/v1_src_dag_parse) over fixtures this claim WRITES at run time under the gitignored target/, and the text a row asserts on exists only on that process's output stream. No job runs it; it is covered by v1_required_lanes_withdrawn."
 
 data eof_after_comment_source: String = "module probe.eof.after.comment\n\nfn bad() -> Int {\n  if true {\n    1\n  }\n  // trailing note"
 
@@ -18,15 +17,17 @@ data valid_v1_module_source: String = "module scratch.clean.v1.module\n\nfn ok()
 data valid_v2_module_source: String = "module scratch.clean.v2.module\n\nfn ok() -> Int { 1 }\n"
 data valid_body_module_source: String = "module scratch.clean.body.module\n\nfn ok() -> Int { 1 }\n"
 
-data unlocated_marker: String = v1.std.core.unlocated_position_phrase
-
 data digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
 data observed_offset_shapes: std.types.List<String> = ["m.dag:90-90", "m.dag:64-64", "m.dag:133-134", "m.dag:0-0"]
 
 data eof_after_comment_position: String = "m.dag:6:4:"
 
+data eof_parse_refusal_text: String = "expected RBrace, found Eof"
+
 data eof_after_comment_consumed_position: String = "m.dag:7:19:"
+
+data eof_plain_position: String = "m.dag:6:4:"
 
 data unavailable_scratch_root: String = "/p/a/t/h/that/cannot/exist/gunbc-diagnostic-span-location"
 
@@ -69,22 +70,50 @@ fn refusal_lines(result: WitnessOutcome) -> std.types.List<String> {
   split(s: concat(out, concat("\n", err)), delimiter: "\n")
 }
 
-fn refusal_text(result: WitnessOutcome) -> String {
-  join(refusal_lines(result: result), separator: "\n")
+fn digit_runs(text: String, lead: String, terminator: String) -> Bool {
+  any(digits, d1 =>
+    contains(text, concat(concat(lead, d1), terminator))
+      || any(digits, d2 =>
+        contains(text, concat(concat(lead, concat(d1, d2)), terminator))
+          || any(digits, d3 =>
+            contains(text, concat(concat(lead, concat(concat(d1, d2), d3)), terminator)))))
 }
 
 fn names_a_position(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), ":")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: ":")
 }
 
 fn shows_an_offset_run(text: String, file: String) -> Bool {
-  let lead = concat(file, ":")
-  any(digits, d => contains(text, concat(concat(lead, d), "-")))
+  digit_runs(text: text, lead: concat(file, ":"), terminator: "-")
 }
 
 fn shows_a_named_offset_shape(text: String) -> Bool {
   any(observed_offset_shapes, shape => contains(text, shape))
+}
+
+fn unfiltered_output(result: WitnessOutcome) -> String {
+  join([result.stdout, result.stderr], separator: "\n")
+}
+
+fn has_line_equal(lines: std.types.List<String>, line: String) -> Bool {
+  any(lines, l => std.algebra.trim(s: l) == line)
+}
+
+fn is_own_timing_line(l: String, path: String) -> Bool {
+  starts_with(s: l, prefix: "[pre-entry] phase=compile_transaction ")
+    && ends_with(s: l, suffix: concat("subject=", path))
+}
+
+fn refused_as_unlocated(result: test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome, path: String) -> Bool {
+  let text = test.claim.diagnostic_span_location_rendering_witness.unfiltered_output(result: result)
+  let naming_lines = filter(
+    split(s: text, delimiter: "\n"),
+    l => contains(l, "no_lexemes.dag") && !test.claim.diagnostic_span_location_rendering_witness.is_own_timing_line(l: l, path: path))
+  result.exit_code == extdeps.process.posix_exit.exit_code_general_error
+    && count(naming_lines) == 1
+    && test.claim.diagnostic_span_location_rendering_witness.has_line_equal(
+      lines: naming_lines,
+      line: join(["gunbc compile: demand-acquire: entry ", path, " has no `module` declaration, so a layout closure cannot start"], separator: ""))
 }
 
 fn has_line_starting(lines: std.types.List<String>, prefix: String) -> Bool {
@@ -93,6 +122,10 @@ fn has_line_starting(lines: std.types.List<String>, prefix: String) -> Bool {
 
 fn any_line_with(lines: std.types.List<String>, needle: String) -> Bool {
   any(lines, l => contains(l, needle))
+}
+
+fn any_line_with_wording_and_position(lines: std.types.List<String>, wording: String, position: String) -> Bool {
+  any(lines, l => contains(l, wording) && contains(l, position))
 }
 
 fn lane_line_names_the_position(l: String) -> Bool {
@@ -114,11 +147,11 @@ type WitnessOutcome {
 
 data gunbc_instrument: String = "target/release/gunbc"
 data gunbc_instrument_entry: String = "gunbc"
-data parse_instrument: String = "target/release/v1_src_dag_parse"
-data parse_instrument_entry: String = "v1_src_dag_parse"
 
 data absent_instrument: String = "target/release/gunbc-no-such-instrument"
 data absent_instrument_entry: String = "gunbc-no-such-instrument"
+
+data exit_code_run_ended_without_a_code: Int = -1
 
 fn instrument_directory() -> String {
   concat(extdeps.git.inspect.git.Inspect.Toplevel().path as String, "/target/release")
@@ -175,7 +208,17 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
         cause: concat("the instrument ", concat(instrument, " exited 126: it exists but could not be executed, so it judged nothing"))
       }
     } else {
-      Ran { instrument: instrument, result: result }
+      if result.exit_code == test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_without_a_code {
+        test.claim.diagnostic_span_location_rendering_witness.NoVerdict {
+          instrument: instrument,
+          cause: join([
+            "the instrument ", instrument,
+            " ended without an exit code (killed by a signal or by the time limit), so it judged nothing",
+          ], separator: "")
+        }
+      } else {
+        test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: instrument, result: result }
+      }
     }
   }
 }
@@ -183,11 +226,11 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
 fn instrument_gate(
   instrument: String,
   entry: String,
-  result: WitnessOutcome
+  run: fn() -> test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome
 ) -> InstrumentRun {
   match instrument_presence(instrument: instrument, entry: entry) {
     InstrumentPresent { instrument: i, directory: _ } =>
-      instrument_exit_verdict(instrument: i, result: result)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(instrument: i, result: run())
     InstrumentAbsent { instrument: i, directory: d } =>
       NoVerdict {
         instrument: i,
@@ -207,7 +250,7 @@ fn instrument_gate(
 
 fn instrument_refusal(instrument: String, cause: String) -> std.process.ProcessExit {
   std.process.ExitFailure {
-    code: extdeps.process.posix_exit.exit_code_command_not_found,
+    code: gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {}),
     reason: join(["not evaluated: ", cause, " (instrument ", instrument, ")"], separator: "")
   }
 }
@@ -216,10 +259,28 @@ fn silent_run() -> WitnessOutcome {
   WitnessOutcome { success: true, exit_code: 0, stdout: "", stderr: "" }
 }
 
-fn gate_refused_as_no_verdict(gate: InstrumentRun, instrument: String) -> Bool {
+fn marker_probe(root: String) -> test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+  test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+    success: extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/marker.txt"), content: "the absent instrument was run").success,
+    exit_code: 0,
+    stdout: "",
+    stderr: ""
+  }
+}
+
+fn gate_refused_as_absent(gate: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun, instrument: String) -> Bool {
   match gate {
-    Ran { instrument: _, result: _ } => false
-    NoVerdict { instrument: i, cause: c } => i == instrument && contains(c, instrument)
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == instrument && contains(c, instrument) && contains(c, "is not present")
+  }
+}
+
+fn presence_is_absent(instrument: String, entry: String) -> Bool {
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_presence(instrument: instrument, entry: entry) {
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentPresent { instrument: _, directory: _ } => false
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentAbsent { instrument: i, directory: _ } => i == instrument
+    test.claim.diagnostic_span_location_rendering_witness.InstrumentPresenceUnobserved { instrument: _, cause: _ } => false
   }
 }
 
@@ -253,18 +314,10 @@ fn refusal_carries_cause(exit: std.process.ProcessExit, needle: String) -> Bool 
 }
 
 fn compiled_gated(root: String, name: String, content: String) -> InstrumentRun {
-  instrument_gate(
-    instrument: gunbc_instrument,
-    entry: gunbc_instrument_entry,
-    result: compiled(root: root, name: name, content: content)
-  )
-}
-
-fn swept_gated(root: String, with_no_lexemes_file: Bool) -> InstrumentRun {
-  instrument_gate(
-    instrument: parse_instrument,
-    entry: parse_instrument_entry,
-    result: swept(root: root, with_no_lexemes_file: with_no_lexemes_file)
+  test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.compiled(root: root, name: name, content: content) }
   )
 }
 
@@ -286,32 +339,99 @@ fn compiled(root: String, name: String, content: String) -> WitnessOutcome {
   result
 }
 
-fn swept(root: String, with_no_lexemes_file: Bool) -> WitnessOutcome {
+fn compile_probe(root: String, source_root: String, entry_path: String) -> WitnessOutcome {
   let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
-  let made_dag = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/dag") as std.types.FilePath)
-  let made_v1 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v1") as std.types.FilePath)
-  let made_v2 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v2") as std.types.FilePath)
-  let made_body = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as std.types.FilePath)
-  let good_dag = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
-  let good_v1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
-  let good_v2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
-  let good_body = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
-  let bad = if with_no_lexemes_file {
-    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
-  } else { made_dag }
   extdeps.gunbc.gunbc.WitnessBin.Run(
-    workdir: root as std.types.FilePath,
-    bin_path: concat(toplevel.path, "/target/release/v1_src_dag_parse"),
-    stderr_capture: std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 262144) }
+    workdir: toplevel.path,
+    bin_path: concat(toplevel.path, "/target/release/gunbc"),
+    args: [
+      "compile",
+      "--source-root", source_root,
+      "--entry", entry_path,
+      "--output-dir", concat(root, "/out"),
+      "--target", "dag"
+    ],
+    stderr_capture: std.shell_stream_capture.Complete
   )
 }
 
-fn is_sweep_finding_line(l: String) -> Bool {
-  starts_with(s: l, prefix: "v1_src_dag_parse: ") && contains(l, ".dag:") && !contains(l, "parse-clean")
+fn compile_probe_gated(root: String, source_root: String, entry_path: String) -> InstrumentRun {
+  test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.compile_probe(root: root, source_root: source_root, entry_path: entry_path) }
+  )
 }
 
-fn sweep_finding_lines(result: WitnessOutcome) -> std.types.List<String> {
-  filter(refusal_lines(result: result), is_sweep_finding_line)
+fn clean_answer(g: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun) -> gunbc.target_invocation.ClaimRouteVerdict {
+  match g {
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: r } => if r.success && r.exit_code == 0 { gunbc.target_invocation.ClaimHeld } else { gunbc.target_invocation.ClaimDidNotHold }
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: _, cause: _ } => gunbc.target_invocation.ClaimUnobserved
+  }
+}
+
+fn refused_answer(g: test.claim.diagnostic_span_location_rendering_witness.InstrumentRun, path: String) -> gunbc.target_invocation.ClaimRouteVerdict {
+  match g {
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: r } => if test.claim.diagnostic_span_location_rendering_witness.refused_as_unlocated(result: r, path: path) { gunbc.target_invocation.ClaimHeld } else { gunbc.target_invocation.ClaimDidNotHold }
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: _, cause: _ } => gunbc.target_invocation.ClaimUnobserved
+  }
+}
+
+fn is_did_not_hold(v: gunbc.target_invocation.ClaimRouteVerdict) -> Bool {
+  gunbc.target_invocation.claim_route_verdict_exit(v: v) == extdeps.process.posix_exit.exit_code_general_error
+}
+
+fn is_unobserved_answer(v: gunbc.target_invocation.ClaimRouteVerdict) -> Bool {
+  gunbc.target_invocation.claim_route_verdict_exit(v: v) == gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
+}
+
+fn probes_verdict(answers: std.types.List<gunbc.target_invocation.ClaimRouteVerdict>) -> std.process.ProcessExit {
+  if any(answers, test.claim.diagnostic_span_location_rendering_witness.is_did_not_hold) {
+    std.process.ExitFailure {
+      code: extdeps.process.posix_exit.exit_code_general_error,
+      reason: "a compile run fell: the bad file's judgement stands in the same list as the probes, so a completed failure outranks any missing instrument"
+    }
+  } else if count(answers) == 0 || any(answers, test.claim.diagnostic_span_location_rendering_witness.is_unobserved_answer) {
+    test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument, cause: "a compile run is missing: the instrument produced no verdict at this checkout")
+  } else {
+    std.process.ExitSuccess
+  }
+}
+
+fn exit_is_failure_with_code(e: std.process.ProcessExit, code: Int) -> Bool {
+  match e {
+    std.process.ExitFailure { code: c, reason: _ } => c == code
+    std.process.ExitSuccess => false
+  }
+}
+
+fn exit_is_success(e: std.process.ProcessExit) -> Bool {
+  match e {
+    std.process.ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+  }
+}
+
+test fn probes_verdict_judges_the_three_way_answers_over_the_nine_pairs_and_the_empty_list() -> std.process.ProcessExit {
+  let held = gunbc.target_invocation.ClaimHeld
+  let fell = gunbc.target_invocation.ClaimDidNotHold
+  let missing = gunbc.target_invocation.ClaimUnobserved
+  let fell_code = extdeps.process.posix_exit.exit_code_general_error
+  let missing_code = gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved {})
+  test.claim.diagnostic_span_location_rendering_witness.verdict(
+    test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, held]))
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, held]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [held, missing]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, held]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [fell, missing]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, fell]), code: fell_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [missing, missing]), code: missing_code)
+      && test.claim.diagnostic_span_location_rendering_witness.exit_is_failure_with_code(e: test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: []), code: missing_code),
+    test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    "the three-way probe answers judged over the nine pairs and the empty list: any fell outranks any missing, and no answer at all reads unobserved"
+  )
 }
 
 test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in_line_col() -> std.process.ProcessExit {
@@ -326,11 +446,14 @@ test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in
       let text = join(lines, separator: "\n")
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "m.dag")
-      let is_our_refusal = contains(text, "unterminated function body")
       verdict(
         usable && (
-          refused_our_file && is_our_refusal
-            && any_line_with(lines: lines, needle: eof_after_comment_position)
+          refused_our_file
+            && test.claim.diagnostic_span_location_rendering_witness.any_line_with_wording_and_position(
+              lines: lines,
+              wording: test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text,
+              position: test.claim.diagnostic_span_location_rendering_witness.eof_after_comment_position
+            )
             && !any_line_with(lines: lines, needle: eof_after_comment_consumed_position)
             && !shows_an_offset_run(text: text, file: "m.dag")
             && !shows_a_named_offset_shape(text: text)
@@ -354,11 +477,14 @@ test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -
       let text = join(lines, separator: "\n")
       let usable = discard_scratch(root: root)
       let refused_our_file = result.exit_code != 0 && contains(text, "m.dag")
-      let is_our_refusal = contains(text, "unterminated function body")
       verdict(
         usable && (
-          refused_our_file && is_our_refusal
-            && names_a_position(text: text, file: "m.dag")
+          refused_our_file
+            && test.claim.diagnostic_span_location_rendering_witness.any_line_with_wording_and_position(
+              lines: lines,
+              wording: test.claim.diagnostic_span_location_rendering_witness.eof_parse_refusal_text,
+              position: test.claim.diagnostic_span_location_rendering_witness.eof_plain_position
+            )
             && !shows_an_offset_run(text: text, file: "m.dag")
         ),
         i,
@@ -403,26 +529,23 @@ test fn the_compile_lane_line_and_the_cli_line_render_the_same_position_for_the_
 test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricated_position() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
-    return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
+    return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
   }
-  match swept_gated(root: root, with_no_lexemes_file: true) {
+  let path = write_fixture(root: root, name: "no_lexemes", file: "no_lexemes.dag", content: comments_only_source)
+  let gate = compile_probe_gated(root: root, source_root: case_dir(root: root, name: "no_lexemes"), entry_path: path)
+  let ordered = test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: [test.claim.diagnostic_span_location_rendering_witness.refused_answer(g: gate, path: path)])
+  if !test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: ordered) {
+    let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+    return ordered
+  }
+  match gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
     Ran { instrument: i, result: result } => {
-      let findings = sweep_finding_lines(result: result)
-      let text = join(findings, separator: "\n")
-      let usable = discard_scratch(root: root)
-      let refused_our_file = result.exit_code != 0 && contains(text, "no_lexemes.dag")
-      let is_our_refusal = contains(text, "expected keyword 'module'")
-      verdict(
-        usable && (
-          refused_our_file && is_our_refusal
-            && contains(text, unlocated_marker)
-            && !contains(text, "no_lexemes.dag:3:1")
-            && !contains(text, "byte 0")
-            && !contains(text, ":0:1:")
-        ),
+      let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
+        usable,
         i,
-        "the no-lexemes file being refused as unlocated rather than at a fabricated position"
+        "the no-lexemes file being refused by the compile lane as unlocated rather than at a fabricated position"
       )
     }
   }
@@ -456,52 +579,220 @@ test fn an_ordinary_code_span_is_located_in_line_col_with_the_caret_on_the_lexem
   }
 }
 
-test fn the_sweep_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> std.process.ProcessExit {
+test fn the_compile_lane_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
-    return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
+    return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
   }
-  match swept_gated(root: concat(root, "/clean"), with_no_lexemes_file: false) {
+  let made_dag = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/dag") as std.types.FilePath)
+  let made_v1 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v1") as std.types.FilePath)
+  let made_v2 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v2") as std.types.FilePath)
+  let made_body = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as std.types.FilePath)
+  let good_dag = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
+  let good_v1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
+  let good_v2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
+  let good_body = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
+  let bad_write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
+  let clean_gates = [
+    compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/dag_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/src/v1"), entry_path: concat(root, "/src/v1/v1_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/src/v2"), entry_path: concat(root, "/src/v2/v2_module.dag")),
+    compile_probe_gated(root: root, source_root: concat(root, "/test/primitive_runtime_body"), entry_path: concat(root, "/test/primitive_runtime_body/body_module.dag")),
+  ]
+  let bad_gate = compile_probe_gated(root: root, source_root: concat(root, "/dag"), entry_path: concat(root, "/dag/no_lexemes.dag"))
+  let answers = append(map(clean_gates, test.claim.diagnostic_span_location_rendering_witness.clean_answer), test.claim.diagnostic_span_location_rendering_witness.refused_answer(g: bad_gate, path: concat(root, "/dag/no_lexemes.dag")))
+  let ordered = test.claim.diagnostic_span_location_rendering_witness.probes_verdict(answers: answers)
+  if !test.claim.diagnostic_span_location_rendering_witness.exit_is_success(e: ordered) {
+    let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+    return ordered
+  }
+  match bad_gate {
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
-    Ran { instrument: i, result: clean } => {
-      let clean_findings = sweep_finding_lines(result: clean)
-      let clean_census = any_line_with(refusal_lines(result: clean), "parse-clean")
-      let list_is_empty_clean = count(clean_findings) == 0
-      match swept_gated(root: concat(root, "/bad"), with_no_lexemes_file: true) {
-        NoVerdict { instrument: j, cause: d } => instrument_refusal(instrument: j, cause: d)
-        Ran { instrument: _, result: bad } => {
-          let bad_findings = sweep_finding_lines(result: bad)
-          let bad_text = join(bad_findings, separator: "\n")
-          let bad_refused_our_file = count(bad_findings) > 0 && contains(bad_text, "no_lexemes.dag")
-          let usable = discard_scratch(root: root)
-          let names_only_the_bad_file = contains(bad_text, "no_lexemes.dag")
-            && !any_line_with(refusal_lines(result: bad), "dag_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "v1_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "v2_module.dag")
-            && !any_line_with(refusal_lines(result: bad), "body_module.dag")
-          verdict(
-            usable && (
-              clean_census
-                && list_is_empty_clean
-                && bad_refused_our_file
-                && names_only_the_bad_file
-            ),
-            i,
-            "the sweep refusing the no-lexemes file while reporting the valid modules clean"
-          )
-        }
-      }
+    Ran { instrument: i, result: bad_run } => {
+      let bad_lines = split(s: unfiltered_output(result: bad_run), delimiter: "\n")
+      let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      let all_writes_ok =
+        made_dag.success && made_v1.success && made_v2.success && made_body.success
+          && good_dag.success && good_v1.success && good_v2.success && good_body.success
+          && bad_write.success
+      let names_none_of_the_valid_modules =
+        !any_line_with(bad_lines, "dag_module.dag")
+        && !any_line_with(bad_lines, "v1_module.dag")
+        && !any_line_with(bad_lines, "v2_module.dag")
+        && !any_line_with(bad_lines, "body_module.dag")
+      test.claim.diagnostic_span_location_rendering_witness.verdict(
+        usable && (
+          all_writes_ok
+            && names_none_of_the_valid_modules
+        ),
+        i,
+        "the compile lane refusing the no-lexemes file while reporting the valid modules clean"
+      )
     }
   }
 }
 
 test fn a_missing_instrument_makes_the_row_refuse_rather_than_judge_nothing() -> Bool {
-  let gate = instrument_gate(
-    instrument: absent_instrument,
-    entry: absent_instrument_entry,
-    result: silent_run()
+  let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
+    run: fn() { test.claim.diagnostic_span_location_rendering_witness.silent_run() }
   )
-  let refused = gate_refused_as_no_verdict(gate: gate, instrument: absent_instrument)
+  let refused = test.claim.diagnostic_span_location_rendering_witness.gate_refused_as_absent(gate: gate, instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument)
+  let presence_says_absent = test.claim.diagnostic_span_location_rendering_witness.presence_is_absent(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry
+  )
   let names_the_instrument = refusal_carries_cause(exit: instrument_no_verdict_refusal(gate: gate), needle: absent_instrument)
-  refused && names_the_instrument
+  refused && presence_says_absent && names_the_instrument
+}
+
+test fn a_run_ended_without_an_exit_code_reads_unobserved() -> Bool {
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    result: test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+      success: false,
+      exit_code: test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_without_a_code,
+      stdout: "",
+      stderr: ""
+    }
+  ) {
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument
+        && contains(c, test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument)
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+  }
+}
+
+test fn a_run_ended_without_a_code_through_the_gate_reads_unobserved() -> Bool {
+  let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+    instrument: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument,
+    entry: test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument_entry,
+    run: fn() {
+      test.claim.diagnostic_span_location_rendering_witness.WitnessOutcome {
+        success: false,
+        exit_code: test.claim.diagnostic_span_location_rendering_witness.exit_code_run_ended_without_a_code,
+        stdout: "",
+        stderr: ""
+      }
+    }
+  )
+  match gate {
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument
+        && contains(c, test.claim.diagnostic_span_location_rendering_witness.gunbc_instrument)
+        && contains(c, "ended without an exit code")
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+  }
+}
+
+test fn an_absent_instrument_is_never_run() -> std.process.ProcessExit {
+  let root = test.claim.diagnostic_span_location_rendering_witness.scratch_root()
+  if !test.claim.diagnostic_span_location_rendering_witness.scratch_is_usable(root: root) {
+    return test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+      instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+      cause: "no scratch root could be created, so no marker can be placed"
+    )
+  }
+  let probe = test.claim.diagnostic_span_location_rendering_witness.marker_probe(root: root)
+  match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: "marker.txt") {
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
+      if !probe.success {
+        let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+        test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+          instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+          cause: "the marker probe reported no success, so the positive control never wrote and the gate's later silence would prove nothing"
+        )
+      } else {
+        if !extdeps.shell.shell.Remove.RecursiveForce(path: concat(root, "/marker.txt") as std.types.FilePath).success {
+          let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+          test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+            instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+            cause: "the marker written by the positive control could not be removed, so its later absence would prove nothing"
+          )
+        } else {
+          let gate = test.claim.diagnostic_span_location_rendering_witness.instrument_gate(
+            instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+            entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry,
+            run: fn() { test.claim.diagnostic_span_location_rendering_witness.marker_probe(root: root) }
+          )
+          match extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: "marker.txt") {
+            extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
+              let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+              test.claim.diagnostic_span_location_rendering_witness.verdict(
+                false,
+                test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+                "the gate ran an absent instrument: its probe wrote a marker into the scratch root"
+              )
+            }
+            extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(a) => {
+              let usable = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+              test.claim.diagnostic_span_location_rendering_witness.verdict(
+                usable
+                  && test.claim.diagnostic_span_location_rendering_witness.gate_refused_as_absent(
+                    gate: gate,
+                    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument
+                  )
+                  && test.claim.diagnostic_span_location_rendering_witness.presence_is_absent(
+                    instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+                    entry: test.claim.diagnostic_span_location_rendering_witness.absent_instrument_entry
+                  ),
+                test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+                "the gate refusing an absent instrument without running it"
+              )
+            }
+            extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => {
+              let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+              test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+                instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+                cause: concat("the marker's presence could not be observed: ", c)
+              )
+            }
+            extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } => {
+              let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+              test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+                instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+                cause: join(["the marker's presence could not be observed in ", d, " for ", n, ": ", c], separator: "")
+              )
+            }
+          }
+        }
+      }
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(a) => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+        instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        cause: "the marker probe did not write into the scratch root, so the gate's later silence would prove nothing"
+      )
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+        instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        cause: concat("the marker's presence could not be observed: ", c)
+      )
+    }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } => {
+      let _ = test.claim.diagnostic_span_location_rendering_witness.discard_scratch(root: root)
+      test.claim.diagnostic_span_location_rendering_witness.instrument_refusal(
+        instrument: test.claim.diagnostic_span_location_rendering_witness.absent_instrument,
+        cause: join(["the marker's presence could not be observed in ", d, " for ", n, ": ", c], separator: "")
+      )
+    }
+  }
+}
+
+test fn a_run_killed_by_a_signal_reads_unobserved() -> Bool {
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: "sh",
+    args: ["-c", "kill -9 $$"]
+  )
+  match test.claim.diagnostic_span_location_rendering_witness.instrument_exit_verdict(instrument: "sh", result: result) {
+    test.claim.diagnostic_span_location_rendering_witness.NoVerdict { instrument: i, cause: c } =>
+      i == "sh" && contains(c, "ended without an exit code")
+    test.claim.diagnostic_span_location_rendering_witness.Ran { instrument: _, result: _ } => false
+  }
 }

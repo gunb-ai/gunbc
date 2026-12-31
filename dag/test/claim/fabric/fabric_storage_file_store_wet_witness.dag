@@ -138,7 +138,7 @@ test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_
     let b = event(body: "b", parent: Present { value: a })
     let _1 = gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "p", expected: std.fabric_storage.ExpectHeadAbsent, object: a)
     let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", std.fabric_storage.fabric_object_preimage(object: b) as String], ""), login: fixture_writer as String, peer: "root")
-    match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+    match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], "")) {
       gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
       gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } =>
         match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: text) {
@@ -153,7 +153,7 @@ test fn the_identity_route_echoes_the_presented_login_and_touches_no_head_by_rea
   test.claim.fabric.fabric_storage_fixture.fabric_fixture_run(claim: "the_identity_route_echoes_the_presented_login_and_touches_no_head_by_real_execution", body: fn(f) {
     let s = f.store.ops
     let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/identity", body: "", login: "writer@example.ts.net", peer: "root")
-    let echoed = match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+    let echoed = match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], "")) {
       gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
       gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } =>
         match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: text) {
@@ -223,7 +223,7 @@ test fn a_declared_entry_mode_is_the_published_mode_of_objects_and_heads() -> Bo
 
 fn served_append_absent(f: test.claim.fabric.fabric_storage_fixture.FabricFixture, peer: String, login: String, o: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricHeadAdvance {
   let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", std.fabric_storage.fabric_object_preimage(object: o) as String], ""), login: login, peer: peer)
-  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], "")) {
     gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
     gunbc.fabric.fabric_storage_client.ServedAnswered { body: text } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: text)
   }
@@ -338,7 +338,7 @@ test fn a_rostered_local_account_appends_through_the_door_by_real_execution() ->
 
 fn served_raw(f: test.claim.fabric.fabric_storage_fixture.FabricFixture, peer: String, login: String, operation: String, body: String) -> gunbc.fabric.fabric_storage_client.ServedReply {
   let reply = test.claim.fabric.fabric_storage_fixture.fabric_fixture_served(f: f, rosters: fixture_rosters(), path: concat("/fabric-storage/", operation), body: body, login: login, peer: peer)
-  gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "")
+  gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""))
 }
 
 fn answered_undecodable(r: gunbc.fabric.fabric_storage_client.ServedReply) -> Bool {
@@ -362,4 +362,58 @@ test fn the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution(
     let control = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     proxied && local && control && !object_absent(s: s, o: a) && !head_absent(s: s)
   })
+}
+
+test fn the_unready_objects_detail_says_could_not_be_listed() -> Bool {
+  let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_unready_rows.XXXXXX").path as String)
+  let root = gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, root: instance.instance_root)
+  let areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance)
+  if !extdeps.shell.shell.Mkdir.Parents(path: root).success { false } else {
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: _ } => false
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => a == "objects" && (d as String) == join([areas.objects as String, " could not be listed"], "")
+    }
+  }
+}
+
+test fn the_unready_heads_detail_says_could_not_be_listed() -> Bool {
+  let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_heads_rows.XXXXXX").path as String)
+  let areas = gunbc.fabric.fabric_storage_file_store.fabric_store_area_paths(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance)
+  if !(extdeps.shell.shell.Mkdir.Parents(path: areas.objects as String).success && extdeps.shell.shell.Mkdir.Parents(path: gunbc.fabric.fabric_storage_file_store.fabric_store_declared_root(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, root: instance.instance_root)).success) { false } else {
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: _ } => false
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: a, detail: d } => a == "heads" && (d as String) == join([areas.heads as String, " could not be listed"], "")
+    }
+  }
+}
+
+test fn a_head_holding_other_bytes_is_refused_in_our_own_sentence_naming_no_value() -> Bool {
+  let instance = test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_storage_headbytes.XXXXXX").path as String)
+  if !test.claim.fabric.fabric_storage_fixture.fabric_wet_provision(instance: instance) { false } else {
+    match gunbc.fabric.fabric_storage_file_store.fabric_store_open(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, entry_mode: none) {
+      gunbc.fabric.fabric_storage_file_store.FabricStoreUnready { area: _, detail: _ } => false
+      gunbc.fabric.fabric_storage_file_store.FabricStoreReady { store: s } => {
+        let a = test.claim.fabric.fabric_storage_file_store_wet_witness.event(body: "head-bytes", parent: none)
+        match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: s, name: "h", expected: std.fabric_storage.ExpectHeadAbsent, object: a) {
+          std.fabric_storage.FabricHeadAdvanced { object: _, generation: g } => {
+            let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: s.heads, key: "h", generation: g), content: "MARKER-not-an-object-ref")
+            match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: s, name: "h") {
+              std.fabric_storage.FabricHeadReadRefused { fault: f } => match f {
+                std.fabric_storage.FabricStoreRefused { cause: c } => match c {
+                  std.durable_compare_and_set.CasSlotObservationRefused { cause: inner } => match inner {
+                    std.durable_compare_and_set.CasUnreadableMalformed { detail: d } => (d as String) == "head value is not an object ref"
+                    _ => false
+                  }
+                  _ => false
+                }
+                _ => false
+              }
+              _ => false
+            }
+          }
+          _ => false
+        }
+      }
+    }
+  }
 }

@@ -1,0 +1,201 @@
+module test.claim.frontend_eval_comparison_witness
+
+
+data fixture_source: String = "module m\n\nfn pick<T>(a: T) -> T {\n  id(\n    x: a\n  )\n}\n\nfn pick_all(a: Int) -> Int {\n  a\n}\n"
+
+fn repair_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: fixture_source, name: "pick", answer: answer))
+}
+
+test fn a_restored_declaration_passes_in_any_layout() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T { id(x: a)\n}\n```") == "passed"
+}
+
+test fn a_different_declaration_is_not_a_pass() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(y: a)\n}\n```") == "needs_compile"
+}
+
+data branch_source: String = "module m\n\nfn side(a: Int, b: Int) -> Side {\n  if (a == b) {\n    Same\n  } else {\n    Other\n  }\n}\n"
+
+fn branch_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: branch_source, name: "side", answer: answer))
+}
+
+test fn an_added_comma_is_not_a_pass() -> Bool {
+  branch_key(answer: "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other }\n}") == "passed"
+    && all([
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b,) { Same } else { Other }\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other, }\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b) { Same } else { Other },\n}",
+      "fn side(a: Int, b: Int) -> Side {\n  if (a == b\n  ,\n  ) { Same } else { Other }\n}",
+    ], answer => branch_key(answer: answer) == "needs_compile")
+}
+
+data quoted_source: String = "module m\n\nfn say(a: Int) -> String {\n  let b = a\n  join([\"x y\", show(b)], \"\")\n}\n"
+
+fn quoted_key(answer: String) -> String {
+  gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: quoted_source, name: "say", answer: answer))
+}
+
+test fn an_unclosed_declaration_is_no_answer() -> Bool {
+  repair_key(answer: "```\nfn pick<T>(a: T) -> T {\n  id(x: a)\n```") == "no_answer"
+}
+
+data fixture_elapsed: std.observation.Measured<std.measure.Nanosecond> = std.observation.MeasuredValue { value: std.measure.nanosecond(count: 5000000) }
+
+fn chat_graded(body: String, key: String) -> Bool {
+  all(gunbc.frontend_eval.principle_task.principle_tasks, t =>
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: body, answered_by: "", elapsed: fixture_elapsed).grade) == key)
+}
+
+fn chat_body(finish: String, content: String) -> String {
+  join(["\{\"id\":\"x\",\"object\":\"chat.completion\",\"model\":\"m\",\"choices\":[\{\"index\":0,\"message\":\{\"role\":\"assistant\",\"content\":\"", content, "\"},\"finish_reason\":\"", finish, "\"}],\"usage\":\{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}"], "")
+}
+
+test fn an_empty_or_cut_off_reply_did_not_run() -> Bool {
+  chat_graded(body: chat_body(finish: "stop", content: ""), key: "not_run")
+    && chat_graded(body: chat_body(finish: "stop", content: " "), key: "not_run")
+    && chat_graded(body: chat_body(finish: "length", content: "ANSWER: A"), key: "not_run")
+    && chat_graded(body: chat_body(finish: "stop", content: "I cannot say."), key: "no_answer")
+}
+
+fn fixture_row(finish: String) -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: finish, content: "ANSWER: A"), answered_by: "server-1", elapsed: fixture_elapsed))
+}
+
+fn unsent_row() -> std.types.List<gunbc.frontend_eval.comparison.ComparisonRow> {
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison_run.row_not_sent(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, detail: ""))
+}
+
+test fn a_cut_off_reply_keeps_what_it_spent() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: fixture_row(finish: "length"), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/1 | 0 | 0 | 0 | 1 | 11 | 7 | 5 | 5 |"
+    && all(fixture_row(finish: "length"), r => r.answered_by == "server-1")
+}
+
+fn milliseconds(count: std.nat.Nat) -> std.observation.Measured<std.measure.Nanosecond> {
+  std.observation.MeasuredValue { value: std.measure.nanosecond(count: count * 1000000) }
+}
+
+fn walked_spend(outcomes: std.types.List<gunbc.frontend_eval.comparison_run.AskOutcome>) -> std.types.List<String> {
+  let walk = fold(outcomes, init: gunbc.frontend_eval.comparison_run.nothing_asked, f: (acc, o) => gunbc.frontend_eval.comparison_run.walk_after(walk: acc, outcome: o))
+  map(take(gunbc.frontend_eval.principle_task.principle_tasks, n: 1), t =>
+    gunbc.frontend_eval.comparison.spend_text(row: gunbc.frontend_eval.comparison_run.settled_row(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, walk: walk, elapsed: milliseconds(count: 9000))))
+}
+
+fn refused_after(count: std.nat.Nat) -> gunbc.frontend_eval.comparison_run.AskOutcome {
+  gunbc.frontend_eval.comparison_run.RouterBusy { detail: "HTTP 429", elapsed: milliseconds(count: count) }
+}
+
+test fn a_refused_attempt_keeps_its_own_time_beside_the_answer() -> Bool {
+  walked_spend(outcomes: concat([refused_after(count: 3)], map(fixture_row(finish: "stop"), r => gunbc.frontend_eval.comparison_run.Settled { row: r })))
+    == ["input_tokens=11 output_tokens=7 elapsed_ms=5 elapsed_with_waits_ms=9000 refused_attempts_ms=[3]"]
+}
+
+test fn a_router_that_stays_busy_keeps_every_refused_attempt() -> Bool {
+  walked_spend(outcomes: [refused_after(count: 3), refused_after(count: 4)])
+    == ["input_tokens=unread output_tokens=unread elapsed_ms=unread elapsed_with_waits_ms=9000 refused_attempts_ms=[3,4]"]
+}
+
+fn timed_report(first: std.nat.Nat, second: std.nat.Nat) -> String {
+  let tasks = take(gunbc.frontend_eval.principle_task.principle_tasks, n: 2)
+  let times = [first, second]
+  gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.FlashNext, rows: std.algebra.zip_map(a: tasks, b: times, f: fn(t, n) {
+    gunbc.frontend_eval.comparison_run.row_from_body(task: gunbc.frontend_eval.comparison.PrincipleTaskBare { task: t }, original: "", body: chat_body(finish: "stop", content: "ANSWER: A"), answered_by: "", elapsed: milliseconds(count: n))
+  }))
+}
+
+test fn two_tasks_that_trade_times_change_the_report() -> Bool {
+  timed_report(first: 4000, second: 12000) != timed_report(first: 12000, second: 4000)
+}
+
+test fn an_unread_amount_is_counted_as_unread_and_not_as_zero() -> Bool {
+  let line = gunbc.frontend_eval.comparison.family_line(rows: concat(fixture_row(finish: "length"), unsent_row()), family: gunbc.frontend_eval.comparison.PrincipleBareFamily)
+  line == "| principle_bare | 0/2 | 0 | 0 | 0 | 2 | 11 (1 unread) | 7 (1 unread) | 5 (1 unread) | 5 (1 unread) |"
+}
+
+test fn a_changed_text_literal_or_word_break_is_not_a_pass() -> Bool {
+  quoted_key(answer: "fn say(a: Int) -> String {\n    let b = a\n\n    join([ \"x y\", show( b ) ], \"\" )\n}") == "passed"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a\n  join([\"xy\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a\n  join([\"x  y\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  letb = a\n  join([\"x y\", show(b)], \"\")\n}") == "needs_compile"
+    && quoted_key(answer: "fn say(a: Int) -> String {\n  let b = a join([\"x y\", show(b)], \"\")\n}") == "needs_compile"
+}
+
+test fn a_missing_or_repeated_declaration_is_no_answer() -> Bool {
+  repair_key(answer: "I could not find it.") == "no_answer"
+    && repair_key(answer: "fn pick<T>(a: T) -> T {\n  a\n}\nfn pick<T>(a: T) -> T {\n  a\n}") == "no_answer"
+}
+
+test fn a_repair_with_anything_after_its_declaration_is_no_answer() -> Bool {
+  let repair = "fn pick<T>(a: T) -> T {\n  id(x: a)\n}"
+  repair_key(answer: repair) == "passed"
+    && repair_key(answer: join(["```dag\n", repair, "\n```\n"], "")) == "passed"
+    && all(["\n}", "}", "\nfn other(a: Int) -> Int {\n  a\n}", "\ndata x: Int = 1", "\nIt was the argument name."], extra =>
+      repair_key(answer: concat(repair, extra)) == "no_answer"
+        && repair_key(answer: join(["```\n", repair, extra, "\n```"], "")) == "no_answer")
+    && repair_key(answer: concat("data x: Int = 1\n", repair)) == "no_answer"
+    && repair_key(answer: join(["```\n", repair, "\n```\n}"], "")) == "no_answer"
+}
+
+fn principle_keys(answer: fn(String) -> String) -> std.types.List<String> {
+  map(gunbc.frontend_eval.principle_task.principle_tasks, t =>
+    gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_principle(task: t, answer: answer(gunbc.frontend_eval.principle_task.principle_choice_key(choice: t.answer)))))
+}
+
+test fn the_expected_choice_passes_and_prose_alone_does_not() -> Bool {
+  all(principle_keys(answer: k => join(["Reasoning.\n**ANSWER: ", k, "**\n"], "")), g => g == "passed")
+    && all(principle_keys(answer: k => concat("The answer is ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: _ => "ANSWER: E"), g => g == "no_answer")
+}
+
+test fn a_choice_that_is_denied_or_followed_by_more_is_no_answer() -> Bool {
+  all(principle_keys(answer: k => concat("It is definitely not ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => join(["ANSWER: ", k, "\nThat choice is wrong."], "")), g => g == "no_answer")
+    && all(principle_keys(answer: k => join(["ANSWER: ", k, " is wrong"], "")), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A or ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A\nWRONG ANSWER: ", k)), g => g == "no_answer")
+    && all(principle_keys(answer: k => concat("ANSWER: A\nANSWER: ", k)), g => g == "no_answer")
+    && all(["**ANSWER**: ", "`ANSWER`: ", "__ANSWER__: ", "ANSWER**:** ", "*ANS*WER: ", "ANSWER : "], marker =>
+      all(principle_keys(answer: k => join(["ANSWER: A\n", marker, k], "")), g => g == "no_answer")
+        && all(principle_keys(answer: k => join([marker, "A\nANSWER: ", k], "")), g => g == "no_answer"))
+    && all(principle_keys(answer: k => concat("Reasoning.\n**ANSWER**: ", k)), g => g == "passed")
+}
+
+test fn one_constant_choice_cannot_pass_the_principle_tasks() -> Bool {
+  all(["A", "B", "C", "D"], k => count(filter(principle_keys(answer: _ => concat("ANSWER: ", k)), g => g == "passed")) == 5)
+}
+
+test fn every_planted_error_lands_in_its_declaration_and_is_gradable() -> Bool {
+  all(gunbc.frontend_eval.task.frontend_eval_tasks, t => {
+    let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: t.subject_path)
+    match gunbc.frontend_eval.comparison.declaration_text(source: source.content, name: t.subject.decl_name as String) {
+      std.optional.Absent => false
+      std.optional.Present { value: original } =>
+        gunbc.frontend_eval.control.mutation_site_occurrences(haystack: original, needle: t.mutation.old) == 1
+          && gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: source.content, name: t.subject.decl_name as String, answer: original)) == "passed"
+          && gunbc.frontend_eval.comparison.grade_key(grade: gunbc.frontend_eval.comparison.grade_repair(original: source.content, name: t.subject.decl_name as String, answer: replace(original, t.mutation.old, t.mutation.new))) != "passed"
+    }
+  })
+}
+
+fn served_as_asked(headers: String) -> Bool {
+  match gunbc.frontend_eval.comparison.answering_server(asked: gunbc.frontend_eval.comparison.FlashNext, dump: extdeps.http.header_dump.HeaderDumpRead { text: headers }) {
+    gunbc.frontend_eval.comparison.ServedByAskedModel { identity: _ } => true
+    gunbc.frontend_eval.comparison.ServedByAnother { detail: _ } => false
+  }
+}
+
+test fn an_answer_from_another_model_is_refused() -> Bool {
+  served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: Qwen3.8-Flash-Next\r\nX-Gunbc-Quantization: nvfp4\r\nX-Gunbc-Upstream: a\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: Qwen3.8-Flash-Next\r\nX-Gunbc-Quantization: iq3_s\r\nX-Gunbc-Upstream: a\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\nX-Gunbc-Model: qwen4-35b-a3b-compact\r\nX-Gunbc-Quantization: q4_lite\r\nX-Gunbc-Upstream: b\r\n\r\n")
+    && !served_as_asked(headers: "HTTP/1.1 200 OK\r\n\r\n")
+}
+
+test fn each_report_names_its_weights() -> Bool {
+  contains(gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.Qwen4Compact, rows: []), "q4_lite weights")
+    && contains(gunbc.frontend_eval.comparison.comparison_report(model: gunbc.frontend_eval.comparison.FlashNext, rows: []), "nvfp4 weights")
+}

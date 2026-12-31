@@ -1,111 +1,47 @@
 module gunbc.live_deploy.plan_serve_entry_verdict
 
 
-type ServeEntryCompileKey {
-  source_revision: String,
-  entry: String,
-  compiler_bin_sha256_hex: String,
-}
-
-type ServeEntryCompileDemand {
-  key: ServeEntryCompileKey,
-  row: gunbc.live_deploy.desired.DesiredDeployment,
-}
-
-type ServeEntryCompileResult {
-  key: ServeEntryCompileKey,
-  compile: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict,
-}
-
-fn serve_entry_compile_key_of(row: gunbc.live_deploy.desired.DesiredDeployment, source_revision: String, compiler_bin_sha256_hex: String) -> ServeEntryCompileKey {
-  ServeEntryCompileKey {
-    source_revision: source_revision,
-    entry: gunbc.live_deploy.desired.selected_deployment_spec(row: row).service.serve_entry as String,
-    compiler_bin_sha256_hex: compiler_bin_sha256_hex,
-  }
-}
-
-fn serve_entry_compile_key_equal(a: ServeEntryCompileKey, b: ServeEntryCompileKey) -> Bool {
-  a.source_revision == b.source_revision
-    && a.entry == b.entry
-    && a.compiler_bin_sha256_hex == b.compiler_bin_sha256_hex
-}
-
 fn serve_entry_compile_identity_text(row: gunbc.live_deploy.desired.DesiredDeployment, source_revision: String, compiler_bin_sha256_hex: String) -> String {
   let spec = gunbc.live_deploy.desired.selected_deployment_spec(row: row)
   join([
-    "serve-entry compile identity: host=", row.target.host.identity as String,
+    "serve-entry rehearsal identity: host=", row.target.host.identity as String,
     " instance=", gunbc.live_deploy.desired.instance_id_text(id: row.instance.instance_id),
     " source_revision=", source_revision,
     " entry=", spec.service.serve_entry as String,
     " argv_digest=", gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: spec),
     " compiler_bin_sha256_hex=", compiler_bin_sha256_hex,
+    " services=", join(map(gunbc.live_deploy.served_ingress.deployment_served_ingresses(spec: spec), i => i.unit as String), ","),
   ], "")
 }
 
-fn plan_serve_entry_compile_demands(
-  rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>,
-  source_revision: String,
-  compiler_bin_sha256_hex: String,
-) -> std.types.List<ServeEntryCompileDemand> {
-  fold(
-    rows,
-    init: [] as std.types.List<ServeEntryCompileDemand>,
-    f: (acc, row) => {
-      let key = serve_entry_compile_key_of(
-        row: row,
-        source_revision: source_revision,
-        compiler_bin_sha256_hex: compiler_bin_sha256_hex,
-      )
-      if any(acc, d => serve_entry_compile_key_equal(a: d.key, b: key)) {
-        acc
+type PlanRowRehearsal {
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal,
+}
+
+fn startup_rehearsal_compile_verdict(rehearsal: gunbc.live_deploy.startup_rehearsal.DeploymentStartupRehearsal) -> gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict {
+  match rehearsal {
+    gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalUnprepared { detail } =>
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: join(["the startup rehearsal could not be prepared: ", detail], "") }
+    gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalIsolationRefused { refusal } =>
+      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: concat("the startup rehearsal refused to run: ", gunbc.live_deploy.startup_rehearsal.rehearsal_isolation_text(refusal: refusal)) }
+    gunbc.live_deploy.startup_rehearsal.DeploymentRehearsed { instance_id: _, services: _ } => {
+      let refusals = gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_refusals(r: rehearsal)
+      if count(refusals) == 0 {
+        gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted
       } else {
-        concat(acc, [ServeEntryCompileDemand { key: key, row: row }])
+        gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: count(refusals), diagnostics: refusals }
       }
-    },
-  )
-}
-
-fn serve_entry_compile_key_text(key: ServeEntryCompileKey) -> String {
-  join(["(source_revision=", key.source_revision, ", entry=", key.entry, ", compiler_bin_sha256_hex=", key.compiler_bin_sha256_hex, ")"], "")
-}
-
-fn plan_serve_entry_compile_budget_refusal(demands: std.types.List<ServeEntryCompileDemand>) -> std.optional.Optional<String> {
-  if demands.length() <= 1 {
-    std.optional.Absent
-  } else {
-    std.optional.Present {
-      value: join([
-        "live_deploy: record_plan_serve_entry_compile_verdict — the covered roster demands ",
-        std.integer.int_to_decimal_string(value: demands.length()),
-        " distinct serve COMPILE identities, which exceeds the approved one-compile step budget (45 min, no raise): ",
-        join(map(demands, d => serve_entry_compile_key_text(key: d.key)), " | "),
-      ], ""),
     }
   }
 }
 
-fn plan_serve_entry_compile_for_key(
-  results: std.types.List<ServeEntryCompileResult>,
-  key: ServeEntryCompileKey,
-) -> gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict {
-  fold(
-    results,
-    init: gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved {
-      detail: join(["no serve-entry compile was run for COMPILE key ", serve_entry_compile_key_text(key: key)], ""),
-    },
-    f: (acc, r) => match acc {
-      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted
-      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } =>
-        gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking: blocking, diagnostics: diagnostics }
-      gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: _ } =>
-        if serve_entry_compile_key_equal(a: r.key, b: key) {
-          r.compile
-        } else {
-          acc
-        }
-    },
-  )
+fn plan_row_rehearsal_verdict(rehearsals: std.types.List<PlanRowRehearsal>, row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.pre_swap_admission.ServeEntryCompileVerdict {
+  let wanted = gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address_of(row: row)
+  match filter(rehearsals, r => gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_row_address_of(row: r.row) == wanted) |> first() {
+    std.optional.Absent => gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail: join(["no startup rehearsal was run for ", wanted], "") }
+    std.optional.Present { value: r } => startup_rehearsal_compile_verdict(rehearsal: r.rehearsal)
+  }
 }
 
 type PlanCoveredRosterRows {
@@ -136,7 +72,7 @@ fn plan_covered_roster_rows(access: gunbc.ci.ci_deploy_access.DeployAccess) -> P
   )
 }
 
-fn plan_serve_entry_compile_report(covered: PlanCoveredRosterRows, demands: std.types.List<ServeEntryCompileDemand>, source_revision: String, compiler_bin_sha256_hex: String) -> String {
+fn plan_serve_entry_compile_report(covered: PlanCoveredRosterRows, source_revision: String, compiler_bin_sha256_hex: String) -> String {
   let row_lines = map(
     covered.rows,
     row => serve_entry_compile_identity_text(row: row, source_revision: source_revision, compiler_bin_sha256_hex: compiler_bin_sha256_hex),
@@ -145,7 +81,7 @@ fn plan_serve_entry_compile_report(covered: PlanCoveredRosterRows, demands: std.
   join(
     concat(
       concat(
-        [join(["live_deploy: record_plan_serve_entry_compile_verdict — covered roster rows: ", std.integer.int_to_decimal_string(value: covered.rows.length()), ", distinct serve COMPILE identities (source_revision, entry, compiler_bin_sha256_hex): ", std.integer.int_to_decimal_string(value: demands.length()), " (one served-command witness per distinct COMPILE key)"], "")],
+        [join(["live_deploy: record_plan_serve_entry_compile_verdict — covered roster rows: ", std.integer.int_to_decimal_string(value: covered.rows.length()), " (one startup rehearsal of every declared service per row)"], "")],
         row_lines,
       ),
       refusal_lines,
@@ -166,7 +102,6 @@ fn plan_serve_entry_compile_report_from_roster() -> String {
   }
   plan_serve_entry_compile_report(
     covered: covered,
-    demands: plan_serve_entry_compile_demands(rows: covered.rows, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex),
     source_revision: source_revision,
     compiler_bin_sha256_hex: bin_hex,
   )
@@ -183,7 +118,7 @@ fn plan_serve_entry_compile_report_step() -> std.process.ProcessExit {
 
 fn plan_serve_entry_verdict_records(
   covered: PlanCoveredRosterRows,
-  results: std.types.List<ServeEntryCompileResult>,
+  rehearsals: std.types.List<PlanRowRehearsal>,
   source_revision: String,
   compiler_bin_sha256_hex: String,
 ) -> std.types.List<gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord> {
@@ -198,10 +133,7 @@ fn plan_serve_entry_verdict_records(
         entry: spec.service.serve_entry as String,
         argv_digest: gunbc.live_deploy.pre_swap_admission.serve_entry_argv_digest(spec: spec),
         compiler_bin_sha256_hex: compiler_bin_sha256_hex,
-        compile: plan_serve_entry_compile_for_key(
-          results: results,
-          key: serve_entry_compile_key_of(row: row, source_revision: source_revision, compiler_bin_sha256_hex: compiler_bin_sha256_hex),
-        ),
+        compile: plan_row_rehearsal_verdict(rehearsals: rehearsals, row: row),
       }
     },
   )
@@ -210,9 +142,9 @@ fn plan_serve_entry_verdict_records(
 fn plan_serve_entry_compile_refusal_text(record: gunbc.live_deploy.pre_swap_admission.ServeEntryVerdictRecord) -> String {
   match record.compile {
     gunbc.live_deploy.pre_swap_admission.ServeEntryCompileBlocked { blocking, diagnostics } =>
-      join(["live_deploy: record_plan_serve_entry_compile_verdict — the served command for ", record.subject_host, ":", record.instance_id, " did not reach the bind stage cleanly; ", std.integer.int_to_decimal_string(value: blocking), " blocking: ", gunbc.live_deploy.pre_swap_admission.serve_entry_blocking_summary(diagnostics: diagnostics)], "")
+      join(["live_deploy: record_plan_serve_entry_compile_verdict — the served command for ", record.subject_host, ":", record.instance_id, " did not start and serve in its rehearsal; ", std.integer.int_to_decimal_string(value: blocking), " blocking: ", gunbc.live_deploy.pre_swap_admission.serve_entry_blocking_summary(diagnostics: diagnostics)], "")
     gunbc.live_deploy.pre_swap_admission.ServeEntryCompileUnobserved { detail } =>
-      join(["live_deploy: record_plan_serve_entry_compile_verdict — the served command for ", record.subject_host, ":", record.instance_id, " did not reach the bind stage: ", detail], "")
+      join(["live_deploy: record_plan_serve_entry_compile_verdict — the served command for ", record.subject_host, ":", record.instance_id, " was not rehearsed: ", detail], "")
     gunbc.live_deploy.pre_swap_admission.ServeEntryCompileAdmitted => ""
   }
 }
@@ -271,28 +203,28 @@ fn record_plan_serve_entry_verdict_after_dir_admitted(
       extdeps.tools.sha256sum.Sha256FileDigest { digest } => {
         let source_revision = gunbc.live_deploy.pre_swap_admission.observe_checkout_head_hex()
         let bin_hex = digest.hex as String
-        let demands = plan_serve_entry_compile_demands(rows: covered.rows, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex)
-        let _ = summary(plan_serve_entry_compile_report(covered: covered, demands: demands, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex))
-        match plan_serve_entry_compile_budget_refusal(demands: demands) {
-          std.optional.Present { value: budget_refusal } => std.process.exit_failure(reason: budget_refusal)
-          std.optional.Absent => {
-        let results = map(
-          demands,
-          d => ServeEntryCompileResult {
-            key: d.key,
-            compile: gunbc.live_deploy.pre_swap_admission.observe_served_command_reaches_bind(
-              repo_root: root_path,
-              bin_path: bin,
-              roots: gunbc.live_deploy.spec.deployment_serve_source_roots,
-              spec: gunbc.live_deploy.desired.selected_deployment_spec(row: d.row),
-              release_revision: source_revision,
-              stderr_sink: join([gunbc.live_deploy.pre_swap_admission.serve_entry_verdict_path(verdict_dir: verdict_dir), ".", gunbc.live_deploy.desired.instance_id_text(id: d.row.instance.instance_id), ".child-stderr"], ""),
-            ),
+        let _ = summary(plan_serve_entry_compile_report(covered: covered, source_revision: source_revision, compiler_bin_sha256_hex: bin_hex))
+        let scratch = extdeps.shell.shell.Mktemp.Dir()
+        let candidate = gunbc.live_deploy.startup_rehearsal.StartupRehearsalCandidate {
+          binary: bin as std.types.NonEmptyStr,
+          source: root_path as std.types.NonEmptyStr,
+          revision: source_revision as std.types.CommitSha,
+        }
+        let rehearsals = map(
+          covered.rows,
+          row => PlanRowRehearsal {
+            row: row,
+            rehearsal: if scratch.success {
+              gunbc.live_deploy.startup_rehearsal.rehearse_deployment_startup(deployment: row, candidate: candidate, scratch_root: scratch.path as String as std.types.NonEmptyStr)
+            } else {
+              gunbc.live_deploy.startup_rehearsal.DeploymentRehearsalUnprepared { detail: "no scratch directory for the startup rehearsal" }
+            },
           },
         )
+        let _ = summary(join(map(rehearsals, r => gunbc.live_deploy.startup_rehearsal.deployment_startup_rehearsal_report(r: r.rehearsal)), "\n"))
         let records = plan_serve_entry_verdict_records(
           covered: covered,
-          results: results,
+          rehearsals: rehearsals,
           source_revision: source_revision,
           compiler_bin_sha256_hex: bin_hex,
         )
@@ -305,8 +237,6 @@ fn record_plan_serve_entry_verdict_after_dir_admitted(
             std.optional.Absent => std.process.ExitSuccess
             std.optional.Present { value: offender } =>
               std.process.exit_failure(reason: plan_serve_entry_compile_refusal_text(record: offender))
-          }
-        }
           }
         }
       }

@@ -1,0 +1,167 @@
+module gunbc.host.bringup_dependency
+
+
+type BringupResource
+  = InternetRoute
+  | PublicNameResolution
+  | FleetSecretStore
+  | TailscaleService
+  | TailscalePackageRepository
+  | GithubReleaseDownloads
+  | NpmRegistry
+  | ConvergeExecutor
+  | SiteBootEdge
+  | RunningOperatingSystem
+  | TailnetMembership
+  | DeployedGunbcCheckout
+  | PinnedGunbcTree
+
+type BringupCaller
+  = ExecutorCalls
+  | NewMachineCalls
+
+type BringupNeed {
+  resource: BringupResource
+  caller: BringupCaller
+}
+
+type BringupReachStanding
+  = ReachRead
+  | ReachPartlyRead { unread: std.types.List<std.decl_ref.DeclarationRef> }
+
+type BringupReach {
+  needs: std.types.List<BringupNeed>
+  provides: std.types.List<BringupResource>
+  standing: BringupReachStanding
+}
+
+data bringup_reaches_nothing: BringupReach = BringupReach { needs: [], provides: [], standing: ReachRead }
+
+fn executor_needs(resource: BringupResource) -> BringupNeed {
+  BringupNeed { resource: resource, caller: ExecutorCalls }
+}
+
+fn new_machine_needs(resource: BringupResource) -> BringupNeed {
+  BringupNeed { resource: resource, caller: NewMachineCalls }
+}
+
+data public_internet_carriage: std.types.List<BringupResource> = [InternetRoute, PublicNameResolution]
+data no_carriage: std.types.List<BringupResource> = []
+
+fn bringup_resource_carriage(resource: BringupResource) -> std.types.List<BringupResource> {
+  match resource {
+    InternetRoute => no_carriage
+    PublicNameResolution => no_carriage
+    FleetSecretStore => public_internet_carriage
+    TailscaleService => public_internet_carriage
+    TailscalePackageRepository => public_internet_carriage
+    GithubReleaseDownloads => public_internet_carriage
+    NpmRegistry => public_internet_carriage
+    ConvergeExecutor => no_carriage
+    SiteBootEdge => no_carriage
+    RunningOperatingSystem => no_carriage
+    TailnetMembership => no_carriage
+    DeployedGunbcCheckout => no_carriage
+    PinnedGunbcTree => no_carriage
+  }
+}
+
+fn bringup_resource_label(resource: BringupResource) -> std.types.NonEmptyStr {
+  match resource {
+    InternetRoute => "internet"
+    PublicNameResolution => "public-names"
+    FleetSecretStore => "fleet-secret-store"
+    TailscaleService => "tailscale-service"
+    TailscalePackageRepository => "tailscale-packages"
+    GithubReleaseDownloads => "github-release-downloads"
+    NpmRegistry => "npm-registry"
+    ConvergeExecutor => "converge-executor"
+    SiteBootEdge => "site-boot-edge"
+    RunningOperatingSystem => "running-os"
+    TailnetMembership => "tailnet-membership"
+    DeployedGunbcCheckout => "deployed-gunbc-checkout"
+    PinnedGunbcTree => "pinned-gunbc-tree"
+  }
+}
+
+fn bringup_caller_label(caller: BringupCaller) -> std.types.NonEmptyStr {
+  match caller {
+    ExecutorCalls => "executor"
+    NewMachineCalls => "new-machine"
+  }
+}
+
+fn bringup_needs_carried(needs: std.types.List<BringupNeed>) -> std.types.List<BringupNeed> {
+  flat_map(needs, n => concat(
+    [n],
+    map(bringup_resource_carriage(resource: n.resource), r => BringupNeed { resource: r, caller: n.caller }),
+  ))
+}
+
+type BringupLink {
+  label: std.types.NonEmptyStr
+  reach: BringupReach
+}
+
+fn bringup_link_needs(link: BringupLink) -> std.types.List<BringupNeed> {
+  bringup_needs_carried(needs: link.reach.needs)
+}
+
+fn bringup_need_line(need: BringupNeed) -> String {
+  join([bringup_resource_label(resource: need.resource) as String, "/", bringup_caller_label(caller: need.caller) as String], "")
+}
+
+fn bringup_standing_line(standing: BringupReachStanding) -> String {
+  match standing {
+    ReachRead => "read"
+    ReachPartlyRead { unread: refs } => concat("partly-read:", join(map(refs, r => std.decl_ref.declaration_ref_display_key(ref: r)), ","))
+  }
+}
+
+fn bringup_link_line(link: BringupLink) -> String {
+  join([
+    "phase=", link.label as String,
+    " needs=", join(map(bringup_link_needs(link: link), n => bringup_need_line(need: n)), ","),
+    " standing=", bringup_standing_line(standing: link.reach.standing),
+  ], "")
+}
+
+data established_fleet_resources: std.types.List<BringupResource> = [
+  InternetRoute,
+  PublicNameResolution,
+  FleetSecretStore,
+  TailscaleService,
+  TailscalePackageRepository,
+  GithubReleaseDownloads,
+  NpmRegistry,
+  ConvergeExecutor,
+  SiteBootEdge,
+]
+
+type UnmetBringupNeed = std.provision_order.UnmetNeed<BringupNeed>
+
+fn bringup_link_step(link: BringupLink) -> std.provision_order.ProvisionStep<BringupNeed, BringupResource> {
+  std.provision_order.ProvisionStep {
+    label: link.label,
+    needs: bringup_link_needs(link: link),
+    provides: link.reach.provides,
+    withdraws: [],
+  }
+}
+
+fn unmet_bringup_needs(links: std.types.List<BringupLink>, available: std.types.List<BringupResource>) -> std.types.List<UnmetBringupNeed> {
+  std.provision_order.unmet_needs(
+    steps: map(links, l => bringup_link_step(link: l)),
+    available: available,
+    resource_of: n => n.resource,
+    eq: (a, b) => a == b,
+  )
+}
+
+fn unmet_bringup_need_line(unmet: UnmetBringupNeed) -> String {
+  join([
+    "phase=", unmet.step as String,
+    " unmet=", bringup_need_line(need: unmet.need),
+    " ", std.provision_order.need_provision_line(provision: unmet.provision),
+  ], "")
+}

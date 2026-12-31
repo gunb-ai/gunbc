@@ -1,0 +1,26 @@
+module test.claim.witness_deferral_freeze_home_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data witness_deferral_freeze_roster_home: String = "gunbc.witness.witness_deferral_freeze"
+
+test fn freeze_roster_home_declares_its_population() -> Bool {
+  let home = witness_deferral_freeze_roster_home
+  match v2.compiler.module_file_read.roster_home_file(home: home) {
+    std.optional.Absent => false
+    std.optional.Present { value: path } => {
+      let source = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path, expect: gunbc.output_policy.ExpectSuccess)
+      source.success && match v2.compiler.program_assembly.dag_prepared_grammar() {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: prepared, diagnostics: _ } => {
+          let parsed = v2.compiler.module_file_read.home_module_text_read(
+            home: home, file: path, text: source.content, prepared: prepared,
+            lex: v2.compiler.program_assembly.dag_prepared_lex()
+          )
+          std.algebra.length(xs: v2.compiler.module_file_read.home_module_bindings_named(read: parsed, name: "frozen_path_deferrals")) == 1
+            && std.algebra.length(xs: v2.compiler.module_file_read.home_module_bindings_named(read: parsed, name: "frozen_path_deferral_identities")) == 1
+        }
+      }
+    }
+  }
+}

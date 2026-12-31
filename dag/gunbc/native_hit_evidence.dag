@@ -1,0 +1,52 @@
+module gunbc.native_hit_evidence
+
+
+type NativeProductConsumer
+  = CliProduct
+  | SelfHostCalibration
+  | NativeProgramRun
+
+type NativeHitVerdict
+  = UsableNativeHit
+  | BinaryAbsent
+  | ParseIdentityAbsent
+  | CalibrationWorkspaceAbsent
+
+fn native_hit_verdict(consumer: NativeProductConsumer, binary_present: Bool, parse_identity_present: Bool, workspace_present: Bool) -> NativeHitVerdict {
+  if !binary_present {
+    BinaryAbsent
+  } else {
+    match consumer {
+      CliProduct => if parse_identity_present { UsableNativeHit } else { ParseIdentityAbsent }
+      SelfHostCalibration => if workspace_present { UsableNativeHit } else { CalibrationWorkspaceAbsent }
+      NativeProgramRun => UsableNativeHit
+    }
+  }
+}
+
+fn fresh_product_required(consumer: NativeProductConsumer, missing: String) -> String? {
+  let cause = match consumer {
+    CliProduct => "cause=NativeProductHitLacksEvidence consumer=cli_product"
+    SelfHostCalibration => "cause=RuntimeCalibrationSuiteNotRun consumer=self_host_calibration"
+    NativeProgramRun => "cause=NativeProductHitLacksExecutable consumer=native_program_run"
+  }
+  let check = match consumer {
+    CliProduct => "cli_door_live_gate"
+    SelfHostCalibration => "runtime_calibration_suite"
+    NativeProgramRun => "native_program_spawn"
+  }
+  std.optional.Present { value: concat(
+    "V2-NATIVE REFUSAL ", cause, " missing=", missing,
+    " — ", check, " requires a fresh product. Unbind GUNBC_NATIVE_CACHE_ROOT to emit and build it here. ",
+    "GUNBC_NATIVE_PRODUCT_REUSE=fresh also requires an unbound store."
+  ) }
+}
+
+fn native_hit_consumer_refusal(consumer: NativeProductConsumer, binary_present: Bool, parse_identity_present: Bool, workspace_present: Bool) -> String? {
+  match native_hit_verdict(consumer: consumer, binary_present: binary_present, parse_identity_present: parse_identity_present, workspace_present: workspace_present) {
+    UsableNativeHit => std.optional.Absent
+    BinaryAbsent => fresh_product_required(consumer: consumer, missing: "binary_absent")
+    ParseIdentityAbsent => fresh_product_required(consumer: consumer, missing: "parse_compiler_identity_absent_from_emitted_inputs")
+    CalibrationWorkspaceAbsent => fresh_product_required(consumer: consumer, missing: "calibration_evidence_absent")
+  }
+}

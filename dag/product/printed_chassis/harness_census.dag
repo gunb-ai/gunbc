@@ -28,7 +28,6 @@ type HarnessPlan {
   service_allowance: std.measure.Millimeter
 }
 
-fn pitch_mm() -> std.nat.Nat { product.printed_chassis.stack_geometry.stack_pitch() / 1000 }
 
 data no_levels: std.nat.Nat = 0
 fn nat_minus(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { match std.nat.nat_sub(a: a, b: b) { std.nat.NatDifference { value: v } => v std.nat.NatSubtrahendExceedsMinuend => no_levels } }
@@ -45,8 +44,8 @@ fn station_lateral_mm(plan: HarnessPlan) -> std.nat.Nat {
   match plan.station.placement { product.printed_chassis.power_cassette.TopOfColumn => 0 product.printed_chassis.power_cassette.BottomOfColumn => 0 product.printed_chassis.power_cassette.BesideColumn => std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_w) / 1000 }
 }
 
-fn dc_branch_length(plan: HarnessPlan, node: std.nat.Nat) -> std.measure.Millimeter {
-  let vertical = station_vertical_levels(plan: plan, node: node) * pitch_mm()
+fn dc_branch_length(plan: HarnessPlan, node: std.nat.Nat, pitch_mm: std.nat.Nat) -> std.measure.Millimeter {
+  let vertical = station_vertical_levels(plan: plan, node: node) * pitch_mm
   let crossing = match plan.inlet { InletAtRear => 0 InletAtFront => std.measure.micrometer_count(m: product.printed_chassis.cassette.tray_d) / 1000 }
   std.measure.millimeter(count: vertical + station_lateral_mm(plan: plan) + crossing + std.measure.millimeter_count(m: plan.service_allowance))
 }
@@ -94,21 +93,25 @@ fn selected_fan_harness_json(reading:product.printed_chassis.rear_cooling.RearCo
  }
 }
 
-fn ethernet_length(plan: HarnessPlan, node: std.nat.Nat) -> std.measure.Millimeter {
-  std.measure.millimeter(count: level_distance(a: plan.switch_level_from_bottom, b: node) * pitch_mm() + std.measure.millimeter_count(m: plan.service_allowance))
+fn ethernet_length(plan: HarnessPlan, node: std.nat.Nat, pitch_mm: std.nat.Nat) -> std.measure.Millimeter {
+  std.measure.millimeter(count: level_distance(a: plan.switch_level_from_bottom, b: node) * pitch_mm + std.measure.millimeter_count(m: plan.service_allowance))
 }
 
-fn node_cables(plan: HarnessPlan, node: std.nat.Nat) -> std.types.List<CableRun> {
+fn node_cables(plan: HarnessPlan, node: std.nat.Nat, pitch_mm: std.nat.Nat) -> std.types.List<CableRun> {
   concat([
-    CableRun { node_index_from_bottom: node, role: DcBranch, count: 1, each: dc_branch_length(plan: plan, node: node) },
+    CableRun { node_index_from_bottom: node, role: DcBranch, count: 1, each: dc_branch_length(plan: plan, node: node, pitch_mm: pitch_mm) },
     CableRun { node_index_from_bottom: node, role: Atx12vPigtail, count: plan.inputs_populated, each: pigtail_length(plan: plan) },
-    CableRun { node_index_from_bottom: node, role: EthernetPatch, count: plan.ethernet_per_node, each: ethernet_length(plan: plan, node: node) },
+    CableRun { node_index_from_bottom: node, role: EthernetPatch, count: plan.ethernet_per_node, each: ethernet_length(plan: plan, node: node, pitch_mm: pitch_mm) },
   ], fan_cables(plan: plan.fan, node: node))
 }
 
 fn node_indices(n: std.nat.Nat) -> std.types.List<std.nat.Nat> { nat_range_below(n: n) }
 fn nat_range_below(n: std.nat.Nat) -> std.types.List<std.nat.Nat> { range_acc(i: 0, n: n, acc: []) }
 fn range_acc(i: std.nat.Nat, n: std.nat.Nat, acc: std.types.List<std.nat.Nat>) -> std.types.List<std.nat.Nat> { if i >= n { reverse(acc) } else { range_acc(i: i + 1, n: n, acc: concat([i], acc)) } }
+
+type HarnessCensusReading
+  = HarnessCensusReady { census: HarnessCensus }
+  | HarnessCensusUnposed
 
 type HarnessCensus {
   runs: std.types.List<CableRun>
@@ -117,8 +120,14 @@ type HarnessCensus {
   fan_header_extension_needed: Bool
 }
 
-fn harness_census(plan: HarnessPlan) -> HarnessCensus {
-  let runs = flat_map(node_indices(n: plan.node_count), node => node_cables(plan: plan, node: node))
+fn harness_census(plan: HarnessPlan) -> HarnessCensusReading {
+  match product.printed_chassis.stack_geometry.stack_pitch_mm() {
+    std.optional.Absent => HarnessCensusUnposed
+    std.optional.Present { value: pitch } => if pitch == 0 { HarnessCensusUnposed } else { HarnessCensusReady { census: census_at_pitch(plan: plan, pitch_mm: pitch) } }
+  }
+}
+fn census_at_pitch(plan: HarnessPlan, pitch_mm: std.nat.Nat) -> HarnessCensus {
+  let runs = flat_map(node_indices(n: plan.node_count), node => node_cables(plan: plan, node: node, pitch_mm: pitch_mm))
   HarnessCensus {
     runs: runs,
     cable_count: fold(runs, init: 0, f: (acc, r) => acc + r.count),

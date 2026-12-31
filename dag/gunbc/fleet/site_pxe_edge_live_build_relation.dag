@@ -11,16 +11,11 @@ type SitePxeEdgeLiveBuildReading
   | BuildRelationUnread { reason: String }
 
 fn site_pxe_edge_live_build_relation_on(host: gunbc.host_command_binding.CommandHost, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, dir: std.types.NonEmptyStr, served_path: std.types.NonEmptyStr) -> SitePxeEdgeLiveBuildReading {
-  match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: host, input: input, dir: dir) {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } =>
-      if (p as String) == (served_path as String) {
-        BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation { built: b, path: p } }
-      } else {
-        BuildRelationUnread { reason: concat("the derivation record resolves the image at ", p as String, ", not at the path the edge serves it from, ", served_path as String) }
-      }
+  match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image_at_image_path(host: host, input: input, dir: dir, image_path: served_path) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } => BuildRelationRead { relation: SitePxeEdgeLiveBuildRelation { built: b, path: p } }
     gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: r } => BuildRelationUnread { reason: concat("no derivation record at ", r as String) }
-    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: _ } => BuildRelationUnread { reason: concat("the recorded image is absent at ", p as String) }
-    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } => BuildRelationUnread { reason: concat("the derivation record names ", r as String, " but ", p as String, " measures ", o as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: _ } => BuildRelationUnread { reason: concat("the image the derivation record names is absent at ", p as String) }
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } => BuildRelationUnread { reason: concat("the derivation record names ", r, " but ", p as String, " measures ", o as String) }
     gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } => BuildRelationUnread { reason: r }
   }
 }

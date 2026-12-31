@@ -86,15 +86,11 @@ fn sha256sum_digest_from_line(path: std.types.NonEmptyStr, success: Bool, line: 
   if success == false {
     Sha256FileDigestUnavailable { path: path, reason: "sha256sum could not digest the input" }
   } else {
-    match get(xs: split(s: std.algebra.trim(s: line), delimiter: " "), index: 0) {
-      Absent =>
-        Sha256FileDigestUnavailable { path: path, reason: "sha256sum printed no digest field" }
-      Present { value: hex } =>
-        if hex.length() == 0 {
-          Sha256FileDigestUnavailable { path: path, reason: "sha256sum printed an empty digest field" }
-        } else {
-          Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: hex as std.types.NonEmptyStr) }
-        }
+    match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+      std.optional.Absent =>
+        Sha256FileDigestUnavailable { path: path, reason: "sha256sum printed no sha256 digest" }
+      std.optional.Present { value: digest } =>
+        Sha256FileDigest { digest: digest }
     }
   }
 }

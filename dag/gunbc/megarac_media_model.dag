@@ -26,6 +26,14 @@ type MegaRacImage {
   image_index: Int
 }
 
+type MegaRacFanWorld {
+  manager_disabled: Int
+  pwm: Int
+  accepts_writes: Bool
+}
+
+data megarac_fans_left_to_the_board: MegaRacFanWorld = MegaRacFanWorld { manager_disabled: 0, pwm: 100, accepts_writes: true }
+
 type MegaRacMediaWorld {
   sessions: std.types.List<MegaRacSession>
   next_session: Int
@@ -41,6 +49,7 @@ type MegaRacMediaWorld {
   error_clears_on_stop: Bool
   stop_at_ready: Int?
   close_releases: Bool
+  fans: MegaRacFanWorld
 }
 
 fn megarac_cleared_cd_at_the_current_build() -> MegaRacCdRow {
@@ -59,11 +68,11 @@ fn megarac_session_by_jar(world: MegaRacMediaWorld, cookie_jar: String) -> Bool 
 }
 
 fn megarac_with_sessions(world: MegaRacMediaWorld, sessions: std.types.List<MegaRacSession>, next_session: Int) -> MegaRacMediaWorld {
-  MegaRacMediaWorld { sessions: sessions, next_session: next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
+  MegaRacMediaWorld { sessions: sessions, next_session: next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases, fans: world.fans }
 }
 
 fn megarac_with_cd(world: MegaRacMediaWorld, cd: MegaRacCdRow) -> MegaRacMediaWorld {
-  MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
+  MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases, fans: world.fans }
 }
 
 type MegaRacOpened {
@@ -143,7 +152,23 @@ fn megarac_stop_media(world: MegaRacMediaWorld) -> MegaRacMediaWorld {
 }
 
 fn megarac_with_error(world: MegaRacMediaWorld, code: Int) -> MegaRacMediaWorld {
-  MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
+  MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases, fans: world.fans }
+}
+
+fn megarac_with_fans(world: MegaRacMediaWorld, fans: MegaRacFanWorld) -> MegaRacMediaWorld {
+  MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases, fans: fans }
+}
+
+fn megarac_set_fan_manager(world: MegaRacMediaWorld, manager_disabled: Int) -> MegaRacMediaWorld {
+  if world.fans.accepts_writes {
+    megarac_with_fans(world: world, fans: MegaRacFanWorld { manager_disabled: manager_disabled, pwm: world.fans.pwm, accepts_writes: true })
+  } else { world }
+}
+
+fn megarac_set_fan_pwm(world: MegaRacMediaWorld, pwm: Int) -> MegaRacMediaWorld {
+  if world.fans.accepts_writes && world.fans.manager_disabled == 1 {
+    megarac_with_fans(world: world, fans: MegaRacFanWorld { manager_disabled: 1, pwm: pwm, accepts_writes: true })
+  } else { world }
 }
 
 fn megarac_media_advance(world: MegaRacMediaWorld, now: std.measure.Second) -> MegaRacMediaWorld {
@@ -152,7 +177,7 @@ fn megarac_media_advance(world: MegaRacMediaWorld, now: std.measure.Second) -> M
     Absent => readied
     Present { value: at } =>
       if std.measure.second_count(s: at) <= std.measure.second_count(s: now) {
-        MegaRacMediaWorld { sessions: readied.sessions, next_session: readied.next_session, share: readied.share, mount_cd: readied.mount_cd, cd_error_code: readied.cd_error_code, images: readied.images, cd: megarac_cleared_cd_at_the_current_build(), ready_after: readied.ready_after, withdraw_at: none, withdraw_after_ready: readied.withdraw_after_ready, error_after_ready: readied.error_after_ready, error_clears_on_stop: readied.error_clears_on_stop, stop_at_ready: readied.stop_at_ready, close_releases: readied.close_releases }
+        MegaRacMediaWorld { sessions: readied.sessions, next_session: readied.next_session, share: readied.share, mount_cd: readied.mount_cd, cd_error_code: readied.cd_error_code, images: readied.images, cd: megarac_cleared_cd_at_the_current_build(), ready_after: readied.ready_after, withdraw_at: none, withdraw_after_ready: readied.withdraw_after_ready, error_after_ready: readied.error_after_ready, error_clears_on_stop: readied.error_clears_on_stop, stop_at_ready: readied.stop_at_ready, close_releases: readied.close_releases, fans: readied.fans }
       } else { readied }
   }
 }
@@ -179,6 +204,6 @@ fn megarac_withdrawal_armed_after_error(world: MegaRacMediaWorld, ready: std.mea
   match world.withdraw_after_ready {
     Absent => world
     Present { value: after } =>
-      MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: Present { value: std.measure.second(count: std.measure.second_count(s: ready) + std.measure.second_count(s: after)) }, withdraw_after_ready: none, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
+      MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: Present { value: std.measure.second(count: std.measure.second_count(s: ready) + std.measure.second_count(s: after)) }, withdraw_after_ready: none, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases, fans: world.fans }
   }
 }

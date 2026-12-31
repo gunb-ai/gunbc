@@ -1,0 +1,185 @@
+module extdeps.boards.supermicro_h8dg6
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "www.thomas-krenn.com/redx/tools/mb_download.php/mid.y5bae6850940e80b2/Manual_H8DG6-F_v1.1c_20120829.pdf"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.boards.supermicro_h8dg6",
+      decl_name: "supermicro_h8dg6_manual_held",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data supermicro_h8dg6_manual_held: extdeps.boards.types.HeldManualRevision = extdeps.boards.types.HeldManualRevision {
+  title: std.optional.Present { value: "H8DGi / H8DGi-F / H8DG6 / H8DG6-F USER'S MANUAL" },
+  version_label: "1.1c",
+  published_label: "August 13, 2012",
+  page_count: 78,
+  sha256_hex: std.optional.Present { value: "b88821fa44b2e41841678d8de1cdda93e9c96eb1e82725f09d5a060c0e56cf98" },
+  authority: extdeps_external_authority_anchor,
+}
+
+data supermicro_h8dg6_board_authority: extdeps.board_authority.BoardAuthorityRef = extdeps.board_authority.BoardAuthorityRef {
+  subject: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.boards.supermicro_h8dg6",
+    decl_name: "supermicro_h8dg6_manual_held",
+    field: std.decl_ref.WholeDeclaration
+  }
+}
+
+data supermicro_h8dg6_two_processor_populations: std.types.List<extdeps.boards.types.DimmPopulation> = [
+  extdeps.boards.types.DimmPopulation {
+    board: supermicro_h8dg6_board_authority,
+    slots: ["P1-1A", "P1-2A", "P1-3A", "P1-4A", "P2-1A", "P2-2A", "P2-3A", "P2-4A"],
+    authority: extdeps_external_authority_anchor,
+  },
+  extdeps.boards.types.DimmPopulation {
+    board: supermicro_h8dg6_board_authority,
+    slots: ["P1-1A", "P1-1B", "P1-2A", "P1-2B", "P1-3A", "P1-3B", "P1-4A", "P1-4B", "P2-1A", "P2-1B", "P2-2A", "P2-2B", "P2-3A", "P2-3B", "P2-4A", "P2-4B"],
+    authority: extdeps_external_authority_anchor,
+  },
+]
+
+type H8dg6Led = OnboardPowerLed | BmcHeartbeatLed | SasHeartbeatLed
+
+type H8dg6LedState = LedOn | LedBlinking | LedOff
+
+type H8dg6LedMeaning
+  = StandbyPowerOnBoard
+  | NoPowerConnected
+  | BmcNormal
+  | BmcNotFunctioningNormally
+  | SasControllerActive
+  | SasConnectorInactive
+
+type H8dg6LedRow {
+  led: H8dg6Led
+  designator: std.types.NonEmptyStr
+  state: H8dg6LedState
+  meaning: H8dg6LedMeaning
+  page: Int
+}
+
+data supermicro_h8dg6_leds: std.types.List<H8dg6LedRow> = [
+  H8dg6LedRow { led: OnboardPowerLed, designator: "DP3", state: LedOn, meaning: StandbyPowerOnBoard, page: 39 },
+  H8dg6LedRow { led: OnboardPowerLed, designator: "DP3", state: LedOff, meaning: NoPowerConnected, page: 39 },
+  H8dg6LedRow { led: BmcHeartbeatLed, designator: "DP1", state: LedBlinking, meaning: BmcNormal, page: 39 },
+  H8dg6LedRow { led: BmcHeartbeatLed, designator: "DP1", state: LedOff, meaning: BmcNotFunctioningNormally, page: 39 },
+  H8dg6LedRow { led: SasHeartbeatLed, designator: "LEDS1", state: LedBlinking, meaning: SasControllerActive, page: 39 },
+  H8dg6LedRow { led: SasHeartbeatLed, designator: "LEDS1", state: LedOff, meaning: SasConnectorInactive, page: 39 },
+]
+
+fn supermicro_h8dg6_led_meaning(led: H8dg6Led, state: H8dg6LedState) -> H8dg6LedMeaning? {
+  first(map(filter(supermicro_h8dg6_leds, r => (r.led == led) && (r.state == state)), r => r.meaning))
+}
+
+type H8dg6BeepPattern
+  = OneBeep
+  | ShortThenLong { short_beeps: std.nat.Nat, long_beeps: std.nat.Nat }
+  | LongThenShort { long_beeps: std.nat.Nat, short_beeps: std.nat.Nat }
+
+type H8dg6BeepMeaning = CircuitsReset | NoMemoryDetected | VideoAdapterDisabledOrMissing
+
+type H8dg6BeepRow {
+  pattern: H8dg6BeepPattern
+  meaning: H8dg6BeepMeaning
+  page: Int
+}
+
+data supermicro_h8dg6_beep_codes: std.types.List<H8dg6BeepRow> = [
+  H8dg6BeepRow { pattern: OneBeep, meaning: CircuitsReset, page: 71 },
+  H8dg6BeepRow { pattern: ShortThenLong { short_beeps: 5, long_beeps: 1 }, meaning: NoMemoryDetected, page: 71 },
+  H8dg6BeepRow { pattern: LongThenShort { long_beeps: 1, short_beeps: 8 }, meaning: VideoAdapterDisabledOrMissing, page: 71 },
+]
+
+fn supermicro_h8dg6_beep_meaning(pattern: H8dg6BeepPattern) -> H8dg6BeepMeaning? {
+  first(map(filter(supermicro_h8dg6_beep_codes, r => r.pattern == pattern), r => r.meaning))
+}
+
+type H8dg6FanSpeedMode = FullSpeed | Performance | Balanced | EnergySaving
+
+type H8dg6ProcessorFanHeader {
+  designator: std.types.NonEmptyStr
+  processor: std.nat.Nat
+}
+
+type H8dg6FanHeaders {
+  designators: std.types.List<std.types.NonEmptyStr>
+  processor_headers: std.types.List<H8dg6ProcessorFanHeader>
+  drawing_page: Int
+  pins: std.types.List<extdeps.fans.types.FanConnectorPin>
+  bios_speed_modes: std.types.List<H8dg6FanSpeedMode>
+  bios_speed_modes_page: Int
+  pins_for_speed_control: std.nat.Nat
+  page: Int
+}
+
+data supermicro_h8dg6_fan_headers: H8dg6FanHeaders = H8dg6FanHeaders {
+  designators: map(filter(extdeps.boards.h8dg6_layout.h8_physical_layout.parts, p => p.kind == extdeps.boards.types.LayoutFan), p => p.key),
+  processor_headers: [
+    H8dg6ProcessorFanHeader { designator: "FAN7", processor: 1 },
+    H8dg6ProcessorFanHeader { designator: "FAN8", processor: 2 },
+  ],
+  drawing_page: 10,
+  pins: [extdeps.fans.types.FanGnd, extdeps.fans.types.Fan12V, extdeps.fans.types.FanTach, extdeps.fans.types.FanPwm],
+  bios_speed_modes: [FullSpeed, Performance, Balanced, EnergySaving],
+  bios_speed_modes_page: 63,
+  pins_for_speed_control: 4,
+  page: 31,
+}
+
+type H8dg6Symptom = BeforePowerOn | NoPower | NoVideo | MemoryErrors
+
+type H8dg6Check
+  = OnboardPowerLedLit
+  | PowerConnectorConnected
+  | NoShortToChassis
+  | CablesDisconnected
+  | AddOnCardsRemoved
+  | ProcessorSeatedAndSpeakerConnected
+  | CmosBatteryIsCr2032
+  | JumpersAtDefaults
+  | SupplyVoltageSwitchSet
+  | PowerSwitchTurnedOffAndOn
+  | BatterySuppliesThreeVolts
+  | BeepCodesHeard
+  | ModulesFullyInstalled
+  | ModulesProperAndAlike
+  | ModulesSwappedBetweenSlots
+
+type H8dg6CheckRow {
+  symptom: H8dg6Symptom
+  check: H8dg6Check
+  page: Int
+}
+
+data supermicro_h8dg6_troubleshooting_checks: std.types.List<H8dg6CheckRow> = [
+  H8dg6CheckRow { symptom: BeforePowerOn, check: OnboardPowerLedLit, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: PowerConnectorConnected, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: NoShortToChassis, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: CablesDisconnected, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: AddOnCardsRemoved, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: ProcessorSeatedAndSpeakerConnected, page: 49 },
+  H8dg6CheckRow { symptom: BeforePowerOn, check: CmosBatteryIsCr2032, page: 49 },
+  H8dg6CheckRow { symptom: NoPower, check: NoShortToChassis, page: 49 },
+  H8dg6CheckRow { symptom: NoPower, check: JumpersAtDefaults, page: 49 },
+  H8dg6CheckRow { symptom: NoPower, check: SupplyVoltageSwitchSet, page: 49 },
+  H8dg6CheckRow { symptom: NoPower, check: PowerSwitchTurnedOffAndOn, page: 49 },
+  H8dg6CheckRow { symptom: NoPower, check: BatterySuppliesThreeVolts, page: 49 },
+  H8dg6CheckRow { symptom: NoVideo, check: AddOnCardsRemoved, page: 50 },
+  H8dg6CheckRow { symptom: NoVideo, check: BeepCodesHeard, page: 50 },
+  H8dg6CheckRow { symptom: MemoryErrors, check: ModulesFullyInstalled, page: 50 },
+  H8dg6CheckRow { symptom: MemoryErrors, check: ModulesProperAndAlike, page: 50 },
+  H8dg6CheckRow { symptom: MemoryErrors, check: ModulesSwappedBetweenSlots, page: 50 },
+  H8dg6CheckRow { symptom: MemoryErrors, check: SupplyVoltageSwitchSet, page: 50 },
+]

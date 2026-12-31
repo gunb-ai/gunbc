@@ -1,0 +1,124 @@
+module gunbc.roadmap.piece_trial_cli
+
+
+data busy_rounds: Int = 9
+
+data busy_wait: std.measure.Second = std.measure.second(count: 60)
+
+data answer_deadline: std.measure.Second = std.measure.second(count: 900)
+
+data test_wait_bound: std.measure.Second = std.measure.second(count: 2400)
+
+type Try = Settled { answer: gunbc.roadmap.piece_reading.Answer } | Busy
+
+fn ask_once(url: std.types.NonEmptyStr, header: std.types.NonEmptyStr, scratch: String, body_file: String) -> Try {
+  let r = gunbc.harness.harness_operator_route.operator_pinned_post_request(
+    url: url, request_body_file: body_file as std.types.NonEmptyStr, response_headers_file: concat(scratch, "/response.headers") as std.types.NonEmptyStr,
+    max_seconds: to_string(value: std.measure.second_count(s: gunbc.roadmap.piece_trial_cli.answer_deadline)) as std.types.NonEmptyStr, hf: header)
+  let posted = extdeps.http.client.http.Client.PostJsonFromFileWithHeaderFilePinned(
+    url: r.url, request_body_file: r.request_body_file, header_file: r.header_file, response_headers_file: r.response_headers_file,
+    ca_file: r.ca_file, pinned_pubkey_file: r.pinned_pubkey_file, max_seconds: r.max_seconds)
+  if posted.success { gunbc.roadmap.piece_trial_cli.Settled { answer: gunbc.roadmap.piece_reading.completion(body: posted.body) } }
+  else {
+    let headers = extdeps.filesystem.filesystem_io.Filesystem.Read(path: r.response_headers_file as String)
+    let status = match extdeps.http.header_dump.http_header_dump_status(dump: if headers.success { extdeps.http.header_dump.HeaderDumpRead { text: headers.content } } else { extdeps.http.header_dump.HeaderDumpUnread { cause: headers.error } }) {
+      Present { value: s } => s
+      Absent => 0
+    }
+    if status == 429 || status == 503 { gunbc.roadmap.piece_trial_cli.Busy }
+    else { gunbc.roadmap.piece_trial_cli.Settled { answer: gunbc.roadmap.piece_reading.NotAnswered { why: join(["curl exit ", to_string(value: posted.exit_code), ", HTTP ", to_string(value: status)], "") } } }
+  }
+}
+
+fn ask_open(url: std.types.NonEmptyStr, header: std.types.NonEmptyStr, scratch: String, body_file: String) -> gunbc.roadmap.piece_reading.Answer {
+  let last = fold(std.nat.nat_range_inclusive(lo: 1, hi: gunbc.roadmap.piece_trial_cli.busy_rounds), init: gunbc.roadmap.piece_trial_cli.Busy, f: (acc, round) => match acc {
+    gunbc.roadmap.piece_trial_cli.Settled { answer: _ } => acc
+    gunbc.roadmap.piece_trial_cli.Busy => {
+      let waited = round == 1 || extdeps.tools.sleep.sleep.Delay.Seconds(seconds: to_string(value: std.measure.second_count(s: gunbc.roadmap.piece_trial_cli.busy_wait)) as std.types.NonEmptyStr).success
+      if waited { gunbc.roadmap.piece_trial_cli.ask_once(url: url, header: header, scratch: scratch, body_file: body_file) } else { acc }
+    }
+  })
+  match last {
+    gunbc.roadmap.piece_trial_cli.Settled { answer } => answer
+    gunbc.roadmap.piece_trial_cli.Busy => gunbc.roadmap.piece_reading.NotAnswered { why: "the router stayed full" }
+  }
+}
+
+fn ask(request: String) -> gunbc.roadmap.piece_reading.Answer {
+  let route = gunbc.harness.harness_operator_route.harness_router_operator_route
+  match gunbc.harness.harness_operator_route.operator_chat_completions_url(route: route) {
+    Absent => gunbc.roadmap.piece_reading.NotAnswered { why: "the router has no address" }
+    Present { value: url } => match gunbc.harness.harness_operator_route.operator_open_header(route: route) {
+      gunbc.harness.harness_operator_route.OperatorHeaderRefused { detail } => gunbc.roadmap.piece_reading.NotAnswered { why: detail }
+      gunbc.harness.harness_operator_route.OperatorHeaderOpened { header_dir, header_file } => {
+        let body_file = concat(header_dir as String, "/request.json")
+        let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: body_file, content: request)
+        let answer = if wrote.success { gunbc.roadmap.piece_trial_cli.ask_open(url: url, header: header_file, scratch: header_dir as String, body_file: body_file) } else { gunbc.roadmap.piece_reading.NotAnswered { why: wrote.error } }
+        if gunbc.harness.harness_operator_route.operator_close_header(header_dir: header_dir) { answer } else { gunbc.roadmap.piece_reading.NotAnswered { why: "the login folder could not be removed" } }
+      }
+    }
+  }
+}
+
+fn request_of(item: gunbc.roadmap.piece_snapshot.Item, snapshot: gunbc.roadmap.piece_snapshot.Snapshot) -> gunbc.roadmap.piece_judgement.Request {
+  gunbc.roadmap.piece_judgement.Request {
+    goal: item.piece.name,
+    output: gunbc.roadmap.roadmap_status.ticket_outputs(t: gunbc.roadmap.roadmap_status.piece_ticket(p: item.piece)),
+    tests: gunbc.roadmap.piece_history.tests(p: item.piece),
+    digest: gunbc.roadmap.piece_history.criteria(p: item.piece),
+    main: snapshot.main,
+    merges: map(gunbc.roadmap.piece_snapshot.deliveries(item: item, pulls: snapshot.pulls), pr => pr.commit),
+    referrals: map(gunbc.roadmap.piece_history.approvals(p: item.piece), a => concat("Operator approval required for ", a)),
+  }
+}
+
+fn baseline(since: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "since", value: since),
+    extdeps.languages.json.emit.json_kv(key: "exempt", value: extdeps.languages.json.emit.JsonArray { elements: [] }),
+    extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.JsonArray { elements: [] }),
+  ])
+}
+
+fn altered(request: gunbc.roadmap.piece_judgement.Request, goal: String, tests: String) -> gunbc.roadmap.piece_judgement.Request {
+  gunbc.roadmap.piece_judgement.Request { goal: if goal == "" { request.goal } else { goal }, output: request.output, tests: if tests == "" { request.tests } else { [tests] },
+    digest: request.digest, main: request.main, merges: request.merges, referrals: request.referrals }
+}
+
+fn judged(request: gunbc.roadmap.piece_judgement.Request, source: String, evidence: String) -> extdeps.languages.json.emit.JsonValue {
+  let scratch = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-piece-judge.XXXXXXXXXX")
+  if !scratch.success { gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: ["no scratch folder"], red_at: "") }
+  else {
+    let said = gunbc.roadmap.piece_judgement.judge(
+      request: request,
+      places: gunbc.roadmap.piece_judgement.Places { source: source, evidence: evidence, scratch: scratch.path as String, paths: gunbc.roadmap.piece_control.repository_paths },
+      model: gunbc.harness.harness_reasoning_wire.harness_unit_model_id(unit: gunbc.harness.harness_operator_route.harness_router_operator_route.unit) as String,
+      run: fn(checkout, targets) { gunbc.roadmap.piece_judgement.remote(identity: none, bound: Present { value: gunbc.roadmap.piece_trial_cli.test_wait_bound }, checkout: checkout, targets: targets) },
+      ask: fn(text) { gunbc.roadmap.piece_trial_cli.ask(request: text) },
+    )
+    let removed = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: "/tmp" as std.types.FilePath, bin_path: "/usr/bin/rm" as std.types.FilePath, args: ["-rf", "--", scratch.path as String], expect: gunbc.output_policy.OutcomeIsData)
+    if removed.success { said } else { gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: ["the scratch folder could not be removed"], red_at: "") }
+  }
+}
+
+fn trial(piece: String, source: String, state: String, since: String, today: String, goal: String = "", tests: String = "", label: String = "") -> std.process.ProcessExit {
+  let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout(repo_root: source as std.types.FilePath, instance_root: state as std.types.FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_event_private_snapshot(layout: layout) {
+    gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotRefused { reason } => std.process.exit_failure(reason: reason)
+    gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotReady { layout: private } => {
+      let read = gunbc.roadmap.piece_store.load(layout: private, baseline: gunbc.roadmap.piece_trial_cli.baseline(since: since), today: today)
+      let closed = gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failure(close: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_close(layout: private))
+      match read {
+        gunbc.roadmap.piece_snapshot.Unavailable { reason } => std.process.exit_failure(reason: reason)
+        gunbc.roadmap.piece_snapshot.Loaded { snapshot } => match filter(snapshot.items, i => (i.piece.id as String) == piece) |> first {
+          Absent => std.process.exit_failure(reason: concat("not in the plan: ", piece))
+          Present { value: item } => {
+            let out = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([state, "/verdict-", piece, label, ".json"], ""),
+              content: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_trial_cli.judged(request: gunbc.roadmap.piece_trial_cli.altered(request: gunbc.roadmap.piece_trial_cli.request_of(item: item, snapshot: snapshot), goal: goal, tests: tests), source: source, evidence: concat(state, "/probes.git"))))
+            if !out.success { std.process.exit_failure(reason: out.error) } else { match closed { Present { value: why } => std.process.exit_failure(reason: why)  Absent => std.process.ExitSuccess } }
+          }
+        }
+      }
+    }
+  }
+}

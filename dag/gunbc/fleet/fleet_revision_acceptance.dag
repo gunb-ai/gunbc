@@ -81,12 +81,12 @@ type RequiredCiRefusal
   | CiContractEpochUnobservable { cause: gunbc.required_ci_epoch_observation.RequiredCiEpochUnobserved }
   | CiContractObligationIdentityDuplicated { identity: String }
   | CiContractMemoryRequirementUnreadable { raw: String }
-  | RequiredCiMergeGroupRunAbsent { revision: extdeps.git.object_store.GitObjectId }
-  | RequiredCiMergeGroupRunsTruncated { observed: Int, total: Int }
-  | RequiredCiMergeGroupRunUnconcluded { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiManualRunAbsent { revision: extdeps.git.object_store.GitObjectId }
+  | RequiredCiManualRunsTruncated { observed: Int, total: Int }
+  | RequiredCiManualRunUnconcluded { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
   | RequiredCiRunsNotEventScoped { run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
   | RequiredCiRunAttemptHistoryUnestablished { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
-  | RequiredCiMergeGroupRunsNotSuccess { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
+  | RequiredCiManualRunsNotSuccess { revision: extdeps.git.object_store.GitObjectId, run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
   | RequiredCiContradictoryRuns { revision: extdeps.git.object_store.GitObjectId, success_run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId>, non_success_run_ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkflowRunId> }
 
 type RequiredCiAdmission<E>
@@ -249,7 +249,7 @@ fn run_id_list_text(ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkf
   join(map(ids, i => extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: i)), ",")
 }
 
-fn merge_group_run_is_floor_on(run: extdeps.github.workflow_runs.WorkflowRun, revision: extdeps.git.object_store.GitObjectId) -> Bool {
+fn manual_run_is_floor_on(run: extdeps.github.workflow_runs.WorkflowRun, revision: extdeps.git.object_store.GitObjectId) -> Bool {
   let path_matches = match run.path {
     Present { value: p } => p == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
     none => false
@@ -261,11 +261,11 @@ fn merge_group_run_is_floor_on(run: extdeps.github.workflow_runs.WorkflowRun, re
   path_matches && revision_matches
 }
 
-fn run_is_merge_group(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
-  run.event == extdeps.github.actions.github_event_name_merge_group
+fn run_was_started_by_hand(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
+  run.event == extdeps.github.actions.github_event_name_workflow_dispatch
 }
 
-fn merge_group_run_carries_verdict(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
+fn manual_run_carries_verdict(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
   match run.status {
     extdeps.github.workflow_runs.Completed =>
       match run.conclusion {
@@ -290,7 +290,7 @@ fn merge_group_run_carries_verdict(run: extdeps.github.workflow_runs.WorkflowRun
   }
 }
 
-fn merge_group_run_succeeded(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
+fn manual_run_succeeded(run: extdeps.github.workflow_runs.WorkflowRun) -> Bool {
   match run.conclusion {
     Present { value: c } =>
       match c {
@@ -307,25 +307,25 @@ fn merge_group_run_succeeded(run: extdeps.github.workflow_runs.WorkflowRun) -> B
   }
 }
 
-fn accept_required_ci_merge_group_runs(
+fn accept_required_ci_manual_runs(
   revision: extdeps.git.object_store.GitObjectId,
   runs: extdeps.github.workflow_runs.WorkflowRunList,
   observed_epoch: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation,
 ) -> RequiredCiAdmission<std.types.NonEmptyStr> {
-  let off_event = runs.workflow_runs |> filter(r => !run_is_merge_group(run: r))
-  let floor_runs = runs.workflow_runs |> filter(r => merge_group_run_is_floor_on(run: r, revision: revision))
+  let off_event = runs.workflow_runs |> filter(r => !run_was_started_by_hand(run: r))
+  let floor_runs = runs.workflow_runs |> filter(r => manual_run_is_floor_on(run: r, revision: revision))
   let rerun = floor_runs |> filter(r => r.run_attempt > 1)
-  let verdicts = floor_runs |> filter(r => merge_group_run_carries_verdict(run: r))
-  let successes = verdicts |> filter(r => merge_group_run_succeeded(run: r))
-  let others = verdicts |> filter(r => !merge_group_run_succeeded(run: r))
+  let verdicts = floor_runs |> filter(r => manual_run_carries_verdict(run: r))
+  let successes = verdicts |> filter(r => manual_run_succeeded(run: r))
+  let others = verdicts |> filter(r => !manual_run_succeeded(run: r))
   if length(runs.workflow_runs) < runs.total_count {
     RequiredCiRefused {
-      cause: RequiredCiMergeGroupRunsTruncated { observed: length(runs.workflow_runs), total: runs.total_count },
+      cause: RequiredCiManualRunsTruncated { observed: length(runs.workflow_runs), total: runs.total_count },
     }
   } else if length(off_event) > 0 {
     RequiredCiRefused { cause: RequiredCiRunsNotEventScoped { run_ids: map(off_event, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) } }
   } else if length(floor_runs) == 0 {
-    RequiredCiRefused { cause: RequiredCiMergeGroupRunAbsent { revision: revision } }
+    RequiredCiRefused { cause: RequiredCiManualRunAbsent { revision: revision } }
   } else {
     match required_ci_epoch_verdict(observed: observed_epoch) {
       ContractEpochRefused { cause: c } => RequiredCiRefused { cause: c }
@@ -336,16 +336,16 @@ fn accept_required_ci_merge_group_runs(
           }
         } else if length(verdicts) == 0 {
           RequiredCiRefused {
-            cause: RequiredCiMergeGroupRunUnconcluded { revision: revision, run_ids: map(floor_runs, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
+            cause: RequiredCiManualRunUnconcluded { revision: revision, run_ids: map(floor_runs, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
           }
         } else if length(others) == 0 {
           required_ci_admit(
             revision: revision,
-            evidence: concat("merge_group runs ", run_id_list_text(ids: map(successes, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)))) as std.types.NonEmptyStr,
+            evidence: concat("manual runs ", run_id_list_text(ids: map(successes, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)))) as std.types.NonEmptyStr,
           )
         } else if length(successes) == 0 {
           RequiredCiRefused {
-            cause: RequiredCiMergeGroupRunsNotSuccess { revision: revision, run_ids: map(others, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
+            cause: RequiredCiManualRunsNotSuccess { revision: revision, run_ids: map(others, r => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id)) },
           }
         } else {
           RequiredCiRefused {
@@ -424,36 +424,36 @@ fn required_ci_refusal_message(cause: RequiredCiRefusal) -> String {
       "the required floor did not conclude Success, so the revision is unproven and the desired ref never advances onto it"
     CiHeadShaUndecodable { observed: raw } =>
       concat("the run's head_sha is not a decodable object id: ", raw)
-    RequiredCiMergeGroupRunAbsent { revision: r } =>
+    RequiredCiManualRunAbsent { revision: r } =>
       join([
         "no qualifying merge-group run of the required floor was observed for revision ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String,
         " in the complete queried result; this producer cannot establish the required CI proposition",
       ], "")
     RequiredCiRunsNotEventScoped { run_ids: ids } =>
       join([
-        "The returned run list contains non-merge_group runs (IDs ", run_id_list_text(ids: ids),
-        "), contrary to the merge_group-only response required by this producer; admission remains unproved.",
+        "The returned run list contains non-manual runs (IDs ", run_id_list_text(ids: ids),
+        "), contrary to the manual-only response required by this producer; admission remains unproved.",
       ], "")
     RequiredCiRunAttemptHistoryUnestablished { revision: r, run_ids: ids } =>
       join([
         "matching merge-group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " report a later attempt (runs ", run_id_list_text(ids: ids),
         "), and the run list carries only each run's latest attempt, so an earlier attempt's verdict is unobserved; admission remains unproved",
       ], "")
-    RequiredCiMergeGroupRunsTruncated { observed: o, total: t } =>
+    RequiredCiManualRunsTruncated { observed: o, total: t } =>
       join(["the runs read for this revision is a partial page (", to_string(o), " of ", to_string(t), "), so absence of a verdict in it proves nothing"], "")
-    RequiredCiMergeGroupRunUnconcluded { revision: r, run_ids: ids } =>
+    RequiredCiManualRunUnconcluded { revision: r, run_ids: ids } =>
       join([
         "the matching merge-group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " (runs ",
         run_id_list_text(ids: ids), ") supply no usable verdict under this policy; admission remains unproved",
       ], "")
-    RequiredCiMergeGroupRunsNotSuccess { revision: r, run_ids: ids } =>
+    RequiredCiManualRunsNotSuccess { revision: r, run_ids: ids } =>
       join([
         "the required floor did not conclude Success on the merge queue for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String,
         " (runs ", run_id_list_text(ids: ids), "), so the revision is unproven and the desired ref never advances onto it",
       ], "")
     RequiredCiContradictoryRuns { revision: r, success_run_ids: ok, non_success_run_ids: bad } =>
       join([
-        "the merge_group runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " disagree: runs ", run_id_list_text(ids: ok),
+        "the manual runs for ", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String, " disagree: runs ", run_id_list_text(ids: ok),
         " concluded Success and runs ", run_id_list_text(ids: bad),
         " did not -- two observations of one computation contradict each other, so read both logs; nothing here picks one",
       ], "")

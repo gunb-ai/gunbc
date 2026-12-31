@@ -8,10 +8,10 @@ fn item_key_lines(keys: std.types.List<String>) -> String {
 fn population_summary() -> String {
   match gunbc.rust_item_host_observation.observe_rust_item_change_against(base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String) {
     gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: d } => concat("HOST REFUSED: ", d)
-    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
-      concat("UNATTRIBUTED ", concat(p, concat(": ", d)))
-    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
-      concat("SCAN REFUSED ", concat(p, concat(": ", d)))
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: line, detail: d } =>
+      concat("UNATTRIBUTED ", p, ":", std.integer.int_to_decimal_string(value: line), ": ", d)
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: line, line_text: _, detail: d } =>
+      concat("SCAN REFUSED ", p, ":", std.integer.int_to_decimal_string(value: line), ": ", d)
     gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: modified,
@@ -101,10 +101,10 @@ fn main() -> std.process.ProcessExit {
   match gunbc.rust_item_host_observation.observe_rust_item_change_against(base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String) {
     gunbc.rust_item_host_observation.RustItemChangeHostRefused { detail: d } =>
       std.process.exit_failure(reason: concat("the change population was not observed: ", d))
-    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: _, detail: d } =>
-      std.process.exit_failure(reason: concat("changed hand Rust could not be attributed to an item in ", concat(p, concat(": ", d))))
-    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: _, line_text: _, detail: d } =>
-      std.process.exit_failure(reason: concat("hand Rust source could not be read at item grain in ", concat(p, concat(": ", d))))
+    gunbc.rust_item_host_observation.RustItemChangeUnattributed { repo_path: p, line: line, detail: d } =>
+      std.process.exit_failure(reason: concat("changed hand Rust could not be attributed to an item in ", p, ":", std.integer.int_to_decimal_string(value: line), ": ", d))
+    gunbc.rust_item_host_observation.RustItemChangeScanRefused { repo_path: p, line: line, line_text: _, detail: d } =>
+      std.process.exit_failure(reason: concat("hand Rust source could not be read at item grain in ", p, ":", std.integer.int_to_decimal_string(value: line), ": ", d))
     gunbc.rust_item_host_observation.RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: _,

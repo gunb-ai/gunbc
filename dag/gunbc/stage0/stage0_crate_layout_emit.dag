@@ -21,9 +21,21 @@ fn render_dag_string_list(xs: std.types.List<String>) -> String {
   concat("[\n", concat(render_dag_string_list_items(xs: xs), "\n]"))
 }
 
+fn expected_generated_macro_use_pub_mod_basenames() -> std.types.List<String> {
+  v2.compiler.self_host.stage0_crate_layout.wet_actuator_generated_registrations
+    |> filter(registration =>
+      match registration.declaration_route {
+        v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced => true
+        v2.compiler.self_host.stage0_crate_layout.PlainPubMod => false
+      }
+    )
+    |> map(registration => registration.basename)
+}
+
 fn expected_stage0_crate_layout_generated_dag() -> String {
   let pub_mod_block = v2.compiler.self_host.stage0_crate_layout.emit_stage0_lib_pub_mod_block()
   let pub_mod_basenames = v2.compiler.self_host.stage0_crate_layout.stage0_plain_pub_mod_basenames()
+  let macro_use_pub_mod_basenames = expected_generated_macro_use_pub_mod_basenames()
   let stage0_filenames = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_filenames()
   let stage0_dirs = v2.compiler.self_host.stage0_crate_layout.hand_maintained_stage0_dirs()
   concat(
@@ -34,6 +46,9 @@ fn expected_stage0_crate_layout_generated_dag() -> String {
     "\"\n\n",
     "data generated_pub_mod_basenames: std.types.List<String> = ",
     render_dag_string_list(xs: pub_mod_basenames),
+    "\n\n",
+    "data generated_macro_use_pub_mod_basenames: std.types.List<String> = ",
+    render_dag_string_list(xs: macro_use_pub_mod_basenames),
     "\n\n",
     "data generated_stage0_filenames: std.types.List<String> = ",
     render_dag_string_list(xs: stage0_filenames),

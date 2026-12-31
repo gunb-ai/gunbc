@@ -1,0 +1,332 @@
+module test.claim.checked_declaration_reuse_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn probe_source(callee: String, expected: String) -> String {
+  concat(
+    "module probe_recheck.app\n",
+    "fn probe_recheck_first() -> std.process.ProcessExit {\n",
+    "  if probe_recheck.parts.shared() == 7 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 41, reason: \"wrong first\" } }\n}\n",
+    "fn probe_recheck_second() -> std.process.ProcessExit {\n",
+    "  if probe_recheck.parts.", callee, "() == ", expected, " { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 42, reason: \"wrong second\" } }\n}\n"
+  )
+}
+
+type Edit {
+  callee: String
+  expected: String
+  extra: String
+  fails: Bool
+  resolve: std.types.List<String>
+  check: std.types.List<String>
+  order: std.types.List<String>
+}
+
+fn expected_steps(edit: test.claim.checked_declaration_reuse_witness.Edit) -> std.types.List<String> {
+  let resolving = map(edit.resolve, n => concat("[load-sequence] resolve ", n))
+  let resolved = map(edit.check, n => concat("[load-sequence] resolved ", n))
+  let checks = map(edit.order, n =>
+    if any(edit.check, name => name == n) { concat("[load-sequence] typed ", n) }
+    else { concat("[load-sequence] reuse ", n) })
+  std.algebra.list_append(left: resolving, right: std.algebra.list_append(left: resolved, right: checks))
+}
+
+fn stage_edit(dir: String, edit: test.claim.checked_declaration_reuse_witness.Edit, claims: Bool) -> Bool {
+  if claims {
+    let source = concat(
+      "module test.claim.probe_recheck\n",
+      "test fn probe_first() -> Bool { test.claim.probe_recheck.shared() == 7 }\n",
+      "test fn probe_second() -> Bool { test.claim.probe_recheck.", edit.callee, "() == ", edit.expected, " }\n",
+      "fn shared() -> Int { 7 }\nfn second() -> Int { ", edit.extra, " }\n"
+    )
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/test/claim/probe_recheck.dag"), content: source).success
+  } else {
+    let parts = concat("module probe_recheck.parts\nfn shared() -> Int { 7 }\nfn second() -> Int { ", edit.extra, " }\n")
+    let app = test.claim.checked_declaration_reuse_witness.probe_source(callee: edit.callee, expected: edit.expected)
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/parts.dag"), content: parts).success &&
+      extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/app.dag"), content: app).success
+  }
+}
+
+fn check_edit(bin: String, dir: String, edit: test.claim.checked_declaration_reuse_witness.Edit, claims: Bool, step: Int) -> std.process.ProcessExit {
+  if !test.claim.checked_declaration_reuse_witness.stage_edit(dir: dir, edit: edit, claims: claims) {
+    std.process.exit_failure(reason: "Cannot stage the edit")
+  } else {
+    let command = if claims {
+      [if step % 2 == 0 { "test" } else { "run" }, "--local", "--wet", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2",
+        "//test/claim/probe_recheck:all"]
+    } else {
+      ["run", "--dry-run", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2", "--entry", concat(dir, "/app.dag"),
+        "--function", "probe_recheck.app.probe_recheck_first", "--function", "probe_recheck.app.probe_recheck_second"]
+    }
+    let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: "env" as std.types.FilePath,
+      args: std.algebra.list_append(left: ["GUNBC_LOAD_SEQUENCE=1", bin], right: command),
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    let answer = if claims {
+      result.exit_code == (if edit.fails { 1 } else { 0 }) &&
+      std.algebra.string_contains(s: result.stdout, pattern: "//test/claim/probe_recheck:probe_first HELD outcome=Pass") &&
+      std.algebra.string_contains(s: result.stdout, pattern: concat("//test/claim/probe_recheck:probe_second ", if edit.fails { "DID-NOT-HOLD outcome=Fail" } else { "HELD outcome=Pass" }))
+    } else if edit.fails {
+      result.exit_code == 42 && std.algebra.string_contains(s: result.stderr, pattern: "wrong second")
+    } else { result.exit_code == 0 }
+    let prefix = concat("Edit ", to_string(step), " ")
+    if !answer || result.stderr_truncated {
+      std.process.exit_failure(reason: concat(prefix, "did not answer as expected"))
+    } else {
+      let actual = filter(xs: std.host_text.string_split_on(s: result.stderr, delimiter: "\n"), predicate: fn(line) {
+        any(["resolve", "resolved", "typed", "reuse"], action => starts_with(s: line, prefix: concat("[load-sequence] ", action, " ")))
+      })
+      let expected = test.claim.checked_declaration_reuse_witness.expected_steps(edit: edit)
+      match test.claim.entry_sequence_wet_witness.compare_visits(expected: expected, observed: actual, step: 1) {
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code: _, reason: reason } => std.process.exit_failure(reason: concat(prefix, reason))
+      }
+    }
+  }
+}
+
+fn check_series(claims: Bool) -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "edit")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "edit")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let ready = bin != "" && dir != "" && (!claims || extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/test/claim") as std.types.FilePath).success)
+  let p = "std.process.ProcessExit"
+  let a = if claims { "test.claim.probe_recheck.probe_first" } else { "probe_recheck.app.probe_recheck_first" }
+  let b = if claims { "test.claim.probe_recheck.probe_second" } else { "probe_recheck.app.probe_recheck_second" }
+  let s = if claims { "test.claim.probe_recheck.shared" } else { "probe_recheck.parts.shared" }
+  let x = if claims { "test.claim.probe_recheck.second" } else { "probe_recheck.parts.second" }
+  let order = if claims { [a,b,s] } else { [a,b,s,p] }
+  let more = if claims { [a,b,s,x] } else { [a,b,s,x,p] }
+  let cold = if claims { [a,b,s] } else { [p,a,b,s] }
+  let cold_more = if claims { [a,b,s,x] } else { [p,a,b,s,x] }
+  let edits = [
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "8", fails: false, resolve: cold, check: order, order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "8", fails: false, resolve: [], check: [], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "9", fails: false, resolve: [], check: [], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "6", extra: "9", fails: true, resolve: [b], check: [b], order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "second", expected: "9", extra: "9", fails: false, resolve: cold_more, check: more, order: more },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "second", expected: "9", extra: "8", fails: true, resolve: [b,x], check: [b,x], order: more },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "10", fails: false, resolve: cold, check: order, order: order },
+    test.claim.checked_declaration_reuse_witness.Edit { callee: "shared", expected: "7", extra: "11", fails: false, resolve: [], check: [], order: order }
+  ]
+  let verdict = if !ready { std.process.exit_failure(reason: "Cannot stage the edit series") } else {
+    edits |> enumerate |> fold(init: std.process.ExitSuccess, f: (acc, pair) =>
+      match acc {
+        std.process.ExitFailure { code: _, reason: _ } => acc
+        std.process.ExitSuccess => test.claim.checked_declaration_reuse_witness.check_edit(bin: bin, dir: dir, edit: pair.second, claims: claims, step: pair.first + 1)
+      })
+  }
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if cleaned { verdict } else { std.process.exit_failure(reason: "Cannot remove the edit fixtures") }
+}
+
+test fn two_roots_recheck_only_the_changed_function_and_its_readers() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.check_series(claims: false)
+}
+
+test fn run_and_test_share_checks_and_judge_both_claims_again_after_edits() -> std.process.ProcessExit {
+  test.claim.checked_declaration_reuse_witness.check_series(claims: true)
+}
+
+fn service_edit_module(name: String, body: String) -> String {
+  concat("module test.claim.service_names.", name, "\n\n", body)
+}
+
+fn service_edit_declaring(name: String, service: String) -> String {
+  test.claim.checked_declaration_reuse_witness.service_edit_module(name: name, body: concat(
+    test.claim.one_service_name_wet_witness.service_text(path: name, service: service),
+    "fn ask() -> Int {\n  let r = ", service, ".Observe()\n  1\n}\n"))
+}
+
+fn service_edit_answer(dir: String, bin: String, first: String, second: String, warm: Bool, kept: Bool, duplicate: Bool) -> Bool {
+  let folder = concat(dir, "/test/claim/service_names/")
+  if !warm && !(extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "first.dag"), content: first).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "second.dag"), content: second).success) {
+    return false
+  }
+  let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+    bin_path: "env" as std.types.FilePath,
+    args: ["GUNBC_LOAD_SEQUENCE=1", bin, "run", "--entry", concat(folder, "entry.dag"), "--function", "test.claim.service_names.entry.go",
+      "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"],
+    stderr_capture: std.shell_stream_capture.Complete
+  )
+  let log = concat(out.stdout, out.stderr)
+  !out.stderr_truncated && std.algebra.string_contains(s: log, pattern: "[resolved-program] reuse key=") == warm &&
+    std.algebra.string_contains(s: log, pattern: "[load-sequence] reuse test.claim.service_names.first.ask") == kept && if duplicate {
+    out.exit_code != 0 && std.algebra.string_contains(s: log,
+      pattern: "service 'Probe' is declared more than once in this program, by: test.claim.service_names.first, test.claim.service_names.second;")
+  } else {
+    test.claim.one_service_name_wet_witness.answers_normally(code: out.exit_code, log: log)
+  }
+}
+
+test fn a_second_service_rechecks_the_whole_program_for_duplicate_names() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "services")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "services")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let folder = concat(dir, "/test/claim/service_names/")
+  let entry = test.claim.one_service_name_wet_witness.entry_module(left: "first", right: "second")
+  let plain = test.claim.checked_declaration_reuse_witness.service_edit_module(name: "first", body: "fn ask() -> Int { 1 }\n")
+  let before = test.claim.checked_declaration_reuse_witness.service_edit_module(name: "second", body: "fn ask() -> Int { 1 }\n")
+  let edited = test.claim.checked_declaration_reuse_witness.service_edit_module(name: "second", body: "fn ask() -> Int { 2 }\n")
+  let probe = test.claim.checked_declaration_reuse_witness.service_edit_declaring(name: "first", service: "Probe")
+  let held = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: folder as std.types.FilePath).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(folder, "entry.dag"), content: entry.text).success &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: before, warm: false, kept: false, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: before, warm: true, kept: true, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: plain, second: edited, warm: false, kept: true, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: edited, warm: false, kept: false, duplicate: false) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: test.claim.checked_declaration_reuse_witness.service_edit_declaring(name: "second", service: "Probe"), warm: false, kept: false, duplicate: true) &&
+    test.claim.checked_declaration_reuse_witness.service_edit_answer(dir: dir, bin: bin, first: probe, second: test.claim.checked_declaration_reuse_witness.service_edit_declaring(name: "second", service: "Other"), warm: false, kept: false, duplicate: false)
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "Service ownership after the edit disagreed with the expected answer") }
+}
+
+test fn an_edit_to_the_module_spelling_rechecks_the_local_owner() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "spelling")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "spelling")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let entry = concat(dir, "/p/q.dag")
+  let held = dir != "" && bin != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/p") as std.types.FilePath).success &&
+    all(["p .q", "p. q"], spelling =>
+      let source = concat("module ", spelling, "\nfn helper() -> Int { 7 }\n",
+        "fn go() -> std.process.ProcessExit { if helper() == 7 { std.process.ExitSuccess } else { std.process.exit_failure(reason: \"wrong answer\") } }\n")
+      if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: source).success { false } else {
+        let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+          workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+          bin_path: bin as std.types.FilePath,
+          args: ["run", "--entry", entry, "--function", "go", "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"],
+          stderr_capture: std.shell_stream_capture.Complete
+        )
+        out.exit_code == 0 && !out.stderr_truncated && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed")
+      })
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "The local helper must resolve under both module spellings") }
+}
+
+type NameEdit {
+  shared: String
+  aside: Int
+  refuses: Bool
+  reuses: Bool
+}
+
+fn name_edit_answer(dir: String, bin: String, edit: test.claim.checked_declaration_reuse_witness.NameEdit) -> Bool {
+  let inner = concat("module probe_names.outer.inner\nfn ", edit.shared, "() -> Int { 1 }\nfn aside() -> Int { ", to_string(edit.aside), " }\n")
+  let client = concat(
+    "module probe_names.outer.inner.client\n",
+    "fn read() -> Int { Probe.lib.answer() }\n",
+    "fn other() -> Int { probe_names.outer.inner.", edit.shared, "() + probe_names.outer.inner.aside() }\n",
+    "fn kept() -> probe_names.outer.Tag { probe_names.outer.Keep }\n",
+    "fn go() -> std.process.ProcessExit {\n  let tag = match kept() { probe_names.outer.Keep => 0  _ => 1 }\n",
+    "  if read() + other() + tag > 9 { std.process.ExitSuccess } else { std.process.exit_failure(reason: \"wrong sum\") }\n}\n"
+  )
+  let entry = concat(dir, "/probe_names/outer/inner/client.dag")
+  if !(extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/probe_names/outer/inner.dag"), content: inner).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: client).success) { false } else {
+    let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: "env" as std.types.FilePath,
+      args: ["GUNBC_LOAD_SEQUENCE=1", bin, "run", "--dry-run", "--entry", entry, "--function", "probe_names.outer.inner.client.go",
+        "--source-root", dir, "--source-root", "dag", "--source-root", "src/v2"],
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    !out.stderr_truncated &&
+      std.algebra.string_contains(s: out.stderr, pattern: "[load-sequence] reuse probe_names.outer.inner.client.read") == edit.reuses &&
+      (if edit.refuses { out.exit_code != 0 && std.algebra.string_contains(s: out.stderr, pattern: "no field 'lib' on type 'Tag'") }
+      else { out.exit_code == 0 })
+  }
+}
+
+test fn a_renamed_function_rechecks_the_functions_whose_text_did_not_change() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "names")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "names")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let held = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/probe_names/outer") as std.types.FilePath).success &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/probe_names/outer/inner") as std.types.FilePath).success &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/Probe") as std.types.FilePath).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/probe_names/outer.dag"), content: "module probe_names.outer\ntype Tag\n  = Probe\n  | Spare\n  | Keep\n").success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/Probe/lib.dag"), content: "module Probe.lib\nfn answer() -> Int { 7 }\n").success &&
+    all([
+      test.claim.checked_declaration_reuse_witness.NameEdit { shared: "Probe", aside: 2, refuses: false, reuses: false },
+      test.claim.checked_declaration_reuse_witness.NameEdit { shared: "Probe", aside: 3, refuses: false, reuses: true },
+      test.claim.checked_declaration_reuse_witness.NameEdit { shared: "Spare", aside: 3, refuses: true, reuses: false }
+    ], edit => test.claim.checked_declaration_reuse_witness.name_edit_answer(dir: dir, bin: bin, edit: edit))
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a name that now means something else") }
+}
+
+type WrittenName {
+  text: String
+  missing: String
+}
+
+fn generated_name_answer(dir: String, bin: String, written: test.claim.checked_declaration_reuse_witness.WrittenName, callee: String, refuses: Bool) -> Bool {
+  let entry = concat(dir, "/v2/std/node_reflection/p.dag")
+  let client = concat(
+    "module v2.std.node_reflection.p\n",
+    written.text,
+    "fn names(coproduct_nullary_inhabitants: Int, type_name: Int, discriminant_of: Int, disc: Int) -> Int { type_name }\n",
+    "fn go() -> std.process.ProcessExit {\n",
+    "  if names(coproduct_nullary_inhabitants: 0, type_name: 0, discriminant_of: 0, disc: 0) + read() + anchor() + edit() == 7 { std.process.ExitSuccess }\n",
+    "  else { std.process.ExitFailure { code: 3, reason: \"wrong sum\" } }\n}\n",
+    "fn edit() -> Int { ", callee, "(type_name: 0, discriminant_of: disc) }\n"
+  )
+  if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: entry, content: client).success { false } else {
+    let out = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: extdeps.git.inspect.git.Inspect.Toplevel().path,
+      bin_path: "env" as std.types.FilePath,
+      args: ["GUNBC_LOAD_SEQUENCE=1", bin, "run", "--dry-run", "--entry", entry, "--function", "v2.std.node_reflection.p.go",
+        "--source-root", "dag", "--source-root", concat(dir, "/v2")],
+      stderr_capture: std.shell_stream_capture.Complete
+    )
+    !out.stderr_truncated && !std.algebra.string_contains(s: out.stderr, pattern: "[load-sequence] reuse ") &&
+      (if refuses { out.exit_code != 0 &&
+        std.algebra.string_contains(s: out.stderr, pattern: "[load-sequence] typed v2.std.node_reflection.p.coproduct_nullary_inhabitants_v2_std_node_reflection__Tag") &&
+        std.algebra.string_contains(s: out.stderr, pattern: concat("call shape mismatch calling 'coproduct_nullary_inhabitants_v2_std_node_reflection__Tag': missing required argument '", written.missing, "'")) }
+      else { out.exit_code == 0 && std.algebra.string_contains(s: out.stderr, pattern: "[resolved-program] committed") })
+  }
+}
+
+test fn a_generated_function_never_answers_with_the_check_of_a_written_one() -> std.process.ProcessExit {
+  let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_stage(label: "generated")
+  let store = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "generated")
+  let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: store, store: true)
+  let reflection = concat(
+    "module v2.std.node_reflection\ntype Tag = A | B\nfn disc(v: Tag) -> Int { 0 }\n",
+    "fn coproduct_nullary_inhabitants(type_name: Int, discriminant_of: fn(Tag) -> Int) -> Int { 0 }\n",
+    "fn coproduct_nullary_inhabitant2(type_name: Int, discriminant_of: fn(Tag) -> Int) -> Int { 0 }\n",
+    "fn coproduct_inhabitants_checked<S, I>(type_name: Int, expected: S, module_file: S, inhabitants: I) -> Int { 0 }\n",
+    "fn listed(v: std.types.List<Tag>) -> Int { 0 }\n",
+    "fn anchor() -> Int {\n  coproduct_nullary_inhabitant2(type_name: 0, discriminant_of: disc) + coproduct_nullary_inhabitants(type_name: 0, discriminant_of: disc)",
+    " + coproduct_inhabitants_checked(type_name: 0, expected: 1, module_file: 2, inhabitants: listed)\n}\n"
+  )
+  let held = bin != "" && dir != "" &&
+    extdeps.shell.shell.Mkdir.Parents(path: concat(dir, "/v2/std/node_reflection") as std.types.FilePath).success &&
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/v2/std/node_reflection.dag"), content: reflection).success &&
+    all([
+      test.claim.checked_declaration_reuse_witness.WrittenName {
+        text: concat("fn coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() -> Int { 7 }\n",
+          "fn read() -> Int { coproduct_nullary_inhabitants_v2_std_node_reflection__Tag() }\n"),
+        missing: "type_name"
+      },
+      test.claim.checked_declaration_reuse_witness.WrittenName {
+        text: concat("type Choice = Other | coproduct_nullary_inhabitants_v2_std_node_reflection__Tag(Int)\nfn seven(x: Choice) -> Int { 7 }\n",
+          "fn read() -> Int { seven(x: coproduct_nullary_inhabitants_v2_std_node_reflection__Tag(7)) }\n"),
+        missing: "discriminant_of"
+      }
+    ], written =>
+      test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, written: written, callee: "coproduct_nullary_inhabitant2", refuses: false) &&
+      test.claim.checked_declaration_reuse_witness.generated_name_answer(dir: dir, bin: bin, written: written, callee: "coproduct_nullary_inhabitants", refuses: true))
+  let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir, store])
+  if held && cleaned { std.process.ExitSuccess } else { std.process.exit_failure(reason: "A caller kept the answer of a function the compiler has replaced") }
+}

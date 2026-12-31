@@ -1,0 +1,38 @@
+module test.fixture.demanded_scope.qualified_call
+
+
+fn reached_but_broken() -> Int { 11 }
+
+fn probe_distinct_local_helper() -> std.process.ProcessExit {
+  let seven = test.fixture.demanded_scope.cross_module_lib.reached_seven()
+  if seven + reached_but_broken() == 18 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Expected the local helper to return eleven")
+  }
+}
+
+fn probe_distinct_local_value() -> std.process.ProcessExit {
+  let unreached_broken_in_lib = test.fixture.demanded_scope.cross_module_lib.reached_seven()
+  if unreached_broken_in_lib == 7 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Expected the local value to be seven")
+  }
+}
+
+fn probe_broken_call() -> std.process.ProcessExit {
+  if test.fixture.demanded_scope.cross_module_lib.reached_but_broken() == 7 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "An ill-typed call reached evaluation")
+  }
+}
+
+fn probe_distinct_name() -> std.process.ProcessExit {
+  if test.fixture.demanded_scope.cross_module_lib.reached_seven() == 7 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: "Expected the library to return seven")
+  }
+}

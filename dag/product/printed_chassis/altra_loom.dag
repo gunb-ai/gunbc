@@ -1,0 +1,65 @@
+module product.printed_chassis.altra_loom
+
+type SocketEstimate {name:String,height:Int,depth:Int,lead:std.measure.Micrometer,adapter:Int,standing:extdeps.external_authority.CitedFigureStanding}
+type Point {x:Int,y:Int,z:Int}
+type Route {socket:SocketEstimate,waypoints:std.types.List<Point>,path:Int,shortest_margin:Int,longest_margin:Int}
+fn point(x:Int,y:Int,z:Int) -> Point {Point {x:x,y:y,z:z}}
+fn length(a:Point,b:Point) -> Int {
+ let x=a.x-b.x
+ let y=a.y-b.y
+ let z=a.z-b.z
+ product.printed_chassis.mt_collins_board_survey.isqrt_ceil(n:x*x+y*y+z*z)
+}
+type Walk {previous:Point,total:Int}
+fn path_length(origin:Point,points:std.types.List<Point>) -> Int {
+ let walk=fold(points,init:Walk {previous:origin,total:0},f:(a,b)=>Walk {previous:b,total:a.total+length(a:a.previous,b:b)})
+ walk.total
+}
+fn socket(c:extdeps.boards.asrock_rack.AltraPowerOrigin) -> SocketEstimate {
+ let l=product.printed_chassis.cassette.printed_configuration_layout
+ let margin=product.printed_chassis.upright_rack.um(m:l.edge_margin)
+ let bottom=product.printed_chassis.upright_rack.tray_edge_y()+margin
+ let leads=extdeps.power.corsair_rm_e.rps0215_motherboard_leads
+ let signal=match c.kind {extdeps.boards.asrock_rack.MicroFitAtx4PinSignal=>true extdeps.boards.asrock_rack.Atx12V8Pin=>false}
+ SocketEstimate {name:c.designator as String,standing:extdeps.external_authority.TranscribedUncited {
+   read_obligation:"Confirm the offset from the STEP placement origin to the fitted socket mating centre and measure cable bend clearance before retention."
+ },
+ height:bottom+product.printed_chassis.upright_rack.um(m:c.u),depth:product.printed_chassis.upright_rack.rear+margin+product.printed_chassis.upright_rack.um(m:c.depth),
+ lead:if signal {leads.modular_atx_24_pin} else {leads.eps_atx12v_4_plus_4},
+ adapter:if signal {std.measure.millimeter_count(m:extdeps.boards.asrock_rack.asrock_altrad8ud_bundled_converter_cable_length) as Int*1000} else {0}}
+}
+fn sockets() -> std.types.List<SocketEstimate> {
+ map(extdeps.boards.asrock_rack.altra_power_origins,c=>socket(c:c))
+}
+fn route(s:SocketEstimate,b:product.printed_chassis.upright_rack.Bay,offset:Int) -> Route {
+ let x=product.printed_chassis.upright_rack.harness_x(b:b)
+ let z=b.channel_z
+ let face=product.printed_chassis.upright_rack.supply_center_z()+product.printed_chassis.upright_rack.supply_depth/2
+ let board=product.printed_chassis.upright_rack.seat_x()
+ let origin=point(x:x,y:product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.saddle_floor)+product.printed_chassis.upright_rack.supply_height/2,z:face)
+ let run_y=product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_loom_height)
+ let points=[
+ point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:4,offset:offset),y:run_y,z:product.printed_chassis.upright_rack.guide_z(b:b,k:4)),
+ point(x:product.printed_chassis.upright_rack.guide_x(b:b,k:2,offset:offset),y:run_y,z:product.printed_chassis.upright_rack.guide_z(b:b,k:2)),
+ point(x:x,y:run_y,z:z),
+ point(x:product.printed_chassis.upright_rack.rail_x+product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_branch_offset),y:run_y,z:z),
+ point(x:board+product.printed_chassis.upright_rack.um(m:product.printed_chassis.upright_rack.provisional_socket_approach),y:s.height,z:s.depth),
+ point(x:board,y:s.height,z:s.depth)]
+ let path=path_length(origin:origin,points:points)
+ let tolerance=product.printed_chassis.upright_rack.um(m:extdeps.power.corsair_rm_e.rps0215_motherboard_leads.total_length_tolerance)
+ let margin=product.printed_chassis.upright_rack.um(m:s.lead)+s.adapter-path
+ Route {socket:s,waypoints:concat([origin],points),path:path,shortest_margin:margin-tolerance,longest_margin:margin+tolerance}
+}
+fn marker(r:Route) -> product.printed_chassis.assembly_geometry.AssemblyPart {
+ let s=r.socket
+ product.printed_chassis.assembly_geometry.part(id:s.name,name:"Power socket origin and estimated route",kind:product.printed_chassis.assembly_geometry.Clearance,scope:product.printed_chassis.assembly_geometry.Cassette,
+ adds:map(r.waypoints,p=>product.printed_chassis.upright_rack.box(w:4000,h:4000,d:4000,x:p.x,y:p.y,z:p.z)),cuts:[],x:0,y:0,z:0,ex:0,ey:0,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnYZ,
+ notes:join(["ASRock ALTRAD8UD-1L2T STEP 1.03 placement origin matched by footprint and manual section 1.4 order. Measure the offset to the actual mating centre. Corsair RPS0215 cable table. Alternative centerline from assumed PSU face center. Socket estimate above deck / from rear in um ",to_string(s.height)," / ",to_string(s.depth),". Lead / adapter / path in um ",to_string(product.printed_chassis.upright_rack.um(m:s.lead))," / ",to_string(s.adapter)," / ",to_string(r.path),". Remaining at short / long tolerance in um ",to_string(r.shortest_margin)," / ",to_string(r.longest_margin),". Includes no allowance for connector bodies, bends or service loops. Verify before retention."],""))
+}
+fn study(offset:Int) -> gunbc.cli_wire.CliWireResponse {
+ let b=product.printed_chassis.upright_rack.altra()
+ let marks=map(sockets(),s=>marker(r:route(s:s,b:b,offset:offset)))
+ product.printed_chassis.upright_rack.render(items:concat(product.printed_chassis.upright_rack.adjusted_review(offset:offset),marks))
+}
+fn main() -> gunbc.cli_wire.CliWireResponse {study(offset:0)}
+fn slack() -> gunbc.cli_wire.CliWireResponse {study(offset:product.printed_chassis.upright_rack.pitch)}

@@ -127,7 +127,7 @@ data known_frontier_causes: std.types.List<CauseOwnership> = [
   CauseOwnership {
     cause: ^body_lowering_reason_reserved_value_name_pun,
     lane: SharedSelfHostCriticalPath,
-    flip_trigger: "a record-init pun `R { none }` names the absence literal, which no reference can name as a value, so it refuses here, located at the name, rather than reading as the field `none: none` (gunbc.design_ruling dag_absence_is_one_meaning). A wall with no measured population on the corpus; it flips only if the pun gains a reading, which the ruling forbids"
+    flip_trigger: "a record-init pun `R { none }` names the absence literal, which no reference can name as a value, so it refuses here, located at the name, rather than reading as the field `none: none` (gunbc.design_ruling.dag_absence_is_one_meaning). A wall with no measured population on the corpus; it flips only if the pun gains a reading, which the ruling forbids"
   },
   CauseOwnership {
     cause: ^body_lowering_reason_pattern_unlowered,
@@ -247,7 +247,7 @@ data known_frontier_causes: std.types.List<CauseOwnership> = [
   CauseOwnership {
     cause: ^resolve_anonymous_record_expected_type_not_record,
     lane: SharedSelfHostCriticalPath,
-    flip_trigger: "a headless record literal whose authored expected type does not resolve, by syntactic peel and the existing lexical lookup, to a single record (v2.std.symbol_index RecordTypePayload): a coproduct with several constructors, a primitive, a type binder, an optional, or a head reached only through alias unfolding resolve does not do. Refused rather than guessed (docs/plans/anonymous-record-literal-design.md, review condition 1). Flips per site when the source writes the constructor head. A Map head is not in this population: it takes the map arm (resolve_anonymous_map_*)"
+    flip_trigger: "a headless record literal whose authored expected type resolves, by the one spelled-head reading in v2.compiler.resolve (bare name lexical, dotted spelling as the declared path itself, renaming aliases followed), to a single declaration that is NOT a record (v2.std.symbol_index RecordTypePayload): a coproduct with several constructors, a primitive, an optional. Refused rather than guessed (docs/plans/anonymous-record-literal-design.md, review condition 1). Flips per site when the source writes the constructor head. A Map head is not in this population: it takes the map arm (resolve_anonymous_map_*). A head that answers nothing is not in it either -- that is resolve_anonymous_expected_head_not_found."
   },
   CauseOwnership {
     cause: ^resolve_anonymous_map_no_expected_type,
@@ -257,7 +257,12 @@ data known_frontier_causes: std.types.List<CauseOwnership> = [
   CauseOwnership {
     cause: ^resolve_anonymous_map_expected_type_not_map,
     lane: SharedSelfHostCriticalPath,
-    flip_trigger: "a headless map literal whose authored expected type does not resolve, by declaration identity, to a Map head (v2.std.map_introduction map_introduction_expected_head_is_map): a record, a coproduct, a binder, or a head reached only by alias unfolding resolve does not do. Refused, never guessed; flips per site when the source writes a Map annotation"
+    flip_trigger: "a headless map literal whose authored expected type resolves, by the one spelled-head reading in v2.compiler.resolve, to a declaration that is not a Map head (v2.std.map_introduction map_introduction_expected_head_is_map, which accepts exactly two spellings and no third): a record, a coproduct. Refused, never guessed; flips per site when the source writes a Map annotation. A head that answers nothing is resolve_anonymous_expected_head_not_found"
+  },
+  v2.workflow.compile_door_cause_ownership.CauseOwnership {
+    cause: ^resolve_anonymous_expected_head_not_found,
+    lane: v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath,
+    flip_trigger: "a headless record literal whose authored expected type spells a head -- bare or as a path, and including the target of a renaming alias -- that no declaration in the symbol index answers under the TypeOccurrence category. Two populations. A source naming a type that is not declared where it is spelled, bare or as a path. And a field type written as a type parameter: the reading does not substitute the argument, so the bare spelling at the declaring position answers nothing, and the old not-record cause blamed a shape the reading never held. Not a frontier: each occurrence flips when the source names a declared one, the module declares it, or the argument reaches the field. It does NOT cover a list literal: an ordinary not-found at a list still walks on without an expectation (v2.compiler.resolve resolve_list_literal_expected), an open limit this row does not close"
   },
   CauseOwnership {
     cause: ^resolve_anonymous_map_expected_type_not_closed,

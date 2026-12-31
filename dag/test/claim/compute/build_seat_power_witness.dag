@@ -1,0 +1,23 @@
+module test.claim.compute.build_seat_power_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn an_altra_seat_is_about_two_watts_at_the_estimate() -> Bool {
+  gunbc.compute.build_seat_power.build_seat_watts_estimate_milliwatts(e: gunbc.compute.build_seat_power.altra_build_seat_watts_estimate_2026_12_27) == 1900
+}
+
+test fn the_altra_seat_estimate_carries_a_read_obligation() -> Bool {
+  match extdeps.external_authority.cited_figure_read_obligation(standing: gunbc.compute.build_seat_power.altra_build_seat_watts_estimate_2026_12_27.standing) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn the_estimate_scales_with_busy_cores() -> Bool {
+  gunbc.compute.build_seat_power.build_seat_watts_estimate_milliwatts(e: gunbc.compute.build_seat_power.BuildSeatWattsEstimate {
+    per_busy_core: std.measure.milliwatt(count: 1100),
+    busy_cores_per_seat_centi: 200,
+    standing: gunbc.compute.build_seat_power.altra_build_seat_watts_estimate_2026_12_27.standing,
+  }) == 2200
+}

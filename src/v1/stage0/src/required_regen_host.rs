@@ -84,7 +84,7 @@ fn emit_generated_surface(
 }
 
 /// THE SEED'S ONE EMISSION ENTRY for the `.dag` fixed-point check (`gunbc.heal_check`;
-/// gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
+/// gunbc.design_ruling.heal_is_a_fixed_point_check_written_in_dag_2026_12_03). It emits the
 /// whole stage0 population with THIS binary, writes every emitted file under `<output_dir>/src`
 /// in the admitted normal form (the bounded rustfmt fixed point, `write_emitted_tree`), and
 /// writes two rosters beside it: `generated.txt`, the emitted generated basenames as the emitted
@@ -194,7 +194,8 @@ fn compile_stage0(
 
 /// THE EMISSION AND ITS EDGE ADMISSION, OVER A SUPPLIED PACKAGE GRAPH. The caller supplies the
 /// partition rows the population is built under; which of the round's emitted modules the host
-/// executable shell compiles is answered by `gunbc.stage0.stage0_host_shell_modules` over the
+/// executable shell compiles is answered by
+/// `gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names` over the
 /// population the emitter produced and those rows, so no caller hands over a module roster of its
 /// own (gunbc.design_argument::single_authority). The admission itself is not relaxed for anyone.
 fn compile_stage0_admitted(
@@ -319,13 +320,8 @@ fn compile_stage0_admitted(
 /// entry this read resolves is under `dag`, and nothing in its closure is under `src/v1`, so no
 /// binding is lost by leaving `src/v1` out.
 ///
-/// WHY THE PAIR IS READ AND NOT WRITTEN. `super::witness_layer_roots` projects the list out of
-/// `dag/gunbc/ci/ci_layer_roots.dag` at runtime, and its own note in `cli_run/witness_gates.rs`
-/// rules out the alternative: spelling `["dag", "src/v2"]` here "forks a live authority that is READ
-/// FROM `.dag` at runtime into a hand-written constant that cannot track it" -- a second place that
-/// independently decides it is a fork (gunbc.design_argument::single_authority). The reader is the
-/// one the claim executor already uses, so the two cannot disagree, and it is fail-closed: an
-/// authority it cannot read is a loud failure, not a fallback.
+/// Read the same layer roots as the claim runner. Failure to read the
+/// candidate's declaration is fatal on both routes.
 fn declared_partition_corpus_roots(workspace: &Path) -> Vec<String> {
     super::witness_layer_roots()
         .iter()
@@ -339,9 +335,11 @@ fn emitted_tree_packages(
 {
     use crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedTreePackages;
     use crate::v1_interpreter::{self, str_value, ExecutionMode};
-    const SHELL_NAME: &str = "generated_host_shell_package_name";
-    const SHELL_DEPS: &str = "generated_host_shell_partition_dependencies";
-    const DECLARED_PACKAGES: &str = "stage0_emitted_tree_packages_as_declared";
+    const SHELL_NAME: &str =
+        "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name";
+    const SHELL_DEPS: &str = "gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies";
+    const DECLARED_PACKAGES: &str =
+        "gunbc.stage0.stage0_crate_partition_emit.stage0_emitted_tree_packages_as_declared";
     let roots: Vec<String> = declared_partition_corpus_roots(workspace);
     let entry = roots
         .iter()
@@ -374,8 +372,6 @@ fn emitted_tree_packages(
     .map_err(|e| format!("refusal: the emitted tree's package graph did not resolve: {e}"))?;
     report_cgroup_memory_diagnostic("parent.emitted_tree.resolve.end");
     let ctx = super::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-    // DECODE IS NOT HAND-WRITTEN: `Value` -> `value_to_wire_json` -> `serde_json::from_value` into
-    // the mirror types, the decode authority `namespace_baseline` `decode_environment_value` uses.
     // The wire encoder's tag policy and the mirror's `#[serde(...)]` attributes come from the same
     // emitter, so the row shape and the kind variants are not restated here, and a row or kind this
     // binary's mirror cannot represent refuses as undecodable rather than being guessed.
@@ -1261,6 +1257,8 @@ mod tests {
 
     #[test]
     fn the_reference_emitter_acquires_imports_and_the_declared_rust_inputs() {
+        use super::super::module_index_path_key;
+
         let root =
             workspace_root().join(format!("target/emit-generated-seed-{}", std::process::id()));
         let seed = root.join("src/v1/fixture.dag");
@@ -1305,10 +1303,10 @@ data result: Int = answer
         assert_eq!(
             sources.unwrap(),
             [
-                (super::super::repo_rel(&host), host_text.to_owned()),
-                (super::super::repo_rel(&leaf), leaf_text.to_owned()),
-                (super::super::repo_rel(&provider), provider_text.to_owned()),
-                (super::super::repo_rel(&seed), seed_text.to_owned()),
+                (module_index_path_key(&host), host_text.to_owned()),
+                (module_index_path_key(&leaf), leaf_text.to_owned()),
+                (module_index_path_key(&provider), provider_text.to_owned()),
+                (module_index_path_key(&seed), seed_text.to_owned()),
             ]
         );
         assert_eq!(builds, 0, "the reference emitter built a whole-pool index");

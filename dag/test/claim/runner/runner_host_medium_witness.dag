@@ -8,11 +8,13 @@ fn fixture_baked_release() -> gunbc.runner.runner_host_medium.RunnerHostBakedRel
     revision: "1111111111111111111111111111111111111111",
     digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
     staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as std.types.NonEmptyStr,
+    architecture: extdeps.toolchain.types.Aarch64,
   }
 }
 
 data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
   machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  architecture: extdeps.toolchain.types.Aarch64,
   console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
   console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
 }
@@ -20,7 +22,7 @@ data mtcollins1_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHos
 data supplied_digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 fn runner_subject() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
-  subject_with(medium: gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest))
+  subject_with(medium: gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64))
 }
 
 fn subject_with(medium: gunbc.host.boot_medium.BootMedium) -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
@@ -63,7 +65,7 @@ fn sections_full(install_exit: String, machine: String, tarball_digest: String, 
 fn sections_keyed(install_exit: String, machine: String, tarball_digest: String, account_exit: String, key_exit: String, pub_body: String, fingerprint_body: String, fleet_keys_block: String) -> String {
   concat(
     section(name: "boot-media", argv: "ls -1 /dev/disk/by-label", body: "GUNBC_RUNNER_HOST_2404_3\nEFI\n", exit_code: "0"),
-    section(name: "runner-tarball-digest", argv: "sha256sum -- (the tarball on the medium)", body: concat(tarball_digest, "  /cdrom/gunbc-runner/actions-runner-linux-arm64-2.337.0.tar.gz\n"), exit_code: "0"),
+    section(name: "runner-tarball-digest", argv: "sha256sum -- (the tarball on the medium)", body: concat(concat(concat(tarball_digest, "  /cdrom/gunbc-runner/actions-runner-linux-"), if machine == "aarch64" { "arm64" } else { "x64" }), "-2.337.0.tar.gz\n"), exit_code: "0"),
     section(name: "runner-clear", argv: "rm -rf /opt/actions-runner", body: "", exit_code: "0"),
     section(name: "runner-dir", argv: "mkdir -p /opt/actions-runner", body: "", exit_code: "0"),
     section(name: "runner-extract", argv: "(the rendered extract)", body: "", exit_code: install_exit),
@@ -113,13 +115,15 @@ test fn the_runner_image_derives_with_the_slot_runner_and_a_program_that_never_h
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
   }
 }
 
 test fn the_runner_medium_is_admitted_and_names_the_runner_host_up_terminal() -> Bool {
-  let medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest)
+  let medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
   (match medium.terminal {
-    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: l } => (l as String) == (gunbc.runner.runner_host_medium.runner_host_medium_volume_id as String)
+    gunbc.host.boot_medium.BootMediumRunnerHostUp { label: l, architecture: _ } => (l as String) == (gunbc.runner.runner_host_medium.runner_host_medium_volume_id as String)
     gunbc.host.boot_medium.BootMediumVolumeLabel { label: _ } => false
     gunbc.host.boot_medium.BootMediumNoTerminal { reason: _ } => false
   })
@@ -139,7 +143,7 @@ test fn a_failed_install_and_a_foreign_machine_both_refuse() -> Bool {
   match readback(capture: closed(install_exit: "1", machine: "x86_64")) {
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
       any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostSectionFailed { name: n, exit_code: c } => (n as String) == "runner-extract" && c == "1" _ => false })
-        && any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostMachineNotAarch64 { observed: o } => (match o { extdeps.toolchain.types.X86_64 => true _ => false }) _ => false })
+        && any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostMachineUnexpectedArchitecture { observed: o } => (match o { extdeps.toolchain.types.X86_64 => true _ => false }) _ => false })
     _ => false
   }
 }
@@ -182,8 +186,8 @@ test fn the_boot_run_terminal_verdict_delegates_and_carries_the_whole_reading() 
 }
 
 test fn a_subject_admitted_with_another_label_is_refused_by_this_images_capture() -> Bool {
-  let base = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest)
-  let other = gunbc.host.boot_medium.BootMedium { image_name: base.image_name, digest: base.digest, export: base.export, terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: "OTHER" } }
+  let base = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
+  let other = gunbc.host.boot_medium.BootMedium { image_name: base.image_name, digest: base.digest, export: base.export, terminal: gunbc.host.boot_medium.BootMediumRunnerHostUp { label: "OTHER", architecture: extdeps.toolchain.types.Aarch64 } }
   let capture = closed(install_exit: "0", machine: "aarch64")
   (match subject_with(medium: other) {
     std.optional.Present { value: s } => match gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: s) {
@@ -222,6 +226,8 @@ test fn the_seed_artifact_digest_keys_the_build_and_its_url_does_not() -> Bool {
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
   }
 }
 
@@ -233,6 +239,7 @@ fn admission_refuses_with(input: extdeps.provisioning.ubuntu_seeded_install_medi
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameReserved { name: _ } => cause == "reserved"
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameCollidesWithSeedFile { name: _ } => cause == "collides"
       extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameDuplicated { name: _ } => cause == "duplicated"
+      extdeps.provisioning.ubuntu_seeded_install_media.SeedImageStemNotABasename { stem: _ } => false
     })
   }
 }
@@ -258,6 +265,75 @@ test fn seed_artifact_names_are_admitted_only_as_fresh_basenames() -> Bool {
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
+  }
+}
+
+fn with_seed_files(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: input.stock_artifact,
+    nocloud_dir_on_iso: input.nocloud_dir_on_iso,
+    user_data_body: input.user_data_body,
+    seed_files: files,
+    seed_artifacts: input.seed_artifacts,
+    grub_kernel_cmdline: input.grub_kernel_cmdline,
+    volume_id: input.volume_id,
+    pinned_dates: input.pinned_dates,
+    image_stem: input.image_stem,
+    builder_revision: input.builder_revision,
+  }
+}
+
+fn seed_file_admission_cause(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, files: std.types.List<extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile>) -> String {
+  match extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_seed_artifact_admission(input: with_seed_files(input: input, files: files)) {
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsAdmitted { artifacts: _ } => "admitted"
+    extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactsRefused { refusals: rs } =>
+      if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameReserved { name: _ } => true _ => false }) { "reserved" }
+      else if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameNotABasename { name: _ } => true _ => false }) { "basename" }
+      else if any(rs, r => match r { extdeps.provisioning.ubuntu_seeded_install_media.SeedArtifactNameDuplicated { name: _ } => true _ => false }) { "duplicated" }
+      else { "other" }
+  }
+}
+
+fn seed_file_named(n: String) -> extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile {
+  extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: n as std.types.NonEmptyStr, content: "witness seed" as std.types.NonEmptyStr }
+}
+
+test fn the_runner_user_data_body_is_the_rendered_live_commands_and_carries_no_storage() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } => {
+      let rendered = match gunbc.os_install_emit.autoinstall_live_commands_user_data(payload: gunbc.host.host_image_manifest.host_image_augmented_live_commands(nocloud_dir: gunbc.runner.runner_host_medium.runner_host_medium_nocloud_dir, live_commands: gunbc.runner.runner_host_medium.runner_host_medium_live_commands)) {
+        gunbc.os_install_emit.AutoinstallUserDataRendered { content: content } => content
+        gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => ""
+      }
+      (input.user_data_body as String) == rendered
+        && string_contains(s: input.user_data_body as String, pattern: "autoinstall:")
+        && string_contains(s: input.user_data_body as String, pattern: "interactive-sections")
+        && string_contains(s: input.user_data_body as String, pattern: "*")
+        && !string_contains(s: input.user_data_body as String, pattern: "storage")
+    }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
+  }
+}
+
+test fn seed_files_that_shadow_nocloud_files_or_duplicate_are_refused() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: fixture_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } => {
+      let base = input.seed_files
+      seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "user-data")])) == "reserved"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "vendor-data")])) == "reserved"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "../../boot/grub/x")])) == "basename"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: gunbc.runner.runner_host_medium.runner_host_medium_program_file as String)])) == "duplicated"
+        && seed_file_admission_cause(input: input, files: append(base, items: [seed_file_named(n: "witness-note")])) == "admitted"
+    }
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
   }
 }
 
@@ -271,7 +347,7 @@ fn through(subject: gunbc.host.managed_host_boot.AdmittedBootSubject, reading: g
     std.optional.Absent => none
   }
   let watch = gunbc.machine_intake.mtcollins1_boot_run.TerminalWatch { outcome: std.process.ExitSuccess, census_ended: false, smpro_census: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "supplied" }, screen_reported: [], runner_host: terminal }
-  let aw = gunbc.machine_intake.mtcollins1_boot_run.actuation_watch_of(watch: watch, selection: subject.selection, at_power_on: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "supplied" }, smpro_read: extdeps.linux.proc_uptime.UptimeRefused { detail: "supplied" }, terminal_read: extdeps.linux.proc_uptime.UptimeRefused { detail: "supplied" }, fan_gate: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateAbandoned { reason: "supplied" as std.types.NonEmptyStr, stop: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateSafeStopReceipt { first: gunbc.machine_intake.post_power_fan_gate_outcome.FanGatePowerDownAttempt { command_success: true, command_stdout: "", command_exit_code: 0, command_stderr: "", readbacks: [] }, repeat: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateRepeatNotNeeded } })
+  let aw = gunbc.machine_intake.mtcollins1_boot_run.actuation_watch_of(watch: watch, selection: subject.selection, at_power_on: gunbc.host.smpro_platform_capability.SmproNotTaken { reason: "supplied" }, smpro_read: extdeps.linux.proc_uptime.UptimeRefused { detail: "supplied" }, terminal_read: extdeps.linux.proc_uptime.UptimeRefused { detail: "supplied" }, fan_gate: gunbc.machine_intake.post_power_fan_gate_outcome.PostPowerFanGateAbandoned { reason: "supplied" as std.types.NonEmptyStr, stop: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateSafeStopReceipt { first: gunbc.machine_intake.post_power_fan_gate_outcome.FanGatePowerDownAttempt { command_success: true, command_exit_code: 0, readbacks: [] }, repeat: gunbc.machine_intake.post_power_fan_gate_outcome.FanGateRepeatNotNeeded } })
   let base = gunbc.machine_intake.mtcollins1_boot_run.actuation_not_powered_on(outcome: aw.outcome, reason: "supplied")
   let act = gunbc.machine_intake.mtcollins1_boot_run.actuation_after_watch(observed: aw, admitted: none, media: base.media, handoff_media: base.handoff_media, end_media: base.end_media, override_before: base.override_before, override_after: base.override_after, override_clears: base.override_clears, power_after: base.power_after, outcome: aw.outcome, screen: base.screen, timing: base.timing)
   let held = gunbc.machine_intake.mtcollins1_boot_run.actuation_with_outcome(act: act, outcome: std.process.ExitSuccess)
@@ -304,6 +380,15 @@ test fn a_tarball_that_reads_back_another_digest_refuses_the_terminal() -> Bool 
   }
 }
 
+test fn an_x86_medium_tarball_that_reads_back_another_digest_refuses_the_terminal() -> Bool {
+  let wrong = extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_aarch64.hex as String
+  match readback_x86(capture: concat(begin_line, sections_with_digest(install_exit: "0", machine: "x86_64", tarball_digest: wrong), end_line)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
+      any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostTarballDigestDiffers { expected: e, observed: o } => o == wrong && (e as String) == (extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_x86_64.hex as String) _ => false })
+    _ => false
+  }
+}
+
 test fn an_unrecognized_machine_spelling_refuses_as_unrecognized() -> Bool {
   match readback(capture: closed(install_exit: "0", machine: "arm64")) {
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
@@ -324,6 +409,8 @@ test fn a_seed_artifact_pin_is_judged_with_its_algorithm_not_by_hex_alone() -> B
     }
     gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
     gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
   }
 }
 
@@ -479,4 +566,105 @@ test fn a_closed_capture_with_a_successful_fleet_key_section_reads_the_runner_ho
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: _ } } => true
     _ => false
   }
+}
+
+data runner_host_medium_x86_console_arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg = extdeps.firmware.kernel_cmdline.KernelKeyValue {
+  key: "console",
+  value: "ttyS0,115200n8",
+}
+
+data runner_host_medium_x86_fixture_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: "gunbc-x86-fixture",
+  architecture: extdeps.toolchain.types.X86_64,
+  console_device: "/dev/ttyS0",
+  console_kernel_arg: runner_host_medium_x86_console_arg,
+}
+
+fn runner_host_medium_x86_baked_release() -> gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+  gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+    revision: "1111111111111111111111111111111111111111",
+    digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+    staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as std.types.NonEmptyStr,
+    architecture: extdeps.toolchain.types.X86_64,
+  }
+}
+
+test fn the_x86_runner_host_derives_an_image_with_the_amd64_stem() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: runner_host_medium_x86_fixture_host, baked: runner_host_medium_x86_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: input, runner: _ } =>
+      (input.image_stem as String) == "gunbc-runner-host-ubuntu-24.04.3-amd64"
+        && gunbc.host.host_image_manifest.host_image_arch_of_input(input: input) == extdeps.toolchain.types.X86_64
+        && any(input.seed_artifacts, a => (a.digest.hex as String) == (extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_x86_64.hex as String))
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => false
+  }
+}
+
+test fn two_architectures_give_two_stems_and_the_stem_carries_the_architecture() -> Bool {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image_stem(architecture: extdeps.toolchain.types.Aarch64) {
+    std.optional.Absent => false
+    std.optional.Present { value: arm } =>
+      (arm as String) == "gunbc-runner-host-ubuntu-24.04.3-arm64"
+        && match gunbc.runner.runner_host_medium.runner_host_medium_image_stem(architecture: extdeps.toolchain.types.X86_64) {
+          std.optional.Absent => false
+          std.optional.Present { value: x86 } => (x86 as String) == "gunbc-runner-host-ubuntu-24.04.3-amd64" && (arm as String) != (x86 as String)
+          }
+    }
+}
+
+test fn the_virtual_cd_medium_names_the_same_stem_as_the_derived_image_for_each_architecture() -> Bool {
+  let arm_medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64)
+  let x86_medium = gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64)
+  let arm_expected = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: gunbc.runner.runner_host_medium.runner_host_medium_image_stem_for_media(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64), output_digest: supplied_digest)
+  let x86_expected = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: gunbc.runner.runner_host_medium.runner_host_medium_image_stem_for_media(media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64), output_digest: supplied_digest)
+  (arm_medium.image_name as String) == (arm_expected as String)
+    && (x86_medium.image_name as String) == (x86_expected as String)
+    && (arm_medium.image_name as String) != (x86_medium.image_name as String)
+}
+
+fn x86_runner_subject() -> gunbc.host.managed_host_boot.AdmittedBootSubject? {
+  subject_with(medium: gunbc.runner.runner_host_medium.runner_host_boot_medium(output_digest: supplied_digest, media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_amd64))
+}
+
+fn readback_x86(capture: String) -> gunbc.runner.runner_host_medium.RunnerHostUpReadback? {
+  match x86_runner_subject() {
+    std.optional.Present { value: s } => std.optional.Present { value: gunbc.runner.runner_host_medium.runner_host_up_readback(capture: capture, subject: s) }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn closed_capture_with_arch(arch_word: String, tarball_hex: String) -> String {
+  concat(begin_line, sections_full(install_exit: "0", machine: arch_word, tarball_digest: tarball_hex, account_exit: "0"), end_line)
+}
+
+test fn the_expected_architecture_comes_from_the_admitted_medium_not_the_capture() -> Bool {
+  let x86_hex = extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_x86_64.hex as String
+  let arm_hex = extdeps.github.actions_runner.actions_runner_release_2_337_0.digest_aarch64.hex as String
+  let x86_medium_x86_capture_accepted = match readback_x86(closed_capture_with_arch(arch_word: "x86_64", tarball_hex: x86_hex)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpObserved { up: up } } => (match up.machine { extdeps.toolchain.types.X86_64 => true _ => false })
+    _ => false
+  }
+  let x86_medium_arm64_capture_refused = match readback_x86(closed_capture_with_arch(arch_word: "aarch64", tarball_hex: x86_hex)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } => any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostMachineUnexpectedArchitecture { observed: o } => (match o { extdeps.toolchain.types.Aarch64 => true _ => false }) _ => false })
+    _ => false
+  }
+  let arm64_medium_x86_capture_refused = match readback(closed_capture_with_arch(arch_word: "x86_64", tarball_hex: arm_hex)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } => any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostMachineUnexpectedArchitecture { observed: o } => (match o { extdeps.toolchain.types.X86_64 => true _ => false }) _ => false })
+    _ => false
+  }
+  x86_medium_x86_capture_accepted && x86_medium_arm64_capture_refused && arm64_medium_x86_capture_refused
+}
+
+test fn a_crossed_baked_release_architecture_refuses_both_ways() -> Bool {
+  let x86_host_with_arm64_baked = match gunbc.runner.runner_host_medium.runner_host_medium_image(host: runner_host_medium_x86_fixture_host, baked: fixture_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } => (match h { extdeps.toolchain.types.X86_64 => true _ => false }) && (match b { extdeps.toolchain.types.Aarch64 => true _ => false })
+    _ => false
+  }
+  let arm64_host_with_x86_baked = match gunbc.runner.runner_host_medium.runner_host_medium_image(host: mtcollins1_runner_host, baked: runner_host_medium_x86_baked_release()) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: h, baked: b } => (match h { extdeps.toolchain.types.Aarch64 => true _ => false }) && (match b { extdeps.toolchain.types.X86_64 => true _ => false })
+    _ => false
+  }
+  x86_host_with_arm64_baked && arm64_host_with_x86_baked
 }

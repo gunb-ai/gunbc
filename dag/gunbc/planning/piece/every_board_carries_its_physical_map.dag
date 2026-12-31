@@ -1,0 +1,23 @@
+module gunbc.planning.piece.every_board_carries_its_physical_map
+
+
+data every_board_carries_its_physical_map: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "every-board-carries-its-physical-map"),
+  identity: gunbc.planning.piece.minted(s: "rn_NF1NF99C8YQ7HM9BR5E5J7B527"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Every board maps its chips, ports, headers and sensors and their links",
+  produces: [
+    gunbc.planning.piece.changes(module_path: "extdeps.boards.types", decl_name: "BaseboardCatalogRow"),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.machine_board", decl_name: "MachineBoardStanding"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.every_machine_names_its_one_cable_jack.every_machine_names_its_one_cable_jack.id],
+  checks: [
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "every_machine_accounts_for_its_physical_board"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "boards_without_an_enrolled_machine_are_checked_too"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "two_connected_chips_do_not_cover_a_board"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "a_known_header_cannot_disappear_or_be_replaced_by_another_name"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "an_unmapped_sideband_names_neither_a_jack_nor_its_interruptions"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.one_cable_guide_witness", anchor: "jade_tach_returns_to_the_bmc_and_the_rear_conflict_withholds_order"),
+  ],
+}

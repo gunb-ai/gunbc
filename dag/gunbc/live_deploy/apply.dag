@@ -913,7 +913,7 @@ fn live_deploy_prod_role_apply_selection_under(selected: gunbc.live_deploy.desir
 
 data live_deploy_srv1_root_mutation_job_approval: gunbc.live_deploy.apply_warrant.RouteApproval = gunbc.live_deploy.apply_warrant.RouteHoldsApproval {
   route: "the srv1 root-mutation CI job",
-  approval: "the job-filed approval (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job)",
+  approval: "the job-filed approval (gunbc.design_ruling.srv1_root_mutation_approval_is_filed_by_the_job)",
 }
 
 fn live_deploy_apply_prod_role_wet() -> std.process.ProcessExit {
@@ -930,6 +930,32 @@ fn live_deploy_apply_prod_role_operator_wet() -> std.process.ProcessExit {
   )
 }
 
+type DashboardRouteAdmission
+  = DashboardRouteAdmitted { deployment: gunbc.live_deploy.desired.DesiredDeployment }
+  | DashboardRouteRefusedPairDelivered { instance_id: String, operation: std.decl_ref.DeclarationRef }
+
+fn live_deploy_dashboard_route_admission(deployment: gunbc.live_deploy.desired.DesiredDeployment) -> DashboardRouteAdmission {
+  let id = gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id)
+  match deployment.pair_delivery {
+    gunbc.live_deploy.spec.NotPairDelivered => DashboardRouteAdmitted { deployment: deployment }
+    gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: _ } => DashboardRouteRefusedPairDelivered {
+      instance_id: id,
+      operation: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.instance_release_move", decl_name: gunbc.live_deploy.spec.instance_release_move_function as String),
+    }
+    gunbc.live_deploy.spec.PairDelivered { base_root: _ } => DashboardRouteRefusedPairDelivered {
+      instance_id: id,
+      operation: std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.release_pair_deliver_cli", decl_name: gunbc.live_deploy.spec.release_pair_deliver_function as String),
+    }
+  }
+}
+
+fn live_deploy_dashboard_route_refusal(instance_id: String, operation: std.decl_ref.DeclarationRef) -> String {
+  join([
+    "live_deploy apply: PairDeliveredRowHasItsOwnMove -- ", instance_id, " is a release pair; it moves only through ",
+    operation.module_path as String, " ", operation.decl_name as String, ", never through this transaction. Nothing was observed or mutated.",
+  ], "")
+}
+
 fn live_deploy_prod_role_wrapped_wet(
   access: gunbc.ci.ci_deploy_access.DeployAccess,
   approval: gunbc.live_deploy.apply_warrant.RouteApproval,
@@ -937,12 +963,15 @@ fn live_deploy_prod_role_wrapped_wet(
 ) -> std.process.ProcessExit {
   match live_deploy_prod_role_apply_selection(access: access) {
     DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_prod_role_gate_verdict_exit(
-      deployment: deployment,
-      access: access,
-      approval: approval,
-      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: entry_function),
-    )
+    DesiredApplySelected { deployment: selected } => match live_deploy_dashboard_route_admission(deployment: selected) {
+      DashboardRouteRefusedPairDelivered { instance_id, operation } => std.process.exit_failure(reason: live_deploy_dashboard_route_refusal(instance_id: instance_id, operation: operation))
+      DashboardRouteAdmitted { deployment } => live_deploy_prod_role_gate_verdict_exit(
+        deployment: deployment,
+        access: access,
+        approval: approval,
+        verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: entry_function),
+      )
+    }
   }
 }
 
@@ -1344,10 +1373,19 @@ fn live_deploy_transaction_wet_with_access(deployment: gunbc.live_deploy.desired
 fn live_deploy_apply_prod_role_transaction_wet() -> std.process.ProcessExit {
   match live_deploy_prod_role_apply_selection(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access) {
     DesiredApplyRefused { reason } => std.process.exit_failure(reason: reason)
-    DesiredApplySelected { deployment } => live_deploy_transaction_gate_verdict_exit(
-      deployment: deployment,
-      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_apply_prod_role_transaction_wet"),
-    )
+    DesiredApplySelected { deployment: selected } => match live_deploy_dashboard_route_admission(deployment: selected) {
+      DashboardRouteRefusedPairDelivered { instance_id, operation } =>
+        live_deploy_transaction_refused(
+          deployment: selected,
+          arm: "PairDeliveredRowHasItsOwnMove",
+          detail: live_deploy_dashboard_route_refusal(instance_id: instance_id, operation: operation),
+          exit: std.process.exit_failure(reason: live_deploy_dashboard_route_refusal(instance_id: instance_id, operation: operation)),
+        )
+      DashboardRouteAdmitted { deployment } => live_deploy_transaction_gate_verdict_exit(
+        deployment: deployment,
+        verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_apply_prod_role_transaction_wet"),
+      )
+    }
   }
 }
 

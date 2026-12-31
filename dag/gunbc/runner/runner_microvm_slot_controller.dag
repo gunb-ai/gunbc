@@ -38,13 +38,6 @@ type SlotControllerOutcome
   | SlotControllerSettledWithoutLaunch { reason: String }
   | SlotControllerCommissioned
 
-fn environment_value(name: String) -> String? {
-  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
-    std.optional.Absent => none
-    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { none } else { std.optional.Present { value: std.algebra.trim(s: v) } }
-  }
-}
-
 fn slot_of_instance(instance: String) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity? {
   fold(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), init: none, f: (acc, s) =>
     match acc {
@@ -370,13 +363,13 @@ fn controller_outcome_label(c: gunbc.runner.runner_microvm_lifecycle_realize.Con
 fn microvm_slot_controller_main() -> std.process.ProcessExit
   uses net: std.resources.Network, fs: std.resources.Filesystem
 {
-  match environment_value(name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name) {
+  match gunbc.environment_value.environment_value_trimmed(name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name as std.types.NonEmptyStr) {
     std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: gunbc.runner.runner_microvm_slot_unit.microvm_slot_env_name }))
     std.optional.Present { value: instance } =>
-      match environment_value(name: gunbc.runner.runner_microvm_slot_unit.microvm_release_dir_env_name) {
+      match gunbc.environment_value.environment_value_trimmed(name: gunbc.runner.runner_microvm_slot_unit.microvm_release_dir_env_name as std.types.NonEmptyStr) {
         std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: gunbc.runner.runner_microvm_slot_unit.microvm_release_dir_env_name }))
         std.optional.Present { value: release_dir } =>
-          match environment_value(name: systemd_invocation_id_env_name) {
+          match gunbc.environment_value.environment_value_trimmed(name: systemd_invocation_id_env_name as std.types.NonEmptyStr) {
             std.optional.Absent => std.process.exit_failure(reason: refusal_text(r: EnvironmentAbsent { name: systemd_invocation_id_env_name }))
             std.optional.Present { value: invocation } =>
               controller_exit(
@@ -464,7 +457,7 @@ fn workspace_observe_admitted_connection(store: gunbc.fabric.fabric_storage_clie
 }
 
 fn slot_controller_dispatch(instance: String, release_dir: String, invocation_id: std.types.NonEmptyStr) -> SlotControllerOutcome {
-  match environment_value(name: "CREDENTIALS_DIRECTORY") {
+  match gunbc.environment_value.environment_value_trimmed(name: "CREDENTIALS_DIRECTORY" as std.types.NonEmptyStr) {
     std.optional.Absent => slot_controller(instance: instance, release_dir: release_dir, invocation_id: invocation_id)
     std.optional.Present { value: directory } => {
       let path = join([directory, "/", gunbc.runner.runner_microvm_slot_unit.workspace_launch_credential_id as String], "")

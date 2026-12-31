@@ -333,10 +333,7 @@ data runner_guest_image_receipt_dir: String = "target"
 data runner_guest_image_receipt_path: String = "target/runner-guest-image-standing.txt"
 
 fn executor_home_wet() -> String? {
-  match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
-    Absent => none
-    Present { value: h } => if std.algebra.trim(s: h) == "" { none } else { Present { value: h } }
-  }
+  gunbc.environment_value.environment_value_trimmed(name: "HOME" as std.types.NonEmptyStr)
 }
 
 fn measure_artifact_wet(root: String, artifact: gunbc.compute.vm_guest_artifacts.GuestBaseArtifact) -> gunbc.compute.vm_guest_artifacts.GuestArtifactVerdict {

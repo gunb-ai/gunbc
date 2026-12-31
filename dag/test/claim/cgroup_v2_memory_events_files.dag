@@ -46,11 +46,6 @@ test fn an_unparseable_counter_is_a_refusal_not_a_zero() -> Bool {
   }
 }
 
-fn check_or_name(name: String, held: Bool) -> String {
-  if held { return "" }
-  return concat(name, "\n")
-}
-
 test fn cgroup_memory_stat_field_is_the_only_stat_field_spelling() -> Bool {
   let keys = extdeps.linux.cgroup_v2_memory.cgroup_memory_stat_keys
   let body = "anon 100\nfile 200\nunevictable 30"
@@ -154,40 +149,6 @@ test fn the_limit_chain_stops_at_the_first_ancestor_that_can_bind() -> Bool {
 test fn the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges() -> Bool {
   extdeps.linux.cgroup_v2_memory.cgroup_memory_diagnostic_render(phase: "stage-build", pid: 4242, dir: "/sys/fs/cgroup/runner.slice/job", mount_root: "/sys/fs/cgroup", read: fn(d, n) { fixture_scoped_read(entries: diag_leaf_entries(), dir: d, name: n) })
     == join(["required-regen: cgroup-diag phase=stage-build pid=4242 cgroup=/sys/fs/cgroup/runner.slice/job memory.current=4096 memory.peak=8192 memory.swap.current=absent memory.events=low 0 high 3 max 1 oom 0 oom_kill 2 ", diag_stat_segment(), " limits=", diag_limits_segment("/sys/fs/cgroup/runner.slice/job", "max", "max"), " > ", diag_limits_segment("/sys/fs/cgroup/runner.slice", "absent", "absent"), " > ", diag_limits_segment("/sys/fs/cgroup", "absent", "absent")], "")
-}
-
-fn run_cgroup_v2_memory_events_files_witness() -> std.process.ProcessExit {
-  let red = join([
-    check_or_name(name: "the_events_files_are_named_by_the_kernel_and_share_a_kind", held: the_events_files_are_named_by_the_kernel_and_share_a_kind()),
-    check_or_name(name: "the_local_events_file_is_not_the_hierarchical_one", held: the_local_events_file_is_not_the_hierarchical_one()),
-    check_or_name(name: "a_complete_events_body_reads_all_five_counters", held: a_complete_events_body_reads_all_five_counters()),
-    check_or_name(name: "an_events_body_missing_one_field_refuses_naming_it", held: an_events_body_missing_one_field_refuses_naming_it()),
-    check_or_name(name: "the_events_wire_prints_zeros_and_refusals_apart", held: the_events_wire_prints_zeros_and_refusals_apart()),
-    check_or_name(name: "an_unparseable_counter_is_a_refusal_not_a_zero", held: an_unparseable_counter_is_a_refusal_not_a_zero()),
-    check_or_name(name: "the_memory_snapshot_takes_the_peak_both_limits_and_the_three_counters", held: the_memory_snapshot_takes_the_peak_both_limits_and_the_three_counters()),
-    check_or_name(name: "a_memory_snapshot_missing_an_events_key_refuses_naming_the_file", held: a_memory_snapshot_missing_an_events_key_refuses_naming_the_file()),
-    check_or_name(name: "an_absent_memory_peak_is_a_refusal_naming_its_path_not_a_zero", held: an_absent_memory_peak_is_a_refusal_naming_its_path_not_a_zero()),
-    check_or_name(name: "a_swap_peak_this_kernel_lacks_is_reported_absent_not_zero", held: a_swap_peak_this_kernel_lacks_is_reported_absent_not_zero()),
-    check_or_name(name: "an_unreadable_swap_gauge_refuses_rather_than_reading_zero", held: an_unreadable_swap_gauge_refuses_rather_than_reading_zero()),
-    check_or_name(name: "the_read_refusal_text_keeps_absent_and_unparseable_apart", held: the_read_refusal_text_keeps_absent_and_unparseable_apart()),
-    check_or_name(name: "cgroup_memory_stat_field_is_the_only_stat_field_spelling", held: cgroup_memory_stat_field_is_the_only_stat_field_spelling()),
-    check_or_name(name: "cgroup_memory_limits_group_prints_the_three_limits_from_one_read", held: cgroup_memory_limits_group_prints_the_three_limits_from_one_read()),
-    check_or_name(name: "the_observation_group_prints_the_three_gauges_and_marks_an_absent_one", held: the_observation_group_prints_the_three_gauges_and_marks_an_absent_one()),
-    check_or_name(name: "the_events_group_collapses_the_bodies_newlines_to_single_spaces", held: the_events_group_collapses_the_bodies_newlines_to_single_spaces()),
-    check_or_name(name: "the_stat_group_prints_every_declared_key_in_its_declared_order", held: the_stat_group_prints_every_declared_key_in_its_declared_order()),
-    check_or_name(name: "an_unreadable_gauge_prints_its_kind_not_a_zero", held: an_unreadable_gauge_prints_its_kind_not_a_zero()),
-    check_or_name(name: "the_parent_of_a_slice_is_the_directory_above_it", held: the_parent_of_a_slice_is_the_directory_above_it()),
-    check_or_name(name: "the_ancestor_chain_stops_at_the_mount_root_below_the_leaf", held: the_ancestor_chain_stops_at_the_mount_root_below_the_leaf()),
-    check_or_name(name: "a_leaf_outside_the_mount_walks_no_ancestors_at_all", held: a_leaf_outside_the_mount_walks_no_ancestors_at_all()),
-    check_or_name(name: "the_limit_chain_walks_to_the_mount_root_while_nothing_binds", held: the_limit_chain_walks_to_the_mount_root_while_nothing_binds()),
-    check_or_name(name: "the_limit_chain_stops_at_the_first_ancestor_that_can_bind", held: the_limit_chain_stops_at_the_first_ancestor_that_can_bind()),
-    check_or_name(name: "the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges", held: the_diagnostic_line_is_one_rule_and_the_leaf_prints_its_own_gauges()),
-  ], "")
-  if red == "" {
-    std.process.ExitSuccess {}
-  } else {
-    std.process.ExitFailure { code: 1, reason: concat("cgroup_v2_memory_events_files claims red: ", red) }
-  }
 }
 
 fn fixture_read(entries: List<String>, broken: List<String>, name: String) -> extdeps.linux.cgroup_v2_memory.CgroupFileRead {

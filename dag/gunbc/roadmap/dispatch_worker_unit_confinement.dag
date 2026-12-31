@@ -255,8 +255,14 @@ type DispatchWorkerCredential {
   credstore_path: std.types.NonEmptyStr
 }
 
+fn dispatch_worker_credstore_name_of(identifier: std.types.NonEmptyStr, instance_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([identifier as String, "-", instance_id as String], "") as std.types.NonEmptyStr
+}
+fn dispatch_worker_credstore_name(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, file: gunbc.harness.harness_operator_credential.OperatorCredentialFile) -> std.types.NonEmptyStr {
+  dispatch_worker_credstore_name_of(identifier: file.identifier, instance_id: instance.instance_id)
+}
 fn dispatch_worker_credstore_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, file: gunbc.harness.harness_operator_credential.OperatorCredentialFile) -> std.types.NonEmptyStr {
-  join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/", file.identifier as String, "-", instance.instance_id as String], "") as std.types.NonEmptyStr
+  join([extdeps.systemd.unit_file.systemd_system_credstore_directory as String, "/", dispatch_worker_credstore_name(instance: instance, file: file) as String], "") as std.types.NonEmptyStr
 }
 
 fn dispatch_worker_credential(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, file: gunbc.harness.harness_operator_credential.OperatorCredentialFile) -> DispatchWorkerCredential {
@@ -270,7 +276,23 @@ fn dispatch_worker_credential(instance: gunbc.roadmap.roadmap_dashboard_instance
 fn dispatch_worker_credentials(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<DispatchWorkerCredential> {
   match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) {
     gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => []
-    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [dispatch_worker_credential(instance: instance, file: gunbc.harness.harness_operator_credential.operator_route_credential_file), dispatch_worker_credential(instance: instance, file: gunbc.harness.harness_operator_credential.operator_route_certificate_file)]
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => [dispatch_worker_credential(instance: instance, file: gunbc.harness.harness_operator_credential.operator_route_credential_file), dispatch_worker_credential(instance: instance, file: gunbc.harness.harness_operator_credential.operator_route_certificate_file), dispatch_worker_credential(instance: instance, file: gunbc.harness.harness_operator_credential.operator_remote_build_credential_file)]
+  }
+}
+fn dispatch_worker_handed_file_present(credential: DispatchWorkerCredential, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, listing: String) -> Bool {
+  extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(
+    listing: listing,
+    name: dispatch_worker_credstore_name_of(identifier: credential.identifier, instance_id: instance.instance_id) as String,
+  )
+}
+
+fn dispatch_worker_handed_files_refusal(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, credentials: std.types.List<DispatchWorkerCredential>, listing: String) -> String? {
+  let absent = credentials.filter(fn(c) { !dispatch_worker_handed_file_present(credential: c, instance: instance, listing: listing) })
+  let names = join(map(absent, c => c.credstore_path as String), ", ")
+  if names == "" {
+    none
+  } else {
+    std.optional.Present { value: join(["the dispatched worker's handed credential file is absent from the credential store: ", names], "") }
   }
 }
 

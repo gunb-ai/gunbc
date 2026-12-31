@@ -22,6 +22,24 @@ type ProducedDeclRenderRows {
   block_close: std.types.List<ConcreteSyntaxToken>
   block_evaluation_mode: BlockEvaluationMode
   function_type_realizations: std.types.List<FunctionTypeRealizationRow>
+  host_seam_stop_body: std.types.List<v2.std.compilers.target_model.HostSeamStopSegment>
+}
+
+type HostSeamStopSegment
+  = HostSeamStopFixedText { text: String }
+  | HostSeamStopQualifiedPath
+
+fn host_seam_stop_body_text(segments: std.types.List<v2.std.compilers.target_model.HostSeamStopSegment>, declaration: std.decl_ref.DeclarationRef) -> String {
+  std.algebra.fold_list(
+    xs: segments,
+    empty: "",
+    cons: fn(acc, segment) {
+      concat(acc, match segment {
+        v2.std.compilers.target_model.HostSeamStopFixedText { text: t } => t
+        v2.std.compilers.target_model.HostSeamStopQualifiedPath => concat(concat((declaration.module_path as String), "."), (declaration.decl_name as String))
+      })
+    }
+  )
 }
 
 type FunctionTypePosition
@@ -6246,23 +6264,44 @@ fn target_primitive_realization_lookup_step(
   }
 }
 
-fn target_primitive_realization_lookup(
-  primitives: TargetPrimitiveRealizations,
-  primitive: std.decl_ref.DeclarationRef,
-  at: v2.std.node.Node
-) -> v2.std.diagnostic.Outcome<TargetPrimitiveRealization> {
+fn target_primitive_realization_fold(
+  primitives: v2.std.compilers.target_model.TargetPrimitiveRealizations,
+  primitive: std.decl_ref.DeclarationRef
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetPrimitiveRealization> {
   match primitives {
-    PrimitiveRealizationsUnwired => v2.std.diagnostic.outcome_rejected(target_primitive_realizations_unwired_diagnostic(at: at))
+    PrimitiveRealizationsUnwired => v2.std.passing_candidate_fold.NoPassingCandidate
     PrimitiveRealizationsWired { rows: rows } =>
-      match fold(
+      fold(
         rows,
         init: v2.std.passing_candidate_fold.NoPassingCandidate,
-        f: fn(acc, row) { target_primitive_realization_lookup_step(acc: acc, row: row, primitive: primitive) }
-      ) {
-        v2.std.passing_candidate_fold.NoPassingCandidate => v2.std.diagnostic.outcome_rejected(target_primitive_realization_missing_diagnostic(at: at))
-        v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } => v2.std.diagnostic.Accepted { value: row, diagnostics: v2.std.diagnostic.None }
-        v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.diagnostic.outcome_rejected(target_primitive_realization_ambiguous_diagnostic(at: at))
-      }
+        f: fn(acc, row) { v2.std.compilers.target_model.target_primitive_realization_lookup_step(acc: acc, row: row, primitive: primitive) }
+      )
+  }
+}
+
+fn target_seam_realization_answer(
+  target: v2.std.compilers.target_model.TargetModel,
+  primitive: std.primitive_projection.PrimitiveIdentity
+) -> v2.std.passing_candidate_fold.PassingCandidateFold<v2.std.compilers.target_model.TargetPrimitiveRealization> {
+  v2.std.compilers.target_model.target_primitive_realization_fold(
+    primitives: target.primitive_realizations,
+    primitive: v2.std.primitive_contract_ref.primitive_contract_declaration_ref_from_identity(identity: primitive)
+  )
+}
+
+fn target_primitive_realization_lookup(
+  primitives: v2.std.compilers.target_model.TargetPrimitiveRealizations,
+  primitive: std.decl_ref.DeclarationRef,
+  at: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetPrimitiveRealization> {
+  match v2.std.compilers.target_model.target_primitive_realization_fold(primitives: primitives, primitive: primitive) {
+    v2.std.passing_candidate_fold.NoPassingCandidate =>
+      (match primitives {
+        PrimitiveRealizationsUnwired => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realizations_unwired_diagnostic(at: at))
+        PrimitiveRealizationsWired { rows: _ } => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realization_missing_diagnostic(at: at))
+      })
+    v2.std.passing_candidate_fold.OnePassingCandidate { candidate: row } => v2.std.diagnostic.Accepted { value: row, diagnostics: v2.std.diagnostic.None }
+    v2.std.passing_candidate_fold.ManyPassingCandidates => v2.std.diagnostic.outcome_rejected(v2.std.compilers.target_model.target_primitive_realization_ambiguous_diagnostic(at: at))
   }
 }
 

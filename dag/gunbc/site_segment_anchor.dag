@@ -45,18 +45,23 @@ fn judge_address_in_segment(address: extdeps.network.ipv4.Ipv4Address, segment: 
         Absent => SegmentUnjudged { cidr: segment.cidr, cause: CidrNotNetworkAndPrefix }
         Present { value: length_text } => match extdeps.network.ipv4.parse_ipv4_address(text: network_text) {
           extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => SegmentUnjudged { cidr: segment.cidr, cause: CidrNetworkNotIpv4 }
-          extdeps.network.ipv4.Ipv4Parsed { address: segment_network } => match parse_int(s: length_text) {
-            Absent => SegmentUnjudged { cidr: segment.cidr, cause: CidrPrefixNotInteger }
-            Present { value: length } =>
-              if length < 0 || length > 32 {
-                SegmentUnjudged { cidr: segment.cidr, cause: CidrPrefixOutOfRange { prefix: length } }
-              } else {
-                match extdeps.network.ipv4.ipv4_same_network(a: address, b: segment_network, prefix: length) {
-                  Absent => SegmentUnjudged { cidr: segment.cidr, cause: PrefixNotJudgedBySameNetwork { prefix: length } }
-                  Present { value: same } => if same { AddressInSegment } else { AddressOutsideSegment }
-                }
+          extdeps.network.ipv4.Ipv4Parsed { address: segment_network } =>
+            if extdeps.network.ipv4.digits_are_canonical(raw: length_text, max_digits: 2) == false {
+              SegmentUnjudged { cidr: segment.cidr, cause: CidrPrefixNotInteger }
+            } else {
+              match parse_int(s: length_text) {
+                Absent => SegmentUnjudged { cidr: segment.cidr, cause: CidrPrefixNotInteger }
+                Present { value: length } =>
+                  if length < 0 || length > 32 {
+                    SegmentUnjudged { cidr: segment.cidr, cause: CidrPrefixOutOfRange { prefix: length } }
+                  } else {
+                    match extdeps.network.ipv4.ipv4_same_network(a: address, b: segment_network, prefix: length) {
+                      Absent => SegmentUnjudged { cidr: segment.cidr, cause: PrefixNotJudgedBySameNetwork { prefix: length } }
+                      Present { value: same } => if same { AddressInSegment } else { AddressOutsideSegment }
+                    }
+                  }
               }
-          }
+            }
         }
       }
     }

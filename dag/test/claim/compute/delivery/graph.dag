@@ -1,0 +1,106 @@
+module test.claim.compute.delivery.graph
+
+
+test fn one_bundle_unlocks_two_distinct_deliveries_and_stale_completion_is_inert() -> Bool {
+  match test.claim.compute.remote_build_client_witness.w_request() {
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let a = gunbc.compute.delivery_demands.bind_delivery(request: request)
+      let b = gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+        snapshot: request.snapshot, source: request.source, requirements: request.requirements,
+        operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/y.dag" as std.types.FilePath },
+      })
+      let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+      let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: [a, b])
+      let refused = v2.std.demand_engine.demand_engine_settle(e: plan, id: a.source, state: v2.std.demand_engine.DemandRefused)
+      let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: a.source, state: v2.std.demand_engine.DemandAvailable { value: "bundle" })
+      let running = v2.std.demand_engine.demand_engine_settle(e: ready, id: b.delivery, state: v2.std.demand_engine.DemandRunning)
+      let finished = gunbc.compute.prerequisites.finish(engine: running, id: b.delivery, result: std.optional.Present { value: "answer" })
+      let late = gunbc.compute.prerequisites.finish(engine: finished, id: b.delivery, result: std.optional.Present { value: "late" })
+      plan.ready == [a.source] && count(plan.entry_order) == 3 && count(refused.ready) == 0
+        && count(ready.ready) == 2 && running.ready == [a.delivery]
+        && match v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 }) {
+          v2.std.demand_engine.DemandNotAdmitted { cause: v2.std.demand_engine.BlockedWaitingForCapacity } => true
+          _ => false
+        }
+        && match v2.std.demand_engine.demand_engine_next(e: running, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 2 }) {
+          v2.std.demand_engine.DemandAdmitted { identity } => identity == a.delivery
+          _ => false
+        }
+        && late.in_flight == 0 && late.completion_order == finished.completion_order
+        && gunbc.compute.prerequisites.available(engine: late, id: b.delivery) == std.optional.Present { value: "answer" }
+    }
+  }
+}
+
+fn w_admission(request: gunbc.compute.remote_build.RemoteBuildRequest) -> Bool {
+  let binding = gunbc.compute.delivery_demands.bind_delivery(request: request)
+  let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+  let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: [binding])
+  let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: binding.source, state: v2.std.demand_engine.DemandAvailable { value: "bundle" })
+  gunbc.compute.prerequisites.next(engine: plan, seats: 1) == std.optional.Present { value: binding.source }
+    && gunbc.compute.prerequisites.next(engine: ready, seats: 0) == none
+    && gunbc.compute.prerequisites.next(engine: ready, seats: 1) == std.optional.Present { value: binding.delivery }
+}
+
+test fn a_single_compile_and_a_packed_test_both_require_delivery_admission() -> Bool {
+  let modules = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_two_modules())
+  let tests = gunbc.compute.remote_build_client.remote_test_operations(packs: [modules])
+  match test.claim.compute.remote_build_client_witness.w_request() {
+    std.optional.Absent => false
+    std.optional.Present { value: request } =>
+      gunbc.compute.remote_build_client.delivery_population(operations: [request.operation])
+        && gunbc.compute.remote_build_client.delivery_population(operations: tests)
+        && !gunbc.compute.remote_build_client.delivery_population(operations: [])
+        && w_admission(request: request)
+        && all(tests, op => w_admission(request: gunbc.compute.remote_build.RemoteBuildRequest {
+          snapshot: request.snapshot, source: request.source, requirements: request.requirements, operation: op,
+        }))
+  }
+}
+
+test fn three_ready_modules_share_one_source_and_refill_two_seats() -> Bool {
+  let modules = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_three_modules())
+  let packed = gunbc.compute.remote_build.RemoteRunClaims { modules: modules }
+  match test.claim.compute.remote_build_client_witness.w_request() {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => {
+      let original = gunbc.compute.delivery_demands.bind_delivery(request: gunbc.compute.remote_build.RemoteBuildRequest {
+        snapshot: r.snapshot, source: r.source, requirements: r.requirements, operation: packed,
+      })
+      let placed = gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 2)
+      let empty: v2.std.demand_engine.DemandEngine<String> = v2.std.demand_engine.demand_engine_empty()
+      let plan = gunbc.compute.delivery_demands.delivery_plan(empty: empty, bindings: placed)
+      let ready = v2.std.demand_engine.demand_engine_settle(e: plan, id: original.source, state: v2.std.demand_engine.DemandAvailable { value: "bundle" })
+      count(gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 0)) == 0
+        && gunbc.compute.delivery_demands.placed_bindings(requests: [original.request], seats: 1) == [original]
+        && gunbc.compute.delivery_demands.placed_bindings(requests: map(placed, b => b.request), seats: 4) == placed
+        && map(placed, b => b.request.operation) == map(modules, m => gunbc.compute.remote_build.RemoteRunClaims { modules: [m] })
+        && all(placed, b => b.source == original.source && b.request.requirements == r.requirements)
+        && plan.ready == [original.source] && count(plan.entry_order) == 4 && count(ready.ready) == 3
+        && w_refill(engine: ready)
+    }
+  }
+}
+
+fn w_refill(engine: v2.std.demand_engine.DemandEngine<String>) -> Bool {
+  match gunbc.compute.prerequisites.next(engine: engine, seats: 2) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => {
+      let one = v2.std.demand_engine.demand_engine_settle(e: engine, id: a, state: v2.std.demand_engine.DemandRunning)
+      match gunbc.compute.prerequisites.next(engine: one, seats: 2) {
+        std.optional.Absent => false
+        std.optional.Present { value: b } => {
+          let both = v2.std.demand_engine.demand_engine_settle(e: one, id: b, state: v2.std.demand_engine.DemandRunning)
+          let released = gunbc.compute.prerequisites.finish(engine: both, id: b, result: std.optional.Present { value: "second" })
+          both.in_flight == 2 && released.in_flight == 1
+            && gunbc.compute.prerequisites.next(engine: both, seats: 2) == none
+            && match gunbc.compute.prerequisites.next(engine: released, seats: 2) {
+              std.optional.Absent => false
+              std.optional.Present { value: c } => c != a && c != b
+            }
+        }
+      }
+    }
+  }
+}

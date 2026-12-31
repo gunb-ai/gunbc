@@ -169,11 +169,30 @@ fn exited_step<S>(state: S, stdout: String, exit_code: Int) -> v2.std.operation_
   v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
 }
 
+data mtcollins1_dry_sdr_repository_text: String = "<modeled sdr repository dump>"
+
+data redfish_get_resource_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
+  path: "dag/extdeps/bmc/http.dag",
+  service: "redfish.Http",
+  operation: "GetResourceByPath",
+}
+
+fn sdr_elist_cached_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "sdr_cache_file") {
+    Absent => v2.std.operation_realization.OperationHarnessFault { reason: "the cached sdr read was dispatched without a cache file" as std.types.NonEmptyStr }
+    Present { value: _ } => exited_step(state: w, stdout: mtcollins1_dry_sdr_repository_text, exit_code: 0)
+  }
+}
+
+fn redfish_get_refused_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  exited_step(state: w, stdout: "", exit_code: 22)
+}
+
 fn sdr_dump_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
   match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "sdr_cache_file") {
     Absent => v2.std.operation_realization.OperationHarnessFault { reason: "sdr dump was dispatched without a cache file" as std.types.NonEmptyStr }
     Present { value: path } => {
-      let written = gunbc.filesystem_model.fs_write(fs: w.fs, path: path, content: "<modeled sdr repository dump>", create_new: false)
+      let written = gunbc.filesystem_model.fs_write(fs: w.fs, path: path, content: mtcollins1_dry_sdr_repository_text, create_new: false)
       exited_step(state: with_fs(w: w, fs: written.fs), stdout: join(["Dumping Sensor Data Repository to '", path, "'\n"], ""), exit_code: 0)
     }
   }
@@ -345,6 +364,8 @@ fn mtcollins1_boot_dry_realization(identity: std.types.NonEmptyStr, initial: MtC
   ])
   let spanning = [
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrDumpAuthenticated"), handler: sdr_dump_handler },
+    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrElistAuthenticatedCached"), handler: sdr_elist_cached_handler },
+    v2.std.operation_realization.OperationBinding { at: redfish_get_resource_operation, handler: redfish_get_refused_handler },
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: sol_deactivate_handler },
     v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "MasterWriteReadAuthenticated"), handler: smpro_refused_handler },
     v2.std.operation_realization.OperationBinding { at: sol_hold_activate_held_operation, handler: sol_activate_held_handler },
@@ -356,12 +377,24 @@ fn mtcollins1_boot_dry_realization(identity: std.types.NonEmptyStr, initial: MtC
     identity: identity,
     initial: initial,
     epoch: epoch,
-    bindings: concat(concat(concat(concat(bmc, files), gunbc.wall_clock_model.wall_clock_bindings(get: fn(w) { w.clock })), spanning), [
-      gunbc.process_environment_model.environment_binding(get: fn(w) { w.environment }),
+    bindings: concat(concat(concat(concat(bmc, files), gunbc.wall_clock_model.wall_clock_bindings(get: mtcollins1_boot_world_clock)), spanning), [
+      gunbc.process_environment_model.environment_binding(get: mtcollins1_boot_world_environment),
       v2.std.operation_realization.virtual_delay_binding(at: gunbc.bmc_dry_realization.sleep_delay_seconds_operation, seconds_input: "seconds"),
       local_commands,
-      gunbc.remote_host_model.remote_host_binding(get: fn(w) { w.remote_hosts }),
+      gunbc.remote_host_model.remote_host_binding(get: mtcollins1_boot_world_remote_hosts),
     ]),
     advance: boot_advance,
   }
+}
+
+fn mtcollins1_boot_world_clock(w: MtCollins1BootWorld) -> gunbc.wall_clock_model.ModeledWallClock {
+  w.clock
+}
+
+fn mtcollins1_boot_world_environment(w: MtCollins1BootWorld) -> std.types.List<gunbc.process_environment_model.ModeledVariable> {
+  w.environment
+}
+
+fn mtcollins1_boot_world_remote_hosts(w: MtCollins1BootWorld) -> std.types.List<gunbc.remote_host_model.ModeledRemoteHost> {
+  w.remote_hosts
 }

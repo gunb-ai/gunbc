@@ -61,11 +61,10 @@ fn live_quarantine_probe_facts() -> gunbc.quarantine_probe_disposition.Quarantin
   gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
     expected_red_roster: v2.workflow.floor_expected_red.floor_expected_red_roster(),
     route_gap_roster: v2.workflow.floor_route_gap.floor_route_gap_roster(),
-    home_prefixes: v2.workflow.required_floor.long_home_prefixes(),
+    home_prefixes: gunbc.compute.claim_homes.long_home_prefixes(),
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: gunbc.quarantine_outside_gate_decline.quarantine_outside_gate_declines,
-    gate_admits: fn(m) { v2.workflow.required_floor.required_gate_admits(module_path: m) }
+    outside_gate_declines: gunbc.quarantine_outside_gate_decline.quarantine_outside_gate_declines
   }
 }
 
@@ -370,8 +369,7 @@ fn probe_fixture_no_facts() -> gunbc.quarantine_probe_disposition.QuarantineProb
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -382,8 +380,7 @@ fn facts_with_expected_red() -> gunbc.quarantine_probe_disposition.QuarantinePro
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -394,8 +391,7 @@ fn facts_with_route_gap() -> gunbc.quarantine_probe_disposition.QuarantineProbeH
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -406,8 +402,7 @@ fn facts_with_home_prefix() -> gunbc.quarantine_probe_disposition.QuarantineProb
     home_prefixes: std.algebra.Cons { head: "test.claim.synthetic_", tail: std.algebra.Empty {} },
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -418,8 +413,7 @@ fn facts_with_live_tree_decline() -> gunbc.quarantine_probe_disposition.Quaranti
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Cons { head: probe_fixture_entry, tail: std.algebra.Empty {} },
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -430,8 +424,7 @@ fn facts_with_path_exclusion() -> gunbc.quarantine_probe_disposition.QuarantineP
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Cons { head: "test/claim/synthetic_", tail: std.algebra.Empty {} },
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -442,8 +435,7 @@ fn facts_with_two_holders() -> gunbc.quarantine_probe_disposition.QuarantineProb
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
 }
 
@@ -542,8 +534,7 @@ test fn a_roster_row_that_merely_contains_the_identity_does_not_hold_it() -> Boo
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_no_declines(),
-    gate_admits: fn(m) { false }
+    outside_gate_declines: probe_no_declines()
   }
   disposition_is_now_passing(disposition: fixture_disposition(facts: near_miss))
     && disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_expected_red()), expected: gunbc.quarantine_probe_disposition.FloorExpectedRedHeld {})
@@ -577,21 +568,20 @@ fn probe_fixture_outside_gate_row() -> std.types.List<gunbc.quarantine_outside_g
   ]
 }
 
-fn facts_with_outside_gate(gate_admits_fixture: Bool) -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+fn facts_with_outside_gate() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
   gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
     expected_red_roster: std.algebra.Empty {},
     route_gap_roster: std.algebra.Empty {},
     home_prefixes: std.algebra.Empty {},
     live_tree_declined_entries: std.algebra.Empty {},
     path_exclusion_substrings: std.algebra.Empty {},
-    outside_gate_declines: probe_fixture_outside_gate_row(),
-    gate_admits: fn(m) { gate_admits_fixture && m == probe_fixture_module }
+    outside_gate_declines: probe_fixture_outside_gate_row()
   }
 }
 
-test fn an_outside_gate_row_holds_only_while_the_gate_refuses_the_module_and_only_as_never_run() -> Bool {
-  let outside = fixture_disposition(facts: facts_with_outside_gate(gate_admits_fixture: false))
-  let inside = fixture_disposition(facts: facts_with_outside_gate(gate_admits_fixture: true))
+test fn an_explicit_outside_gate_decline_only_records_a_never_run_probe() -> Bool {
+  let outside = fixture_disposition(facts: facts_with_outside_gate())
+  let inside = fixture_disposition(facts: probe_fixture_no_facts())
   (match outside {
     gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: _, holder: h } =>
       (match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: m, trigger: _ } => m == probe_fixture_module  _ => false })
