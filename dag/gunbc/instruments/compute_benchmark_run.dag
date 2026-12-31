@@ -286,7 +286,8 @@ type Compared
   | NotRead { step: String, reason: String }
 
 fn only_seats(engine: std.types.List<String>) -> Bool {
-  count(engine) == 1 && all(engine, l => starts_with(s: l, prefix: "seats declared ") && !string_contains(s: l, pattern: "reported unreported") && !string_contains(s: l, pattern: "reported missing"))
+  let known = fn(l) { !string_contains(s: l, pattern: "reported unreported") && !string_contains(s: l, pattern: "reported missing") }
+  any(engine, l => starts_with(s: l, prefix: "seats declared ")) && all(engine, l => known(l) && (starts_with(s: l, prefix: "seats declared ") || starts_with(s: l, prefix: "drafting declared ")))
 }
 
 fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
@@ -295,7 +296,7 @@ fn compare(act: fn(Step) -> Outcome, b: Bench) -> Compared {
     Done { output: facts } => match act(power_limit_read(b: b)) {
       Stopped { step: s, reason: r } => NotRead { step: s, reason: r }
       Done { output: limits } => {
-        let engine = gunbc.serving.benchmark_engine.disagreements(declared: b.setup.configuration, reported: facts)
+        let engine = concat(gunbc.serving.benchmark_engine.disagreements(declared: b.setup.configuration, reported: facts), gunbc.serving.compute_benchmark_records.drafting_disagreement(declared: b.setup.drafting, facts: facts))
         let power = if power_limits_of(report: limits) == map(b.setup.power_limits, w => to_string(w)) { [] } else { [concat("power limits reported ", join(power_limits_of(report: limits), " "))] }
         let reason = join(concat(engine, power), "\n")
         if count(engine) + count(power) == 0 { Same { facts: join([facts, limits], "\n") } } else if count(power) == 0 && only_seats(engine: engine) { OnlySeatsDiffer { reason: reason } } else { Differs { reason: reason } }
@@ -398,6 +399,8 @@ fn publication(files: std.types.List<SavedFile>, local: String, receipt: String)
   concat([SavedFile { path: path, content: "being replaced\n" }], concat(files, [SavedFile { path: path, content: receipt }]))
 }
 
+fn content_of(files: std.types.List<SavedFile>, path: String) -> String { match first(filter(files, f => f.path == path)) { std.optional.Present { value: f } => f.content, std.optional.Absent => "" } }
+
 fn publish(files: std.types.List<SavedFile>) -> Outcome {
   fold(files, init: Done { output: "" }, f: (acc, x) => match acc {
     Stopped { step: _, reason: _ } => acc
@@ -428,7 +431,10 @@ fn measure(act: fn(Step) -> Outcome, b: Bench, workload: gunbc.serving.compute_b
         Stopped { step: s, reason: r } => Stopped { step: s, reason: r }
         Done { output: facts } => match fetch_all(act: act, b: b, remote: remote, local: local) {
           FetchStopped { step: s, reason: r } => Stopped { step: s, reason: r }
-          AllFetched { files: files } => publish(files: publication(files: files, local: local, receipt: gunbc.serving.compute_benchmark_records.receipt_with(setup: b.setup, workload: workload, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: facts))))
+          AllFetched { files: files } => match gunbc.serving.compute_benchmark_records.run_contradiction(declared: b.setup.drafting, width: run.width, engine: content_of(files: files, path: concat(local, ".engine.json")), records: content_of(files: files, path: local)) {
+            std.optional.Present { value: why } => Stopped { step: "the run is not of the declared setup, so nothing was saved", reason: why }
+            std.optional.Absent => publish(files: publication(files: files, local: local, receipt: gunbc.serving.compute_benchmark_records.receipt_with(setup: b.setup, workload: workload, evidence: gunbc.serving.compute_benchmark_records.evidence_line(facts: facts))))
+          }
         }
       }
     }
@@ -580,7 +586,7 @@ fn with_requests(b: Bench, requests: std.nat.Nat) -> Bench {
   let s = b.setup
   Bench {
     setup: gunbc.serving.compute_benchmark_coverage.ServingSetup {
-      key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: s.drafting, engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
+      key: s.key, name: s.name, serves: s.serves, model: s.model, precision: s.precision, drafting: gunbc.serving.compute_benchmark_coverage.drafting_at(setup: s, seats: requests), engine: s.engine, power_limits: s.power_limits, memory: s.memory, access: s.access,
       configuration: gunbc.serving.benchmark_engine.EngineConfiguration { model: c.model, version: c.version, context: c.context, seats: requests, kv_cache: c.kv_cache },
     },
     login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit, measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner,

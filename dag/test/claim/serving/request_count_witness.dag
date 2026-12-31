@@ -107,11 +107,11 @@ fn point(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, requests:
   gunbc.serving.decode_policy.OperatingPoint { setup: setup.key, requests: requests, together: rate, slowest: std.measure.milli_tokens_per_second(count: together * 1000 / requests), reading: std.measure.microsecond(count: 0), turns_per_hour: together, watts: std.optional.Absent, tested: true }
 }
 
-fn drafted_cell(offered: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell {
+fn drafted_cell(offered: std.nat.Nat, overlapped: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell {
   let c = at(width: 2, together: 40)
   gunbc.serving.compute_benchmark_coverage.CoverageCell { setup: c.setup, prompt: c.prompt, width: c.width, source: c.source, memory: c.memory, standing: match c.standing {
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: cold, cached: ca, resumed: r, decode: d, returned: re, card: card } => gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: cold, cached: ca, resumed: r, returned: re, card: card,
-      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsCounted { written: d.generated, offered: std.measure.token_count(count: offered), accepted: std.measure.token_count(count: 0) }, generated: d.generated, per_request_median: d.per_request_median, slowest: d.slowest, aggregate: d.aggregate, every_round: d.every_round, together_percent: d.together_percent, rounds_counted: d.rounds_counted, rounds: d.rounds } }
+      decode: gunbc.serving.compute_benchmark.DecodeFigure { drafts: gunbc.serving.compute_benchmark.DraftsCounted { written: d.generated, offered: std.measure.token_count(count: offered), accepted: std.measure.token_count(count: 0) }, generated: d.generated, per_request_median: d.per_request_median, slowest: d.slowest, aggregate: d.aggregate, every_round: d.every_round, together_percent: d.together_percent, rounds_counted: overlapped, rounds: d.rounds } }
     other => other
   } }
 }
@@ -120,12 +120,12 @@ fn graded(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingS
   map(ways, w => gunbc.serving.task_benchmark.GradedRun { model: w.configuration.model as String, kv_cache: w.configuration.kv_cache as String, ran_on: [w.key], attempted: 21, succeeded: 10, read: std.measure.token_count(count: 1), written: std.measure.token_count(count: 1), elapsed: std.optional.Absent })
 }
 
-fn waiting(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>) -> String { waiting_on(ways: ways, speeds: speeds, runs: graded(ways: ways), offered: 100) }
+fn waiting(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>) -> String { waiting_on(ways: ways, speeds: speeds, runs: graded(ways: ways), offered: 100, overlapped: 2) }
 
-fn waiting_on(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, offered: std.nat.Nat) -> String {
+fn waiting_on(ways: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, speeds: std.types.List<std.nat.Nat>, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, offered: std.nat.Nat, overlapped: std.nat.Nat) -> String {
   let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
   let points = map([0, 1, 2].take(n: count(ways)), i => point(setup: match get(xs: ways, index: i) { std.optional.Present { value: w } => w, std.optional.Absent => ken }, requests: 1, together: match get(xs: speeds, index: i) { std.optional.Present { value: s } => s, std.optional.Absent => 0 }))
-  let evidence = fn(w) { gunbc.serving.request_count.WayEvidence { counted: gunbc.serving.request_count.TooSlowAtOne { sizings: filter(points, p => p.setup == w.key) }, cells: gunbc.serving.request_count.measured_of(cells: [drafted_cell(offered: offered)]) } }
+  let evidence = fn(w) { gunbc.serving.request_count.WayEvidence { counted: gunbc.serving.request_count.TooSlowAtOne { sizings: filter(points, p => p.setup == w.key) }, cells: gunbc.serving.request_count.measured_of(cells: [drafted_cell(offered: offered, overlapped: overlapped)]) } }
   match gunbc.serving.request_count.decision(deployed: ken, ways: ways, evidence: evidence, runs: runs, policy: gunbc.serving.decode_policy.fleet_policy).pending { std.optional.Present { value: w } => w.key as String, std.optional.Absent => "nothing" }
 }
 
@@ -141,15 +141,18 @@ test fn a_way_whose_answers_were_never_graded_cannot_win() -> Bool {
   let batch = gunbc.serving.compute_benchmark_coverage.ken_batch_drafts
   let published = gunbc.serving.task_benchmark_20261231.results.runs
   gunbc.serving.request_count.way_refused(way: ungraded, runs: published, cells: []) == std.optional.Present { value: gunbc.serving.request_count.OutputNotGraded }
-    && waiting_on(ways: [ken, ungraded], speeds: [30, 90], runs: published, offered: 100) == "nothing"
-    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: published, offered: 100) == "nothing"
+    && waiting_on(ways: [ken, ungraded], speeds: [30, 90], runs: published, offered: 100, overlapped: 2) == "nothing"
+    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: published, offered: 100, overlapped: 2) == "nothing"
     && waiting(ways: [ken, batch], speeds: [30, 90]) == (batch.key as String)
 }
 
 test fn a_way_said_to_draft_in_batches_that_never_did_cannot_win() -> Bool {
   let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
   let batch = gunbc.serving.compute_benchmark_coverage.ken_batch_drafts
-  waiting_on(ways: [ken, batch], speeds: [30, 90], runs: graded(ways: [ken, batch]), offered: 0) == "nothing"
+  waiting_on(ways: [ken, batch], speeds: [30, 90], runs: graded(ways: [ken, batch]), offered: 0, overlapped: 2) == "nothing"
+    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: graded(ways: [ken, batch]), offered: 100, overlapped: 0) == "nothing"
+    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: graded(ways: [ken, batch]), offered: 100, overlapped: 1) == "nothing"
+    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: graded(ways: [ken, batch]), offered: 100, overlapped: 2) == (batch.key as String)
 }
 
 test fn memory_must_hold_every_conversation_and_its_long_reply() -> Bool {
@@ -166,4 +169,13 @@ test fn power_read_over_some_rounds_is_not_paired_with_the_speed_of_all_of_them(
   let at_four = filter(gunbc.serving.request_count.sizings(c: gunbc.serving.request_count.published(setup: s)), p => p.requests == 4)
   let partly = any(cells, c => match c.standing { gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: _ } => c.width == 4 && d.rounds_counted < d.rounds, _ => false })
   partly && count(at_four) == 1 && all(at_four, p => p.watts == std.optional.Absent)
+}
+
+test fn a_way_does_not_inherit_the_successes_of_a_run_it_shared() -> Bool {
+  let ken = gunbc.serving.compute_benchmark_coverage.ken_three_t10
+  let batch = gunbc.serving.compute_benchmark_coverage.ken_batch_drafts
+  let own = graded(ways: [batch])
+  let shared = map(own, r => gunbc.serving.task_benchmark.GradedRun { model: r.model, kv_cache: r.kv_cache, ran_on: [ken.key, batch.key], attempted: r.attempted, succeeded: r.succeeded, read: r.read, written: r.written, elapsed: r.elapsed })
+  waiting_on(ways: [ken, batch], speeds: [30, 90], runs: own, offered: 100, overlapped: 2) == (batch.key as String)
+    && waiting_on(ways: [ken, batch], speeds: [30, 90], runs: shared, offered: 100, overlapped: 2) == "nothing"
 }

@@ -258,7 +258,7 @@ type WayNotTaken {
 fn drafts_seen(cells: std.types.List<Measured>) -> Bool {
   any(cells, c => c.width > 1 && (match c.standing {
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: _ } => match d.drafts {
-      gunbc.serving.compute_benchmark.DraftsCounted { written: _, offered: o, accepted: _ } => tokens(t: o) > 0
+      gunbc.serving.compute_benchmark.DraftsCounted { written: _, offered: o, accepted: _ } => tokens(t: o) > 0 && d.rounds > 0 && d.rounds_counted == d.rounds
       gunbc.serving.compute_benchmark.DraftsNotCounted => false
     }
     _ => false
@@ -266,7 +266,7 @@ fn drafts_seen(cells: std.types.List<Measured>) -> Bool {
 }
 
 fn way_refused(way: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>, cells: std.types.List<Measured>) -> WayRefused? {
-  match gunbc.serving.task_benchmark.profile_of(runs: filter(runs, r => any(r.ran_on, k => k == way.key)), setup: way) {
+  match gunbc.serving.task_benchmark.profile_of(runs: filter(runs, r => r.ran_on == [way.key]), setup: way) {
     std.optional.Absent => std.optional.Present { value: OutputNotGraded }
     std.optional.Present { value: w } => if w.succeeded == 0 { std.optional.Present { value: NoTaskSucceeded } } else if way.drafting == gunbc.serving.compute_benchmark_coverage.DraftsInBatches && !drafts_seen(cells: cells) { std.optional.Present { value: DraftingNotSeen } } else { std.optional.Absent }
   }
@@ -274,9 +274,9 @@ fn way_refused(way: gunbc.serving.compute_benchmark_coverage.ServingSetup, runs:
 
 fn why_text(why: WayRefused) -> String {
   match why {
-    OutputNotGraded => "its answers were not graded in this setup"
+    OutputNotGraded => "it has no graded run of its own"
     NoTaskSucceeded => "no graded task succeeded"
-    DraftingNotSeen => "it never drafted with more than one request"
+    DraftingNotSeen => "no run shows it drafting while replies overlapped"
   }
 }
 

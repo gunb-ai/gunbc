@@ -197,10 +197,42 @@ fn drafts_during(engine: String, windows: std.types.List<Window>, requests: std.
   }
 }
 
+fn drafts_of(engine: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
+  drafts_during(engine: engine, windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => qs, from: q => q.started, to: q => q.completed),
+    requests: gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm)))
+}
+
 fn read_drafts(path: String, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.DraftReading {
   let file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(path, ".engine.json"))
-  if file.success { drafts_during(engine: file.content, windows: phase_windows(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, keep: qs => qs, from: q => q.started, to: q => q.completed),
-    requests: gunbc.serving.compute_benchmark.measured(reads: gunbc.serving.compute_benchmark.reads_of(requests: requests, phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm))) } else { gunbc.serving.compute_benchmark.DraftsNotCounted }
+  if file.success { drafts_of(engine: file.content, requests: requests) } else { gunbc.serving.compute_benchmark.DraftsNotCounted }
+}
+
+fn drafting_disagreement(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, facts: String) -> std.types.List<String> {
+  let seen = match get(xs: split(s: std.algebra.trim(s: facts), delimiter: "\n"), index: 5) { std.optional.Present { value: v } => std.algebra.trim(s: v), std.optional.Absent => "missing" }
+  if declared == gunbc.serving.compute_benchmark_coverage.DraftUseUnread || seen == drafting_word(d: declared) { [] } else { [join(["drafting declared ", drafting_word(d: declared), " reported ", seen], "")] }
+}
+
+fn drafting_contradicted(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, width: std.nat.Nat, drafts: gunbc.serving.compute_benchmark.DraftReading) -> String? {
+  match drafts {
+    gunbc.serving.compute_benchmark.DraftsNotCounted => std.optional.Absent
+    gunbc.serving.compute_benchmark.DraftsCounted { written: _, offered: o, accepted: _ } => {
+      let some = std.measure.token_count_value(t: o) > 0
+      let wrong = match declared {
+        gunbc.serving.compute_benchmark_coverage.NeverDrafts => some
+        gunbc.serving.compute_benchmark_coverage.DraftsInBatches => !some
+        gunbc.serving.compute_benchmark_coverage.DraftsOneRequestOnly => width == 1 && !some
+        gunbc.serving.compute_benchmark_coverage.DraftUseUnread => false
+      }
+      if wrong { std.optional.Present { value: join(["said to draft ", drafting_word(d: declared), ", and the engine counted ", number(t: o), " guesses at ", to_string(width), " at once"], "") } } else { std.optional.Absent }
+    }
+  }
+}
+
+fn run_contradiction(declared: gunbc.serving.compute_benchmark_coverage.DraftUse, width: std.nat.Nat, engine: String, records: String) -> String? {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: records) {
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => std.optional.Absent
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => drafting_contradicted(declared: declared, width: width, drafts: drafts_of(engine: engine, requests: rs))
+  }
 }
 
 fn split_run(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, path: String, output: std.measure.TokenCount, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun> {
@@ -227,7 +259,7 @@ fn evidence_line(facts: String) -> String { join(concat([read_live], map(gunbc.s
 fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, evidence: String) -> String { join([saved_configuration(setup: setup, workload: workload), evidence, "\n"], "") }
 
 fn admitted_evidence(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, receipt: String) -> gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence? {
-  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
+  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"], ["drafting"], ["seats", "drafting"], ["kv cache", "drafting"], ["seats", "kv cache", "drafting"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
   first(filter(possible, e => receipt == receipt_with(setup: setup, workload: workload, evidence: match e {
     gunbc.serving.compute_benchmark_coverage.WrittenAfterwards => ""
     gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names } => join(concat([read_live], map(names, n => concat(" ", n))), "")
