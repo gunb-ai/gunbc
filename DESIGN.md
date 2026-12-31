@@ -87,7 +87,7 @@ A planner that combines a provider limit, a workflow policy and a current observ
 
 **Whenever you are about to specify an answer, first ask whether you should instead be modeling the world in which that answer follows** (ruling `gunbc.design_ruling.answers_follow_from_modeled_causes_2026_12_31::answers_follow_from_modeled_causes_2026_12_31`). This holds for quantities, classifications, eligibility, permissions, placement, behavior and structure alike, and from the first implementation, before there is a second case to generalize from. Where the model leaves a genuine choice, the choice is declared with its authority and scope.
 
-*e.g.* how much load may a power circuit carry? The first three answers below can each have one definition and a cited source, and the third even takes a new circuit as data. None of them models the problem:
+*e.g.* how much load may a power circuit carry? The first three answers below can each have one definition and a cited source, and the third even takes a new circuit as data. None of them models the problem, even where every percentage is correct today, because a change to a cause leaves someone to edit its consequences by hand:
 
 | Implementation | What it does |
 | --- | --- |
@@ -100,7 +100,7 @@ Authors and reviewers ask three questions:
 
 1. What determines this answer? Trace it back to independently meaningful facts, rules, constraints and choices. Could anything supplied to the decision, or written down as its result, be derived from them instead?
 2. Can the model distinguish every case it needs to? Look for two materially different situations that reach the decision with identical inputs and need different answers.
-3. Does the answer respond correctly to change? Show one change to a cause that must move the answer and one change that must leave it alone, in a test that goes red when the derivation is bypassed.
+3. Does the answer respond correctly to change? For a derived answer, show a change to a cause that must move it, in a test that goes red when the derivation is bypassed. Where the contract admits a meaningful change that must leave the answer alone, show that too. A genuine independent choice owes no derivation test.
 
 The second question finds the circuit defect in a signature: at revision `30b896ba1a5` `gunbc.fleet.circuit_power_plan::goal_of` receives only a rating, so an equally rated breaker and strip cannot get different answers. The model also keeps apart three conclusions that are easy to merge: a rule does not apply, whether it applies is unknown, and no applicable rule exists. It goes as deep as the answers in use depend on, and no deeper.
 
