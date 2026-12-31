@@ -20,6 +20,43 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   further_citations: []
 }
 
+type RouterOsRestart
+  = RouterOsKeepsRunning
+  | RouterOsRestartsItself
+  | RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.Second }
+
+type RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestart
+  citation: extdeps.external_authority.ExternalAuthority
+}
+
+data routeros_upgrade_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/getting-started/installation-and-upgrade/upgrade/" },
+}
+
+data routeros_routerboot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/getting-started/installation-and-upgrade/routerboot/" },
+}
+
+data routeros_device_mode_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "manual.mikrotik.com/docs/system-information-and-utilities/device-mode/" },
+}
+
+data routeros_package_install_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsItself,
+  citation: extdeps.mikrotik.routeros.routeros_upgrade_authority,
+}
+
+data routeros_boot_firmware_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsItself,
+  citation: extdeps.mikrotik.routeros.routeros_routerboot_authority,
+}
+
+data routeros_device_mode_restart: extdeps.mikrotik.routeros.RouterOsRestartFact = extdeps.mikrotik.routeros.RouterOsRestartFact {
+  restart: extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: std.measure.second(count: 300) },
+  citation: extdeps.mikrotik.routeros.routeros_device_mode_authority,
+}
+
 data routeros_factory_admin_username: std.types.NonEmptyStr = "admin"
 
 type RouterOsWireBool

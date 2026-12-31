@@ -321,6 +321,7 @@ type SiteRouterChange
   = SetRouterIdentity { name: std.types.NonEmptyStr }
   | UpgradeRouterOs { channel: std.types.NonEmptyStr, target_release: std.types.NonEmptyStr }
   | UpgradeRouterBootFirmware
+  | EnableRouterContainerMode
   | ConvergeTailnetPart { change: gunbc.fleet.site_router_tailnet.SiteRouterTailnetChange }
   | ConvergeCitizenshipPart { change: gunbc.fleet.site_router_citizenship.SiteRouterCitizenshipChange }
   | ConvergeLanPart { change: gunbc.fleet.site_router_lan.SiteRouterLanChange }
@@ -335,7 +336,7 @@ fn site_router_remedy(goal: SiteRouterIntent, d: SiteRouterDeviation) -> SiteRou
     IdentityDiffers { desired: n, reported: _ } => SiteRouterRemedied { change: SetRouterIdentity { name: n } }
     RouterOsMajorDiffers { desired: _, reported_version: _ } => SiteRouterUnremedied { deviation: d }
     RouterBootFirmwareBehind { current: _, available: _ } => SiteRouterRemedied { change: UpgradeRouterBootFirmware }
-    ContainerModeOff => SiteRouterUnremedied { deviation: d }
+    gunbc.fleet.site_router.ContainerModeOff => gunbc.fleet.site_router.SiteRouterRemedied { change: gunbc.fleet.site_router.EnableRouterContainerMode }
     LanPartDiffers { deviation: l } => match gunbc.fleet.site_router_lan.site_router_lan_remedy(goal: goal.lan, d: l) {
       gunbc.fleet.site_router_lan.SiteRouterLanRemedied { change: c } => SiteRouterRemedied { change: ConvergeLanPart { change: c } }
       gunbc.fleet.site_router_lan.SiteRouterLanAwaiting => SiteRouterAwaiting
@@ -357,6 +358,46 @@ type SiteRouterPlanFold
   = SiteRouterPlanSoFar { changes: std.types.List<SiteRouterChange> }
   | SiteRouterPlanBlocked { deviation: SiteRouterDeviation }
 
+fn site_router_change_restart(change: gunbc.fleet.site_router.SiteRouterChange) -> extdeps.mikrotik.routeros.RouterOsRestart {
+  match change {
+    gunbc.fleet.site_router.UpgradeRouterOs { channel: _, target_release: _ } => extdeps.mikrotik.routeros.routeros_package_install_restart.restart
+    gunbc.fleet.site_router.UpgradeRouterBootFirmware => extdeps.mikrotik.routeros.routeros_boot_firmware_restart.restart
+    gunbc.fleet.site_router.EnableRouterContainerMode => extdeps.mikrotik.routeros.routeros_device_mode_restart.restart
+    gunbc.fleet.site_router.SetRouterIdentity { name: _ } => extdeps.mikrotik.routeros.RouterOsKeepsRunning
+    gunbc.fleet.site_router.ConvergeLanPart { change: _ } => extdeps.mikrotik.routeros.RouterOsKeepsRunning
+    gunbc.fleet.site_router.ConvergeCitizenshipPart { change: _ } => extdeps.mikrotik.routeros.RouterOsKeepsRunning
+    gunbc.fleet.site_router.ConvergeTailnetPart { change: _ } => extdeps.mikrotik.routeros.RouterOsKeepsRunning
+  }
+}
+
+type SiteRouterPass {
+  running: std.types.List<gunbc.fleet.site_router.SiteRouterChange>
+  restarting: std.types.List<gunbc.fleet.site_router.SiteRouterChange>
+  confirmed_at_the_device: std.types.List<gunbc.fleet.site_router.SiteRouterChange>
+}
+
+fn site_router_pass(changes: std.types.List<gunbc.fleet.site_router.SiteRouterChange>) -> std.types.List<gunbc.fleet.site_router.SiteRouterChange> {
+  let sorted = fold(changes, init: gunbc.fleet.site_router.SiteRouterPass { running: [], restarting: [], confirmed_at_the_device: [] }, f: fn(acc, c) {
+    match gunbc.fleet.site_router.site_router_change_restart(change: c) {
+      extdeps.mikrotik.routeros.RouterOsKeepsRunning => gunbc.fleet.site_router.SiteRouterPass { running: append(acc.running, [c]), restarting: acc.restarting, confirmed_at_the_device: acc.confirmed_at_the_device }
+      extdeps.mikrotik.routeros.RouterOsRestartsItself => match acc.restarting {
+        std.algebra.Empty => gunbc.fleet.site_router.SiteRouterPass { running: acc.running, restarting: [c], confirmed_at_the_device: acc.confirmed_at_the_device }
+        _ => acc
+      }
+      extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: _ } => gunbc.fleet.site_router.SiteRouterPass { running: acc.running, restarting: acc.restarting, confirmed_at_the_device: append(acc.confirmed_at_the_device, [c]) }
+    }
+  })
+  let unattended = append(sorted.running, sorted.restarting)
+  match unattended {
+    std.algebra.Empty => sorted.confirmed_at_the_device
+    _ => unattended
+  }
+}
+
+fn plan_waits_for_a_person(changes: std.types.List<gunbc.fleet.site_router.SiteRouterChange>) -> Bool {
+  any(changes, c => match gunbc.fleet.site_router.site_router_change_restart(change: c) { extdeps.mikrotik.routeros.RouterOsRestartsOnceConfirmedAtTheDevice { within: _ } => true  _ => false })
+}
+
 fn site_router_plan(goal: SiteRouterIntent, deviations: std.types.List<SiteRouterDeviation>) -> gunbc.ensure.EnsurePlan<std.types.List<SiteRouterChange>> {
   let folded = fold(deviations, init: SiteRouterPlanSoFar { changes: [] }, f: fn(acc, d) {
     match acc {
@@ -370,9 +411,11 @@ fn site_router_plan(goal: SiteRouterIntent, deviations: std.types.List<SiteRoute
   })
   match folded {
     SiteRouterPlanBlocked { deviation: u } => gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_plan_blocked_text(deviation: gunbc.fleet.site_router.site_router_deviation_name(d: u) as String) }
-    SiteRouterPlanSoFar { changes: cs } =>
+    SiteRouterPlanSoFar { changes: all_changes } => {
+      let cs = gunbc.fleet.site_router.site_router_pass(changes: all_changes)
       if std.algebra.length(xs: cs) == 0 { gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.fleet.site_router_text.site_router_awaiting_text(names: map(deviations, d => gunbc.fleet.site_router.site_router_deviation_name(d: d) as String)) } }
       else { gunbc.ensure.EnsurePlanAvailable { plan: cs } }
+    }
   }
 }
 
@@ -422,6 +465,11 @@ fn apply_site_router_change(base: String, username: String, password: Secret, au
       match extdeps.mikrotik.routeros.routeros.Rest.SetIdentity(base: base, username: username, password: password, name: n as String) {
         extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterApplied
         extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterApplyRefused { change: change, refusal: r }
+      }
+    gunbc.fleet.site_router.EnableRouterContainerMode =>
+      match extdeps.mikrotik.routeros.routeros.Rest.UpdateDeviceModeContainer(base: base, username: username, password: password, container: "yes") {
+        extdeps.transports.rest.RestAnswered { answer: _ } => gunbc.fleet.site_router.SiteRouterApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => gunbc.fleet.site_router.SiteRouterApplyRefused { change: change, refusal: r }
       }
     UpgradeRouterBootFirmware =>
       match extdeps.mikrotik.routeros.routeros.Rest.UpgradeRouterboardFirmware(base: base, username: username, password: password) {
@@ -663,6 +711,7 @@ fn site_router_change_name(c: SiteRouterChange) -> std.types.NonEmptyStr {
     gunbc.fleet.site_router.SetRouterIdentity { name: n } => join(["SetRouterIdentity(", n as String, ")"], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router.UpgradeRouterOs { channel: ch, target_release: t } => join(["UpgradeRouterOS(", ch as String, ", ", t as String, ")"], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router.UpgradeRouterBootFirmware => "UpgradeRouterBootFirmware" as std.types.NonEmptyStr
+    gunbc.fleet.site_router.EnableRouterContainerMode => "EnableRouterContainerMode" as std.types.NonEmptyStr
     gunbc.fleet.site_router.ConvergeTailnetPart { change: c } => join(["ConvergeTailnetPart(", gunbc.fleet.site_router.site_router_tailnet_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router.ConvergeCitizenshipPart { change: c } => join(["ConvergeCitizenshipPart(", gunbc.fleet.site_router.site_router_citizenship_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
     gunbc.fleet.site_router.ConvergeLanPart { change: c } => join(["ConvergeLanPart(", gunbc.fleet.site_router.site_router_lan_change_name(c: c) as String, ")"], "") as std.types.NonEmptyStr
@@ -824,7 +873,14 @@ fn converge_site_router_round(site: gunbc.fleet.site_router_site.SiteRouterSite,
       } else {
         gunbc.fleet.site_router.site_router_exit(router: site.router, line: join(["applied ", gunbc.fleet.site_router.site_router_changes_text(changes: applied), "; at ", base, ": ", gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection), "; REFUSED: ", r as String], ""), ok: false)
       }
-    std.upsert_decision.Apply { plan: changes } => {
+    std.upsert_decision.Apply { plan: changes } => if gunbc.fleet.site_router.plan_waits_for_a_person(changes: changes) {
+      gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_waits_for_a_person_line(
+        applied: gunbc.fleet.site_router.site_router_changes_text(changes: applied),
+        base: base,
+        inspection: gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection),
+        next: gunbc.fleet.site_router.site_router_changes_text(changes: changes),
+      ), ok: false)
+    } else {
       let auth_key_read = if plan_needs_auth_key(changes: changes) {
         std.optional.Present { value: gunbc.fleet.site_router_credential.read_site_router_tailscale_auth_key(router: site.router) }
       } else { std.optional.Absent }
@@ -889,18 +945,18 @@ fn enable_container_mode_named_site_router_at(site: gunbc.fleet.site_router_site
     gunbc.fleet.site_router_credential.SiteRouterCredentialReady { secret: p } => {
       let username = extdeps.mikrotik.routeros.routeros_factory_admin_username as String
       let before = gunbc.fleet.site_router.site_router_reading(site: site, username: username, password: p)
-      if !container_mode_is_the_only_deviation(i: before.inspection) {
+      if !gunbc.fleet.site_router.only_container_mode_is_next(decision: gunbc.fleet.site_router.decide_site_router(i: before.inspection)) {
         gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: before.inspection)), ok: false)
       } else {
-        let requested = extdeps.mikrotik.routeros.routeros.Rest.UpdateDeviceModeContainer(base: before.base, username: username, password: p, container: "yes")
+        let requested = gunbc.fleet.site_router.apply_site_router_change(base: before.base, username: username, password: p, auth_key: std.optional.Absent, change: gunbc.fleet.site_router.EnableRouterContainerMode)
         let after = gunbc.fleet.site_router.read_back_site_router(site: site, username: username, password: p, remaining: gunbc.fleet.site_router.site_router_readback_reads)
         match after.inspection {
           std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalSatisfied { evidence: _ } } =>
             gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: gunbc.fleet.site_router.site_router_inspection_line(i: after.inspection)), ok: true)
           _ => gunbc.fleet.site_router.site_router_exit(router: site.router, line: gunbc.fleet.site_router_text.site_router_container_mode_requested_line(
             requested: match requested {
-              extdeps.transports.rest.RestAnswered { answer: _ } => "answered"
-              extdeps.transports.rest.RestRefused { refusal: r } => extdeps.transports.rest.rest_refusal_text(o: r)
+              gunbc.fleet.site_router.SiteRouterApplyRefused { change: _, refusal: r } => extdeps.transports.rest.rest_refusal_text(o: r)
+              _ => "answered"
             },
             inspection: site_router_inspection_line(i: after.inspection),
           ), ok: false)
@@ -910,13 +966,12 @@ fn enable_container_mode_named_site_router_at(site: gunbc.fleet.site_router_site
   }
 }
 
-fn container_mode_is_the_only_deviation(i: SiteRouterInspection) -> Bool {
-  match i {
-    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: std.goal_assessment.GoalDiverged { deviations: ds } } =>
-      match ds.head {
-        ContainerModeOff => match ds.tail { std.algebra.Empty => true  _ => false }
-        _ => false
-      }
+fn only_container_mode_is_next(decision: std.upsert_decision.UpsertDecision<std.types.List<gunbc.fleet.site_router.SiteRouterChange>>) -> Bool {
+  match decision {
+    std.upsert_decision.Apply { plan: changes } => match changes {
+      std.algebra.Cons { head: gunbc.fleet.site_router.EnableRouterContainerMode, tail: std.algebra.Empty } => true
+      _ => false
+    }
     _ => false
   }
 }
