@@ -63,30 +63,26 @@ pub fn integer_overflow_text(cause: Rc<IntegerOverflow>) -> String {
         match (*cause.operands.clone()).clone() {
             crate::std_checked_arithmetic::CheckedIntOperands::UnaryOperand {
                 value: v, ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(operation.clone(), " of ".to_string()),
-                    (v.clone()).to_string(),
-                ),
-                " overflows Int".to_string(),
-            ),
+            } => [
+                (operation).as_str(),
+                " of ",
+                ((v.clone()).to_string()).as_str(),
+                " overflows Int",
+            ]
+            .concat(),
             crate::std_checked_arithmetic::CheckedIntOperands::BinaryOperands {
                 lhs: l,
                 rhs: r,
                 ..
-            } => v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(operation.clone(), " of ".to_string()),
-                            (l.clone()).to_string(),
-                        ),
-                        " and ".to_string(),
-                    ),
-                    (r.clone()).to_string(),
-                ),
-                " overflows Int".to_string(),
-            ),
+            } => [
+                (operation).as_str(),
+                " of ",
+                ((l.clone()).to_string()).as_str(),
+                " and ",
+                ((r.clone()).to_string()).as_str(),
+                " overflows Int",
+            ]
+            .concat(),
         }
     }
 }

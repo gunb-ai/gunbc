@@ -37,19 +37,19 @@ pub fn tco_reassign_block(target: RenderTarget) -> String {
 pub fn tco_slot_dests_once_in_order(block: String) -> bool {
     (v1_rt::string_contains(
         &block,
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(tco_slot_acc(), " = __tco_0;\n".to_string()),
-                tco_slot_n(),
-            ),
-            " = __tco_1".to_string(),
-        ),
+        [
+            (tco_slot_acc()).as_str(),
+            " = __tco_0;\n",
+            (tco_slot_n()).as_str(),
+            " = __tco_1",
+        ]
+        .concat(),
     ) && v1_rt::string_contains(&block, "continue".to_string()))
 }
 
 pub fn tco_has_both_slot_dests(block: String) -> bool {
-    (v1_rt::string_contains(&block, v1_rt::concat(tco_slot_acc(), " =".to_string()))
-        && v1_rt::string_contains(&block, v1_rt::concat(tco_slot_n(), " =".to_string())))
+    (v1_rt::string_contains(&block, [(tco_slot_acc()).as_str(), " ="].concat())
+        && v1_rt::string_contains(&block, [(tco_slot_n()).as_str(), " ="].concat()))
 }
 
 pub fn tco_shared_reassign_writes_every_slot_in_param_order() -> bool {
