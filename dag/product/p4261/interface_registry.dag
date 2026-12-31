@@ -37,16 +37,40 @@ fn form_only(name: std.types.NonEmptyStr, form: std.types.NonEmptyStr) -> BoardI
   BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: name), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: form }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent }
 }
 
-fn next_contact_evidence(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+fn is_reported_mcio_socket(cable: extdeps.nvidia.ranger_tray.RangerCable) -> Bool {
+  any(extdeps.nvidia.p4261_k1_chassis.k1_mcio_report.reported_sockets, s => extdeps.electronic_component.types.designator_eq(a: s.designator, b: cable.baseboard.designator))
+}
+
+fn held_cable_at_a_reported_socket() -> String {
+  product.p4261.mcio_cable.held_cable_words(
+    cable: product.p4261.mcio_cable.riser_kit_cable,
+    published: extdeps.connector.genesis_mcio_320_10813_03.genesis_320_10813_03,
+    report: extdeps.nvidia.p4261_k1_chassis.k1_mcio_report,
+  )
+}
+
+fn next_contact_words(cable: extdeps.nvidia.ranger_tray.RangerCable) -> String {
   let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
-  if any(report.reported_sockets, s => extdeps.electronic_component.types.designator_eq(a: s.designator, b: cable.baseboard.designator)) {
+  if is_reported_mcio_socket(cable: cable) {
     if extdeps.electronic_component.types.designator_eq(a: report.latch_observed_at.designator, b: cable.baseboard.designator) {
-      "J13 has November atlas views and a candidate parts list. A generic MCIO cable latched on another K1. Identify the available cable by its label and both ends, verify the numbered breakout and map first landings for standby."
+      join(["J13 has November atlas views and a candidate parts list. A generic MCIO cable latched on another K1. ", held_cable_at_a_reported_socket(), " Then map first landings for standby."], "")
     } else {
-      "J14 has atlas views and a candidate parts list. The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings."
+      join(["J14 has atlas views and a candidate parts list. The other K1 mating report covers J13 alone. Verify J14 fit and breakout numbering separately before assigning first landings. ", held_cable_at_a_reported_socket()], "")
     }
   } else {
     "where each non-ground contact first lands on an unpowered bare board, the standby lines first"
+  }
+}
+
+fn next_contact_evidence(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  next_contact_words(cable: cable) as std.types.NonEmptyStr
+}
+
+fn ranger_socket_not_to_infer(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  if is_reported_mcio_socket(cable: cable) {
+    "which contact carries which of the controller's lines, their signalling voltage, or that the contacts a cable ties to one ground are ground at this socket"
+  } else {
+    "which contact carries which of the controller's lines, or their signalling voltage"
   }
 }
 
@@ -56,7 +80,7 @@ fn ranger_socket(cable: extdeps.nvidia.ranger_tray.RangerCable, form: std.types.
     function: FunctionInExternalIntegration { cable: cable },
     observed: std.optional.Absent,
     next_discriminator: std.optional.Present { value: product.p4261.interface_registry.next_contact_evidence(cable: cable) },
-    not_to_infer: std.optional.Present { value: "which contact carries which of the controller's lines, or their signalling voltage" },
+    not_to_infer: std.optional.Present { value: product.p4261.interface_registry.ranger_socket_not_to_infer(cable: cable) },
   }
 }
 

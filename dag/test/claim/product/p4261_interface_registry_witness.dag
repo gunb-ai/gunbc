@@ -63,3 +63,17 @@ test fn one_k1_mating_report_guides_the_breakout_without_granting_an_e1_pinout()
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.BaseboardContactMap)
     && extdeps.nvidia.ranger_tray.ranger_gap_is_recorded(want: extdeps.nvidia.ranger_tray.SignallingVoltage)
 }
+
+test fn the_reported_mcio_sockets_ask_for_the_held_cables_wiring_table_and_not_its_label() -> Bool {
+  all(["J13", "J14"], n => all(test.claim.product.p4261_interface_registry_witness.rows_for(name: n), i =>
+    product.p4261.interface_registry.interface_line(i: i).contains("Owed before it serves as a breakout: its contact-to-contact wiring table, from its seller")
+      && product.p4261.interface_registry.interface_line(i: i).contains("one of the 2 cables, 60 cm each, of the Corgitec CRM82P116 riser kit")
+      && product.p4261.interface_registry.interface_line(i: i).contains("gives 39 contacts their own conductor")
+      && product.p4261.interface_registry.interface_line(i: i).contains("that the contacts a cable ties to one ground are ground at this socket")
+      && !product.p4261.interface_registry.interface_line(i: i).contains("label")))
+    && any(test.claim.product.p4261_interface_registry_witness.rows_for(name: "J13"), i => product.p4261.interface_registry.interface_line(i: i).contains("Then map first landings for standby."))
+    && all(["J13", "J14"], n => count(test.claim.product.p4261_interface_registry_witness.rows_for(name: n)) == 1)
+    && all(["J7", "J8"], n => all(test.claim.product.p4261_interface_registry_witness.rows_for(name: n), i =>
+      !product.p4261.interface_registry.interface_line(i: i).contains("ties to one ground")
+        && !product.p4261.interface_registry.interface_line(i: i).contains("wiring table")))
+}

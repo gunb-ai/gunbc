@@ -1,0 +1,104 @@
+module product.p4261.mcio_cable
+
+
+type WiringStanding
+  = WiringRead { wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring }
+  | WiringUnread { owed: std.types.NonEmptyStr }
+
+type HeldCable {
+  kit: std.types.NonEmptyStr
+  cables: std.nat.Nat
+  length_centimetres: std.nat.Nat
+  lanes: std.nat.Nat
+  evidence: product.electrical.continuity.EvidenceRef
+  wiring: WiringStanding
+}
+
+data riser_kit_cable_wiring_owed: std.types.NonEmptyStr = "its contact-to-contact wiring table, from its seller: which contacts have their own conductor, which share one ground and which are open"
+
+data riser_kit_cable: HeldCable = HeldCable {
+  kit: "Corgitec CRM82P116 riser kit",
+  cables: 2,
+  length_centimetres: 60,
+  lanes: 8,
+  evidence: product.electrical.continuity.OperatorStatement { stated_on: "2026-12-31", verbatim: "MCIO PCIe gen5 Device Adapter x8/x16 for GPU Server w/ 2x 60cm MCIO Gen5 Cables" },
+  wiring: WiringUnread { owed: riser_kit_cable_wiring_owed },
+}
+
+type BreakoutUse
+  = EveryContactSeparately
+  | PartOfTheSocket { own_conductor: std.nat.Nat, on_common_ground: std.nat.Nat, not_connected: std.nat.Nat }
+  | UnknownBeforeItsTable { owed: std.types.NonEmptyStr }
+
+fn breakout_use_of(wiring: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> BreakoutUse {
+  if extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: wiring) {
+    EveryContactSeparately
+  } else {
+    PartOfTheSocket {
+      own_conductor: extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: wiring),
+      on_common_ground: extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: wiring),
+      not_connected: extdeps.connector.genesis_mcio_320_10813_03.not_connected_total(wiring: wiring),
+    }
+  }
+}
+
+fn breakout_use(cable: HeldCable) -> BreakoutUse {
+  match cable.wiring {
+    WiringRead { wiring } => breakout_use_of(wiring: wiring)
+    WiringUnread { owed } => UnknownBeforeItsTable { owed: owed }
+  }
+}
+
+fn plug_positions(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> std.nat.Nat? {
+  extdeps.connector.genesis_mcio_320_10813_03.positions_of_plug_with_lanes(wiring: published, lanes: cable.lanes)
+}
+
+fn plug_is_the_reported_size(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> Bool {
+  match plug_positions(cable: cable, published: published) {
+    std.optional.Present { value: positions } => positions == report.contacts
+    std.optional.Absent => false
+  }
+}
+
+fn published_wiring_words(published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
+  join([
+    published.maker as String, " ", published.part_number as String, " rev ", to_string(published.revision),
+    " has a plug of ", to_string(published.near.positions), " positions",
+    if extdeps.connector.genesis_mcio_320_10813_03.rows_cross(wiring: published) { ", crosses its rows end to end" } else { ", keeps its rows end to end" },
+    ", gives ", to_string(extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: published)), " contacts their own conductor",
+    ", ties ", to_string(extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: published)), " to one ground",
+    ", leaves ", to_string(extdeps.connector.genesis_mcio_320_10813_03.not_connected_total(wiring: published)), " open",
+    " and pulls ", to_string(count(published.pulls_to_ground)), " to ground through a part inside it",
+  ], "")
+}
+
+fn plug_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> String {
+  if plug_is_the_reported_size(cable: cable, published: published, report: report) {
+    join(["its ", to_string(cable.lanes), "-lane plug has the ", to_string(report.contacts), " positions reported for this socket"], "")
+  } else {
+    join(["its ", to_string(cable.lanes), "-lane plug is not established as the size reported for this socket"], "")
+  }
+}
+
+fn breakout_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring) -> String {
+  match breakout_use(cable: cable) {
+    EveryContactSeparately => "By its wiring table it reaches every contact on its own conductor."
+    PartOfTheSocket { own_conductor, on_common_ground, not_connected } => join([
+      "By its wiring table it reaches part of the socket: ", to_string(own_conductor), " contacts on their own conductor, ",
+      to_string(on_common_ground), " on one ground and ", to_string(not_connected), " open.",
+    ], "")
+    UnknownBeforeItsTable { owed } => join([
+      "Owed before it serves as a breakout: ", owed as String, ". Its plug does not settle that: ",
+      published_wiring_words(published: published), ".",
+    ], "")
+  }
+}
+
+fn held_cable_words(cable: HeldCable, published: extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring, report: extdeps.nvidia.p4261_k1_chassis.McioReport) -> String {
+  join([
+    "The cable held here is one of the ", to_string(cable.cables), " cables, ", to_string(cable.length_centimetres), " cm each, of the ", cable.kit as String,
+    " (", product.electrical.continuity.evidence_ref_text(e: cable.evidence), "); ",
+    plug_words(cable: cable, published: published, report: report), ". ",
+    breakout_words(cable: cable, published: published),
+  ], "")
+}

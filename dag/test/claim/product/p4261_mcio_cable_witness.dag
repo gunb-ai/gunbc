@@ -1,0 +1,73 @@
+module test.claim.product.p4261_mcio_cable_witness
+
+
+fn published() -> extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring {
+  extdeps.connector.genesis_mcio_320_10813_03.genesis_320_10813_03
+}
+
+fn held() -> product.p4261.mcio_cable.HeldCable {
+  product.p4261.mcio_cable.riser_kit_cable
+}
+
+fn held_with(lanes: std.nat.Nat, wiring: product.p4261.mcio_cable.WiringStanding) -> product.p4261.mcio_cable.HeldCable {
+  let c = held()
+  product.p4261.mcio_cable.HeldCable { kit: c.kit, cables: c.cables, length_centimetres: c.length_centimetres, lanes: lanes, evidence: c.evidence, wiring: wiring }
+}
+
+fn owes_before_its_table(use: product.p4261.mcio_cable.BreakoutUse, want: std.types.NonEmptyStr) -> Bool {
+  match use {
+    product.p4261.mcio_cable.UnknownBeforeItsTable { owed } => owed == want
+    _ => false
+  }
+}
+
+fn reaches_part(use: product.p4261.mcio_cable.BreakoutUse, own: std.nat.Nat, ground: std.nat.Nat, open: std.nat.Nat) -> Bool {
+  match use {
+    product.p4261.mcio_cable.PartOfTheSocket { own_conductor, on_common_ground, not_connected } => own_conductor == own && on_common_ground == ground && not_connected == open
+    _ => false
+  }
+}
+
+fn reaches_every_contact(use: product.p4261.mcio_cable.BreakoutUse) -> Bool {
+  match use {
+    product.p4261.mcio_cable.EveryContactSeparately => true
+    _ => false
+  }
+}
+
+test fn the_held_cable_owes_its_wiring_table_before_it_serves_as_a_breakout() -> Bool {
+  owes_before_its_table(use: product.p4261.mcio_cable.breakout_use(cable: held()), want: product.p4261.mcio_cable.riser_kit_cable_wiring_owed)
+    && held().cables == 2 && held().length_centimetres == 60 && held().lanes == 8
+}
+
+test fn a_read_wiring_table_decides_what_a_cable_reaches() -> Bool {
+  reaches_part(use: product.p4261.mcio_cable.breakout_use(cable: held_with(lanes: 8, wiring: product.p4261.mcio_cable.WiringRead { wiring: published() })), own: 39, ground: 24, open: 11)
+    && reaches_every_contact(use: product.p4261.mcio_cable.breakout_use(cable: held_with(lanes: 8, wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through() })))
+    && !reaches_every_contact(use: product.p4261.mcio_cable.breakout_use(cable: held()))
+}
+
+test fn the_held_cables_plug_is_the_size_reported_for_the_sockets() -> Bool {
+  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  product.p4261.mcio_cable.plug_is_the_reported_size(cable: held(), published: published(), report: report)
+    && !product.p4261.mcio_cable.plug_is_the_reported_size(cable: held_with(lanes: 16, wiring: held().wiring), published: published(), report: report)
+    && !product.p4261.mcio_cable.plug_is_the_reported_size(cable: held_with(lanes: 4, wiring: held().wiring), published: published(), report: report)
+}
+
+test fn the_words_name_the_owed_table_and_what_the_published_cable_does() -> Bool {
+  let words = product.p4261.mcio_cable.held_cable_words(cable: held(), published: published(), report: extdeps.nvidia.p4261_k1_chassis.k1_mcio_report)
+  words.contains("one of the 2 cables, 60 cm each, of the Corgitec CRM82P116 riser kit")
+    && words.contains("its 8-lane plug has the 74 positions reported for this socket")
+    && words.contains("Owed before it serves as a breakout: its contact-to-contact wiring table, from its seller")
+    && words.contains("Genesis Connected Solutions 320-10813-03 rev 1 has a plug of 74 positions, crosses its rows end to end, gives 39 contacts their own conductor, ties 24 to one ground, leaves 11 open and pulls 1 to ground through a part inside it")
+    && !words.contains("label")
+}
+
+test fn the_words_follow_a_read_table() -> Bool {
+  let report = extdeps.nvidia.p4261_k1_chassis.k1_mcio_report
+  let part = product.p4261.mcio_cable.held_cable_words(cable: held_with(lanes: 8, wiring: product.p4261.mcio_cable.WiringRead { wiring: published() }), published: published(), report: report)
+  let whole = product.p4261.mcio_cable.held_cable_words(cable: held_with(lanes: 8, wiring: product.p4261.mcio_cable.WiringRead { wiring: test.claim.extdeps.genesis_mcio_cable_witness.straight_through() }), published: published(), report: report)
+  let unsized = product.p4261.mcio_cable.held_cable_words(cable: held_with(lanes: 4, wiring: held().wiring), published: published(), report: report)
+  part.contains("it reaches part of the socket: 39 contacts on their own conductor, 24 on one ground and 11 open") && !part.contains("Owed before")
+    && whole.contains("it reaches every contact on its own conductor") && !whole.contains("part of the socket")
+    && unsized.contains("its 4-lane plug is not established as the size reported for this socket")
+}

@@ -1,0 +1,98 @@
+module test.claim.extdeps.genesis_mcio_cable_witness
+
+
+data every_index: std.types.List<std.nat.Nat> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]
+
+fn published() -> extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring {
+  extdeps.connector.genesis_mcio_320_10813_03.genesis_320_10813_03
+}
+
+fn wiring_with(rows: std.types.List<extdeps.connector.genesis_mcio_320_10813_03.RowWiring>, pulls: std.types.List<extdeps.connector.genesis_mcio_320_10813_03.PullToGround>) -> extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring {
+  let g = published()
+  extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring { maker: g.maker, part_number: g.part_number, revision: g.revision, near: g.near, far: g.far, rows: rows, pulls_to_ground: pulls, standing: g.standing }
+}
+
+fn straight_row(row: extdeps.connector.genesis_mcio_320_10813_03.PlugRow) -> extdeps.connector.genesis_mcio_320_10813_03.RowWiring {
+  extdeps.connector.genesis_mcio_320_10813_03.RowWiring { row: row, last_index: 37, far_row: row, own_conductor: every_index, on_common_ground: [], not_connected: [] }
+}
+
+fn straight_through() -> extdeps.connector.genesis_mcio_320_10813_03.CableAssemblyWiring {
+  wiring_with(rows: [straight_row(row: extdeps.connector.genesis_mcio_320_10813_03.RowA), straight_row(row: extdeps.connector.genesis_mcio_320_10813_03.RowB)], pulls: [])
+}
+
+fn row_with_own_conductors(r: extdeps.connector.genesis_mcio_320_10813_03.RowWiring, own: std.types.List<std.nat.Nat>) -> extdeps.connector.genesis_mcio_320_10813_03.RowWiring {
+  extdeps.connector.genesis_mcio_320_10813_03.RowWiring { row: r.row, last_index: r.last_index, far_row: r.far_row, own_conductor: own, on_common_ground: r.on_common_ground, not_connected: r.not_connected }
+}
+
+fn rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.PlugRow) -> std.types.List<extdeps.connector.genesis_mcio_320_10813_03.RowWiring> {
+  filter(published().rows, r => extdeps.connector.genesis_mcio_320_10813_03.row_eq(a: r.row, b: row))
+}
+
+test fn each_contact_of_the_near_plug_has_exactly_one_disposition() -> Bool {
+  let g = published()
+  extdeps.connector.genesis_mcio_320_10813_03.near_plug_is_covered_once(wiring: g)
+    && count(g.rows) == 2
+    && !extdeps.connector.genesis_mcio_320_10813_03.near_plug_is_covered_once(wiring: wiring_with(rows: map(g.rows, r => row_with_own_conductors(r: r, own: concat(r.own_conductor, [26]))), pulls: g.pulls_to_ground))
+    && !extdeps.connector.genesis_mcio_320_10813_03.near_plug_is_covered_once(wiring: wiring_with(rows: map(g.rows, r => row_with_own_conductors(r: r, own: filter(r.own_conductor, i => i != 2))), pulls: g.pulls_to_ground))
+    && !extdeps.connector.genesis_mcio_320_10813_03.near_plug_is_covered_once(wiring: wiring_with(rows: rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowA), pulls: g.pulls_to_ground))
+}
+
+test fn thirty_nine_contacts_have_their_own_conductor_twenty_four_share_a_ground_and_eleven_are_open() -> Bool {
+  let g = published()
+  extdeps.connector.genesis_mcio_320_10813_03.own_conductor_total(wiring: g) == 39
+    && extdeps.connector.genesis_mcio_320_10813_03.on_common_ground_total(wiring: g) == 24
+    && extdeps.connector.genesis_mcio_320_10813_03.not_connected_total(wiring: g) == 11
+    && g.near.positions == 74
+    && count(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowA)) == 1
+    && count(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowB)) == 1
+    && all(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowA), r => count(r.own_conductor) == 19 && count(r.not_connected) == 6)
+    && all(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowB), r => count(r.own_conductor) == 20 && count(r.not_connected) == 5)
+}
+
+test fn the_rows_cross_between_the_two_plugs() -> Bool {
+  extdeps.connector.genesis_mcio_320_10813_03.rows_cross(wiring: published())
+    && all(published().rows, r => !extdeps.connector.genesis_mcio_320_10813_03.row_eq(a: r.row, b: r.far_row))
+    && !extdeps.connector.genesis_mcio_320_10813_03.rows_cross(wiring: straight_through())
+}
+
+test fn the_published_cable_does_not_reach_every_contact_separately() -> Bool {
+  let pull = extdeps.connector.genesis_mcio_320_10813_03.PullToGround { plug: "P0", row: extdeps.connector.genesis_mcio_320_10813_03.RowB, index: 8, ohms: 20000 }
+  !extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: published())
+    && extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: straight_through())
+    && !extdeps.connector.genesis_mcio_320_10813_03.reaches_every_contact_separately(wiring: wiring_with(rows: straight_through().rows, pulls: [pull]))
+}
+
+test fn contact_ten_of_each_row_is_on_the_ground_and_contacts_twenty_six_to_thirty_are_open() -> Bool {
+  all(published().rows, r =>
+    extdeps.connector.genesis_mcio_320_10813_03.listed(indices: r.on_common_ground, index: 10)
+      && all([26, 27, 28, 29, 30], i => extdeps.connector.genesis_mcio_320_10813_03.listed(indices: r.not_connected, index: i)))
+    && all(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowA), r => extdeps.connector.genesis_mcio_320_10813_03.listed(indices: r.not_connected, index: 8))
+    && all(rows_of(row: extdeps.connector.genesis_mcio_320_10813_03.RowB), r => extdeps.connector.genesis_mcio_320_10813_03.listed(indices: r.own_conductor, index: 8))
+}
+
+test fn one_contact_of_the_far_plug_is_pulled_to_ground_through_twenty_kilohms() -> Bool {
+  let g = published()
+  count(g.pulls_to_ground) == 1
+    && all(g.pulls_to_ground, p => p.ohms == 20000 && p.index == 8 && p.plug == g.far.label && extdeps.connector.genesis_mcio_320_10813_03.row_eq(a: p.row, b: extdeps.connector.genesis_mcio_320_10813_03.RowB))
+}
+
+fn positions_are(found: std.nat.Nat?, want: std.nat.Nat) -> Bool {
+  match found {
+    std.optional.Present { value: positions } => positions == want
+    std.optional.Absent => false
+  }
+}
+
+fn positions_are_absent(found: std.nat.Nat?) -> Bool {
+  match found {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
+  }
+}
+
+test fn the_eight_lane_plug_has_seventy_four_positions_and_the_sixteen_lane_plug_one_hundred_and_twenty_four() -> Bool {
+  let g = published()
+  positions_are(found: extdeps.connector.genesis_mcio_320_10813_03.positions_of_plug_with_lanes(wiring: g, lanes: 8), want: 74)
+    && positions_are(found: extdeps.connector.genesis_mcio_320_10813_03.positions_of_plug_with_lanes(wiring: g, lanes: 16), want: 124)
+    && positions_are_absent(found: extdeps.connector.genesis_mcio_320_10813_03.positions_of_plug_with_lanes(wiring: g, lanes: 4))
+}
