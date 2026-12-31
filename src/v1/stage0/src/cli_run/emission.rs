@@ -1,10 +1,10 @@
 //! One resolved compilation supplies both its ordered source snapshots and its render targets.
 
 use super::{
-    absolute_argument_outside_workspace, admit_source_root, anchored_entry_path,
-    compile_not_executed, demand_acquire, new_multi_entry_index_shell, pre_entry_phase,
-    primary_root_subject_closure, process_workspace_root, render_target_name, repo_relative_path,
-    try_build_module_index, try_build_module_index_primary_precedence, try_process_shared_index,
+    absolute_argument_outside_workspace, admit_entry, admit_source_root, compile_not_executed,
+    demand_acquire, new_multi_entry_index_shell, pre_entry_phase, primary_root_subject_closure,
+    process_workspace_root, render_target_name, repo_relative_path, try_build_module_index,
+    try_build_module_index_primary_precedence, try_process_shared_index,
     try_process_shared_index_for_pool, CompileDisposition, CompileRequest, CompileRun,
     CompileSubject, IndexResidency, TargetEmission,
 };
@@ -153,8 +153,8 @@ pub(super) fn prepare(
     let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
-            let entry_abs = match anchored_entry_path(entry_path, &process_workspace_root()) {
-                Ok(anchored) => anchored.read,
+            let entry_abs = match admit_entry(entry_path, &process_workspace_root()) {
+                Ok(admitted) => admitted.read,
                 Err(refusal) => return stopped_owned(refusal.phase, refusal.text),
             };
             if let Some(cause) = source_roots

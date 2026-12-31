@@ -370,7 +370,7 @@ pub(super) fn capture_entry_inputs(
     root: &Path,
     workspace: &Path,
     roots: &[String],
-    entry: &super::AnchoredEntry,
+    entry: &super::AdmittedEntry,
     key: &ProductKey,
     prepared: &super::emission::PreparedEmission<'_>,
     reads: &super::demand_acquire::AcquiredReads,
@@ -474,7 +474,7 @@ pub(super) fn probe_entry(
     workspace: &Path,
     build_location: &Path,
     roots: &[String],
-    entry: &super::AnchoredEntry,
+    entry: &super::AdmittedEntry,
 ) -> Option<EntryProbe> {
     let entry = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry)?;
@@ -860,8 +860,8 @@ pub(super) fn serve_workspace_verification(
 
 #[cfg(test)]
 mod tests {
-    fn admit(entry: &str, workspace: &std::path::Path) -> super::super::AnchoredEntry {
-        super::super::anchored_entry_path(entry, workspace).expect("the spelling admits")
+    fn admit(entry: &str, workspace: &std::path::Path) -> super::super::AdmittedEntry {
+        super::super::admit_entry(entry, workspace).expect("the spelling admits")
     }
     use super::*;
 
@@ -2003,15 +2003,8 @@ mod tests {
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        let probe = || {
-            probe_entry(
-                &store,
-                &workspace,
-                &build_at("probe-build"),
-                &roots,
-                &admitted,
-            )
-        };
+        let build = build_at("probe-build");
+        let probe = || probe_entry(&store, &workspace, &build, &roots, &admitted);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads.facts, reads.facts);
@@ -2062,9 +2055,14 @@ mod tests {
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
+        let late = sources.join("another.dag");
+        std::fs::write(&late, "module fixture.another\nfn other() -> Int { 7 }\n").unwrap();
+        let late_text = late.strip_prefix(&workspace).unwrap().to_str().unwrap();
+        let late_admitted = admit(late_text, &workspace);
+        let late_probe = probe_entry(&store, &workspace, &build, &roots, &late_admitted);
         assert!(
-            super::super::anchored_entry_path("another.dag", &workspace).is_err(),
-            "an entry the reader cannot reach admits nothing, so it brings no product"
+            late_probe.is_none(),
+            "an admitted entry with no product of its own is a miss"
         );
         assert!(
             probe_entry(&store, &workspace, &build_at("probe-build"), &[], &admitted).is_none()

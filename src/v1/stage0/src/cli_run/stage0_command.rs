@@ -284,11 +284,7 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         eprintln!("prepare-programs: {cause}");
         ExitCode::from(2)
     })?;
-    for (flag, path) in roots
-        .iter()
-        .map(|r| ("--source-root", r))
-        .chain(paths.chunks_exact(2).map(|pair| ("--entry", &pair[0])))
-    {
+    for (flag, path) in roots.iter().map(|r| ("--source-root", r)) {
         if let Some(cause) = super::absolute_argument_outside_workspace(&workspace, flag, path) {
             return usage(&cause);
         }
@@ -341,9 +337,8 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
     }
     eprintln!("prepare-programs: readbacks after writes={recheck}");
     for (pair, slot) in paths.chunks_exact(2).zip(&mut keys).take(recheck) {
-        let identity = super::entry_identity(&pair[0], &workspace);
         let scope = session
-            .program_scope(&root, &workspace, &identity, &pair[1..])
+            .program_scope(&root, &workspace, &pair[0], &pair[1..])
             .map_err(refused)?;
         match lookup(&root, &workspace, &scope) {
             Lookup::Hit { record, key, .. } => {

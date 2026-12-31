@@ -430,7 +430,7 @@ fn prepare_emitted_compiler_for_entry(
     entry: &str,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
-    let admitted = super::anchored_entry_path(entry, &workspace)
+    let admitted = super::admit_entry(entry, &workspace)
         .map_err(|refusal| PreparationRefusal::emission(&refusal.phase, &refusal.text))?;
     prepare_native_program(source_roots, &admitted, EntryContract::Instrument)
 }
@@ -445,7 +445,7 @@ enum EntryContract {
 /// stdout is byte-exact and interactive programs do not wait on a pipe.
 pub(super) fn run_native_cli_entry(
     source_roots: &[String],
-    admitted: &super::AnchoredEntry,
+    admitted: &super::AdmittedEntry,
     args: &[String],
 ) -> Result<i32, String> {
     let entry = admitted.identity.as_str();
@@ -470,7 +470,7 @@ pub(super) fn run_native_cli_entry(
 
 fn prepare_native_program(
     source_roots: &[String],
-    admitted: &super::AnchoredEntry,
+    admitted: &super::AdmittedEntry,
     contract: EntryContract,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
@@ -513,7 +513,7 @@ fn prepare_native_program(
     };
     let request = super::CompileRequest::entry(
         source_roots,
-        entry,
+        &admitted.read,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         // BOTH NATIVE ENTRIES (self-host and v2-native-cli) are emitted HERE and realized as their
@@ -6536,8 +6536,7 @@ mod native_served_fixture {
         let probe_root =
             super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
                 .expect("seed probe root");
-        let admitted =
-            super::super::anchored_entry_path(entry, &workspace).expect("seed admission");
+        let admitted = super::super::admit_entry(entry, &workspace).expect("seed admission");
         let entry = admitted.identity.as_str();
         let build_location =
             super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);

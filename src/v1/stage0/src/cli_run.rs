@@ -108,7 +108,7 @@ mod entry_anchor;
 mod entry_resolve;
 
 pub(crate) use entry_anchor::{
-    anchored_entry_path, entry_identity, plain_entry, AnchoredEntry, AnchoredEntryRefusal,
+    admit_entry, entry_identity, plain_entry, AdmittedEntry, EntryRefusal,
 };
 
 pub mod pre_entry_phase;
@@ -510,9 +510,19 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
 };
 
 fn spawn_workspace_root_env() -> Option<String> {
-    std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
+    let named = std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
         .ok()
-        .filter(|v| !v.trim().is_empty())
+        .filter(|v| !v.trim().is_empty())?;
+    if Path::new(&named).is_absolute() {
+        return Some(named);
+    }
+    Some(
+        std::env::current_dir()
+            .ok()?
+            .join(named)
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 /// The resolver over supplied values, so a test can drive the env arm without touching the
@@ -7440,9 +7450,13 @@ pub fn load_entry_for_functions(
     // only `gunbc run` passes its roots through `bind_process_workspace_root` first.
     let workspace = process_workspace_root();
     let source_roots = session.source_roots;
+    let entry_check = matches!(entry, ProgramEntry::Read { .. })
+        .then(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
+        .flatten();
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
+        .or(entry_check)
     {
         return Err(LoadEntryRefusal::Resolve(
             EntryResolveRefusal::ResolveInfrastructure { message: refusal },
@@ -7996,13 +8010,14 @@ impl<'a> EntrySession<'a> {
         entry: &str,
         functions: &[String],
     ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        let entry = entry_identity(entry, workspace);
         resolved_program_store::program_scope(
             crate::closure_identity::carried_compiler_identity(),
             root,
             workspace,
             self.source_roots,
             &self.admission_identity(),
-            entry,
+            &entry,
             functions,
         )
         .map_err(LoadEntryRefusal::Store)
@@ -8027,7 +8042,7 @@ impl<'a> EntrySession<'a> {
 /// The entry a load resolves: a path the caller names, or a source a selection already read.
 pub enum ProgramEntry<'a> {
     Path(&'a str),
-    Admitted(&'a AnchoredEntry),
+    Admitted(&'a AdmittedEntry),
     Read {
         module: &'a str,
         source: &'a Rc<v1_compiler_compile::SourceFile>,
@@ -8062,9 +8077,9 @@ pub(crate) struct LoadedProgram {
     pub route: LoadRoute,
 }
 
-fn entry_refusal(refusal: AnchoredEntryRefusal) -> LoadEntryRefusal {
+fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
     LoadEntryRefusal::Resolve(EntryResolveRefusal::EntryMissing {
-        message: refusal.to_string(),
+        message: refusal.text,
     })
 }
 
@@ -8108,14 +8123,11 @@ pub(crate) fn load_program(
     let workspace_root = workspace_root.to_path_buf();
     let anchored = match &entry {
         ProgramEntry::Path(path) => {
-            Some(anchored_entry_path(path, &workspace_root).map_err(entry_refusal)?)
+            Some(admit_entry(path, &workspace_root).map_err(entry_refusal)?)
         }
         ProgramEntry::Admitted(admitted) => Some((*admitted).clone()),
         ProgramEntry::Read { .. } => None,
     };
-    let entry_identity = anchored
-        .as_ref()
-        .map_or_else(|| entry.spelling().to_string(), |a| a.identity.clone());
     let entry_read = anchored.as_ref().map(|a| a.read.clone());
     // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
     // the fold of the build slice this image was compiled from and the toolchain that compiled it,
@@ -8125,7 +8137,7 @@ pub(crate) fn load_program(
     let store_slot = match resolved_program_store_root {
         Some(root) => Some((
             root,
-            session.program_scope(root, &workspace_root, &entry_identity, functions)?,
+            session.program_scope(root, &workspace_root, entry.spelling(), functions)?,
         )),
         None => None,
     };
@@ -8198,7 +8210,7 @@ pub(crate) fn load_program(
             ProgramEntry::Read { module, source } => {
                 demand_acquire::read_set_record(
                     "file",
-                    &workspace_relative_entry_path(&source.path),
+                    &entry_identity(&source.path, &workspace_root),
                 );
                 acquisition.resolve_checking(module, source, functions, checking)
             }
@@ -8500,7 +8512,10 @@ fn binary_slice_program_is_stored(
     functions: &[String],
 ) -> bool {
     let session = EntrySession::per_entry(source_roots);
-    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    let Ok(plain) = plain_entry(entry_file) else {
+        return false;
+    };
+    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     resolved_program_store::program_path(
         root,
         &resolved_program_store::program_key(&scope, &slice.closure),
@@ -9055,7 +9070,7 @@ pub fn run_verb(
     let Some(entry) = entry else {
         return RunVerdict::error(2, "--entry <file.dag> is required");
     };
-    let admitted = match anchored_entry_path(entry, &process_workspace_root()) {
+    let admitted = match admit_entry(entry, &process_workspace_root()) {
         Ok(admitted) => admitted,
         Err(refusal) => return RunVerdict::error(2, refusal.text),
     };
