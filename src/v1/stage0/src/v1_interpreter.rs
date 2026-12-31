@@ -18428,6 +18428,8 @@ use crate::gunbc_file_transport_generated::gunbc_file_write_create_new as write_
 // ------------------------------------------------------------------------------------------------
 #[cfg(test)]
 mod write_file_create_new_tests {
+    use crate::cli_run::in_fresh_process;
+
     // ---------------------------------------------------------------------------------------
     // PROJECTION INTEGRITY, EXECUTED RATHER THAN ASSERTED.
     //
@@ -18517,29 +18519,6 @@ mod write_file_create_new_tests {
             seed,
             "the seed artifact must already be at rustfmt's fixed point, or the two projections \
              will drift the next time a formatter runs over one of them",
-        );
-    }
-
-    // A fork inherits the current staging counter. Re-executing the single test
-    // resets that counter and confines changes to process-wide limits and umask.
-    fn in_fresh_process(check: fn()) {
-        const CHILD: &str = "GUNBC_CREATE_NEW_TEST_CHILD";
-        let thread = std::thread::current();
-        let name = thread.name().expect("named test");
-        if let Ok(requested) = std::env::var(CHILD) {
-            assert_eq!(requested, name);
-            check();
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
-            .args(["--exact", name, "--nocapture", "--test-threads=1"])
-            .env(CHILD, name)
-            .output()
-            .expect("run the isolated test");
-        assert!(
-            out.status.success()
-                && String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed;"),
-            "{name} must run once in a fresh process: {out:?}"
         );
     }
 
@@ -28579,37 +28558,30 @@ fn inside() -> Bool {
 
     #[test]
     fn a_data_row_over_an_unaccounted_host_read_is_read_again_by_each_invocation() {
-        let source = "module v2.extdeps.toolchain_interference\n\
+        crate::cli_run::in_fresh_process(|| {
+            let source = "module v2.extdeps.toolchain_interference\n\
             type ToolchainInterferenceProbeResult = ToolchainInterferenceDiscriminated | ToolchainInterferenceProbeRefused { detail: String }\n\
             data probe_row: ToolchainInterferenceProbeResult = toolchain_home_interference_probe()\n\
             fn read() -> ToolchainInterferenceProbeResult { probe_row }\n";
-        let expected = std::env::var("RUNNER_TEMP")
-            .map(|t| format!("{t}/cargo"))
-            .unwrap_or_default();
-        let first = format!("{expected}/home-a-{}", std::process::id());
-        let second = format!("{expected}/home-b-{}", std::process::id());
-        let saved = std::env::var_os("CARGO_HOME");
-        let answers = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let homes = [first.clone(), second.clone()];
-        let sink = answers.clone();
-        with_ctx(&[("toolchain_interference.dag", source)], move |ctx| {
-            for home in homes {
-                std::env::set_var("CARGO_HOME", home);
-                let answer = run_route(ctx, "v2.extdeps.toolchain_interference.read");
-                sink.lock().unwrap().push(format!("{answer:?}"));
-            }
+            with_ctx(&[("toolchain_interference.dag", source)], |ctx| {
+                let read = |home: &str| {
+                    std::env::set_var("CARGO_HOME", home);
+                    format!(
+                        "{:?}",
+                        run_route(ctx, "v2.extdeps.toolchain_interference.read")
+                    )
+                };
+                let expected = std::env::var("RUNNER_TEMP")
+                    .map(|t| format!("{t}/cargo"))
+                    .unwrap_or_default();
+                let first = format!("{expected}/home-a-{}", std::process::id());
+                let second = format!("{expected}/home-b-{}", std::process::id());
+                let a = read(&first);
+                let b = read(&second);
+                assert!(a.contains(&first), "{a}");
+                assert!(b.contains(&second) && !b.contains(&first), "{b}");
+            });
         });
-        match saved {
-            Some(value) => std::env::set_var("CARGO_HOME", value),
-            None => std::env::remove_var("CARGO_HOME"),
-        }
-        let answers = answers.lock().unwrap().clone();
-        assert!(answers[0].contains(&first), "{}", answers[0]);
-        assert!(
-            answers[1].contains(&second) && !answers[1].contains(&first),
-            "{}",
-            answers[1]
-        );
     }
 
     #[test]

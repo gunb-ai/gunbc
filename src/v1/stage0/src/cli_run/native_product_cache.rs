@@ -1622,38 +1622,38 @@ mod tests {
     // ROUND-10 CONTROL (side-chat P1, cargo's home skip, key level): with CARGO_HOME naming the
     // ancestor's own `.cargo` directory the build's cargo reads one config; naming a different
     // directory with identical bytes it reads two. The key must tell the two runs apart.
-    // Pre-change both minted the same digest. Runs under --test-threads=1, like this module's
-    // other environment-sensitive controls.
+    // The test changes CARGO_HOME in a separate process.
     #[test]
     fn a_home_equal_to_a_met_ancestor_cargo_dir_changes_the_key() {
-        let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
-        let base = test_directory();
-        let ancestor_cargo = base.join(".cargo");
-        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
-        std::fs::write(
-            ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("ancestor config");
-        let build = base.join("build");
-        std::fs::create_dir_all(&build).expect("build dir");
-        let other_home = test_directory();
-        std::fs::write(
-            other_home.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home config");
-        std::env::set_var("CARGO_HOME", &ancestor_cargo);
-        let met = derive_key(&[], "dag/e", &workspace, &build)
-            .expect("a home the ancestor walk met mints at key level");
-        std::env::set_var("CARGO_HOME", other_home.path());
-        let separate = derive_key(&[], "dag/e", &workspace, &build)
-            .expect("a separate home mints at key level");
-        std::env::remove_var("CARGO_HOME");
-        assert_ne!(
-            met.digest, separate.digest,
-            "one target file and two target files must not share a product key"
-        );
+        crate::cli_run::in_fresh_process(|| {
+            let workspace = write_subject_tree(&[("src/v1/a.rs", "fn a(){}"), ("Cargo.toml", "x")]);
+            let base = test_directory();
+            let ancestor_cargo = base.join(".cargo");
+            std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+            std::fs::write(
+                ancestor_cargo.join("config"),
+                "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            )
+            .expect("ancestor config");
+            let build = base.join("build");
+            std::fs::create_dir_all(&build).expect("build dir");
+            let other_home = test_directory();
+            std::fs::write(
+                other_home.join("config"),
+                "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            )
+            .expect("home config");
+            std::env::set_var("CARGO_HOME", &ancestor_cargo);
+            let met = derive_key(&[], "dag/e", &workspace, &build)
+                .expect("a home the ancestor walk met mints at key level");
+            std::env::set_var("CARGO_HOME", other_home.path());
+            let separate = derive_key(&[], "dag/e", &workspace, &build)
+                .expect("a separate home mints at key level");
+            assert_ne!(
+                met.digest, separate.digest,
+                "one target file and two target files must not share a product key"
+            );
+        });
     }
 
     // CROSS-LANE CONTROL (ruling A'): both lanes observe the same KIND of whole-source-subject cause
@@ -2061,52 +2061,56 @@ mod tests {
     // store directory first, and a no-credential attempt returns a cause-bearing outcome.
     #[test]
     fn restore_into_a_fresh_root_has_a_store_directory_to_install_into() {
-        let root = test_directory();
-        let store = root.join(STORE_DIR);
-        assert!(!store.exists());
-        std::env::set_var("WIF_ACCESS_TOKEN", "x");
-        let k = key("ffff");
-        // No spawnable closure here: the attempt fails at transfer, after the directory exists.
-        let out = restore_from_shared_store(&[], &store, &k, &root);
-        std::env::remove_var("WIF_ACCESS_TOKEN");
-        assert!(store.is_dir(), "outcome {out:?}");
-        assert!(matches!(out, RestoreOutcome::Unavailable { .. }));
-        // The install the .dag entry performs, on that store: mv -T of an extracted key directory.
-        let extracted = root.join("scratch").join("ffff");
-        std::fs::create_dir_all(&extracted).unwrap();
-        let status = std::process::Command::new("mv")
-            .arg("-T")
-            .arg(&extracted)
-            .arg(store.join("ffff"))
-            .status()
-            .unwrap();
-        assert!(status.success());
-        // Control: the same mv into a root whose store directory was never made is the ENOENT.
-        let bare = test_directory();
-        std::fs::create_dir_all(root.join("scratch2")).unwrap();
-        let status = std::process::Command::new("mv")
-            .arg("-T")
-            .arg(root.join("scratch2"))
-            .arg(bare.join(STORE_DIR).join("ffff"))
-            .status()
-            .unwrap();
-        assert!(!status.success());
+        crate::cli_run::in_fresh_process(|| {
+            let root = test_directory();
+            let store = root.join(STORE_DIR);
+            assert!(!store.exists());
+            std::env::set_var("WIF_ACCESS_TOKEN", "x");
+            let k = key("ffff");
+            // No spawnable closure here: the attempt fails at transfer, after the directory exists.
+            let out = restore_from_shared_store(&[], &store, &k, &root);
+            std::env::remove_var("WIF_ACCESS_TOKEN");
+            assert!(store.is_dir(), "outcome {out:?}");
+            assert!(matches!(out, RestoreOutcome::Unavailable { .. }));
+            // The install the .dag entry performs, on that store: mv -T of an extracted key directory.
+            let extracted = root.join("scratch").join("ffff");
+            std::fs::create_dir_all(&extracted).unwrap();
+            let status = std::process::Command::new("mv")
+                .arg("-T")
+                .arg(&extracted)
+                .arg(store.join("ffff"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            // Control: the same mv into a root whose store directory was never made is the ENOENT.
+            let bare = test_directory();
+            std::fs::create_dir_all(root.join("scratch2")).unwrap();
+            let status = std::process::Command::new("mv")
+                .arg("-T")
+                .arg(root.join("scratch2"))
+                .arg(bare.join(STORE_DIR).join("ffff"))
+                .status()
+                .unwrap();
+            assert!(!status.success());
+        });
     }
 
     #[test]
     fn a_missing_credential_is_a_cause_bearing_miss_and_the_receipt_counts_it_once() {
-        let root = test_directory();
-        let store = root.join(STORE_DIR);
-        std::env::remove_var("WIF_ACCESS_TOKEN");
-        let k = key("1111");
-        let out = restore_from_shared_store(&[], &store, &k, &root);
-        let RestoreOutcome::Unavailable { cause, .. } = out else {
-            panic!("expected a miss")
-        };
-        assert_eq!(cause, "auth");
-        record_outcome(&store, "e", &k, "miss", Some(cause), None);
-        let text = std::fs::read_to_string(root.join(RECEIPT)).unwrap();
-        assert_eq!(text.lines().count(), 1);
-        assert!(text.contains("\"cause\":\"auth\"") && text.contains("\"outcome\":\"miss\""));
+        crate::cli_run::in_fresh_process(|| {
+            let root = test_directory();
+            let store = root.join(STORE_DIR);
+            std::env::remove_var("WIF_ACCESS_TOKEN");
+            let k = key("1111");
+            let out = restore_from_shared_store(&[], &store, &k, &root);
+            let RestoreOutcome::Unavailable { cause, .. } = out else {
+                panic!("expected a miss")
+            };
+            assert_eq!(cause, "auth");
+            record_outcome(&store, "e", &k, "miss", Some(cause), None);
+            let text = std::fs::read_to_string(root.join(RECEIPT)).unwrap();
+            assert_eq!(text.lines().count(), 1);
+            assert!(text.contains("\"cause\":\"auth\"") && text.contains("\"outcome\":\"miss\""));
+        });
     }
 }

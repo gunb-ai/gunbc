@@ -3283,6 +3283,30 @@ pub struct CompileRun {
 /// The absent-file arm is the neighbouring refusal a wrong fix would collapse into: "does not
 /// exist" and "exists but is not ours" have different remedies (create the file vs move it into
 /// the tree), and one message for both would be state-space conflation.
+/// Re-execute just this test with fresh process state. File staging counters,
+/// umask, resource limits, environment edits and the bound workspace stay local.
+#[cfg(test)]
+pub(crate) fn in_fresh_process(check: fn()) {
+    const CHILD: &str = "GUNBC_ISOLATED_TEST_CHILD";
+    let thread = std::thread::current();
+    let name = thread.name().expect("named test");
+    if let Ok(requested) = std::env::var(CHILD) {
+        assert_eq!(requested, name);
+        check();
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(CHILD, name)
+        .output()
+        .expect("run the isolated test");
+    assert!(
+        out.status.success()
+            && String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed;"),
+        "{name} must run once in a fresh process: {out:?}"
+    );
+}
+
 #[cfg(test)]
 fn outside_tree(source: &str) -> PrivateProbeRoot {
     let dir = test_directory();

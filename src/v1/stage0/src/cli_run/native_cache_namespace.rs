@@ -122,61 +122,45 @@ mod runner_cache_namespace_tests {
 
     #[test]
     fn provisioned_namespace_binds_scoped_and_leaves_foreign_entries_alone() {
-        let base = std::env::temp_dir().join(format!(
-            "gunbc_runner_ns_test_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &base);
-        let planted = base.join("planted");
-        std::fs::create_dir_all(&planted).unwrap();
-        std::fs::write(planted.join("artifact"), b"foreign").unwrap();
+        crate::cli_run::in_fresh_process(|| {
+            let dir = crate::cli_run::test_directory();
+            let base = dir.join("configured");
+            std::env::set_var("XDG_CACHE_HOME", dir.path());
+            std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &base);
+            let planted = base.join("planted/artifact");
+            std::fs::create_dir_all(planted.parent().unwrap()).unwrap();
+            std::fs::write(&planted, b"foreign").unwrap();
 
-        let ns = provision_cache_namespace("a_probe_claim")
-            .expect("provisioning under a fresh base succeeds");
-        assert!(ns.path().is_dir());
-        assert!(std::fs::read_dir(ns.path()).unwrap().next().is_none());
-        assert_eq!(
-            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
-            ns.path().display().to_string()
-        );
-        let first_path = ns.path().to_path_buf();
-        drop(ns);
-        assert!(!first_path.exists());
-        assert_eq!(
-            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
-            base.to_string_lossy()
-        );
+            let provision = || {
+                let ns =
+                    provision_cache_namespace("a_probe_claim").expect("provision the namespace");
+                assert!(std::fs::read_dir(ns.path()).unwrap().next().is_none());
+                let path = ns.path().to_owned();
+                assert_eq!(
+                    std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").as_deref(),
+                    Some(path.as_os_str())
+                );
+                drop(ns);
+                assert!(!path.exists());
+                path
+            };
+            let first = provision();
+            assert_eq!(
+                std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").as_deref(),
+                Some(base.as_os_str())
+            );
+            let second = provision();
+            assert_ne!(first, second);
+            assert_eq!(
+                std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").as_deref(),
+                Some(base.as_os_str())
+            );
+            assert_eq!(std::fs::read(planted).unwrap(), b"foreign");
 
-        let ns2 = provision_cache_namespace("a_probe_claim")
-            .expect("a second sequential attempt provisions under the same configured root");
-        assert!(ns2.path().is_dir());
-        assert_ne!(ns2.path(), first_path.as_path());
-        let second_path = ns2.path().to_path_buf();
-        drop(ns2);
-        assert!(!second_path.exists());
-        assert_eq!(
-            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
-            base.to_string_lossy()
-        );
-        assert!(planted.join("artifact").exists());
-
-        assert!(std::fs::read_dir(&planted).unwrap().next().is_some());
-
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let ns3 =
-            provision_cache_namespace("a_probe_claim").expect("provision without a prior binding");
-        assert_eq!(
-            std::env::var("GUNBC_NATIVE_CACHE_ROOT").unwrap(),
-            ns3.path().display().to_string()
-        );
-        drop(ns3);
-        assert!(std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").is_none());
-
-        let _ = std::fs::remove_dir_all(&base);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+            std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
+            let third = provision();
+            assert!(third.starts_with(dir.path()));
+            assert!(std::env::var_os("GUNBC_NATIVE_CACHE_ROOT").is_none());
+        });
     }
 }

@@ -1504,32 +1504,6 @@ mod tests {
         drop(younger);
     }
 
-    /// Run `body` in a child of this test binary, so the process-wide workspace-root binding it
-    /// makes is that child's alone.
-    fn in_child_process(test: &str, body: impl FnOnce()) {
-        const CHILD: &str = "GUNBC_REMOTE_CLIENT_SLOTS_TEST_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            body();
-            return;
-        }
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([test, "--exact", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "the child running {test} failed:\n{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(
-            String::from_utf8_lossy(&out.stdout).contains("test result: ok. 1 passed"),
-            "the child must run {test} itself, not match nothing and pass:\n{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
-    }
-
     fn git(repo: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .arg("-C")
@@ -1587,77 +1561,77 @@ mod tests {
 
     #[test]
     fn a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state() {
-        in_child_process(
-            "cli_run::remote_client_slots::tests::a_later_operand_refused_leaves_no_charge_and_no_operand_sees_anothers_state",
-            || {
-                let d = test_directory();
-                let site = scratch_site(&d);
-                let (repo, slice) = one_module_slice();
-                let targets: Vec<String> = ["first", "second", "third"]
-                    .iter()
-                    .map(|t| t.to_string())
-                    .collect();
-                let mut seen: Vec<(String, usize, u64)> = Vec::new();
-                let mut loads = 0;
-                let answer = run_charged_batch(
-                    &targets,
-                    &site,
-                    CHEAP,
-                    |before_resolve| {
-                        loads += 1;
-                        let (graph, ctx, _) = super::super::load_entry_from_binary_slice(
-                            &repo,
-                            &slice,
-                            &["dag".to_string()],
-                            "dag/carried.dag",
-                            &["carried.main".to_string()],
-                            crate::v1_interpreter::ExecutionMode::Hermetic,
-                            None,
-                            before_resolve,
-                        )
-                        .map_err(|cause| RemoteClientUnavailable::ClientLoadRefused {
+        crate::cli_run::in_fresh_process(|| {
+            let d = test_directory();
+            let site = scratch_site(&d);
+            let (repo, slice) = one_module_slice();
+            let targets: Vec<String> = ["first", "second", "third"]
+                .iter()
+                .map(|t| t.to_string())
+                .collect();
+            let mut seen: Vec<(String, usize, u64)> = Vec::new();
+            let mut loads = 0;
+            let answer = run_charged_batch(
+                &targets,
+                &site,
+                CHEAP,
+                |before_resolve| {
+                    loads += 1;
+                    let (graph, ctx, _) = super::super::load_entry_from_binary_slice(
+                        &repo,
+                        &slice,
+                        &["dag".to_string()],
+                        "dag/carried.dag",
+                        &["carried.main".to_string()],
+                        crate::v1_interpreter::ExecutionMode::Hermetic,
+                        None,
+                        before_resolve,
+                    )
+                    .map_err(|cause| {
+                        RemoteClientUnavailable::ClientLoadRefused {
                             detail: cause.to_string(),
-                        })?;
-                        std::mem::forget(graph);
-                        Ok(ctx)
-                    },
-                    || Ok(()),
-                    |ctx, target| {
-                        seen.push((
-                            target.to_string(),
-                            ctx.cached_data_rows(),
-                            charged_units(&d).unwrap(),
-                        ));
-                        super::super::run_named_function(ctx, "carried.main", &[]).map_err(
-                            |err| RemoteClientUnavailable::ClientRunRefused {
-                                detail: format!("{err:?}"),
-                            },
-                        )?;
-                        assert!(
-                            ctx.cached_data_rows() > 0,
-                            "the operand's evaluation cached the data row it read"
-                        );
-                        if target == "third" {
-                            Err(RemoteClientUnavailable::ClientRunRefused {
-                                detail: "refused at the third operand".to_string(),
-                            })
-                        } else {
-                            Ok(0)
                         }
-                    },
-                );
-                assert_eq!(
-                    answer,
-                    Err((
-                        "third",
+                    })?;
+                    std::mem::forget(graph);
+                    Ok(ctx)
+                },
+                || Ok(()),
+                |ctx, target| {
+                    seen.push((
+                        target.to_string(),
+                        ctx.cached_data_rows(),
+                        charged_units(&d).unwrap(),
+                    ));
+                    super::super::run_named_function(ctx, "carried.main", &[]).map_err(|err| {
                         RemoteClientUnavailable::ClientRunRefused {
-                            detail: "refused at the third operand".to_string()
+                            detail: format!("{err:?}"),
                         }
-                    ))
-                );
-                assert_eq!(loads, 1, "three operands are one load");
-                let resolve = EXPENSIVE.footprint_units();
-                assert_eq!(
+                    })?;
+                    assert!(
+                        ctx.cached_data_rows() > 0,
+                        "the operand's evaluation cached the data row it read"
+                    );
+                    if target == "third" {
+                        Err(RemoteClientUnavailable::ClientRunRefused {
+                            detail: "refused at the third operand".to_string(),
+                        })
+                    } else {
+                        Ok(0)
+                    }
+                },
+            );
+            assert_eq!(
+                answer,
+                Err((
+                    "third",
+                    RemoteClientUnavailable::ClientRunRefused {
+                        detail: "refused at the third operand".to_string()
+                    }
+                ))
+            );
+            assert_eq!(loads, 1, "three operands are one load");
+            let resolve = EXPENSIVE.footprint_units();
+            assert_eq!(
                     seen,
                     vec![
                         ("first".to_string(), 0, resolve),
@@ -1666,35 +1640,37 @@ mod tests {
                     ],
                     "each operand starts from no cached state, and the one load is charged once, as the resolve it was"
                 );
-                assert_eq!(
-                    charged_units(&d).unwrap(),
-                    0,
-                    "the refused request left no charge behind"
-                );
-                assert_eq!(older_live_waiters(&d, WaitPlace { ticket: u64::MAX }), Ok(0));
-                let refused_load = run_charged_batch(
-                    &targets,
-                    &site,
-                    CHEAP,
-                    |_| {
-                        Err(RemoteClientUnavailable::ClientLoadRefused {
-                            detail: "no program".to_string(),
-                        })
-                    },
-                    || Ok(()),
-                    |_, _| Ok(0),
-                );
-                assert!(matches!(
-                    refused_load,
-                    Err(("first", RemoteClientUnavailable::ClientLoadRefused { .. }))
-                ));
-                assert_eq!(
-                    charged_units(&d).unwrap(),
-                    0,
-                    "a refused load leaves no charge behind"
-                );
-            },
-        );
+            assert_eq!(
+                charged_units(&d).unwrap(),
+                0,
+                "the refused request left no charge behind"
+            );
+            assert_eq!(
+                older_live_waiters(&d, WaitPlace { ticket: u64::MAX }),
+                Ok(0)
+            );
+            let refused_load = run_charged_batch(
+                &targets,
+                &site,
+                CHEAP,
+                |_| {
+                    Err(RemoteClientUnavailable::ClientLoadRefused {
+                        detail: "no program".to_string(),
+                    })
+                },
+                || Ok(()),
+                |_, _| Ok(0),
+            );
+            assert!(matches!(
+                refused_load,
+                Err(("first", RemoteClientUnavailable::ClientLoadRefused { .. }))
+            ));
+            assert_eq!(
+                charged_units(&d).unwrap(),
+                0,
+                "a refused load leaves no charge behind"
+            );
+        });
     }
 
     fn load_refusal(asked: &mut u32, answer: Result<(), String>) -> String {
