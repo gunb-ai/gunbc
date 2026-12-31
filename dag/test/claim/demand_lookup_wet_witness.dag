@@ -263,11 +263,11 @@ test fn a_stored_target_still_answers_to_its_current_source_policy() -> Bool {
   held && removed
 }
 
-test fn the_checker_requests_the_declaration_of_a_list_literal_without_a_list_annotation() -> Bool {
+fn list_is_requested_before_checking(function: String) -> Bool {
   let dir = test.claim.serving.demand_serve_program_image_wet_witness.w_bin_dir(label: "inferred")
   let bin = test.claim.serving.demand_serve_program_image_wet_witness.w_bin(dir: dir, store: false)
   let held = if bin == "" { false } else {
-    let name = "test.fixture.demanded_scope.implicit_count.probe_inferred_list"
+    let name = concat("test.fixture.demanded_scope.implicit_count.", function)
     let observed = observe_request(bin: bin, args: [
       "run", "--dry-run", "--source-root", "dag", "--source-root", "src/v2",
       "--entry", "dag/test/fixture/demanded_scope/implicit_count.dag", "--function", name
@@ -277,7 +277,6 @@ test fn the_checker_requests_the_declaration_of_a_list_literal_without_a_list_an
     })
     observed.answered && list == [
       "[load-sequence] parsed std.types.List",
-      "[load-sequence] inferred std.types.List",
       "[load-sequence] expand std.types.List",
       "[load-sequence] resolve std.types.List",
       "[load-sequence] resolved std.types.List",
@@ -287,6 +286,14 @@ test fn the_checker_requests_the_declaration_of_a_list_literal_without_a_list_an
   }
   let cleaned = test.claim.serving.demand_serve_program_image_wet_witness.w_cleanup(dirs: [dir])
   held && cleaned
+}
+
+test fn a_list_literal_requests_its_declaration_before_checking() -> Bool {
+  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(function: "probe_inferred_list")
+}
+
+test fn a_call_that_returns_a_list_requests_its_declaration_before_checking() -> Bool {
+  test.claim.demand_lookup_wet_witness.list_is_requested_before_checking(function: "probe_split_list")
 }
 
 fn selected_rest_types(bin: String, subject: String, name: String) -> test.claim.demand_lookup_wet_witness.ProbeResult {
