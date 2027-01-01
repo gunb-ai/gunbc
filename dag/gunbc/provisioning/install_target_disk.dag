@@ -164,7 +164,18 @@ fn admit_install_target_disk(
               host: host, source: source, reported: admitted_identity,
             },
           }
-          std.optional.Present { value: sn_token } => match installer_view {
+          std.optional.Present { value: sn_token } =>
+            if (decided_at < read_at) {
+              InstallTargetDiskWithheld {
+                host: host,
+                cause: TargetDiskReadingFromTheFuture { host: host, read_at: read_at, decided_at: decided_at },
+              }
+            } else if (decided_at > read_at + window) {
+              InstallTargetDiskWithheld {
+                host: host,
+                cause: TargetDiskReadingStale { host: host, read_at: read_at, decided_at: decided_at, deadline: read_at + window },
+              }
+            } else match installer_view {
             std.optional.Absent => InstallTargetDiskWithheld {
               host: host,
               cause: InstallerReadingNotTaken {
