@@ -69,12 +69,18 @@ test fn the_admitted_hosts_carve_their_ruled_seats_into_the_build_pool() -> Bool
     match gunbc.runner.runner_slot_desired.host_ruled_build_pool_seat_count(host: host) {
       std.optional.Absent => false
       std.optional.Present { value: seats } =>
-        let seat_count = std.integer.nat_to_int(n: seats)
-        let seat_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: host)))
-        let reservation_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: host)))
-        seat_count > 0
-          && seat_kib > 0
-          && reservation_kib >= seat_count * seat_kib
+        match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits_for_host(host: host) {
+          std.optional.Absent => false
+          std.optional.Present { value: limits } =>
+            let ruled_slots = std.integer.nat_to_int(n: seats)
+            let carved_slots = std.integer.nat_to_int(n: gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: host))
+            let seat_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: host)))
+            let footprint_kib = std.measure.kibibyte_count(k: std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.restricted_compile_capacity.restricted_compile_request_footprint(limits: limits, serving_residency: gunbc.live_deploy.serving_child_observations.serving_child_residency(host: host))))
+            carved_slots == ruled_slots
+              && carved_slots > 0
+              && seat_kib > 0
+              && seat_kib == footprint_kib
+        }
     }
   )
 }
