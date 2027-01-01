@@ -2,67 +2,96 @@ module test.claim.http_extension_field_name_seal_witness
 
 data forged_name_literal_source: String = "module probe_field_name_literal\nimport extdeps.http.server { HttpExtensionFieldName }\nfn forged() -> HttpExtensionFieldName {\n  HttpExtensionFieldName { label: \"Content-Length\" }\n}\n"
 
+data carried_name_literal_source: String = "module probe_field_name_literal\nimport extdeps.http.server { HttpExtensionFieldName }\nfn forged(name: HttpExtensionFieldName) -> HttpExtensionFieldName {\n  name\n}\n"
+
 data forged_name_cast_source: String = "module probe_field_name_cast\nimport std.types { String }\nimport extdeps.http.server { HttpExtensionFieldName }\nfn forged(s: String) -> HttpExtensionFieldName {\n  s as HttpExtensionFieldName\n}\n"
+
+data carried_name_cast_source: String = "module probe_field_name_cast\nimport std.types { String }\nimport extdeps.http.server { HttpExtensionFieldName }\nfn forged(s: String, name: HttpExtensionFieldName) -> HttpExtensionFieldName {\n  name\n}\n"
 
 data raw_string_arm_source: String = "module probe_field_arm_raw_string\nimport extdeps.http.server { ServeResponseHeader, ServeResponseHeaderField }\nfn forged() -> ServeResponseHeader {\n  ServeResponseHeaderField { name: \"Content-Length\", value: \"0\" }\n}\n"
 
+data carried_name_arm_source: String = "module probe_field_arm_raw_string\nimport extdeps.http.server { ServeResponseHeader, ServeResponseHeaderField, HttpExtensionFieldName }\nfn forged(name: HttpExtensionFieldName) -> ServeResponseHeader {\n  ServeResponseHeaderField { name: name, value: \"0\" }\n}\n"
+
 data forged_wire_header_source: String = "module probe_wire_header_literal\nimport extdeps.http.server { ServeWireHeader }\nfn forged() -> ServeWireHeader {\n  ServeWireHeader { name: \"Content-Length\", value: \"0\" }\n}\n"
+
+data carried_wire_header_source: String = "module probe_wire_header_literal\nimport extdeps.http.server { ServeWireHeader }\nfn forged(header: ServeWireHeader) -> ServeWireHeader {\n  header\n}\n"
 
 data lawful_field_source: String = "module probe_field_lawful\nimport std.types { String }\nimport std.optional { Present }\nimport extdeps.http.server { ServeWireHeader, ServeResponseHeaderField, HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, http_extension_field_name, serve_response_header_wire }\nfn lawful(label: String) -> ServeWireHeader? {\n  match http_extension_field_name(label: label) {\n    HttpExtensionFieldNameAdmitted { name: n } => Present { value: serve_response_header_wire(header: ServeResponseHeaderField { name: n, value: \"v\" }) }\n    HttpExtensionFieldNameRefused { cause: _ } => none\n  }\n}\n"
 
 data field_baseline_source: String = "module probe_field_baseline\nimport extdeps.http.server { ServeWireHeader }\nfn baseline(h: ServeWireHeader) -> ServeWireHeader {\n  h\n}\n"
 
 test data a_forged_field_name_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_name_literal_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "HttpExtensionFieldName",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_name_literal_source)),
+      rendered_path: "src/probe_field_name_literal.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "HttpExtensionFieldName")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carried_name_literal_source)),
+      emitted_file: "src/probe_field_name_literal.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
 
 test data a_forged_field_name_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_name_cast_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "HttpExtensionFieldName",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_name_cast_source)),
+      rendered_path: "src/probe_field_name_cast.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "HttpExtensionFieldName")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carried_name_cast_source)),
+      emitted_file: "src/probe_field_name_cast.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
 
 test data a_raw_string_at_the_extension_arm_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: raw_string_arm_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: raw_string_arm_source)),
+      rendered_path: "src/probe_field_arm_raw_string.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carried_name_arm_source)),
+      emitted_file: "src/probe_field_arm_raw_string.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
 
 test data a_forged_wire_header_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_wire_header_source)),
-    gunbc.instruments.multi_module_compile_fixture.selector_located(
-      diagnostic_class: "SoleConstructorViolation",
-      subject_name: "ServeWireHeader",
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_wire_header_source)),
+      rendered_path: "src/probe_wire_header_literal.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(diagnostic_class: "SoleConstructorViolation", subject_name: "ServeWireHeader")],
     ),
-    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: carried_wire_header_source)),
+      emitted_file: "src/probe_wire_header_literal.rs",
+      includes: ["fn forged("],
+      excludes: ["compile_error!"],
+    ),
+  ])
 
 test data a_name_carried_through_the_admission_is_not_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_field_source)),
-    source_b: field_baseline_source,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0),
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_field_source)),
+      emitted_file: "src/probe_field_lawful.rs",
+      includes: ["fn lawful("],
+      excludes: ["compile_error!"],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: field_baseline_source)),
+      emitted_file: "src/probe_field_baseline.rs",
+      includes: ["fn baseline("],
+      excludes: ["compile_error!"],
+    ),
+  ])
