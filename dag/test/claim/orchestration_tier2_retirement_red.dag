@@ -10,7 +10,10 @@ data red_procedure_import_source: String = "module probe_retired_procedure\nimpo
 
 data green_let_step_source: String = "module probe_kept_let\nimport v2.std.orchestration { PipelineStep, Let, ExprLit }\nfn probe() -> PipelineStep { Let { name: \"X\", value: ExprLit { spelling: \"1\" } } }\n"
 
+data kept_procedure_source: String = "module probe_kept_procedure\nimport v2.std.orchestration { PipelineStep }\nfn probe(s: PipelineStep) -> PipelineStep { s }\n"
+
 test data constructing_the_retired_call_step_is_refused_at_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_call_step_source)),
     rendered_path: "src/probe_retired_call.rs",
@@ -19,9 +22,17 @@ test data constructing_the_retired_call_step_is_refused_at_call: gunbc.instrumen
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "PipelineStep"),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "Call"),
     ],
-  )
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.orchestration_tier2_retirement_red.green_let_step_source)),
+    emitted_file: "src/probe_kept_let.rs",
+    includes: ["fn probe"],
+    excludes: [],
+  ),
+  ])
 
 test data importing_the_retired_procedure_type_is_refused_at_procedure: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: red_procedure_import_source)),
     rendered_path: "src/probe_retired_procedure.rs",
@@ -31,7 +42,14 @@ test data importing_the_retired_procedure_type_is_refused_at_procedure: gunbc.in
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "Pipeline"),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "no field 'body' on type 'Procedure'"),
     ],
-  )
+  ),
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.orchestration_tier2_retirement_red.kept_procedure_source)),
+    emitted_file: "src/probe_kept_procedure.rs",
+    includes: ["fn probe"],
+    excludes: [],
+  ),
+  ])
 
 test data the_same_source_constructing_a_kept_let_step_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
