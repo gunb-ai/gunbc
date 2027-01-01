@@ -25,32 +25,108 @@ fn launch_environment_probe_source(
   ], "")
 }
 
-test fn the_eight_excess_field_constructors_are_refused_at_all_twenty_one_fields() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+data all_excess_fields: String = ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []"
+
+data six_field_names: std.types.List<String> = ["observed_slots", "observed_activation_readiness", "observed_unit_standings", "observed_caps", "observed_fabric_cells", "__launch_excess_field_probe"]
+
+data five_shared_field_names: std.types.List<String> = ["observed_slots", "observed_activation_readiness", "observed_unit_standings", "observed_caps", "observed_fabric_cells"]
+
+fn probe_fixture(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: content))
+}
+
+fn excess_field_row(
+  slots: String,
+  activation: String,
+  caps: String,
+  fabric: String,
+  all_once: String,
+  all_terminal: String,
+  all_emission: String,
+  sentinel: String,
+  subjects: std.types.List<String>,
+) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.launch_environment_probe_source(slots: ", observed_slots: []",
-        activation: ", observed_activation_readiness: [], observed_unit_standings: []",
-        caps: ", observed_caps: []",
-        fabric: ", observed_fabric_cells: []",
-        all_once: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []",
-        all_terminal: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []",
-        all_emission: ", observed_slots: [], observed_activation_readiness: [], observed_unit_standings: [], observed_caps: [], observed_fabric_cells: []",
-        sentinel: ", __launch_excess_field_probe: []"))),
+      fixture: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.probe_fixture(content: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.launch_environment_probe_source(slots: slots, activation: activation, caps: caps, fabric: fabric, all_once: all_once, all_terminal: all_terminal, all_emission: all_emission, sentinel: sentinel)),
       rendered_path: "src/probe_launch_environment_scope.rs",
-      rows: [
-        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "observed_slots"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "observed_activation_readiness"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "observed_unit_standings"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "observed_caps"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "observed_fabric_cells"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "__launch_excess_field_probe"),
-      ],
+      rows: map(xs: subjects, f: fn(s) { gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: s) }),
     ),
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.launch_environment_probe_source(slots: "", activation: "", caps: "", fabric: "", all_once: "", all_terminal: "", all_emission: "", sentinel: ""))),
+      fixture: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.probe_fixture(content: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.launch_environment_probe_source(slots: "", activation: "", caps: "", fabric: "", all_once: "", all_terminal: "", all_emission: "", sentinel: "")),
       emitted_file: "src/probe_launch_environment_scope.rs",
       includes: ["fn sentinel"],
       excludes: [],
     ),
   ])
+}
+
+test fn the_eight_excess_field_constructors_are_refused_at_all_twenty_one_fields() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.excess_field_row(
+    slots: ", observed_slots: []",
+    activation: ", observed_activation_readiness: [], observed_unit_standings: []",
+    caps: ", observed_caps: []",
+    fabric: ", observed_fabric_cells: []",
+    all_once: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    all_terminal: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    all_emission: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    sentinel: ", __launch_excess_field_probe: []",
+    subjects: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.six_field_names,
+  )
+}
+
+test fn the_five_single_constructors_are_refused_at_their_own_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.excess_field_row(
+    slots: ", observed_slots: []",
+    activation: ", observed_activation_readiness: [], observed_unit_standings: []",
+    caps: ", observed_caps: []",
+    fabric: ", observed_fabric_cells: []",
+    all_once: "",
+    all_terminal: "",
+    all_emission: "",
+    sentinel: ", __launch_excess_field_probe: []",
+    subjects: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.six_field_names,
+  )
+}
+
+test fn all_once_is_refused_at_every_field_it_names() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.excess_field_row(
+    slots: "",
+    activation: "",
+    caps: "",
+    fabric: "",
+    all_once: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    all_terminal: "",
+    all_emission: "",
+    sentinel: "",
+    subjects: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.five_shared_field_names,
+  )
+}
+
+test fn all_terminal_is_refused_at_every_field_it_names() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.excess_field_row(
+    slots: "",
+    activation: "",
+    caps: "",
+    fabric: "",
+    all_once: "",
+    all_terminal: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    all_emission: "",
+    sentinel: "",
+    subjects: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.five_shared_field_names,
+  )
+}
+
+test fn all_emission_is_refused_at_every_field_it_names() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.excess_field_row(
+    slots: "",
+    activation: "",
+    caps: "",
+    fabric: "",
+    all_once: "",
+    all_terminal: "",
+    all_emission: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.all_excess_fields,
+    sentinel: "",
+    subjects: test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap.five_shared_field_names,
+  )
 }
