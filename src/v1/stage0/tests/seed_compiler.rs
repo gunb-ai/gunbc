@@ -287,8 +287,7 @@ fn source_chars() {
             "{file}"
         );
         reset_host_text_chars_conversions();
-        let checked =
-            v1_compiler::module_path_index::parsed_dag_file::parse_dag_content_checked(text, file);
+        let checked = v1_compiler::module_path_index::parse_dag_content_checked(text, file);
         assert_eq!(take_host_text_chars_conversions(), 1, "{file}");
         assert_eq!(checked.is_ok(), valid, "{file}");
     }
@@ -937,7 +936,7 @@ fn import_resolution() {
     use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
         ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous, ReferenceDerivedCandidateRow,
     };
-    use v1_compiler::v1_compiler_emit_rust::{
+    use v1_compiler::v1_compiler_rust_render::{
         reference_derived_name_occurrence as occurrence,
         reference_derived_occurrence_index as index, reference_derived_row_diagnostics,
     };

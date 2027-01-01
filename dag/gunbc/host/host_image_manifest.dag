@@ -227,6 +227,7 @@ type HostImageBuildReceipt sole_constructor {
   architecture: extdeps.toolchain.types.Architecture
   build_key: std.types.NonEmptyStr
   digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest
+  size: std.measure.ByteSize
   marker: std.types.NonEmptyStr
 }
 
@@ -254,15 +255,16 @@ fn host_image_staged_basename(input: extdeps.provisioning.ubuntu_seeded_install_
   host_image_path_basename(path: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/", input: input))
 }
 
-fn host_image_digest_path_matches_publication(digest_path: std.types.NonEmptyStr, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
-  (digest_path as String) == (publication_path as String)
-    || (host_image_path_dirname(path: digest_path) == host_image_path_dirname(path: publication_path)
-        && host_image_path_basename(path: digest_path) == host_image_staged_basename(input: input))
+fn host_image_digest_path_matches_publication(digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
+  host_image_path_basename(path: publication_path) == (extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest.hex) as String)
+    && ((digest.path as String) == (publication_path as String)
+        || (host_image_path_dirname(path: digest.path) == host_image_path_dirname(path: publication_path)
+            && host_image_path_basename(path: digest.path) == host_image_staged_basename(input: input)))
 }
 
-fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr) -> HostImageBuildReceipt?
+fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr, size: std.measure.ByteSize) -> HostImageBuildReceipt?
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_build_receipt"),
+    decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_receipt_of_measured_size"),
   ]
 {
   let key_measured = built.build_key == extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: input)
@@ -270,13 +272,14 @@ fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: marker } =>
       if key_measured
-        && host_image_digest_path_matches_publication(digest_path: built.output_digest.path, publication_path: publication_path, input: input)
+        && host_image_digest_path_matches_publication(digest: built.output_digest, publication_path: publication_path, input: input)
         && marker == host_image_marker_line(marker: host_image_identity_of_input(input: input)) {
         std.optional.Present {
           value: HostImageBuildReceipt {
             architecture: host_image_arch_of_input(input: input),
             build_key: built.build_key,
             digest: built.output_digest,
+            size: size,
             marker: marker,
           },
         }
@@ -286,14 +289,25 @@ fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_
   }
 }
 
+fn host_image_receipt_of_measured_size(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr, measured: gunbc.provisioning.seeded_install_media_publish.SeededImageSize) -> HostImageBuildReceipt?
+  admit_callers: [
+    decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_build_receipt"),
+  ]
+{
+  match measured {
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } => host_image_receipt_if_path(input: input, built: built, publication_path: publication_path, size: m.size)
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => std.optional.Absent
+  }
+}
+
 fn host_image_build_receipt(build: HostImageBuild, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> HostImageBuildReceipt? {
   if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
     match build {
       HostImageBuildDerived { input: input } => match publication {
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: pub_path, work: _, staging_residue: _ } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
-        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: pub_path } => host_image_receipt_if_path(input: input, built: built, publication_path: pub_path)
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: pub_path, work: _, staging_residue: _, size: sz } => host_image_receipt_of_measured_size(input: input, built: built, publication_path: pub_path, measured: sz)
+        gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: pub_path, size: sz } => host_image_receipt_of_measured_size(input: input, built: built, publication_path: pub_path, measured: sz)
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: _, work: _ } => std.optional.Absent
-        gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _ } => std.optional.Absent
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } => std.optional.Absent
       }
       HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
       HostImageInstructionsRefused { reason: _ } => std.optional.Absent
@@ -307,6 +321,7 @@ data host_image_receipt_header: std.types.NonEmptyStr = "host_image_build_receip
 data host_image_receipt_architecture_prefix: std.types.NonEmptyStr = "architecture="
 data host_image_receipt_build_key_prefix: std.types.NonEmptyStr = "build_key="
 data host_image_receipt_digest_prefix: std.types.NonEmptyStr = "digest="
+data host_image_receipt_size_prefix: std.types.NonEmptyStr = "size="
 data host_image_receipt_marker_prefix: std.types.NonEmptyStr = "marker="
 
 fn render_host_image_build_receipt(receipt: HostImageBuildReceipt) -> std.types.NonEmptyStr {
@@ -315,6 +330,7 @@ fn render_host_image_build_receipt(receipt: HostImageBuildReceipt) -> std.types.
     concat(host_image_receipt_architecture_prefix as String, extdeps.toolchain.types.architecture_diagnostic_name(arch: receipt.architecture) as String),
     concat(host_image_receipt_build_key_prefix as String, receipt.build_key as String),
     concat(host_image_receipt_digest_prefix as String, receipt.digest.hex as String),
+    concat(host_image_receipt_size_prefix as String, to_string(std.measure.byte_size_count(b: receipt.size))),
     concat(host_image_receipt_marker_prefix as String, receipt.marker as String),
   ], "\n") as std.types.NonEmptyStr
 }

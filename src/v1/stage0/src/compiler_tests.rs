@@ -1110,7 +1110,7 @@ mod compiler_tests {
                 let main_rs = result.files.iter()
                     .find(|f| f.path == "src/main.rs")
                     .expect("emission must produce src/main.rs");
-                let marker = crate::v1_compiler_emit_rust::entry_point_absent_refusal_marker();
+                let marker = crate::v1_compiler_rust_render::entry_point_absent_refusal_marker();
                 assert!(
                     main_rs.content.contains(&marker),
                     "a corpus with no workflow function and no pipeline module must emit a main that REFUSES, carrying {:?}; got: {:?}",
@@ -1874,8 +1874,8 @@ mod compiler_tests {
         let forward = std::rc::Rc::new(im::vector![wider.clone(), narrower.clone()]);
         let reversed = std::rc::Rc::new(im::vector![narrower, wider]);
         assert_eq!(
-            crate::v1_compiler_emit_rust::dedupe_rust_import_lines(forward),
-            crate::v1_compiler_emit_rust::dedupe_rust_import_lines(reversed),
+            crate::v1_compiler_rust_render::dedupe_rust_import_lines(forward),
+            crate::v1_compiler_rust_render::dedupe_rust_import_lines(reversed),
             "first-binder-wins and prior-cover must see CanonicalOrder of the line set, not input permutation"
         );
     }
@@ -5780,7 +5780,7 @@ mod compiler_tests {
             unread_parent.clone(),
             no_fields.clone(),
             no_path.clone(),
-            crate::v1_compiler_emit_rust::empty_rc_pattern_analysis(),
+            crate::v1_compiler_rust_render::empty_rc_pattern_analysis(),
             no_shared.clone(),
             String::new(),
             source_indices.clone(),
@@ -5845,12 +5845,12 @@ mod compiler_tests {
     #[test]
     fn diagnostics_carrier_grounds_to_native_option() {
         assert!(
-            crate::v1_compiler_emit_rust::is_host_diagnostics_carrier_alias(
+            crate::v1_compiler_rust_render::is_host_diagnostics_carrier_alias(
                 "Diagnostics".to_string()
             )
         );
         assert!(
-            !crate::v1_compiler_emit_rust::is_host_diagnostics_carrier_alias(
+            !crate::v1_compiler_rust_render::is_host_diagnostics_carrier_alias(
                 "Optional".to_string()
             )
         );
@@ -5876,7 +5876,7 @@ mod compiler_tests {
         );
         let empty_shared = crate::v1_compiler_infer_emit_info::empty_shared_types();
         assert_eq!(
-            crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(
+            crate::v1_compiler_rust_render::render_rust_diagnostics_carrier_applied(
                 empty_shared.clone()
             ),
             "Option<NonEmptyDiagnostics>"
@@ -5892,19 +5892,19 @@ mod compiler_tests {
             disagreeing_leaves: std::rc::Rc::new(im::OrdSet::new()),
         });
         assert_eq!(
-            crate::v1_compiler_emit_rust::render_rust_diagnostics_carrier_applied(shared_ned),
+            crate::v1_compiler_rust_render::render_rust_diagnostics_carrier_applied(shared_ned),
             "Option<Rc<NonEmptyDiagnostics>>"
         );
-        assert!(crate::v1_compiler_emit_rust::is_some_like_variant_name(
+        assert!(crate::v1_compiler_rust_render::is_some_like_variant_name(
             "Some".to_string()
         ));
-        assert!(crate::v1_compiler_emit_rust::is_some_like_variant_name(
+        assert!(crate::v1_compiler_rust_render::is_some_like_variant_name(
             "Present".to_string()
         ));
-        assert!(!crate::v1_compiler_emit_rust::is_some_like_variant_name(
+        assert!(!crate::v1_compiler_rust_render::is_some_like_variant_name(
             "None".to_string()
         ));
-        assert!(!crate::v1_compiler_emit_rust::is_some_like_variant_name(
+        assert!(!crate::v1_compiler_rust_render::is_some_like_variant_name(
             "Absent".to_string()
         ));
         assert!(crate::v1_compiler_emit_rust::is_optional_like_parent_name(
@@ -5919,7 +5919,7 @@ mod compiler_tests {
         let diagnostics_node = named_type_node("Diagnostics");
         let source_indices = std::rc::Rc::new(HashMap::new());
         assert!(
-            crate::v1_compiler_emit_rust::is_host_diagnostics_carrier_type(
+            crate::v1_compiler_rust_render::is_host_diagnostics_carrier_type(
                 diagnostics_node.clone(),
                 source_indices.clone()
             )
@@ -7329,7 +7329,7 @@ mod compiler_tests {
             )
         };
         let variable = |n: std::rc::Rc<Node>| {
-            crate::v1_compiler_emit_rust::type_node_has_unbound_type_variable(
+            crate::v1_compiler_rust_render::type_node_has_unbound_type_variable(
                 n,
                 none_bound.clone(),
                 si.clone(),
@@ -7824,9 +7824,9 @@ mod compiler_tests {
     // (or one that rendered it for any effect main) turns this row red.
     #[test]
     fn the_counting_allocator_is_installed_only_by_demand() {
-        use crate::v1_compiler_emit_rust::emit_native_claim_driver_main_rs;
+        use crate::v1_compiler_rust_render::emit_native_claim_driver_main_rs;
         let render = |bindings: Vec<
-            std::rc::Rc<crate::v1_compiler_emit_rust::NativeEffectBindingText>,
+            std::rc::Rc<crate::v1_compiler_rust_render::NativeEffectBindingText>,
         >|
          -> String {
             emit_native_claim_driver_main_rs(
@@ -7837,13 +7837,13 @@ mod compiler_tests {
             .content
             .clone()
         };
-        let other = std::rc::Rc::new(crate::v1_compiler_emit_rust::NativeEffectBindingText {
+        let other = std::rc::Rc::new(crate::v1_compiler_rust_render::NativeEffectBindingText {
             var: "fs".to_string(),
             type_path: "c::std_filesystem::Filesystem".to_string(),
             binding_line: "    let fs = 0;\n".to_string(),
             argument: "fs".to_string(),
         });
-        let counter = std::rc::Rc::new(crate::v1_compiler_emit_rust::NativeEffectBindingText {
+        let counter = std::rc::Rc::new(crate::v1_compiler_rust_render::NativeEffectBindingText {
             var: "counter".to_string(),
             type_path: "c::std_realization_measurement::AllocationCounter".to_string(),
             binding_line: "    let counter = 0;\n".to_string(),

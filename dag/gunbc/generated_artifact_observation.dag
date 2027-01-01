@@ -33,19 +33,20 @@ fn observe_directory_listings(directories: List<String>) -> List<DirectoryListin
 }
 
 fn observe_generated_artifact_with(a: gunbc.generated_artifact.GeneratedArtifact, rows: List<DirectoryListingRow>) -> gunbc.generated_artifact_assessment.GeneratedArtifactObservation {
+  let loc = gunbc.generated_artifact.artifact_location(a: a)
   let path = gunbc.generated_artifact.artifact_path(a: a)
-  match (rows |> filter(r => r.directory == a.directory) |> first) {
+  match (rows |> filter(r => r.directory == loc.directory) |> first) {
     std.optional.Absent =>
       gunbc.generated_artifact_assessment.GeneratedArtifactObservationRefused {
         artifact: a,
         path: path,
-        cause: concat("no directory listing was taken for ", a.directory)
+        cause: concat("no directory listing was taken for ", loc.directory)
       }
     std.optional.Present { value: row } => {
       let committed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
       match extdeps.filesystem.filesystem_io.filesystem_file_observation(
         listing: row.listing,
-        name: a.name,
+        name: loc.name,
         path: path,
         read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: committed.content, success: committed.success, error: committed.error)
       ) {

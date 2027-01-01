@@ -21,6 +21,14 @@ type GeneratedWorkflowProvenanceHeader
   = GeneratedWorkflowProvenanceHeaderProduced { content: String }
   | GeneratedWorkflowProvenanceHeaderNotApplicable
 
+fn production_identity_refusal(a: gunbc.generated_artifact.GeneratedArtifact, production: GeneratedArtifactProduction) -> String? {
+  if gunbc.generated_artifact.artifact_eq(a: production.artifact, b: a) {
+    none
+  } else {
+    std.optional.Present { value: join(["the production matched to ", gunbc.generated_artifact.artifact_path(a: a), " generates ", gunbc.generated_artifact.artifact_path(a: production.artifact)], "") }
+  }
+}
+
 fn artifact_always_valid(_generated: ArtifactGenerationOutcome) -> Bool {
   true
 }
