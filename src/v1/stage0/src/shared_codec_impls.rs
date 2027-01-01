@@ -4010,7 +4010,6 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::TypeEnvC
         self.deps_map.encode(enc);
         self.str_bindings.encode(enc);
         self.cycle_set_str.encode(enc);
-        self.variant_locals.encode(enc);
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
@@ -4019,7 +4018,6 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::TypeEnvC
             deps_map: crate::shared_codec::SharedCodec::decode(dec)?,
             str_bindings: crate::shared_codec::SharedCodec::decode(dec)?,
             cycle_set_str: crate::shared_codec::SharedCodec::decode(dec)?,
-            variant_locals: crate::shared_codec::SharedCodec::decode(dec)?,
         })
     }
 }
