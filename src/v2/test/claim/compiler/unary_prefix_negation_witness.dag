@@ -1099,12 +1099,22 @@ test fn tn_name_operand_twin_a_written_name_is_the_parameter() -> Bool {
   }
 }
 
+fn tn_value_field_is(node: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  match node.children {
+    std.algebra.Cons { head: edge, tail: rest } =>
+      std.algebra.is_empty(xs: rest)
+        && edge.label == v2.std.node.Authored { name: ^target_value_expression_field_value }
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_atom_identity_is(node: edge.target, id: id)
+    std.algebra.Empty => false
+  }
+}
+
 fn tn_bind_tail_node(tail: v2.std.node.Node) -> v2.std.node.Node {
   v2.std.node.node_synthetic(
     kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
       v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^sum)),
-      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_zero_atom()),
       v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: tail)
     ]
   )
@@ -1140,6 +1150,7 @@ test fn tn_number_after_a_let_is_the_number() -> Bool {
   ) {
     v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
       expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: v2.std.node.symbol_intern_lexeme(lexeme: "71"))
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -1151,6 +1162,7 @@ test fn tn_number_after_a_let_under_a_name_of_the_number_token_is_the_number() -
   ) {
     v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
       expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: v2.std.node.symbol_intern_lexeme(lexeme: "71"))
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -1162,6 +1174,7 @@ test fn tn_true_after_a_let_is_the_truth_value() -> Bool {
   ) {
     v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
       expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: ^target_value_expression_bool_true)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
@@ -1173,6 +1186,7 @@ test fn tn_false_after_a_let_is_the_truth_value() -> Bool {
   ) {
     v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
       expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
+        && v2.test.claim.compiler.unary_prefix_negation_witness.tn_value_field_is(node: expr.node, id: ^target_value_expression_bool_false)
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
