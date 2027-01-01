@@ -1,7 +1,7 @@
 module test.claim.roster_builtin_result_declaration_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data binder_at_wrong_type_source: String = "module probe_roster_result_binder_wrong_type\nimport std.types { Int, String }\nimport std.operation_argv { shell_materialize_operation_argv, ArgvMaterialized, ArgvMaterializationRefused }\nfn argv_of(op: String) -> Int {\n  match shell_materialize_operation_argv(op, \"w\", \"op\", []) {\n    ArgvMaterialized { argv: a } => a\n    ArgvMaterializationRefused { at: _, cause: _ } => 0\n  }\n}\n"
 
@@ -20,7 +20,7 @@ test fn w_a_builtin_result_binder_at_its_declared_field_type_is_accepted() -> gu
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(binder_at_declared_type_source)),
     emitted_file: "src/probe_roster_result_binder_declared_type.rs",
-    includes: ["fn argv_of"],
+    includes: [concat("fn argv_of", "(")],
     excludes: [])
 }
 

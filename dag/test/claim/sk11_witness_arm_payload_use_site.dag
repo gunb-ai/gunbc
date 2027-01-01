@@ -53,8 +53,8 @@ test data int_on_the_bool_payload_refuses_at_the_add_key: gunbc.instruments.mult
   gunbc.instruments.multi_module_compile_fixture.rows_all([
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused(test.claim.sk11_witness_arm_payload_use_site.int_on_the_bool_payload_refuses_at_the_add_key_red_imported, "src/probe_sk11_wap_imported_producer.rs", "ArithmeticWithoutCarrier", "add"),
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused(test.claim.sk11_witness_arm_payload_use_site.int_on_the_bool_payload_refuses_at_the_add_key_red_qualified, "src/probe_sk11_wap_qualified_producer.rs", "ArithmeticWithoutCarrier", "add"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_cond, "src/probe_sk11_wap_imported_producer.rs", "fn probe_bool_cond"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_qualified_cond, "src/probe_sk11_wap_qualified_producer.rs", "fn probe_bool_cond")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_cond, "src/probe_sk11_wap_imported_producer.rs", concat("fn probe_bool_cond", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_qualified_cond, "src/probe_sk11_wap_qualified_producer.rs", concat("fn probe_bool_cond", "("))])
 
 data the_bool_payload_admits_every_bool_consumer_imported_cond: String = concat(imported_bool_producer_head, bool_cond_client)
 
@@ -66,17 +66,17 @@ data the_bool_payload_admits_every_bool_consumer_qualified_cond: String = concat
 
 test data the_bool_payload_admits_every_bool_consumer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_cond, "src/probe_sk11_wap_imported_producer.rs", "fn probe_bool_cond"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_scrut, "src/probe_sk11_wap_imported_producer.rs", "fn probe_bool_scrut"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_eq, "src/probe_sk11_wap_imported_producer.rs", "fn probe_bool_eq"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_qualified_cond, "src/probe_sk11_wap_qualified_producer.rs", "fn probe_bool_cond")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_cond, "src/probe_sk11_wap_imported_producer.rs", concat("fn probe_bool_cond", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_scrut, "src/probe_sk11_wap_imported_producer.rs", concat("fn probe_bool_scrut", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_imported_eq, "src/probe_sk11_wap_imported_producer.rs", concat("fn probe_bool_eq", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.the_bool_payload_admits_every_bool_consumer_qualified_cond, "src/probe_sk11_wap_qualified_producer.rs", concat("fn probe_bool_cond", "("))])
 
 data foreign_witness_source: String = "module probe_sk11_wap_foreign_witness\ntype Witness<A> = Holds { value: A } | Violates { diagnostic: A }\nfn make_foreign_witness() -> Witness<Int> {\n  Holds { value: 1 }\n}\nfn probe_pick_std_arms() -> Bool {\n  match make_foreign_witness() {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
 test data std_arms_over_a_foreign_witness_spelling_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused_two(test.claim.sk11_witness_arm_payload_use_site.foreign_witness_source, "src/probe_sk11_wap_foreign_witness.rs", "VariantNotFound", "v2.std.witness.Holds", "VariantNotFound", "v2.std.witness.Violates"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_foreign_witness_source, "src/probe_sk11_wap_mended_foreign_witness.rs", "fn probe_pick_own_arms")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_foreign_witness_source, "src/probe_sk11_wap_mended_foreign_witness.rs", concat("fn probe_pick_own_arms", "("))])
 
 data wrong_arm_client: String = "fn probe_wrong_arm(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.NotAVar { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
@@ -90,8 +90,8 @@ test data an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes: gunb
   gunbc.instruments.multi_module_compile_fixture.rows_all([
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused_two(test.claim.sk11_witness_arm_payload_use_site.an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_imported, "src/probe_sk11_wap_imported_event_producer.rs", "VariantNotFound", "v2.std.witness.NotAVar", "NonExhaustiveMatch", "(non-exhaustive)"),
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused_two(test.claim.sk11_witness_arm_payload_use_site.an_arm_naming_what_the_path_does_not_declare_refuses_both_shapes_red_qualified, "src/probe_sk11_wap_event_producer.rs", "VariantNotFound", "v2.std.witness.NotAVar", "NonExhaustiveMatch", "(non-exhaustive)"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_event_client_over_imported_producer, "src/probe_sk11_wap_imported_event_producer.rs", "fn probe_pick"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_twins_bind_without_a_single_probe_key_q18, "src/probe_sk11_wap_event_producer.rs", "fn probe_pick")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_event_client_over_imported_producer, "src/probe_sk11_wap_imported_event_producer.rs", concat("fn probe_pick", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_twins_bind_without_a_single_probe_key_q18, "src/probe_sk11_wap_event_producer.rs", concat("fn probe_pick", "("))])
 
 data std_arms_over_event_client: String = "fn probe_pick(found: Bool, d: v2.std.diagnostic.Diagnostic) -> Bool {\n  match my_lookup(found: found, d: d) {\n    v2.std.witness.Holds { value: _ } => true\n    v2.std.witness.Violates { diagnostic: _ } => false\n  }\n}\n"
 
@@ -103,9 +103,9 @@ data accepted_twins_bind_without_a_single_probe_key_q18: String = concat(qualifi
 
 test data accepted_twins_bind_without_a_single_probe_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_twins_bind_without_a_single_probe_key_q18, "src/probe_sk11_wap_event_producer.rs", "fn probe_pick"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.pe_bare_arms_source, "src/probe_sk11_wap_pe.rs", "fn probe_witness_param_bare"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.pg_bare_arms_source, "src/probe_sk11_wap_pg.rs", "fn probe_witness_bare")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.accepted_twins_bind_without_a_single_probe_key_q18, "src/probe_sk11_wap_event_producer.rs", concat("fn probe_pick", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.pe_bare_arms_source, "src/probe_sk11_wap_pe.rs", concat("fn probe_witness_param_bare", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.pg_bare_arms_source, "src/probe_sk11_wap_pg.rs", concat("fn probe_witness_bare", "("))])
 
 data mended_foreign_witness_source: String = "module probe_sk11_wap_mended_foreign_witness\ntype Witness<A> = Holds { value: A } | Violates { diagnostic: A }\nfn make_foreign_witness() -> Witness<Int> {\n  Holds { value: 1 }\n}\nfn probe_pick_own_arms() -> Bool {\n  match make_foreign_witness() {\n    Holds { value: _ } => true\n    Violates { diagnostic: _ } => false\n  }\n}\n"
 
@@ -123,5 +123,5 @@ test data an_unresolvable_written_argument_refuses_loudly_at_the_producer: gunbc
   gunbc.instruments.multi_module_compile_fixture.rows_all([
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused(test.claim.sk11_witness_arm_payload_use_site.u1_qualified_source, "src/probe_sk11_wap_u1.rs", "UnresolvedType", "UndefinedType"),
       test.claim.sk11_witness_arm_payload_use_site.sk11_refused(test.claim.sk11_witness_arm_payload_use_site.u2_imported_source, "src/probe_sk11_wap_u2.rs", "UnresolvedType", "UndefinedType"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_u1_source, "src/probe_sk11_wap_mended_u1.rs", "fn probe_pick_unresolved"),
-      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_u2_source, "src/probe_sk11_wap_mended_u2.rs", "fn probe_pick_unresolved")])
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_u1_source, "src/probe_sk11_wap_mended_u1.rs", concat("fn probe_pick_unresolved", "(")),
+      test.claim.sk11_witness_arm_payload_use_site.sk11_accepted(test.claim.sk11_witness_arm_payload_use_site.mended_u2_source, "src/probe_sk11_wap_mended_u2.rs", concat("fn probe_pick_unresolved", "("))])
