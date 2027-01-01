@@ -270,12 +270,13 @@ fn ipmitool_labelled_field_values(stdout: String, label: String) -> std.types.Li
 }
 
 fn ipmitool_labelled_field(stdout: String, label: String) -> IpmiLabelledFieldValue {
-  let values = filter(ipmitool_labelled_field_values(stdout: stdout, label: label), v => v != "")
+  let values = ipmitool_labelled_field_values(stdout: stdout, label: label)
   if std.algebra.length(values) == 0 {
     LabelledFieldAbsent
   } else if std.algebra.length(values) == 1 {
     match first(values) {
-      std.optional.Present { value: head } => LabelledFieldValueRead { text: head as std.types.NonEmptyStr }
+      std.optional.Present { value: head } =>
+        if head == "" { LabelledFieldAbsent } else { LabelledFieldValueRead { text: head as std.types.NonEmptyStr } }
       std.optional.Absent => LabelledFieldAbsent
     }
   } else {

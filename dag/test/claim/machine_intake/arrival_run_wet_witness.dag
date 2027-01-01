@@ -59,6 +59,10 @@ data host_021171_manager_answer_to_clock_of_another_resource_type: String = ",\n
 
 data host_021171_manager_answer_to_clock_without_a_type: String = ",\n  \"Actions\": {\n    \"#Manager.Reset\": {\n      \"@Redfish.ActionInfo\": \"/redfish/v1/Managers/bmc/ResetActionInfo\",\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.Reset\"\n    },\n    \"#Manager.ResetToDefaults\": {\n      \"ResetType@Redfish.AllowableValues\": [\n        \"ResetAll\"\n      ],\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.ResetToDefaults\"\n    }\n  },\n  \"DateTime\": "
 
+data host_021171_manager_answer_to_clock_of_a_type_that_is_a_number: String = ",\n  \"@odata.type\": 7,\n  \"Actions\": {\n    \"#Manager.Reset\": {\n      \"@Redfish.ActionInfo\": \"/redfish/v1/Managers/bmc/ResetActionInfo\",\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.Reset\"\n    },\n    \"#Manager.ResetToDefaults\": {\n      \"ResetType@Redfish.AllowableValues\": [\n        \"ResetAll\"\n      ],\n      \"target\": \"/redfish/v1/Managers/bmc/Actions/Manager.ResetToDefaults\"\n    }\n  },\n  \"DateTime\": "
+
+data host_021171_manager_answer_of_a_type_that_is_a_number: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_of_a_type_that_is_a_number, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
+
 data host_021171_manager_answer_of_another_resource_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_of_another_resource_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
 
 data host_021171_manager_answer_without_a_type: String = join([host_021171_manager_answer_open, host_021171_manager_answer_resource, host_021171_manager_answer_to_clock_without_a_type, host_021171_manager_answer_clock, host_021171_manager_answer_to_firmware, host_021171_manager_answer_firmware_pair, host_021171_manager_answer_close_to_id, host_021171_manager_answer_close_id_pair, host_021171_manager_answer_close_to_chassis, host_021171_manager_answer_close_chassis_pair, host_021171_manager_answer_close_tail], "")
@@ -533,6 +537,16 @@ test fn the_manager_answer_without_a_type_refuses_naming_the_missing_field() -> 
   }
 }
 
+test fn the_manager_answer_whose_type_is_a_number_refuses_naming_the_field_and_the_answer() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_a_type_that_is_a_number, run_wire: "witness-run-0208" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "@odata.type")
+        && std.algebra.string_contains(s: reason as String, pattern: "is a number where a string was expected")
+        && !std.algebra.string_contains(s: reason as String, pattern: "carries no @odata.type")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
+  }
+}
+
 test fn the_manager_answer_of_another_chassis_refuses_naming_the_chassis() -> Bool {
   match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_another_chassis, run_wire: "witness-run-0205" as std.types.NonEmptyStr) {
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } => std.algebra.string_contains(s: reason as String, pattern: "/redfish/v1/Chassis/SRV13_1L2T")
@@ -705,6 +719,17 @@ data witness_lan_print_with_the_mask_line_standing_twice: String = witness_lan_p
   line: "Subnet Mask             : 255.255.255.0",
 )
 
+data witness_lan_print_with_the_mask_answered_once_and_once_without_a_value: String = witness_lan_print_line_duplicated_after(
+  text: witness_arrival_lan_print,
+  line: "Subnet Mask             :",
+)
+
+data witness_lan_print_with_the_mask_answered_without_a_value_first: String = witness_lan_print_line_duplicated_before(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.SubnetMask,
+  line: "Subnet Mask             :",
+)
+
 data witness_lan_print_with_the_mask_line_standing_twice_first: String = witness_lan_print_line_duplicated_before(
   text: witness_arrival_lan_print,
   field: extdeps.bmc.ipmitool_print_read.SubnetMask,
@@ -779,6 +804,14 @@ test fn a_static_lan_print_with_the_mac_line_standing_twice_refuses_naming_the_f
 
 test fn a_static_lan_print_with_the_mac_line_standing_twice_first_refuses_naming_the_field() -> Bool {
   a_field_standing_twice_refuses(lan_print: witness_lan_print_static_with_the_mac_line_standing_twice_first, naming: "MAC Address" as std.types.NonEmptyStr)
+}
+
+test fn the_mask_line_answered_once_and_once_without_a_value_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_mask_answered_once_and_once_without_a_value, naming: "Subnet Mask" as std.types.NonEmptyStr)
+}
+
+test fn the_mask_line_answered_without_a_value_first_refuses_naming_the_field() -> Bool {
+  a_field_standing_twice_refuses(lan_print: witness_lan_print_with_the_mask_answered_without_a_value_first, naming: "Subnet Mask" as std.types.NonEmptyStr)
 }
 
 fn a_mask_gap_sentence(lan_print: String) -> std.types.NonEmptyStr {

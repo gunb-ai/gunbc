@@ -314,7 +314,12 @@ fn decode_fresh_manager_answer(
     extdeps.languages.json.parse.JsonDocumentParsed { value: root } => {
       let odata_type = extdeps.languages.json.parse.json_field_string(obj: root, key: "@odata.type")
       match extdeps.languages.json.parse.json_field_value(r: odata_type) {
-        std.optional.Absent => RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
+        std.optional.Absent =>
+          if read_cause(r: odata_type) == "absent" {
+            RecordedManagerRefused { gap: ManagerTypeAbsent { resource: resource } }
+          } else {
+            field_unread(field: "@odata.type", cause: read_cause(r: odata_type))
+          }
         std.optional.Present { value: observed_type } =>
           if !answer_type_is_manager(text: observed_type as String) {
             RecordedManagerRefused { gap: ManagerTypeIsAnotherResource { observed: observed_type } }
