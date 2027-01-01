@@ -3,6 +3,8 @@ module gunbc.closure_edge_demand_seed_growth
 
 data closure_edge_demand_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.entry_resolve.import_closure_dag_files_controls", decl_name: "FIXTURE", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.entry_resolve.import_closure_dag_files_controls", decl_name: "import_only_mutant", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.workspace_root_discovery_tests", decl_name: "git_toplevel", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.closure_edge_demand_tests", decl_name: "resolve_fixture", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.closure_edge_demand_tests", decl_name: "fixture_refusal", field: std.decl_ref.WholeDeclaration },
@@ -10,11 +12,12 @@ data closure_edge_demand_seed_growth_justification: gunbc.seed_growth.SeedGrowth
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.closure_edge_demand_tests", decl_name: "module_names", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run.reference_edge_producer_tests", decl_name: "consumer_targets", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "extend_sources_via_demanded_edges", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "write_test_files", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "test_source_tree", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "closure_edge_demand_tests", field: std.decl_ref.WholeDeclaration }
   ],
   reason: "The seed acquires the files needed to run the compiler. The index supplies declared imports. The entry walk adds reference edges and layout ancestors only for the selected closure.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete these orchestration items when v2 derives the reference closure and pool admission without first evaluating through the v1 closure being constructed. Preserve the non-closure ambiguity, demanded-edge population, and reverse-walk controls at that replacement boundary.",
-  current_boundary: "extend_sources_via_demanded_edges shares a visited set across provider walks and ancestor rounds. Provider order and path order determine the first refusal. closure_edge_demand_tests checks edge coverage, ambiguity and reverse walks. A partial walk cannot establish a complete reverse graph."
+  current_boundary: "extend_sources_via_demanded_edges shares a visited set across provider walks and ancestor rounds. Provider order and path order determine the first refusal. closure_edge_demand_tests checks edge coverage, ambiguity and reverse walks. A partial walk cannot establish a complete reverse graph. The disk and virtual entry tests share FIXTURE and import_only_mutant so both show that walking imports alone misses a provider reached by reference."
 }

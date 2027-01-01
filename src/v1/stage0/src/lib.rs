@@ -411,17 +411,6 @@ pub mod v1_compiler_workspace_members;
     suspicious_double_ref_op,
     clippy::all
 )]
-pub mod v1_test_non_ascii_perf_fixture;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
 pub mod v1_tests_claim_annotation_gap_round_trip_test;
 #[allow(
     unused_imports,
@@ -577,39 +566,6 @@ pub mod v1_tests_claim_transport_roster_closure_witness_test;
     clippy::all
 )]
 pub mod v1_tests_claim_type_declaration_occurrence_control_test;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod wt_a;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod wt_b;
-#[allow(
-    unused_imports,
-    unused_variables,
-    unused_mut,
-    unused_parens,
-    dead_code,
-    non_shorthand_field_patterns,
-    suspicious_double_ref_op,
-    clippy::all
-)]
-pub mod wt_common;
 #[cfg(test)]
 #[macro_use]
 pub mod v1_interpreter_dispatch_generated;
