@@ -509,3 +509,65 @@ test fn a_rollback_that_finds_its_predecessor_restored_still_finishes_what_the_r
     && match refused_resume { std.optional.Present { value } => std.algebra.string_contains(s: value, pattern: "resuming t.timer failed: t.timer; run rollback again to finish it")  std.optional.Absent => false }
     && gunbc.live_deploy.instance_release_move.instance_move_rollback_close(subject: subject, read: gunbc.live_deploy.instance_release_move.PausedUnreadable { why: "unread" }, resume: fn(u) { std.optional.Absent }) == std.optional.Present { value: "unread" }
 }
+
+fn lab_selection(head: String, digest: String) -> gunbc.live_deploy.release_pair_delivery.PairInvocationSelection {
+  gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: lab().instance.instance_root as String, head: head as std.types.CommitSha, digest: digest as std.types.NonEmptyStr)
+}
+
+fn asked(current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> gunbc.live_deploy.instance_release_move.InstanceMove {
+  gunbc.live_deploy.instance_release_move.InstanceMove { row: lab(), current: current, target: target, bootstrap: false, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed }
+}
+
+fn subject_between(subject: gunbc.live_deploy.instance_release_move.MoveSubject, current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
+  match subject {
+    gunbc.live_deploy.instance_release_move.SubjectAdmitted { move } => move.current == current && move.target == target
+    gunbc.live_deploy.instance_release_move.SubjectRefused { why: _ } => false
+  }
+}
+
+fn refused_saying(subject: gunbc.live_deploy.instance_release_move.MoveSubject, pattern: String) -> Bool {
+  match subject {
+    gunbc.live_deploy.instance_release_move.SubjectAdmitted { move: _ } => false
+    gunbc.live_deploy.instance_release_move.SubjectRefused { why } => std.algebra.string_contains(s: why, pattern: pattern) && std.algebra.string_contains(s: why, pattern: "nothing was changed")
+  }
+}
+
+test fn the_open_transaction_decides_which_move_a_command_continues_and_which_rollback_it_admits() -> Bool {
+  let a = lab_selection(head: rev_a, digest: held)
+  let b = lab_selection(head: rev_b, digest: other)
+  let c = lab_selection(head: rev_c, digest: other)
+  let b_elsewhere = lab_selection(head: rev_b, digest: held)
+  let open = gunbc.live_deploy.instance_release_move.MovePausedRecord { install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: rev_b }, units: ["t.timer"], transaction: std.optional.Present { value: transaction_a_to_b } }
+  let closed = gunbc.live_deploy.instance_release_move.MovePausedRecord { install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: [], transaction: std.optional.Absent }
+  let forward = gunbc.live_deploy.instance_release_move.MoveGoesForward
+  let back = gunbc.live_deploy.instance_release_move.MoveGoesBack
+  let retried = gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: b, target: b), direction: forward, record: open)
+  let retried_keeps = match retried {
+    gunbc.live_deploy.instance_release_move.SubjectAdmitted { move } => gunbc.live_deploy.instance_release_move.instance_move_transaction_conflict(record: open, transaction: gunbc.live_deploy.instance_release_move.instance_move_transaction_of_move(move: move)) == std.optional.Absent
+    gunbc.live_deploy.instance_release_move.SubjectRefused { why: _ } => false
+  }
+  subject_between(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: b), direction: forward, record: open), current: a, target: b)
+    && subject_between(subject: retried, current: a, target: b) && retried_keeps
+    && refused_saying(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: c), direction: forward, record: open), pattern: concat("finish it with move to ", rev_b))
+    && refused_saying(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: b_elsewhere), direction: forward, record: open), pattern: concat("finish it with move to ", rev_b))
+    && subject_between(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: b, target: a), direction: back, record: open), current: b, target: a)
+    && subject_between(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: a), direction: back, record: open), current: b, target: a)
+    && refused_saying(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: b, target: b), direction: back, record: open), pattern: concat("a rollback returns only to that move's predecessor ", rev_a))
+    && refused_saying(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: a), direction: gunbc.live_deploy.instance_release_move.MoveSeedsFixed, record: open), pattern: "bootstrap seeds only a fixed install")
+    && subject_between(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: b, target: b), direction: back, record: closed), current: b, target: b)
+    && subject_between(subject: gunbc.live_deploy.instance_release_move.instance_move_subject_of(move: asked(current: a, target: c), direction: forward, record: closed), current: a, target: c)
+    && map(["move", "prepare", "switch", "confirm", "rollback", "bootstrap"], x => gunbc.live_deploy.instance_release_move.instance_move_direction(action: x))
+      == [forward, forward, forward, forward, back, gunbc.live_deploy.instance_release_move.MoveSeedsFixed]
+}
+
+fn staging_of(reading: gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation) -> gunbc.live_deploy.instance_release_move.MoveRecoveryStaging {
+  gunbc.live_deploy.instance_release_move.instance_move_recovery_staging_of(reading: reading, incoming: lab_selection(head: rev_b, digest: other))
+}
+
+test fn completion_and_retry_read_the_staging_link_through_one_recovery_predicate() -> Bool {
+  let incoming = lab_selection(head: rev_b, digest: other)
+  staging_of(reading: gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target: incoming.locus as std.types.NonEmptyStr }) == gunbc.live_deploy.instance_release_move.RecoveryStagingOwn
+    && staging_of(reading: gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target: "/foreign" as std.types.NonEmptyStr }) == gunbc.live_deploy.instance_release_move.RecoveryStagingClear
+    && staging_of(reading: gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: "/x" as std.types.NonEmptyStr }) == gunbc.live_deploy.instance_release_move.RecoveryStagingClear
+    && staging_of(reading: gunbc.live_deploy.release_pair_activation.StagingUnreadable { cause: "unread" as std.types.NonEmptyStr }) == gunbc.live_deploy.instance_release_move.RecoveryStagingUnread { cause: "unread" }
+}

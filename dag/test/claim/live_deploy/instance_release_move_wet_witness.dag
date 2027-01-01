@@ -272,6 +272,7 @@ fn fixture_review_cases(
     && receipt_unread_left(row: row, a: a, b: b, forward: forward)
     && fresh_recovery(row: row, a: a, b: b, forward: forward)
     && rollback_retry_finishes(row: row, a: a, b: b, forward: forward)
+    && transaction_matrix(row: row, a: a, b: b, forward: forward)
 }
 
 fn receipt_unread_left(
@@ -366,9 +367,9 @@ fn fixture_record_knowing(row: gunbc.live_deploy.desired.DesiredDeployment, unit
 
 fn fresh_subject(row: gunbc.live_deploy.desired.DesiredDeployment, a: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> std.optional.Optional<gunbc.live_deploy.instance_release_move.InstanceMove> {
   match fresh_admission(row: row, revision: a.head as String, digest: a.digest as String) {
-    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => match fixture_record(row: row) {
-      gunbc.live_deploy.instance_release_move.PausedRecorded { record } => std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_rollback_subject(move: move, record: record) }
-      gunbc.live_deploy.instance_release_move.PausedUnreadable { why: _ } => std.optional.Absent
+    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => match gunbc.live_deploy.instance_release_move.instance_move_fence_decision_over(move: move, action: "rollback", read: fn() { fixture_record(row: row) }) {
+      gunbc.live_deploy.instance_release_move.FenceRoutes { move: subject, route: _ } => std.optional.Present { value: subject }
+      gunbc.live_deploy.instance_release_move.FenceRefused { why: _ } => std.optional.Absent
     }
     _ => std.optional.Absent
   }
@@ -792,3 +793,135 @@ test fn an_ensured_dependency_is_read_on_the_host_and_holds_only_when_the_read_a
     made && readings == ["holds", "disagrees", "holds", "disagrees", "disagrees", "unreadable"] && removed.success
   }
 }
+
+fn fixture_triggers(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.List<String> {
+  [gunbc.live_deploy.spec.deployment_attempt_unit_drain_path_unit_name(names: row.names) as String, gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row.names) as String]
+}
+
+fn fenced(move: gunbc.live_deploy.instance_release_move.InstanceMove, action: String) -> gunbc.live_deploy.instance_release_move.MoveFenceDecision {
+  gunbc.live_deploy.instance_release_move.instance_move_fence_decision_over(move: move, action: action, read: fn() { fixture_record_knowing(row: move.row, units: fixture_triggers(row: move.row)) })
+}
+
+fn decided(row: gunbc.live_deploy.desired.DesiredDeployment, at: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, action: String) -> std.optional.Optional<gunbc.live_deploy.instance_release_move.MoveFenceDecision> {
+  match fresh_admission(row: row, revision: at.head as String, digest: at.digest as String) {
+    gunbc.live_deploy.instance_release_move.MoveAdmitted { move } => std.optional.Present { value: fenced(move: move, action: action) }
+    _ => std.optional.Absent
+  }
+}
+
+fn routed_subject(decision: std.optional.Optional<gunbc.live_deploy.instance_release_move.MoveFenceDecision>, current: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, target: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> std.optional.Optional<gunbc.live_deploy.instance_release_move.InstanceMove> {
+  match decision {
+    std.optional.Present { value: gunbc.live_deploy.instance_release_move.FenceRoutes { move, route: gunbc.live_deploy.instance_release_move.MoveFull } } =>
+      if move.current == current && move.target == target { std.optional.Present { value: move } } else { std.optional.Absent }
+    _ => std.optional.Absent
+  }
+}
+
+fn fence_refused(decision: gunbc.live_deploy.instance_release_move.MoveFenceDecision, pattern: String) -> Bool {
+  match decision {
+    gunbc.live_deploy.instance_release_move.FenceRefused { why } => std.algebra.string_contains(s: why, pattern: pattern) && std.algebra.string_contains(s: why, pattern: "nothing was changed")
+    gunbc.live_deploy.instance_release_move.FenceRoutes { move: _, route: _ } => false
+  }
+}
+
+fn pause_keeps(subject: std.optional.Optional<gunbc.live_deploy.instance_release_move.InstanceMove>) -> Bool {
+  match subject {
+    std.optional.Present { value: move } => match fixture_record_knowing(row: move.row, units: fixture_triggers(row: move.row)) {
+      gunbc.live_deploy.instance_release_move.PausedRecorded { record } =>
+        record.transaction != std.optional.Absent
+          && gunbc.live_deploy.instance_release_move.instance_move_transaction_conflict(record: record, transaction: gunbc.live_deploy.instance_release_move.instance_move_transaction_of_move(move: move)) == std.optional.Absent
+      gunbc.live_deploy.instance_release_move.PausedUnreadable { why: _ } => false
+    }
+    std.optional.Absent => false
+  }
+}
+
+fn open_record(forward: gunbc.live_deploy.instance_release_move.InstanceMove, install: gunbc.live_deploy.instance_release_move.MoveInstallState, units: std.types.List<String>) -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_write_record(row: forward.row, record: gunbc.live_deploy.instance_release_move.MovePausedRecord {
+    install: install, units: units, transaction: std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_transaction_of_move(move: forward) },
+  })
+}
+
+fn transaction_matrix(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  a: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  b: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  forward: gunbc.live_deploy.instance_release_move.InstanceMove,
+) -> Bool {
+  let root = row.instance.instance_root as String
+  let path = gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: row)
+  let record_text = fn() { text(script: "cat \"$1\" 2>/dev/null || echo none", root: path) }
+  let c = selection(root: root, head: "cccccccccccccccccccccccccccccccccccccccc", sum: b.digest as String)
+  let back = move_of(row: row, current: b, target: a, bootstrap: false)
+  let timer = gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: row.names) as String
+  let triggers = fixture_triggers(row: row)
+  let installed = gunbc.live_deploy.instance_release_move.instance_move_fixed_converge(move: forward) == none
+    && gunbc.live_deploy.instance_release_move.instance_move_selected(row: row, target: a)
+    && open_record(forward: forward, install: gunbc.live_deploy.instance_release_move.InstallBegun { revision: b.head as String }, units: [])
+  let installed_text = record_text()
+  let continued_from_a = installed
+    && pause_keeps(subject: routed_subject(decision: decided(row: row, at: b, action: "move"), current: a, target: b))
+    && record_text() == installed_text
+  let other_refused = continued_from_a
+    && fence_refused(decision: fenced(move: move_of(row: row, current: a, target: c, bootstrap: false), action: "move"), pattern: concat("finish it with move to ", b.head as String))
+    && fence_refused(decision: fenced(move: move_of(row: row, current: a, target: c, bootstrap: false), action: "switch"), pattern: concat("finish it with move to ", b.head as String))
+    && record_text() == installed_text
+  let mixed = gunbc.live_deploy.instance_release_move.instance_move_write_record(row: row, record: gunbc.live_deploy.instance_release_move.MovePausedRecord {
+    install: gunbc.live_deploy.instance_release_move.InstallBegun { revision: b.head as String }, units: [timer],
+    transaction: std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_transaction_of_move(move: forward) },
+  })
+  let mixed_text = record_text()
+  let deferred_holds = mixed && match routed_subject(decision: decided(row: row, at: a, action: "rollback"), current: b, target: a) {
+    std.optional.Present { value: subject } => {
+      let run = gunbc.live_deploy.instance_release_move.instance_move_rollback_switch(
+        subject: subject,
+        pause: fn() { gunbc.live_deploy.instance_release_move.StepPaused { prior: [timer], record: [timer], stopped: [timer], failure: std.optional.Absent } },
+        observe: fn() { gunbc.live_deploy.instance_release_move.MoveDeferred { unsafe: [gunbc.live_deploy.instance_release_move.NamedUnsafe { unit: "gunbc-review-1.service", cause: gunbc.live_deploy.instance_release_move.Reviewer }] } },
+        restore_prior: fn() { std.optional.Present { value: "THE RESTORE RAN" } },
+        resume: fn(state) { std.optional.Present { value: "RESUMED ON A MIXED HOST" } },
+      )
+      !gunbc.live_deploy.instance_release_move.instance_move_rollback_coherent(subject: subject)
+        && match run.end {
+          gunbc.live_deploy.instance_release_move.SwitchDeferred { text: _, restore_failure: std.optional.Present { value } } =>
+            std.algebra.string_contains(s: value, pattern: "does not hold the selected release as one whole") && !std.algebra.string_contains(s: value, pattern: "RESUMED")
+          _ => false
+        }
+    }
+    std.optional.Absent => false
+  } && record_text() == mixed_text
+  let switched = publish(move: forward) && gunbc.live_deploy.instance_release_move.instance_move_selected(row: row, target: b)
+    && open_record(forward: forward, install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: b.head as String }, units: [])
+  let switched_text = record_text()
+  let activation_continued = switched
+    && pause_keeps(subject: routed_subject(decision: decided(row: row, at: b, action: "move"), current: a, target: b))
+    && record_text() == switched_text
+  let wrong_rollback_refused = activation_continued
+    && match decided(row: row, at: b, action: "rollback") { std.optional.Present { value } => fence_refused(decision: value, pattern: concat("a rollback returns only to that move's predecessor ", a.head as String))  std.optional.Absent => false }
+    && record_text() == switched_text
+  let restored = gunbc.live_deploy.instance_release_move.instance_move_restore_selector(move: forward) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_fixed_converge(move: back) == none
+    && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a)
+    && open_record(forward: forward, install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: triggers)
+  let closes_after_resuming = restored
+    && match routed_subject(decision: decided(row: row, at: a, action: "rollback"), current: b, target: a) {
+      std.optional.Present { value: subject } => gunbc.live_deploy.instance_release_move.instance_move_rollback_close(
+        subject: subject, read: fixture_record_knowing(row: row, units: triggers),
+        resume: fn(units) { if units == triggers { std.optional.Absent } else { std.optional.Present { value: join(units, ",") } } },
+      ) == none
+      std.optional.Absent => false
+    }
+    && std.algebra.trim(s: record_text()) == "none"
+  let repeat_unchanged = closes_after_resuming
+    && match decided(row: row, at: a, action: "rollback") {
+      std.optional.Present { value: gunbc.live_deploy.instance_release_move.FenceRoutes { move: subject, route: _ } } =>
+        subject.current == a && subject.target == a
+          && gunbc.live_deploy.instance_release_move.instance_move_recovery_close(back: subject, source_root: subject.target.source_root) == none
+          && gunbc.live_deploy.instance_release_move.instance_move_fence_decision(move: subject, action: "rollback") == (gunbc.live_deploy.instance_release_move.FenceRoutes { move: subject, route: gunbc.live_deploy.instance_release_move.MoveFull })
+      _ => false
+    }
+    && std.algebra.trim(s: record_text()) == "none"
+    && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a)
+  other_refused && deferred_holds && wrong_rollback_refused && repeat_unchanged
+}
+
+

@@ -403,7 +403,39 @@ test fn confirm_starts_no_trigger_the_lab_release_retires() -> Bool {
       let retired = [gunbc.live_deploy.spec.deployment_retired_belt_timer_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_pair_delivery_timer_unit_name(names: names) as String]
       let stay = [gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names) as String, gunbc.live_deploy.spec.deployment_belt_standings_refresh_timer_unit_name(names: names) as String]
       map(retired, r => any(units, u => u == r)) == [true, true]
-        && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: lab(), kept: kept, units: concat(retired, stay)) == stay
+        && gunbc.live_deploy.instance_release_move.instance_move_resumable(row: lab(), kept: kept, units: concat(retired, stay), route: gunbc.live_deploy.instance_release_move.ResumeConfirming) == stay
+    }
+  }
+}
+
+fn lab_resumed_steps(units: std.types.List<String>, route: gunbc.live_deploy.instance_release_move.MoveResumeRoute) -> std.types.List<String> {
+  let back = gunbc.live_deploy.instance_release_move.InstanceMove { row: lab(), current: lab_target(), target: lab_target(), bootstrap: false, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed }
+  match gunbc.live_deploy.instance_release_move.instance_move_resume_legs(move: back, units: units, route: route) {
+    gunbc.live_deploy.instance_release_move.ResumeLegsDerived { legs } => map(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+    gunbc.live_deploy.instance_release_move.ResumeLegsUnderivable { cause } => [concat("UNDERIVABLE ", cause)]
+  }
+}
+
+test fn a_recovery_resumes_every_recorded_lab_trigger_the_release_keeps_the_acceptor_timer_included() -> Bool {
+  match gunbc.live_deploy.instance_release_move.instance_move_trigger_units(row: lab(), target: lab_target()) {
+    gunbc.live_deploy.instance_release_move.MoveTriggersUnderivable { cause: _ } => false
+    gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units, kept } => {
+      let timer = gunbc.live_deploy.spec.deployment_piece_acceptor_timer_unit_name(names: lab().names) as String
+      let applicable = map(filter(units, u => any(kept, k => k == u)), u => concat(u, "-resume"))
+      let recovering = lab_resumed_steps(units: units, route: gunbc.live_deploy.instance_release_move.ResumeRecovering)
+      let confirming = lab_resumed_steps(units: units, route: gunbc.live_deploy.instance_release_move.ResumeConfirming)
+      let back = gunbc.live_deploy.instance_release_move.InstanceMove { row: lab(), current: lab_target(), target: lab_target(), bootstrap: false, approval: gunbc.live_deploy.instance_release_move.MoveRunsUnwitnessed }
+      let record = gunbc.live_deploy.instance_release_move.MovePausedRecord { install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: units, transaction: std.optional.Absent }
+      let closed = gunbc.live_deploy.instance_release_move.instance_move_recovery_close_over(
+        back: back, read: gunbc.live_deploy.instance_release_move.PausedRecorded { record: record },
+        run: fn(legs) { std.optional.Present { value: join(map(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)), ",") } },
+      )
+      any(kept, k => k == timer) && any(units, u => u == timer)
+        && recovering == applicable
+        && any(recovering, s => s == concat(timer, "-resume"))
+        && confirming == filter(applicable, s => s != concat(timer, "-resume"))
+        && count(confirming) + 1 == count(recovering)
+        && closed == std.optional.Present { value: join(["resuming ", join(units, ", "), " failed: ", join(applicable, ","), "; run rollback again to finish it"], "") }
     }
   }
 }
@@ -1040,4 +1072,12 @@ test fn the_launch_standing_keeps_a_refusal_ahead_of_an_unread_fact_and_an_unrea
     && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 750") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
     && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 705") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
     && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "") != admitted
+    && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 55") == admitted
+    && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 50") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
+    && gunbc.live_deploy.instance_release_move.instance_move_is_refused(reading: gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "svc 55"))
+    && gunbc.live_deploy.instance_release_move.instance_move_is_refused(reading: gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 0"))
+    && gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 11") == admitted
+    && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "other 5") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
+    && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "svc 7a5") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
+    && match gunbc.live_deploy.instance_release_move.instance_move_executable_of(path: "/x", user: "svc", report: "svc 17555") { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
 }
