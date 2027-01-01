@@ -309,8 +309,8 @@ type NetworkInstallAttemptRecord {
 
 type NetworkInstallAttemptReading
   = AttemptSlotAbsent
-  | AttemptOpen { record: NetworkInstallAttemptRecord }
-  | AttemptClosedBeforePublication { record: NetworkInstallAttemptRecord }
+  | AttemptReadingOpen { record: NetworkInstallAttemptRecord }
+  | AttemptReadingClosed { record: NetworkInstallAttemptRecord }
   | AttemptSlotUnreadable { detail: String }
   | AttemptSlotMalformed { payload: String }
 
@@ -397,25 +397,25 @@ fn network_install_attempt_non_empty(value: String) -> std.optional.Optional<std
 }
 
 fn network_install_attempt_non_empty_list(values: std.types.List<String>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
-  match values {
-    [] => std.optional.Present { value: [] }
-    head :: tail =>
-      match network_install_attempt_non_empty(value: head) {
+  values |> fold(
+    init: std.optional.Present { value: [] },
+    f: (acc, s) =>
+      match acc {
         std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: kept } =>
-          match network_install_attempt_non_empty_list(values: tail) {
+        std.optional.Present { value: built } =>
+          match network_install_attempt_non_empty(value: s) {
             std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: rest } => std.optional.Present { value: std.algebra.list_append(left: [kept], right: rest) }
+            std.optional.Present { value: kept } => std.optional.Present { value: std.algebra.list_append(left: built, right: [kept]) }
           }
-      }
-  }
+      },
+  )
 }
 
 fn network_install_attempt_paths_from_blob(blob: String) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
   if blob == "" {
     std.optional.Present { value: [] }
   } else {
-    network_install_attempt_non_empty_list(values: std.algebra.split(s: blob, delimiter: network_install_attempt_join_separator))
+    network_install_attempt_non_empty_list(values: std.host_text.string_split_on(s: blob, delimiter: network_install_attempt_join_separator))
   }
 }
 
@@ -433,15 +433,29 @@ fn network_install_attempt_unit_from_fields(kind_tag: String, value: String, pro
   }
 }
 
+fn network_install_attempt_decl_field(name: String) -> std.decl_ref.DeclField {
+  match network_install_attempt_non_empty(value: name) {
+    std.optional.Absent => std.decl_ref.WholeDeclaration
+    std.optional.Present { value: field_name } => std.decl_ref.NamedField { field_name: field_name }
+  }
+}
+
+fn network_install_attempt_field_at(xs: std.types.List<String>, index: Int) -> String =
+  match std.algebra.list_at_optional(xs: xs, index: index) {
+    std.optional.Present { value: at } => at
+    std.optional.Absent => ""
+  }
+
 fn network_install_attempt_provider_unit(provider_blob: String, unit_value: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.machine_intake.subject.UnitKey> {
-  let parts = std.algebra.split(s: provider_blob, delimiter: network_install_attempt_join_separator)
+  let parts = std.host_text.string_split_on(s: provider_blob, delimiter: network_install_attempt_join_separator)
   if std.algebra.length(xs: parts) != 3 {
     std.optional.Absent
   } else {
-    match network_install_attempt_non_empty(value: parts[0]) {
+    let decl_field = network_install_attempt_decl_field(name: network_install_attempt_field_at(xs: parts, index: 2))
+    match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: parts, index: 0)) {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: module_path } =>
-        match network_install_attempt_non_empty(value: parts[1]) {
+        match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: parts, index: 1)) {
           std.optional.Absent => std.optional.Absent
           std.optional.Present { value: decl_name } =>
             std.optional.Present {
@@ -450,15 +464,7 @@ fn network_install_attempt_provider_unit(provider_blob: String, unit_value: std.
                   provider: std.decl_ref.DeclarationRef {
                     module_path: module_path,
                     decl_name: decl_name,
-                    field:
-                      if parts[2] == "" {
-                        std.decl_ref.WholeDeclaration
-                      } else {
-                        match network_install_attempt_non_empty(value: parts[2]) {
-                          std.optional.Absent => std.decl_ref.WholeDeclaration
-                          std.optional.Present { value: field_name } => std.decl_ref.NamedField { field_name: field_name }
-                        }
-                      },
+                    field: decl_field,
                   },
                 },
                 value: unit_value,
@@ -473,28 +479,28 @@ fn network_install_attempt_record_of_fields(fields: std.types.List<String>) -> s
   if std.algebra.length(xs: fields) != network_install_attempt_field_count {
     std.optional.Absent
   } else {
-    match network_install_attempt_unit_from_fields(kind_tag: fields[1], value: fields[2], provider_blob: fields[3]) {
+    match network_install_attempt_unit_from_fields(kind_tag: network_install_attempt_field_at(xs: fields, index: 1), value: network_install_attempt_field_at(xs: fields, index: 2), provider_blob: network_install_attempt_field_at(xs: fields, index: 3)) {
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: unit } =>
-        match network_install_attempt_non_empty(value: fields[4]) {
+        match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: fields, index: 4)) {
           std.optional.Absent => std.optional.Absent
           std.optional.Present { value: attempt_id } =>
-            match network_install_attempt_non_empty(value: fields[5]) {
+            match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: fields, index: 5)) {
               std.optional.Absent => std.optional.Absent
               std.optional.Present { value: card_mac } =>
-                match network_install_attempt_non_empty(value: fields[6]) {
+                match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: fields, index: 6)) {
                   std.optional.Absent => std.optional.Absent
                   std.optional.Present { value: disk_serial } =>
-                    match network_install_attempt_non_empty(value: fields[10]) {
+                    match network_install_attempt_non_empty(value: network_install_attempt_field_at(xs: fields, index: 10)) {
                       std.optional.Absent => std.optional.Absent
                       std.optional.Present { value: dispatch_owner } =>
-                        match std.durable_cas_file_store.cas_generation_of_digits(s: fields[7]) {
+                        match gunbc.durable_cas_file_store.cas_generation_of_digits(s: network_install_attempt_field_at(xs: fields, index: 7)) {
                           std.optional.Absent => std.optional.Absent
                           std.optional.Present { value: started_at } =>
-                            match std.durable_cas_file_store.cas_generation_of_digits(s: fields[8]) {
+                            match gunbc.durable_cas_file_store.cas_generation_of_digits(s: network_install_attempt_field_at(xs: fields, index: 8)) {
                               std.optional.Absent => std.optional.Absent
                               std.optional.Present { value: expires_at } =>
-                                match network_install_attempt_paths_from_blob(blob: fields[9]) {
+                                match network_install_attempt_paths_from_blob(blob: network_install_attempt_field_at(xs: fields, index: 9)) {
                                   std.optional.Absent => std.optional.Absent
                                   std.optional.Present { value: paths } =>
                                     std.optional.Present {
@@ -507,7 +513,7 @@ fn network_install_attempt_record_of_fields(fields: std.types.List<String>) -> s
                                         expires_at: expires_at,
                                         binding_paths: paths,
                                         dispatch_owner: dispatch_owner,
-                                        end: network_install_attempt_end_of_tag(tag: fields[0]),
+                                        end: network_install_attempt_end_of_tag(tag: network_install_attempt_field_at(xs: fields, index: 0)),
                                       },
                                     }
                                 }
@@ -535,8 +541,8 @@ fn network_install_attempt_reading(payload: std.optional.Optional<String>) -> Ne
             std.optional.Absent => AttemptSlotMalformed { payload: text }
             std.optional.Present { value: record } =>
               match record.end {
-                AttemptOpen => AttemptOpen { record: record }
-                AttemptClosedBeforePublication => AttemptClosedBeforePublication { record: record }
+                AttemptOpen => AttemptReadingOpen { record: record }
+                AttemptClosedBeforePublication => AttemptReadingClosed { record: record }
               }
           }
       }

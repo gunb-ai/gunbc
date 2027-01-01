@@ -22,7 +22,7 @@ fn board_unit() -> gunbc.machine_intake.subject.UnitKey {
 test fn an_open_record_round_trips_through_the_payload() -> Bool {
   let read_back = gunbc.host.network_install.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install.network_install_attempt_payload(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install.AttemptOpen)) })
   match read_back {
-    gunbc.host.network_install.AttemptOpen { record: record } =>
+    gunbc.host.network_install.AttemptReadingOpen { record: record } =>
       record.attempt_id == "att-1"
         && record.card_mac == "52:54:00:11:22:33"
         && record.disk_serial == "disk-serial-1"
@@ -30,8 +30,7 @@ test fn an_open_record_round_trips_through_the_payload() -> Bool {
         && record.expires_at == 1765000600000
         && record.dispatch_owner == "install-run-7"
         && std.algebra.length(xs: record.binding_paths) == 2
-        && record.binding_paths[0] == "/srv/network-install/one"
-        && record.binding_paths[1] == "/srv/network-install/two"
+        && join(map(record.binding_paths, p => p as String), ";") == "/srv/network-install/one;/srv/network-install/two"
         && gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: board_unit())
     _ => false
   }
@@ -40,7 +39,7 @@ test fn an_open_record_round_trips_through_the_payload() -> Bool {
 test fn a_closed_before_publication_record_reads_as_closed() -> Bool {
   let read_back = gunbc.host.network_install.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install.network_install_attempt_payload(record: attempt_record(unit: board_unit(), end: gunbc.host.network_install.AttemptClosedBeforePublication)) })
   match read_back {
-    gunbc.host.network_install.AttemptClosedBeforePublication { record: record } => record.attempt_id == "att-1"
+    gunbc.host.network_install.AttemptReadingClosed { record: record } => record.attempt_id == "att-1"
     _ => false
   }
 }
@@ -58,7 +57,7 @@ test fn a_provider_unit_round_trips_through_the_payload() -> Bool {
   }
   let read_back = gunbc.host.network_install.network_install_attempt_reading(payload: std.optional.Present { value: gunbc.host.network_install.network_install_attempt_payload(record: attempt_record(unit: unit, end: gunbc.host.network_install.AttemptOpen)) })
   match read_back {
-    gunbc.host.network_install.AttemptOpen { record: record } => gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: unit)
+    gunbc.host.network_install.AttemptReadingOpen { record: record } => gunbc.machine_intake.subject.unit_key_equal(a: record.unit, b: unit)
     _ => false
   }
 }
