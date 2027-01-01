@@ -76,6 +76,7 @@
 //! `test.claim.resolved_program_store_seed_copy_witness::the_seed_carries_the_modeled_entry_budget_verbatim`
 //! pins the copy to the row.
 
+use crate::closure_identity::hash_field;
 use crate::shared_codec::{self, DecodeError, Decoder, Encoder, SharedCodec};
 use crate::v1_compiler_compile::ResolvedGraph;
 use crate::v1_std_core::NewlineIndex;
@@ -327,11 +328,6 @@ pub(super) struct ProgramScope {
     pub slot: String,
 }
 
-fn field(h: &mut Sha256, bytes: &[u8]) {
-    h.update((bytes.len() as u64).to_le_bytes());
-    h.update(bytes);
-}
-
 /// The scope axis. `store_root` is taken so a store nested inside a source root it keys is refused:
 /// the store would then be enumerated by a resolve that reads that root, so the run that publishes an
 /// entry would change the facts that key it, and every later lookup would miss.
@@ -355,9 +351,9 @@ pub(super) fn program_scope(
         }
     }
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"scope");
-    field(&mut h, workspace_root.to_string_lossy().as_bytes());
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"scope");
+    hash_field(&mut h, workspace_root.to_string_lossy().as_bytes());
     Ok(finish_scope(
         h,
         compiler,
@@ -379,20 +375,20 @@ fn finish_scope(
 ) -> ProgramScope {
     h.update((source_roots.len() as u64).to_le_bytes());
     for root in source_roots {
-        field(&mut h, root.as_bytes());
+        hash_field(&mut h, root.as_bytes());
     }
-    field(&mut h, admission.as_bytes());
-    field(&mut h, entry_file.as_bytes());
+    hash_field(&mut h, admission.as_bytes());
+    hash_field(&mut h, entry_file.as_bytes());
     h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
-        field(&mut h, f.as_bytes());
+        hash_field(&mut h, f.as_bytes());
     }
     let scope = format!("{:x}", h.finalize());
     let mut s = Sha256::new();
-    field(&mut s, KEY_TAG);
-    field(&mut s, b"slot");
-    field(&mut s, compiler.as_bytes());
-    field(&mut s, scope.as_bytes());
+    hash_field(&mut s, KEY_TAG);
+    hash_field(&mut s, b"slot");
+    hash_field(&mut s, compiler.as_bytes());
+    hash_field(&mut s, scope.as_bytes());
     ProgramScope {
         compiler: compiler.to_string(),
         scope,
@@ -488,7 +484,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
                 names.sort();
                 let mut h = Sha256::new();
                 for n in names {
-                    field(&mut h, n.as_bytes());
+                    hash_field(&mut h, n.as_bytes());
                 }
                 Ok(format!("listing:{:x}", h.finalize()))
             }
@@ -556,13 +552,13 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
 /// The closure axis: the digest of the facts, in order.
 pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"closure");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"closure");
     h.update((facts.len() as u64).to_le_bytes());
     for f in facts {
-        field(&mut h, f.kind.as_bytes());
-        field(&mut h, f.observation.as_bytes());
-        field(&mut h, f.path.as_bytes());
+        hash_field(&mut h, f.kind.as_bytes());
+        hash_field(&mut h, f.observation.as_bytes());
+        hash_field(&mut h, f.path.as_bytes());
     }
     format!("{:x}", h.finalize())
 }
@@ -1203,12 +1199,12 @@ pub(super) struct BinarySourceSlice {
 /// The closure axis of a slice: its roots and their tree objects, in order, under the key tag.
 pub(super) fn binary_slice_closure(roots: &[(String, String)]) -> String {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"binary-slice");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"binary-slice");
     h.update((roots.len() as u64).to_le_bytes());
     for (root, tree) in roots {
-        field(&mut h, root.as_bytes());
-        field(&mut h, tree.as_bytes());
+        hash_field(&mut h, root.as_bytes());
+        hash_field(&mut h, tree.as_bytes());
     }
     format!("{:x}", h.finalize())
 }
@@ -1281,8 +1277,8 @@ pub(super) fn binary_slice_scope(
     functions: &[String],
 ) -> ProgramScope {
     let mut h = Sha256::new();
-    field(&mut h, KEY_TAG);
-    field(&mut h, b"binary-slice-scope");
+    hash_field(&mut h, KEY_TAG);
+    hash_field(&mut h, b"binary-slice-scope");
     finish_scope(h, compiler, source_roots, admission, entry_file, functions)
 }
 
