@@ -19,55 +19,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 pub fn build_module_path_index(source_roots: &[String]) -> HashMap<String, String> {
-    with_module_path_index(source_roots, Clone::clone)
+    try_build_module_path_index(source_roots)
+        .unwrap_or_else(|refusals| refuse_module_index(&refusals))
 }
 
-/// THE CACHED MODULE-PATH INDEX, BORROWED. A keyed question -- is this module declared, where does
-/// it live -- reads one entry, so it must not pay a copy of every entry to ask. `build_module_path_index`
-/// hands its caller an owned index and therefore clones the cached one on every call; a keyed read
-/// made once per visited module or per edge target turned that into corpus-sized work per step.
-/// This is the same cache, lent for the duration of `f`.
-pub fn with_module_path_index<R>(
-    source_roots: &[String],
-    f: impl FnOnce(&HashMap<String, String>) -> R,
-) -> R {
-    let key = source_roots
-        .iter()
-        .map(|r| anchor_source_root(r))
-        .collect::<Vec<_>>()
-        .join("\u{1f}");
-    if let Err(refusals) = fill_module_path_index_cache(source_roots, &key) {
-        refuse_module_index(&refusals);
-    }
-    MODULE_PATH_INDEX_CACHE.with(|cache| {
-        let cache = cache.borrow();
-        f(cache.get(&key).expect("module path index inserted above"))
-    })
-}
-
-fn fill_module_path_index_cache(
-    source_roots: &[String],
-    key: &str,
-) -> Result<(), Vec<ModuleIndexRefusal>> {
-    if MODULE_PATH_INDEX_CACHE.with(|cache| cache.borrow().contains_key(key)) {
-        return Ok(());
-    }
-    let index = try_build_module_path_index_uncached(source_roots)?;
-    MODULE_PATH_INDEX_CACHE.with(|cache| cache.borrow_mut().insert(key.to_string(), index));
-    Ok(())
-}
-
-/// The index build WITHOUT the fatal wrapper: a refusal comes back as located values instead of
-/// reaching `refuse_module_index`, so a consumer that must account for its acquisition -- the
-/// review census -- can contain the refusal before the process boundary. `build_module_path_index`
-/// and its cached fatal route keep their exact behavior for every other caller.
+/// Return the located failures to callers that account for the entire acquisition.
 pub(crate) fn try_build_module_path_index(
-    source_roots: &[String],
-) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
-    try_build_module_path_index_uncached(source_roots)
-}
-
-fn try_build_module_path_index_uncached(
     source_roots: &[String],
 ) -> Result<HashMap<String, String>, Vec<ModuleIndexRefusal>> {
     let mut index: HashMap<String, String> = HashMap::new();
@@ -75,24 +32,15 @@ fn try_build_module_path_index_uncached(
     let mut refusals = for_each_parsed_module_binding(source_roots, |root_idx, path, binding| {
         let rel = module_index_path_key(path);
         if let Some(existing) = index.get(&binding.module_path) {
-            if existing == &rel || same_canonical_file(existing, &rel) {
-                return;
+            // Later roots only fill gaps. Distinct files in the primary root must agree on ownership.
+            if root_idx == 0 && existing != &rel && !same_canonical_file(existing, &rel) {
+                collisions.push(ModuleIndexRefusal::ModuleCollision {
+                    path: rel,
+                    other: existing.clone(),
+                });
             }
-            if root_idx > 0 {
-                // Primary-precedence multi-root: root[0] owns overlapping module paths;
-                // later roots contribute only absent modules (build_module_index_primary_precedence).
-                return;
-            }
-        }
-        match index.get(&binding.module_path) {
-            // Same name, a different file, in the primary root: one module, two authorities.
-            Some(existing) => collisions.push(ModuleIndexRefusal::ModuleCollision {
-                path: rel,
-                other: existing.clone(),
-            }),
-            None => {
-                index.insert(binding.module_path.clone(), rel);
-            }
+        } else {
+            index.insert(binding.module_path, rel);
         }
     });
     refusals.extend(collisions);
@@ -467,8 +415,7 @@ mod virtual_entry_compile_closure_controls {
     }
 }
 
-/// Normalize `source_roots` to the workspace-relative form `import_resolution_facts` /
-/// `module_declaration_facts` expect when invoked from `.dag` (`witness_layer_roots` style).
+/// Normalize source roots for graph construction and cache lookup.
 pub(crate) fn pool_roots_for_module_graph_closure(source_roots: &[String]) -> Vec<String> {
     source_roots
         .iter()
@@ -495,33 +442,32 @@ pub(crate) fn path_to_source_lookup(
     out
 }
 
-pub(super) fn build_import_adjacency<'a>(
-    declarations: impl IntoIterator<Item = (&'a str, &'a str)>,
+/// Both the parsed index and the demand closure already map each module to its provider.
+pub(super) fn build_import_adjacency<'a, D>(
+    declarations: &HashMap<String, D>,
+    path_of: impl Fn(&D) -> &str,
     imports: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> ModuleGraphFactsLive {
-    let mut module_to_path = std::collections::HashMap::new();
-    let mut declared_paths = HashSet::new();
-    for (module, path) in declarations {
-        let path = workspace_relative_repo_path(path);
-        declared_paths.insert(path.clone());
-        module_to_path.insert(module, path);
-    }
-
+    let declared_paths = declarations
+        .values()
+        .map(|d| workspace_relative_repo_path(path_of(d)))
+        .collect();
     let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
     for (path, target) in imports {
-        let Some(imported) = module_to_path.get(target) else {
+        let Some(provider) = declarations.get(target) else {
             continue;
         };
+        let imported = workspace_relative_repo_path(path_of(provider));
         let entry = adjacency
             .entry(workspace_relative_repo_path(path))
             .or_default();
-        if !entry.contains(imported) {
-            entry.push(imported.clone());
+        if !entry.contains(&imported) {
+            entry.push(imported);
         }
     }
     ModuleGraphFactsLive {
         adjacency,
-        declared_paths,
+        declared_paths: Rc::new(declared_paths),
     }
 }
 
@@ -553,20 +499,17 @@ pub fn import_closure_from_adjacency(
     paths
 }
 
-pub(crate) fn build_module_graph_facts_live_uncached(
-    pool_roots: &[String],
-) -> ModuleGraphFactsLive {
-    const EXCLUDE: &[String] = &[];
+pub fn build_module_graph_facts_live(pool_roots: &[String]) -> ModuleGraphFactsLive {
     let roots = pool_roots_for_module_graph_closure(pool_roots);
-    // FIVE ROWS, EACH NET OF THE OTHERS. The import-edge facts are the module path index's first
-    // demander, and that index is the first demander of every pool file's lexing, newline index
-    // and heads parse (`pool_acquire`, which records those three as `pool_source_tokenize`,
-    // `pool_source_newline_index` and `pool_heads_parse`). So the index is forced here on
-    // the key the facts read it under and timed net of the acquisitions it forces, and the facts
-    // row is what remains: the walk, the read and the import-line scan.
+    let key = roots.join("\u{1f}");
+    if let Some(facts) = MODULE_GRAPH_FACTS_CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return facts;
+    }
+
+    // Charge tokenization, newline indexing and heads parsing to their own phases.
     let acquired_before = super::pool_acquire::attributed();
     let index_started = std::time::Instant::now();
-    with_module_path_index(&pool_roots_abs(&roots), |_| ());
+    let index = build_module_path_index(&pool_roots_abs(&roots));
     super::pre_entry_phase::record(
         "module_path_index_build",
         super::pre_entry_phase::index_scale(),
@@ -577,34 +520,24 @@ pub(crate) fn build_module_graph_facts_live_uncached(
     let observation = super::pre_entry_phase::timed(
         "graph_facts_import_edges",
         super::pre_entry_phase::index_scale(),
-        || import_resolution_facts_with_observation(&roots, &roots, EXCLUDE),
+        || import_resolution_facts_walk(&index, &roots, &[]),
     );
-    let nodes = super::pre_entry_phase::timed(
+    let facts = super::pre_entry_phase::timed(
         "graph_facts_module_declarations",
         super::pre_entry_phase::index_scale(),
-        || module_declaration_facts(&roots),
+        || {
+            build_import_adjacency(
+                &index,
+                String::as_str,
+                observation
+                    .facts
+                    .iter()
+                    .map(|edge| (edge.path.as_str(), edge.import_module.as_str())),
+            )
+        },
     );
-    build_import_adjacency(
-        nodes
-            .iter()
-            .map(|node| (node.module.as_str(), node.path.as_str())),
-        observation
-            .facts
-            .iter()
-            .map(|edge| (edge.path.as_str(), edge.import_module.as_str())),
-    )
-}
-
-pub fn build_module_graph_facts_live(pool_roots: &[String]) -> ModuleGraphFactsLive {
-    let key = pool_roots_for_module_graph_closure(pool_roots).join("\u{1f}");
-    MODULE_GRAPH_FACTS_CACHE.with(|cache| {
-        if let Some(facts) = cache.borrow().get(&key) {
-            return facts.clone();
-        }
-        let facts = build_module_graph_facts_live_uncached(pool_roots);
-        cache.borrow_mut().insert(key, facts.clone());
-        facts
-    })
+    MODULE_GRAPH_FACTS_CACHE.with(|cache| cache.borrow_mut().insert(key, facts.clone()));
+    facts
 }
 
 pub fn import_closure_live_paths_with_facts(
@@ -1196,21 +1129,9 @@ pub(crate) fn pool_roots_abs(pool_roots: &[String]) -> Vec<String> {
     pool_roots.iter().map(|r| anchor_source_root(r)).collect()
 }
 
-pub(super) fn import_resolution_facts_with_observation(
-    pool_roots: &[String],
-    importer_roots: &[String],
-    exclude_substrings: &[String],
-) -> ImportResolutionObservation {
-    let declared: HashSet<String> = build_module_path_index(&pool_roots_abs(pool_roots))
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect();
-    import_resolution_facts_walk(&declared, importer_roots, exclude_substrings)
-}
-
 /// Import reads follow the module index. Keep their refusals in root and file order.
 pub(super) fn import_resolution_facts_walk(
-    declared: &HashSet<String>,
+    declared: &HashMap<String, String>,
     importer_roots: &[String],
     exclude_substrings: &[String],
 ) -> ImportResolutionObservation {
@@ -1227,7 +1148,7 @@ pub(super) fn import_resolution_facts_walk(
                 cause: e.to_string(),
             })?;
             Ok(import_facts_for_file(rel, &content, |m| {
-                declared.contains(m)
+                declared.contains_key(m)
             }))
         },
     )
@@ -1283,16 +1204,6 @@ pub(crate) fn import_facts_for_file(
             import_module,
         })
         .collect()
-}
-
-pub fn module_declaration_facts(pool_roots: &[String]) -> Vec<ModuleDeclarationFactRaw> {
-    let abs_pool_roots = pool_roots_abs(pool_roots);
-    let mut out: Vec<ModuleDeclarationFactRaw> = build_module_path_index(&abs_pool_roots)
-        .into_iter()
-        .map(|(module, path)| ModuleDeclarationFactRaw { module, path })
-        .collect();
-    out.sort_by(|a, b| a.module.cmp(&b.module));
-    out
 }
 
 /// Preserve the parser's file, line and column through closure-load diagnostics.
@@ -1438,13 +1349,12 @@ fn parse_module_heads_tolerant(rel: &str, content: &str) -> Option<Rc<crate::v1_
 }
 
 pub(crate) struct ParsedFileReferences {
-    pub(crate) bare: std::collections::HashSet<String>,
     pub(crate) chains: Vec<Vec<String>>,
     pub(crate) positions: super::BarePositions,
     /// Type names at the AUTHORED type positions of the raw parse, which `collect_node_refs`
     /// does not read because it was written for the prepared tree: there a parameter's type is
     /// its `type_annotation`, while the parser puts it in the parameter's children and puts a
-    /// return or field type in `inferred: Resolved`. Kept apart from `bare` so the reference-edge
+    /// return or field type in `inferred: Resolved`. Kept apart from bare names so the reference-edge
     /// producer's population is unchanged by this reader.
     pub(crate) authored_types: std::collections::HashSet<String>,
     /// A cast needs the declaration carrying its representation at run time.
@@ -1609,18 +1519,15 @@ pub(super) fn parsed_file_references_in_tree(
     tree: &Rc<crate::v1_std_core::Node>,
     lines: &Rc<NewlineIndex>,
 ) -> Result<ParsedFileReferences, String> {
-    let mut bare: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut chains: Vec<Vec<String>> = Vec::new();
-    // `collect_node_refs` recovers a lambda parameter's name from its authored span, so the
-    // file's newline index rides beside the tree; a missing index would leave those names unbound
-    // and let them resolve as references.
-    let file_indices = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
     let mut classify = ExprVarClassification {
+        // The lambda parameter reader resolves authored names through the file's line index.
+        source_indices: Rc::new(im::hashmap! {lines.file.clone() => lines.clone()}),
+        chains: Vec::new(),
         module_exists,
         module_path_heads: std::collections::HashSet::new(),
         dotted_head_nodes: std::collections::HashSet::new(),
         tally: BTreeMap::new(),
-        module: self_module.to_string(),
+        module: self_module,
         occurrences: 0,
         free_reference_edges: 0,
         bound_occurrences_suppressed: 0,
@@ -1628,8 +1535,9 @@ pub(super) fn parsed_file_references_in_tree(
         refusals: Vec::new(),
         bare_positions: Default::default(),
     };
+    let mut bound = Vec::new();
     for item in tree.children.iter() {
-        collect_node_refs(item, &mut bare, &mut chains, &file_indices, &mut classify);
+        collect_node_refs(&mut classify, item, ReferenceSlot::Expression, &mut bound);
     }
     // TWO CAUSES, NOT ONE, because they have different remedies: a binder refusal names a
     // syntax the collector must learn, and a reconciliation miss names an accounting defect in
@@ -1648,7 +1556,6 @@ pub(super) fn parsed_file_references_in_tree(
             detail.join(", ")
         ));
     }
-    let positions = std::mem::take(&mut classify.bare_positions);
     let mut authored_types = std::collections::HashSet::new();
     let mut cast_targets = BTreeSet::new();
     raw_parse_authored_type_names(tree, &mut authored_types, &mut cast_targets);
@@ -1660,9 +1567,8 @@ pub(super) fn parsed_file_references_in_tree(
         .map(|edge| edge.name.split('.').map(str::to_string).collect())
         .collect();
     Ok(ParsedFileReferences {
-        bare,
-        chains,
-        positions,
+        chains: classify.chains,
+        positions: classify.bare_positions,
         authored_types,
         cast_targets,
         imports,
@@ -1704,7 +1610,7 @@ pub(crate) fn reference_edges_for_file(
     let self_module = extract_module_path(content).ok_or_else(|| "no-module-line".to_string())?;
     let refs = parsed_file_references(rel, content, &self_module, &names.module_names)?;
     let ParsedFileReferences {
-        bare,
+        positions,
         chains,
         imports,
         authored_types,
@@ -1747,7 +1653,7 @@ pub(crate) fn reference_edges_for_file(
             }
         }
     }
-    for name in bare.iter().chain(bare_type_names.iter()) {
+    for name in bare_reference_names(&positions).chain(bare_type_names.iter()) {
         // A kernel or container spelling binds no module (`is_substrate_vocabulary`), so
         // it is never an edge: `String` in `std.primitives` once resolved UniqueBare to
         // std.string_type, a module the resolver never loads for that spelling.
