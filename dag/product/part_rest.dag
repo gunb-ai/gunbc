@@ -1,76 +1,201 @@
 module product.part_rest
 
 
-type PartLevels {
-  levels: std.types.List<String>
-  held: String
-  held_by: String?
-  draws_held: std.measure.Milliwatt?
-  draws_deepest: std.measure.Milliwatt?
+type Run {
+  recording: String
+  part: String
+  controller: String
+  lasted: std.measure.Millisecond
+  idle: Bool
+  level: String
+  draws: std.measure.Milliwatt
 }
 
-type RestRequest {
-  looks_every: std.measure.Millisecond
-  takes: std.measure.Millisecond
-}
+type UnaidedRest
+  = Drops { after: std.measure.Millisecond, from: std.measure.Milliwatt, to: std.measure.Milliwatt }
+  | Holds { watched: std.measure.Millisecond, level: String, draws: std.measure.Milliwatt }
+  | NeverSeenIdle
+  | NeverReadUnaided
+
+type SwitchCost { enters_in: std.measure.Millisecond, leaves_in: std.measure.Millisecond }
+
+type Transition { by: String, level: String, draws: std.measure.Milliwatt, cost: SwitchCost? }
+
+type RestPolicy { wake_delay_at_most: std.measure.Millisecond, slower_by_at_most: std.measure.Permille }
 
 type RestPlan
-  = RestsUnaided
-  | RestsWithHelp { by: String }
-  | NothingLowerOffered
+  = UnaidedUnknown
+  | DropsUnaided { after: std.measure.Millisecond }
+  | HoldsAndNothingTried { watched: std.measure.Millisecond, draws: std.measure.Milliwatt }
+  | SeveralTransitions { by: std.types.List<String> }
+  | SwitchCostUnread { by: String }
+  | SwitchSlowerThanPolicyAllows { leaves_in: std.measure.Millisecond }
+  | PolicyAllowsNoDelay
   | NothingToSave
-  | AskAfter { quiet: std.measure.Millisecond }
-  | HeldAwakeWithNoRequest
-  | LevelsUnread
+  | WatchedTooShort { watched: std.measure.Millisecond, needed: std.measure.Millisecond }
+  | Ask { by: String, level: String, quiet: std.measure.Millisecond, looks_every: std.measure.Millisecond, saves: std.measure.Milliwatt }
 
-fn deepest_level(levels: std.types.List<String>) -> String? {
-  fold(levels, init: std.optional.Absent, f: (_higher, l) => std.optional.Present { value: l })
+type Gathered { open: std.types.List<Run>, done: std.types.List<std.types.List<Run>> }
+
+type Walk { passed: std.nat.Nat, first: Run?, drop: UnaidedRest? }
+
+fn ms_of(r: Run) -> std.nat.Nat { std.measure.millisecond_count(m: r.lasted) }
+
+fn mw_of(w: std.measure.Milliwatt) -> std.nat.Nat { std.measure.milliwatt_count(w: w) }
+
+fn closed(g: Gathered) -> std.types.List<std.types.List<Run>> {
+  if g.open.length() == 0 { g.done } else { concat(g.done, [g.open]) }
 }
 
-fn longest_wake(request: RestRequest) -> std.nat.Nat {
-  std.measure.millisecond_count(m: request.looks_every) + std.measure.millisecond_count(m: request.takes)
+fn continues(open: std.types.List<Run>, next: Run) -> Bool {
+  match open.first() {
+    std.optional.Absent => true
+    std.optional.Present { value: f } => f.recording == next.recording && f.part == next.part && f.controller == next.controller
+  }
 }
 
-fn quiet_for_the_energy(part: PartLevels, wake: std.nat.Nat) -> std.nat.Nat? {
-  match part.draws_held {
-    std.optional.Absent => std.optional.Present { value: 0 }
-    std.optional.Present { value: held } => match part.draws_deepest {
-      std.optional.Absent => std.optional.Present { value: 0 }
-      std.optional.Present { value: deepest } => std.nat.nat_ceil_div(
-        a: wake * std.measure.milliwatt_count(w: held),
-        b: std.nat.nat_saturating_sub(a: std.measure.milliwatt_count(w: held), b: std.measure.milliwatt_count(w: deepest)),
-      )
+fn idle_stretches(runs: std.types.List<Run>) -> std.types.List<std.types.List<Run>> {
+  closed(g: fold(runs, init: Gathered { open: [] as std.types.List<Run>, done: [] as std.types.List<std.types.List<Run>> }, f: (g, r) =>
+    if !r.idle { Gathered { open: [] as std.types.List<Run>, done: closed(g: g) } }
+    else if continues(open: g.open, next: r) { Gathered { open: concat(g.open, [r]), done: g.done } }
+    else { Gathered { open: [r], done: closed(g: g) } }))
+}
+
+fn stretch_ms(stretch: std.types.List<Run>) -> std.nat.Nat { fold(stretch, init: 0, f: (sum, r) => sum + ms_of(r: r)) }
+
+fn drop_from(first: Run, passed: std.nat.Nat, next: Run) -> UnaidedRest? {
+  if next.level != first.level && mw_of(w: next.draws) < mw_of(w: first.draws) {
+    std.optional.Present { value: Drops { after: std.measure.millisecond(count: passed), from: first.draws, to: next.draws } }
+  } else { std.optional.Absent }
+}
+
+fn step(w: Walk, r: Run) -> Walk {
+  match w.first {
+    std.optional.Absent => Walk { passed: ms_of(r: r), first: std.optional.Present { value: r }, drop: std.optional.Absent }
+    std.optional.Present { value: first } => Walk {
+      passed: w.passed + ms_of(r: r),
+      first: w.first,
+      drop: match w.drop { std.optional.Present { value: d } => std.optional.Present { value: d }  std.optional.Absent => drop_from(first: first, passed: w.passed, next: r) },
     }
   }
 }
 
-fn asking(part: PartLevels, request: RestRequest, slower_by: std.measure.Permille) -> RestPlan {
-  let wake = longest_wake(request: request)
-  match quiet_for_the_energy(part: part, wake: wake) {
-    std.optional.Absent => NothingToSave
-    std.optional.Present { value: energy } => match std.nat.nat_ceil_div(a: wake * 1000, b: std.measure.permille_count(p: slower_by)) {
-      std.optional.Absent => HeldAwakeWithNoRequest
-      std.optional.Present { value: delay } => AskAfter { quiet: std.measure.millisecond(count: std.nat.nat_max(a: delay, b: energy)) }
+fn behaviour_in(stretch: std.types.List<Run>) -> UnaidedRest {
+  let walked = fold(stretch, init: Walk { passed: 0, first: std.optional.Absent, drop: std.optional.Absent }, f: (w, r) => step(w: w, r: r))
+  match walked.first {
+    std.optional.Absent => NeverSeenIdle
+    std.optional.Present { value: first } => match walked.drop {
+      std.optional.Present { value: d } => d
+      std.optional.Absent => Holds { watched: std.measure.millisecond(count: walked.passed), level: first.level, draws: first.draws }
     }
   }
 }
 
-fn rest_plan(part: PartLevels, request: RestRequest?, slower_by: std.measure.Permille) -> RestPlan {
-  match deepest_level(levels: part.levels) {
-    std.optional.Absent => LevelsUnread
-    std.optional.Present { value: deepest } =>
-      if !any(part.levels, l => l == part.held) { LevelsUnread }
-      else if part.levels.length() == 1 { NothingLowerOffered }
-      else if part.held == deepest {
-        match part.held_by {
-          std.optional.Present { value: by } => RestsWithHelp { by: by }
-          std.optional.Absent => RestsUnaided
-        }
-      } else {
-        match request {
-          std.optional.Absent => HeldAwakeWithNoRequest
-          std.optional.Present { value: r } => asking(part: part, request: r, slower_by: slower_by)
+fn stronger(a: UnaidedRest, b: UnaidedRest) -> UnaidedRest {
+  match a {
+    Drops { after: x, from: _, to: _ } => match b {
+      Drops { after: y, from: _, to: _ } => if std.measure.millisecond_count(m: y) > std.measure.millisecond_count(m: x) { b } else { a }
+      _ => a
+    }
+    Holds { watched: x, level: _, draws: _ } => match b {
+      Drops { after: _, from: _, to: _ } => b
+      Holds { watched: y, level: _, draws: _ } => if std.measure.millisecond_count(m: y) > std.measure.millisecond_count(m: x) { b } else { a }
+      _ => a
+    }
+    _ => b
+  }
+}
+
+fn unaided_rest(runs: std.types.List<Run>) -> UnaidedRest {
+  let alone = filter(runs, r => r.controller == "")
+  if alone.length() == 0 { NeverReadUnaided } else {
+    fold(idle_stretches(runs: alone), init: NeverSeenIdle, f: (known, s) => stronger(a: known, b: behaviour_in(stretch: s)))
+  }
+}
+
+fn lowest_idle(runs: std.types.List<Run>) -> Run? {
+  fold(filter(runs, r => r.idle), init: std.optional.Absent, f: (low, r) => match low {
+    std.optional.Absent => std.optional.Present { value: r }
+    std.optional.Present { value: l } => if mw_of(w: r.draws) < mw_of(w: l.draws) { std.optional.Present { value: r } } else { low }
+  })
+}
+
+fn transitions(runs: std.types.List<Run>, cost_of: fn(String) -> SwitchCost?) -> std.types.List<Transition> {
+  let controllers = fold(runs, init: [] as std.types.List<String>, f: (seen, r) => if r.controller == "" || any(seen, s => s == r.controller) { seen } else { concat(seen, [r.controller]) })
+  flat_map(controllers, c => match lowest_idle(runs: filter(runs, r => r.controller == c)) {
+    std.optional.Absent => [] as std.types.List<Transition>
+    std.optional.Present { value: low } => [Transition { by: c, level: low.level, draws: low.draws, cost: cost_of(c) }]
+  })
+}
+
+fn without_transition(unaided: UnaidedRest) -> RestPlan {
+  match unaided {
+    Drops { after: a, from: _, to: _ } => DropsUnaided { after: a }
+    Holds { watched: w, level: _, draws: d } => HoldsAndNothingTried { watched: w, draws: d }
+    _ => UnaidedUnknown
+  }
+}
+
+fn needed_quiet(policy: RestPolicy, cost: SwitchCost, awake: std.nat.Nat, resting: std.nat.Nat) -> std.nat.Nat? {
+  let delay = std.measure.millisecond_count(m: policy.wake_delay_at_most)
+  match std.nat.nat_ceil_div(a: delay * 1000, b: std.measure.permille_count(p: policy.slower_by_at_most)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: for_the_delay } => match std.nat.nat_ceil_div(a: (delay + std.measure.millisecond_count(m: cost.enters_in)) * awake, b: std.nat.nat_saturating_sub(a: awake, b: resting)) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: for_the_energy } => std.optional.Present { value: std.nat.nat_max(a: for_the_delay, b: for_the_energy) }
+    }
+  }
+}
+
+fn settled_without_asking(unaided: UnaidedRest, quiet: std.nat.Nat) -> RestPlan? {
+  match unaided {
+    Drops { after: a, from: _, to: _ } => if std.measure.millisecond_count(m: a) <= quiet { std.optional.Present { value: DropsUnaided { after: a } } } else { std.optional.Absent }
+    Holds { watched: w, level: _, draws: _ } => if std.measure.millisecond_count(m: w) < quiet { std.optional.Present { value: WatchedTooShort { watched: w, needed: std.measure.millisecond(count: quiet) } } } else { std.optional.Absent }
+    _ => std.optional.Present { value: UnaidedUnknown }
+  }
+}
+
+fn asking(t: Transition, cost: SwitchCost, policy: RestPolicy, awake: std.measure.Milliwatt, unaided: UnaidedRest) -> RestPlan {
+  let delay = std.measure.millisecond_count(m: policy.wake_delay_at_most)
+  let leaves = std.measure.millisecond_count(m: cost.leaves_in)
+  if mw_of(w: awake) <= mw_of(w: t.draws) { NothingToSave }
+  else if leaves >= delay { SwitchSlowerThanPolicyAllows { leaves_in: cost.leaves_in } }
+  else {
+    match needed_quiet(policy: policy, cost: cost, awake: mw_of(w: awake), resting: mw_of(w: t.draws)) {
+      std.optional.Absent => PolicyAllowsNoDelay
+      std.optional.Present { value: quiet } => match settled_without_asking(unaided: unaided, quiet: quiet) {
+        std.optional.Present { value: p } => p
+        std.optional.Absent => Ask {
+          by: t.by, level: t.level,
+          quiet: std.measure.millisecond(count: quiet),
+          looks_every: std.measure.millisecond(count: std.nat.nat_saturating_sub(a: delay, b: leaves)),
+          saves: std.measure.milliwatt(count: std.nat.nat_saturating_sub(a: mw_of(w: awake), b: mw_of(w: t.draws))),
         }
       }
+    }
+  }
+}
+
+fn with_transition(unaided: UnaidedRest, t: Transition, policy: RestPolicy) -> RestPlan {
+  match t.cost {
+    std.optional.Absent => match unaided {
+      NeverSeenIdle => UnaidedUnknown
+      NeverReadUnaided => UnaidedUnknown
+      _ => SwitchCostUnread { by: t.by }
+    }
+    std.optional.Present { value: cost } => match unaided {
+      Drops { after: _, from: awake, to: _ } => asking(t: t, cost: cost, policy: policy, awake: awake, unaided: unaided)
+      Holds { watched: _, level: _, draws: awake } => asking(t: t, cost: cost, policy: policy, awake: awake, unaided: unaided)
+      _ => UnaidedUnknown
+    }
+  }
+}
+
+fn rest_plan(unaided: UnaidedRest, available: std.types.List<Transition>, policy: RestPolicy) -> RestPlan {
+  match available.first() {
+    std.optional.Absent => without_transition(unaided: unaided)
+    std.optional.Present { value: t } =>
+      if available.length() > 1 { SeveralTransitions { by: map(available, a => a.by) } }
+      else { with_transition(unaided: unaided, t: t, policy: policy) }
   }
 }
