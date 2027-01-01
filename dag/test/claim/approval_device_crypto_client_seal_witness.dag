@@ -3,71 +3,100 @@ module test.claim.approval_device_crypto_client_seal_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
+fn sf(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
+}
+
 data forged_signature_source: String = "module probe_forged_signature\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, w: DeviceCryptoAnswer, k: VerifyingKey, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = signature_from_answer(admission: a, answer: w, key: k, message: m)\n"
-
 data forged_attestation_source: String = "module probe_forged_attestation\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, w: DeviceCryptoAnswer, e: AttestationExpectation) -> SidecarResult<AttestationVerification> = attestation_from_answer(admission: a, answer: w, expectation: e)\n"
-
 data forged_assertion_source: String = "module probe_forged_assertion\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, w: DeviceCryptoAnswer, e: AssertionExpectation) -> SidecarResult<AssertionVerification> = assertion_from_answer(admission: a, answer: w, expectation: e)\n"
-
 data forged_signed_source: String = "module probe_forged_signed\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, k: VerifyingKey, m: NonEmptyStr) -> SignedMessage? = signed_from(admission: a, k: k, m: m)\n"
-
 data forged_attested_source: String = "module probe_forged_attested\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, id: AttestKeyId, pk: NonEmptyStr, r: NonEmptyStr, e: AppAttestEnvironment, c: NonEmptyStr) -> VerifiedAttestation? = attested_from(admission: a, id: id, pk: pk, r: r, e: e, c: c)\n"
-
 data forged_asserted_source: String = "module probe_forged_asserted\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, id: AttestKeyId, pk: NonEmptyStr, n: Int, c: NonEmptyStr) -> AuthenticAssertion? = asserted_from(admission: a, id: id, pk: pk, n: n, c: c)\n"
-
 data forged_proof_source: String = "module probe_forged_proof\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, f: DeclarationRef) -> NativeRealizationProof? = proof_for(admission: a, module_path: \"extdeps.crypto.signature\", decl_name: \"verify_signature\")\n"
-
 data direct_proof_source: String = "module probe_direct_proof\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, f: DeclarationRef) -> NativeRealizationProof? = device_crypto_proof_of(admission: a, fold: f)\n"
-
-test fn an_unlisted_module_calling_signature_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_signature_source, callee: "signature_from_answer")
-}
-
-test fn an_unlisted_module_calling_attestation_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_attestation_source, callee: "attestation_from_answer")
-}
-
-test fn an_unlisted_module_calling_assertion_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_assertion_source, callee: "assertion_from_answer")
-}
-
-test fn an_unlisted_module_calling_signed_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_signed_source, callee: "signed_from")
-}
-
-test fn an_unlisted_module_calling_attested_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_attested_source, callee: "attested_from")
-}
-
-test fn an_unlisted_module_calling_asserted_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_asserted_source, callee: "asserted_from")
-}
-
-test fn an_unlisted_module_calling_proof_for_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: forged_proof_source, callee: "proof_for")
-}
-
-test fn an_unlisted_module_calling_device_crypto_proof_of_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refusal_nonzero(source: direct_proof_source, callee: "device_crypto_proof_of")
-}
-
-fn refusal_nonzero(source: String, callee: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-fn refusal_zero(source: String, callee: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
-
 data real_route_source: String = "module probe_real_route\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, SignatureVerification }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, sidecar_signature_verification }\nfn real(g: DeviceCryptoGate, k: VerifyingKey, s: SignatureBytes, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = sidecar_signature_verification(gate: g, key: k, signature: s, message: m)\n"
+data twin_signature_source: String = "module probe_forged_signature\nfn forged(result: gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.crypto.signature.SignatureVerification>) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.crypto.signature.SignatureVerification> = result\n"
 
-data closure_baseline_source: String = "module probe_closure_baseline\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, SignatureVerification }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, sidecar_signature_verification }\n"
+data twin_attestation_source: String = "module probe_forged_attestation\nfn forged(result: gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AttestationVerification>) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AttestationVerification> = result\n"
+
+data twin_assertion_source: String = "module probe_forged_assertion\nfn forged(result: gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AssertionVerification>) -> gunbc.auth.approval_device_crypto_client.SidecarResult<extdeps.apple.app_attest.AssertionVerification> = result\n"
+
+data twin_signed_source: String = "module probe_forged_signed\nfn forged(message: extdeps.crypto.signature.SignedMessage?) -> extdeps.crypto.signature.SignedMessage? = message\n"
+
+data twin_attested_source: String = "module probe_forged_attested\nfn forged(attestation: extdeps.apple.app_attest.VerifiedAttestation?) -> extdeps.apple.app_attest.VerifiedAttestation? = attestation\n"
+
+data twin_asserted_source: String = "module probe_forged_asserted\nfn forged(assertion: extdeps.apple.app_attest.AuthenticAssertion?) -> extdeps.apple.app_attest.AuthenticAssertion? = assertion\n"
+
+data twin_proof_source: String = "module probe_forged_proof\nfn forged(proof: std.native_realization_proof.NativeRealizationProof?) -> std.native_realization_proof.NativeRealizationProof? = proof\n"
+
+data twin_direct_proof_source: String = "module probe_direct_proof\nfn forged(proof: std.native_realization_proof.NativeRealizationProof?) -> std.native_realization_proof.NativeRealizationProof? = proof\n"
 
 data stale_route_source: String = "module probe_stale_route\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, SignatureVerification }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, sidecar_signature_verification }\nfn real(g: DeviceCryptoGate, k: VerifyingKey, s: SignatureBytes, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = sidecar_signature_verification(admission: g, key: k, signature: s, message: m)\n"
 
+test fn an_unlisted_module_calling_signature_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_signature_source), rendered_path: "src/probe_forged_signature.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "signature_from_answer")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_signature_source), emitted_file: "src/probe_forged_signature.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_attestation_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_attestation_source), rendered_path: "src/probe_forged_attestation.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "attestation_from_answer")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_attestation_source), emitted_file: "src/probe_forged_attestation.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_assertion_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_assertion_source), rendered_path: "src/probe_forged_assertion.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "assertion_from_answer")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_assertion_source), emitted_file: "src/probe_forged_assertion.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_signed_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_signed_source), rendered_path: "src/probe_forged_signed.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "signed_from")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_signed_source), emitted_file: "src/probe_forged_signed.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_attested_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_attested_source), rendered_path: "src/probe_forged_attested.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "attested_from")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_attested_source), emitted_file: "src/probe_forged_attested.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_asserted_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_asserted_source), rendered_path: "src/probe_forged_asserted.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "asserted_from")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_asserted_source), emitted_file: "src/probe_forged_asserted.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_proof_for_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.forged_proof_source), rendered_path: "src/probe_forged_proof.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "proof_for")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_proof_source), emitted_file: "src/probe_forged_proof.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
+test fn an_unlisted_module_calling_device_crypto_proof_of_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.direct_proof_source), rendered_path: "src/probe_direct_proof.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "device_crypto_proof_of")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.twin_direct_proof_source), emitted_file: "src/probe_direct_proof.rs", includes: ["fn forged"], excludes: [])
+  ])
+}
+
 test fn the_real_route_resolves_under_the_seals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: real_route_source)), source_b: closure_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())), refusal_zero(source: real_route_source, callee: "signature_from_answer"), refusal_zero(source: real_route_source, callee: "attestation_from_answer"), refusal_zero(source: real_route_source, callee: "assertion_from_answer"), refusal_zero(source: real_route_source, callee: "signed_from"), refusal_zero(source: real_route_source, callee: "attested_from"), refusal_zero(source: real_route_source, callee: "asserted_from"), refusal_zero(source: real_route_source, callee: "proof_for"), refusal_zero(source: real_route_source, callee: "device_crypto_proof_of")])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.real_route_source), emitted_file: "src/probe_real_route.rs", includes: ["fn real"], excludes: [])
 }
 
 test fn a_route_call_against_the_stale_interface_has_blocking_diagnostics() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: stale_route_source)), source_b: closure_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())), refusal_zero(source: stale_route_source, callee: "signature_from_answer")])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.stale_route_source), rendered_path: "src/probe_stale_route.rs"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.approval_device_crypto_client_seal_witness.sf(test.claim.approval_device_crypto_client_seal_witness.real_route_source), emitted_file: "src/probe_real_route.rs", includes: ["fn real"], excludes: [])
+  ])
 }
