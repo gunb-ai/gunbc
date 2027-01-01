@@ -272,12 +272,14 @@ test fn a_card_another_change_holds_is_not_touched() -> Bool {
   ending(o: gunbc.instruments.compute_benchmark_run.change_requests(act: refuses, b: card(), seats: seats(3, 3))) == "the card was not claimed: held"
 }
 
+fn kept_out_words() -> std.types.List<String> { ["kept-out=lionel-0", "kept-out=lionel-1", "kept-out=lionel-2"] }
+
 fn row_edits(former: std.types.List<String>) -> std.types.List<std.types.List<String>> { map(filter(gunbc.instruments.compute_benchmark_run.undo_steps(b: card(), former: former), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set || s.payload == gunbc.instruments.compute_benchmark_run.router_live), s => std.algebra.skip(xs: s.argv, n: 2)) }
 
 test fn a_card_goes_back_exactly_as_it_was_found() -> Bool {
   let row = card().router.row
-  row_edits(former: was(state: "in")) == [[row, "in", "1", "6"], ["-", row, "serving", "1"]]
-    && row_edits(former: was(state: "out")) == [[row, "hold", "1", "6"], ["-", row, "withdrawn"]]
+  row_edits(former: was(state: "in")) == [concat([row, "in", "1", "6"], kept_out_words()), ["-", row, "serving", "1"]]
+    && row_edits(former: was(state: "out")) == [concat([row, "hold", "1", "6"], kept_out_words()), ["-", row, "withdrawn"]]
 }
 
 test fn a_card_that_took_traffic_again_is_emptied_before_it_is_put_back() -> Bool {
@@ -393,7 +395,7 @@ fn refused_card() -> gunbc.instruments.compute_benchmark_run.Bench {
   let b = card()
   gunbc.instruments.compute_benchmark_run.Bench {
     setup: b.setup, login: b.login, router: b.router, serving_unit: b.serving_unit, serving: b.serving, checks: b.checks, start: b.start, bench_unit: b.bench_unit,
-    measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner, admitted: false,
+    measured: b.measured, model: b.model, sampler: b.sampler, as_owner: b.as_owner, boards: b.boards, kept_out: concat(b.kept_out, [b.router.row]),
   }
 }
 
@@ -414,3 +416,8 @@ test fn changing_only_its_limits_does_not_leave_a_refused_card_in() -> Bool {
 }
 
 test fn an_engine_still_recovers_while_its_card_is_refused() -> Bool { touches_engine(steps: gunbc.instruments.compute_benchmark_run.undo_steps(b: refused_card(), former: was(state: "in")), b: refused_card()) }
+
+test fn every_router_change_names_all_rows_that_stay_out() -> Bool {
+  let asked = fn(state) { flat_map(filter(gunbc.instruments.compute_benchmark_run.router_edit(b: card(), change: [state, "1", "1"], wanted: ["serving", "1"]), s => s.payload == gunbc.instruments.compute_benchmark_run.router_set), s => s.argv.skip(n: 3)) }
+  all(["in", "out", "hold", "keep"], s => asked(s) == concat([s, "1", "1"], kept_out_words()))
+}
