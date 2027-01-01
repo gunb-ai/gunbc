@@ -1,10 +1,6 @@
 module test.claim.firmware_network_boot_standing_witness
 
-fn sole_ctor_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
-  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
-}
-
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data witness_authority: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "example.invalid/witness-fixture-not-fleet-fact") },
@@ -581,7 +577,7 @@ test fn the_catalog_has_no_duplicate_route_and_no_nameless_mechanism() -> Bool {
              && std.algebra.length(xs: filter(gunbc.firmware_network_boot_standing.firmware_network_boot_preparation_routes, candidate => gunbc.firmware_network_boot_standing.mechanism_name(route: candidate) == gunbc.firmware_network_boot_standing.mechanism_name(route: route))) == 1
              && std.algebra.length(xs: filter(gunbc.firmware_network_boot_standing.firmware_network_boot_preparation_routes, candidate => gunbc.firmware_network_boot_standing.blocker_of(route: candidate) == gunbc.firmware_network_boot_standing.blocker_of(route: route))) > 0,
        )
-    && std.algebra.length(xs: filter(gunbc.firmware_network_boot_standing.firmware_network_boot_preparation_routes, route => gunbc.firmware_network_boot_standing.blocker_of(route: route) == NetworkBootOptionNotSelected)) == 3
+    && std.algebra.length(xs: filter(gunbc.firmware_network_boot_standing.firmware_network_boot_preparation_routes, route => gunbc.firmware_network_boot_standing.blocker_of(route: route) == gunbc.firmware_network_boot_standing.NetworkBootOptionNotSelected)) == 3
 }
 
 test fn the_catalog_rows_are_route_keyed_and_each_carries_an_authority() -> Bool {
@@ -823,7 +819,7 @@ fn fixture_existence_disabled() -> gunbc.firmware_network_boot_standing.NetworkO
   gunbc.firmware_network_boot_standing.network_option_existence(options: [opt_disabled_pxe(ref_pxe())])
 }
 
-fn fixture_available() -> AvailableNetworkStanding {
+fn fixture_available() -> gunbc.firmware_network_boot_standing.AvailableNetworkStanding {
   gunbc.firmware_network_boot_standing.available_network_options(options: good_options())
 }
 
@@ -942,8 +938,8 @@ test fn the_attempt_receipt_keeps_the_outcome_and_the_foreign_offer_too() -> Boo
     gunbc.firmware_network_boot_standing.AttemptConstructed { attempt: built } =>
       match gunbc.firmware_network_boot_standing.firmware_network_boot_attempt_receipt(
         attempt: built,
-        outcome: Refused {
-        cause: FirmwareModeUnsupportedByEdge { why: "edge serves UEFI only" },
+        outcome: gunbc.firmware_network_boot_standing.Refused {
+        cause: gunbc.firmware_network_boot_standing.FirmwareModeUnsupportedByEdge { why: "edge serves UEFI only" },
         gaps: [],
       },
       ) {
@@ -1484,25 +1480,28 @@ data lawful_verdict_source: String = verdict_probe_hdr + "\nfn honest_observatio
 
 test data no_foreign_module_may_write_a_verdict_by_hand: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_evidence_only_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ReadyEvidence")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_ready_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "AdmittedReadyConclusion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ReadyEvidence")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_verdict_source)), paths: ["src/probe_verdict_forgery.rs"])
   ])
 
 test data the_conclusion_seal_is_a_wall_measured_as_a_delta_not_a_lone_count: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rewrap_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: passthrough_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rewrap_source)), source_b: passthrough_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_evidence_only_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ReadyEvidence")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rewrap_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "AdmittedReadyConclusion")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: passthrough_source)), paths: ["src/probe_verdict_forgery.rs"]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forge_ready_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "AdmittedReadyConclusion"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ReadyEvidence")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_verdict_source)), paths: ["src/probe_verdict_forgery.rs"])
   ])
 
 data direct_mint_source: String = verdict_probe_hdr + "\nfn s0_probe_case() -> Bool {\n  let enabled_network_option = boot_option(reference: \"0001\", kind: BootTargetPxe, label: \"PXE\", enabled: true)\n  let join = join_head_to_options(devices: [boot_order_entry(reference: \"0001\", label: \"PXE\")], options: [enabled_network_option])\n  let available = available_network_options(options: [enabled_network_option])\n  let existence = network_option_existence(options: [enabled_network_option])\n  let redirect = redirect_target(join: join, available: available)\n  let readiness = admissible_readiness_for(blocker: NoInterfaceCarriesPxe, redirect_to: redirect, existence: existence, observed_bios_version: Present { value: \"1.08\" })\n  let direct = prepare(blocker: NoInterfaceCarriesPxe, join: join, available: available, existence: existence, observed_bios_version: Present { value: \"1.08\" })\n  0 <= length(xs: readiness)\n}\n"
 
+fn mint_direct_blocking_rows() -> std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic> {
+  [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "prepare")]
+}
+
 test data the_probe_is_refused_once_at_the_target_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_source)), diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "prepare", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: mint_direct_blocking_rows())
 
 test fn the_probe_header_pins_the_secure_boot_leaf_import_line() -> Bool {
   std.algebra.string_contains(
@@ -1512,7 +1511,7 @@ test fn the_probe_header_pins_the_secure_boot_leaf_import_line() -> Bool {
 }
 
 test data no_foreign_module_may_call_the_verdict_mint_directly: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "prepare", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: direct_mint_source)), rendered_path: "src/probe_verdict_forgery.rs", rows: mint_direct_blocking_rows())
 
 test fn the_head_joins_by_reference_and_only_by_reference() -> Bool {
   match gunbc.firmware_network_boot_standing.join_head_to_options(
@@ -1765,33 +1764,33 @@ test fn each_route_arm_derives_the_blocker_the_fleet_acts_on() -> Bool {
         attribute: gunbc.firmware_network_boot_standing.MechanismNameUnbound { owed_read: "an unread vendor name" },
         authority: witness_authority,
       })
-    == NetworkBootOptionAbsent
+    == gunbc.firmware_network_boot_standing.NetworkBootOptionAbsent
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.PointUefiBootNext {
         service_root: "x",
         boot_option: gunbc.firmware_network_boot_standing.MechanismNameUnbound { owed_read: "an unread vendor name" },
         authority: witness_authority,
       })
-      == NetworkBootOptionNotSelected
+      == gunbc.firmware_network_boot_standing.NetworkBootOptionNotSelected
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.RedfishOneShotOverride { service_root: "x", authority: witness_authority })
-      == NetworkBootOptionNotSelected
+      == gunbc.firmware_network_boot_standing.NetworkBootOptionNotSelected
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.IpmiOneShotOverride { channel: "x", authority: witness_authority })
-      == NetworkBootOptionNotSelected
+      == gunbc.firmware_network_boot_standing.NetworkBootOptionNotSelected
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.SelectNicBoot {
         service_root: "x",
         attribute: gunbc.firmware_network_boot_standing.MechanismNameUnbound { owed_read: "an unread vendor name" },
         authority: witness_authority,
       })
-      == NoInterfaceCarriesPxe
+      == gunbc.firmware_network_boot_standing.NoInterfaceCarriesPxe
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.SetSecureBootAttribute {
         service_root: "x",
         attribute: gunbc.firmware_network_boot_standing.MechanismNameUnbound { owed_read: "an unread vendor name" },
         authority: witness_authority,
       })
-      == SecureBootBlocksUnsignedChainloader
+      == gunbc.firmware_network_boot_standing.SecureBootBlocksUnsignedChainloader
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.UefiShellOverSol { sol_channel: "x", shell_script: "y", authority: witness_authority })
-      == OverrideMechanismUnsupported
+      == gunbc.firmware_network_boot_standing.OverrideMechanismUnsupported
     && gunbc.firmware_network_boot_standing.blocker_of(route: gunbc.firmware_network_boot_standing.HumanConsole { instruction: "x", authority: witness_authority })
-      == OverrideMechanismUnsupported
+      == gunbc.firmware_network_boot_standing.OverrideMechanismUnsupported
     && gunbc.firmware_network_boot_standing.mechanism_name(route: gunbc.firmware_network_boot_standing.IpmiOneShotOverride { channel: "x", authority: witness_authority })
       == "ipmi-one-shot-override"
 }
@@ -2418,5 +2417,10 @@ test fn an_unread_unit_selects_the_first_refusal() -> Bool {
 
 data old_selection_shape_source: String = "module probe_old_selection\nimport std.optional { Absent }\nimport gunbc.firmware_network_boot_standing { AdmissibleRouteSelection, Executable }\nfn old_shape() -> AdmissibleRouteSelection {\n  Executable { executable: Absent, first_refusal: Absent }\n}\n"
 
+data lawful_selection_source: String = "module probe_old_selection\nimport extdeps.uri { uri_https }\nimport extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ExternalAuthority }\nimport gunbc.firmware_network_boot_standing { AdmissibleRouteSelection, Executable, IpmiOneShotOverride }\nfn current_shape() -> AdmissibleRouteSelection {\n  Executable { route: IpmiOneShotOverride { channel: \"lan0\", authority: CitedToAuthority { authority: ExternalAuthority { uri: uri_https(locator: \"example.invalid/fleet\") } } } }\n}\n"
+
 test data the_old_disagree_shape_is_refused_by_the_compiler: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: old_selection_shape_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "FieldNotFound", subject_name: "executable", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: old_selection_shape_source)), rendered_path: "src/probe_old_selection.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "executable"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "FieldNotFound", subject: "first_refusal"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "route")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: lawful_selection_source)), paths: ["src/probe_old_selection.rs"]),
+  ])
