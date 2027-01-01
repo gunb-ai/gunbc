@@ -33,3 +33,54 @@ test fn an_outside_caller_constructing_the_install_target_disk_is_refused() -> g
     )
   )
 }
+data pin_caller_header: String = "module probe_autoinstall_disk_pin_caller\nimport extdeps.os.ubuntu_autoinstall { admit_autoinstall_disk_pin, autoinstall_disk_pin_serial, AutoinstallDiskPin }\nimport extdeps.storage.installer_disk_serial { InstallerDiskSerial }\n"
+
+data forged_pin_caller_source: String = pin_caller_header + "fn forge(serial: InstallerDiskSerial) -> AutoinstallDiskPin {\n  admit_autoinstall_disk_pin(serial: serial, model: std.optional.Absent)\n}\n"
+
+data pin_caller_control_source: String = "module probe_autoinstall_disk_pin_control\nimport extdeps.os.ubuntu_autoinstall { autoinstall_disk_pin_serial, AutoinstallDiskPin }\nimport extdeps.storage.installer_disk_serial { InstallerDiskSerial }\nfn read(pin: AutoinstallDiskPin) -> InstallerDiskSerial {\n  autoinstall_disk_pin_serial(pin: pin)\n}\n"
+
+data forged_reading_source: String = "module probe_installer_udev_reading_forge\nimport extdeps.storage.installer_disk_serial { InstallerUdevDiskReading }\nfn forge() -> InstallerUdevDiskReading {\n  InstallerUdevDiskReading { id_serial: std.optional.Absent, id_serial_short: std.optional.Absent, id_model: std.optional.Absent, udev_version: \"255.4-1ubuntu8.10\" as std.types.NonEmptyStr }\n}\n"
+
+data reading_parser_control_source: String = "module probe_installer_udev_reading_control\nimport extdeps.storage.installer_disk_serial { installer_udev_disk_reading_admit, InstallerUdevDiskCapture, InstallerUdevAnswerAdmission }\nfn parse(capture: InstallerUdevDiskCapture, device: std.types.NonEmptyStr) -> InstallerUdevAnswerAdmission {\n  installer_udev_disk_reading_admit(capture: capture, device: device)\n}\n"
+
+test fn an_outside_caller_of_the_pin_admission_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: fixture_of(forged_pin_caller_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe_autoinstall_disk_pin_caller.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "admit_autoinstall_disk_pin"),
+      ]
+    )
+  )
+}
+
+test fn the_pin_caller_control_emits_with_its_imports() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: fixture_of(pin_caller_control_source),
+    emitted_file: "src/probe_autoinstall_disk_pin_control.rs",
+    includes: ["fn read"],
+    excludes: []
+  )
+}
+
+test fn a_reading_built_outside_its_parser_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: fixture_of(forged_reading_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe_installer_udev_reading_forge.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "InstallerUdevDiskReading"),
+      ]
+    )
+  )
+}
+
+test fn the_reading_parser_control_emits_with_its_imports() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: fixture_of(reading_parser_control_source),
+    emitted_file: "src/probe_installer_udev_reading_control.rs",
+    includes: ["fn parse"],
+    excludes: []
+  )
+}

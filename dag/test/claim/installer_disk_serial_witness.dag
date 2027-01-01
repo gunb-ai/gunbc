@@ -13,15 +13,11 @@ data matching_image_udev_version: std.types.NonEmptyStr = extdeps.os.ubuntu.nobl
 data elder_host_udev_version: std.types.NonEmptyStr = "255.4-1ubuntu8.6"
 
 fn written_answer(id_serial: std.optional.Optional<String>, id_serial_short: std.optional.Optional<String>, udev_version: std.types.NonEmptyStr) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
-  extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
-    device: fixture_device,
-    text: (join(["DEVNAME=/dev/", fixture_device as String, "\n", test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL", stated: id_serial), test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short), udev_version as String], "") as std.types.NonEmptyStr),
-    captured_in: "artifacts/host-observations/john-hand-install-2026-11-26/john-hand-steps.log" as std.types.NonEmptyStr,
-  }
+  test.fixture.installer_udev_answer.written_answer(text: (join(["DEVNAME=/dev/", fixture_device as String, "\n", test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL", stated: id_serial), test.fixture.installer_udev_answer.property_line(key: "ID_SERIAL_SHORT", stated: id_serial_short), udev_version as String], "") as std.types.NonEmptyStr))
 }
 
 fn answer_reading(id_serial: std.optional.Optional<String>, id_serial_short: std.optional.Optional<String>, udev_version: std.types.NonEmptyStr) -> std.optional.Optional<extdeps.storage.installer_disk_serial.InstallerUdevDiskReading> {
-  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: id_serial, id_serial_short: id_serial_short, udev_version: udev_version)) {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: id_serial, id_serial_short: id_serial_short, udev_version: udev_version), device: fixture_device) {
     extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: reading } => std.optional.Present { value: reading }
     extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => std.optional.Absent
   }
@@ -36,6 +32,7 @@ test fn the_recorded_id_serial_admits_its_spelling() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Admitted { serial } =>
@@ -50,6 +47,7 @@ test fn an_answer_without_id_serial_refuses() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Refused {
@@ -65,6 +63,7 @@ test fn an_answer_with_an_empty_id_serial_refuses() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Refused {
@@ -80,6 +79,7 @@ test fn a_glob_valued_answer_refuses_with_its_spelling() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Refused {
@@ -95,6 +95,7 @@ test fn an_answer_with_edge_whitespace_refuses_the_whitespace_alone() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Refused {
@@ -110,6 +111,7 @@ test fn an_answer_from_another_udev_version_refuses_naming_both() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: answer } => match extdeps.storage.installer_disk_serial.installer_disk_serial_admit(
       reading: answer,
+      device: fixture_device,
       image_udev_version: matching_image_udev_version
     ) {
       extdeps.storage.installer_disk_serial.Refused {
@@ -126,10 +128,9 @@ test fn an_answer_from_another_udev_version_refuses_naming_both() -> Bool {
 }
 
 test fn the_answer_of_one_device_yields_the_properties_recorded_for_it() -> Bool {
-  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: short_present(), udev_version: matching_image_udev_version)) {
+  match extdeps.storage.installer_disk_serial.installer_udev_disk_reading_admit(capture: written_answer(id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: short_present(), udev_version: matching_image_udev_version), device: fixture_device) {
     extdeps.storage.installer_disk_serial.AnswerAdmitted { reading: answer } =>
-      extdeps.storage.installer_disk_serial.installer_udev_disk_device(reading: answer) as String == fixture_device as String
-        && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: fixture_id_serial }
+      extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial(reading: answer) == std.optional.Present { value: fixture_id_serial }
         && extdeps.storage.installer_disk_serial.installer_udev_disk_id_serial_short(reading: answer) == std.optional.Present { value: fixture_id_serial_short }
         && extdeps.storage.installer_disk_serial.installer_udev_disk_udev_version(reading: answer) as String == matching_image_udev_version as String
     extdeps.storage.installer_disk_serial.AnswerRefused { cause: cause } => false

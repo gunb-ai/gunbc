@@ -10,6 +10,9 @@ data dispatch_owner: std.types.NonEmptyStr = "run-2c-0001"
 
 data expected_serial: std.types.NonEmptyStr = "25466Q801557"
 
+fn view_id_serial_of(sn: String) -> String =
+  join(["nvme-view", sn, "ns1"], "_")
+
 data reading_instant: std.types.EpochMs = 1793232000000
 data window: std.types.Milliseconds = 2592000000
 
@@ -54,7 +57,7 @@ fn reported_disk(host: product.host_identity.HostIdentity, read_at: std.types.Ep
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Present { value: expected_serial },
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: join(["nvme-view", expected_serial as String, "ns1"], "_") }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as String }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: expected_serial as String) }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as String }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -438,7 +441,7 @@ test fn w_the_admitted_dispatch_serial_is_the_reported_sn_not_the_installers_vie
   match dispatch_with_os(os_observation: (gunbc.host.network_install.InstalledOsNotObserved)) {
     gunbc.host.network_install.NetworkInstallDispatchAdmitted { host: _, subject: _, disk: _, serial: serial, model: _, decided_at: _, binding: _ } =>
       (serial as String) == (expected_serial as String)
-        && (serial as String) != "nvme-view25466Q801557ns1"
+        && (serial as String) != view_id_serial_of(sn: expected_serial as String)
     gunbc.host.network_install.NetworkInstallDispatchRefused { cause: _ } => false
   }
 }
@@ -720,11 +723,10 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
       reported_model: (std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr }),
       installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(
         device: "nvme0n1" as std.types.NonEmptyStr,
-        id_serial: std.optional.Present { value: join(["nvme-view", "REPLACEMENT-DISK-0001", "ns1"], "_") },
+        id_serial: std.optional.Present { value: view_id_serial_of(sn: "REPLACEMENT-DISK-0001") },
         id_serial_short: std.optional.Present { value: "REPLACEMENT-DISK-0001" },
         id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" },
         udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
-        captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr
       ) },
       source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
       captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
@@ -1736,20 +1738,20 @@ test fn a_refused_installer_view_reports_the_refusal_reason() -> Bool {
     && empty != differs
 }
 
-test fn a_view_of_another_disk_names_both_devices_and_both_numbers() -> Bool {
+test fn a_view_of_another_disk_names_the_disk_the_sn_and_the_short() -> Bool {
   let text = gunbc.host.network_install.network_install_disk_cause_text(
     cause: gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk {
       host: install_unit,
       device: "nvme0n1" as std.types.NonEmptyStr,
-      view_device: "sda" as std.types.NonEmptyStr,
       reported_sn: "20152C807439",
       id_serial_short: std.optional.Present { value: "999999999999" },
     }
   )
-  std.algebra.string_contains(s: text, pattern: "the reading is for device nvme0n1")
-    && std.algebra.string_contains(s: text, pattern: "the installer saw device sda")
+  std.algebra.string_contains(s: text, pattern: "the installer's udev answer for nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "is another disk's")
     && std.algebra.string_contains(s: text, pattern: "the recorded SN is 20152C807439")
     && std.algebra.string_contains(s: text, pattern: "ID_SERIAL_SHORT is 999999999999")
+    && !std.algebra.string_contains(s: text, pattern: "sda")
 }
 
 test fn an_unread_installer_view_names_the_quoted_version_command() -> Bool {

@@ -45,7 +45,7 @@ fn reading(serial: String, model: std.optional.Optional<String>, source: gunbc.p
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: m } => std.optional.Present { value: m as std.types.NonEmptyStr }
     },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: serial }, id_model: model, udev_version: image_udev_version, captured_in: answer_captured_in()) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: serial }, id_model: model, udev_version: image_udev_version) },
     source: source,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -58,7 +58,7 @@ fn reading_with_view(sn: String, installer_id_serial: std.optional.Optional<Stri
     device: device_name(),
     reported_serial: std.optional.Present { value: sn as std.types.NonEmptyStr },
     reported_model: std.optional.Absent,
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: installer_device, id_serial: installer_id_serial, id_serial_short: installer_short, id_model: std.optional.Absent, udev_version: udev, captured_in: answer_captured_in()) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: installer_device, id_serial: installer_id_serial, id_serial_short: installer_short, id_model: std.optional.Absent, udev_version: udev) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: answer_captured_in(),
     read_at: read_at,
@@ -254,11 +254,17 @@ test fn a_view_whose_short_is_not_the_sn_is_refused_naming_both() -> Bool {
   }
 }
 
-test fn a_view_of_another_device_is_refused() -> Bool {
+test fn the_answer_of_another_device_is_refused_through_the_admission_naming_both() -> Bool {
   match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: witness_serial }, installer_device: "sda" as std.types.NonEmptyStr, udev: image_udev_version, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
-      gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk { reported_sn: sn, id_serial_short: _ } => sn == witness_serial
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerDeviceNameDiffers { asked: answer_asked, answered: answered } =>
+              (answer_asked as String) == (device_name() as String) && (answered as String) == "sda"
+            _ => false
+          }
       _ => false
     }
   }
@@ -419,7 +425,7 @@ fn reading_with_aarch64_view(sn: String, udev: std.types.NonEmptyStr) -> gunbc.p
     device: device_name(),
     reported_serial: std.optional.Present { value: sn as std.types.NonEmptyStr },
     reported_model: std.optional.Absent,
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: sn }, id_model: std.optional.Absent, udev_version: udev, captured_in: answer_captured_in()) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: sn }, id_model: std.optional.Absent, udev_version: udev) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: decided,
@@ -453,7 +459,7 @@ fn reading_john_hand_install() -> gunbc.provisioning.install_target_disk.TargetD
     device: device_name(),
     reported_serial: std.optional.Present { value: john_recorded_id_serial_short as std.types.NonEmptyStr },
     reported_model: std.optional.Present { value: john_recorded_id_model as std.types.NonEmptyStr },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: john_recorded_id_serial }, id_serial_short: std.optional.Present { value: john_recorded_id_serial_short }, id_model: std.optional.Present { value: john_recorded_id_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version, captured_in: john_answer_captured_in()) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: john_recorded_id_serial }, id_serial_short: std.optional.Present { value: john_recorded_id_serial_short }, id_model: std.optional.Present { value: john_recorded_id_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/host-observations/john-hand-install-2026-11-26/john-hand-steps.log" as std.types.NonEmptyStr,
     read_at: decided,
@@ -481,7 +487,7 @@ test fn the_admitted_match_is_the_recorded_id_serial_not_the_serial_number() -> 
 }
 
 fn one_answer(text: String) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
-  test.fixture.installer_udev_answer.written_answer(device: device_name(), text: (text as std.types.NonEmptyStr), captured_in: answer_captured_in())
+  test.fixture.installer_udev_answer.written_answer(text: (text as std.types.NonEmptyStr))
 }
 
 test fn an_answer_that_states_a_property_twice_is_refused_naming_the_property() -> Bool {

@@ -1989,23 +1989,20 @@ fn network_install_disk_cause_text(cause: gunbc.provisioning.install_target_disk
       )
     InstallerReadingNotTaken { host: host, device: device, read_to_do: read_to_do } =>
       join(["the installer's udev view of the target disk was never read (", host as String, " ", device as String, "); read it with: ", read_to_do as String], "")
-    InstallerViewIsNotThisDisk { host: host, device: device, view_device: view_device, reported_sn: reported_sn, id_serial_short: id_serial_short } =>
+    InstallerViewIsNotThisDisk { host: host, device: device, reported_sn: reported_sn, id_serial_short: id_serial_short } =>
       join(
         [
-          "the installer's udev view is not this disk (",
-          host as String,
-          ": the reading is for device ",
+          "the installer's udev answer for ",
           device as String,
-          " but the installer saw device ",
-          view_device as String,
-          "; the recorded SN is ",
+          " on host ",
+          host as String,
+          " is another disk's: the recorded SN is ",
           reported_sn,
-          " but the installer's ID_SERIAL_SHORT is ",
+          ", the installer's ID_SERIAL_SHORT is ",
           match id_serial_short {
             std.optional.Absent => "nothing"
             std.optional.Present { value: short } => short
           },
-          ")",
         ],
         ""
       )
