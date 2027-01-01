@@ -11,38 +11,38 @@ type BrandArm {
   expect_class: String
 }
 
-data brand_arms: std.types.List<BrandArm> = [
-  BrandArm {
+data brand_arms: std.types.List<test.claim.brand_nominal_identity_witness.BrandArm> = [
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "collision",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_collide\")\ntype BniB = String where brand(\"bni_collide\")\nfn bni_f(a: BniA) -> BniB { a as BniB }\n",
     expect_blocking: true,
     expect_class: "TypeMismatch"
   },
-  BrandArm {
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "mismatch",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_alpha\")\ntype BniB = String where brand(\"bni_beta\")\nfn bni_f(a: BniA) -> BniB { a as BniB }\n",
     expect_blocking: true,
     expect_class: "TypeMismatch"
   },
-  BrandArm {
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "construct",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_alpha\")\nfn bni_f(s: String) -> BniA { s as BniA }\n",
     expect_blocking: false,
     expect_class: ""
   },
-  BrandArm {
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "dual",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_alpha\")\nfn bni_g(a: BniA) -> BniA { a }\nfn bni_f(a: BniA) -> BniA { bni_g(a: a) }\n",
     expect_blocking: false,
     expect_class: ""
   },
-  BrandArm {
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "strip",
     source: "module bni_probe\ntype BniA = String where brand(\"bni_alpha\")\ntype BniB = String where brand(\"bni_beta\")\nfn bni_f(a: BniA) -> BniB { a as String as BniB }\n",
     expect_blocking: false,
     expect_class: ""
   },
-  BrandArm {
+  test.claim.brand_nominal_identity_witness.BrandArm {
     name: "undeclared_site",
     source: "module bni_probe\ntype BniB = String where brand(\"bni_beta\")\nfn bni_f(a: String where brand(\"bni_inline\")) -> BniB { a as BniB }\n",
     expect_blocking: true,
@@ -54,16 +54,16 @@ data bni_probe_rendered_file: String = "src/bni_probe.rs"
 
 data arm_name_not_enrolled_source: String = "module bni_probe_arm_name_not_enrolled\n"
 
-fn arm_fixture(a: BrandArm) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn arm_fixture(a: test.claim.brand_nominal_identity_witness.BrandArm) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: a.source))
 }
 
-fn arm_enrolled_or_refuse(name: String) -> BrandArm {
-  match brand_arms |> filter(a => a.name == name) |> first {
+fn arm_enrolled_or_refuse(name: String) -> test.claim.brand_nominal_identity_witness.BrandArm {
+  match test.claim.brand_nominal_identity_witness.brand_arms |> filter(a => a.name == name) |> first {
     Present { value: a } => a
-    Absent => BrandArm {
+    Absent => test.claim.brand_nominal_identity_witness.BrandArm {
       name: name,
-      source: arm_name_not_enrolled_source,
+      source: test.claim.brand_nominal_identity_witness.arm_name_not_enrolled_source,
       expect_blocking: true,
       expect_class: "InternalError"
     }
@@ -71,47 +71,47 @@ fn arm_enrolled_or_refuse(name: String) -> BrandArm {
 }
 
 fn refused_arm_check(name: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  let a = arm_enrolled_or_refuse(name)
+  let a = test.claim.brand_nominal_identity_witness.arm_enrolled_or_refuse(name)
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: arm_fixture(a),
-    rendered_path: bni_probe_rendered_file,
+    fixture: test.claim.brand_nominal_identity_witness.arm_fixture(a),
+    rendered_path: test.claim.brand_nominal_identity_witness.bni_probe_rendered_file,
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: a.expect_class, subject: subject)])
 }
 
 fn written_arm_check(name: String, includes: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-    fixture: arm_fixture(arm_enrolled_or_refuse(name)),
-    emitted_file: bni_probe_rendered_file,
+    fixture: test.claim.brand_nominal_identity_witness.arm_fixture(test.claim.brand_nominal_identity_witness.arm_enrolled_or_refuse(name)),
+    emitted_file: test.claim.brand_nominal_identity_witness.bni_probe_rendered_file,
     includes: includes,
     excludes: [])
 }
 
 fn collision_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refused_arm_check(name: "collision", subject: "Product(BniA)")
+  test.claim.brand_nominal_identity_witness.refused_arm_check(name: "collision", subject: "Product(BniA)")
 }
 
 fn mismatch_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refused_arm_check(name: "mismatch", subject: "Product(BniA)")
+  test.claim.brand_nominal_identity_witness.refused_arm_check(name: "mismatch", subject: "Product(BniA)")
 }
 
 fn undeclared_site_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refused_arm_check(name: "undeclared_site", subject: "brand identity undeterminable: a brand-carrying type in this cast has no decl…")
+  test.claim.brand_nominal_identity_witness.refused_arm_check(name: "undeclared_site", subject: "brand identity undeterminable: a brand-carrying type in this cast has no decl…")
 }
 
 fn construct_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  written_arm_check(name: "construct", includes: ["pub type BniA = String;", "pub fn bni_f(s: String) -> String {\n    s.clone()\n}"])
+  test.claim.brand_nominal_identity_witness.written_arm_check(name: "construct", includes: ["pub type BniA = String;", "pub fn bni_f(s: String) -> String {\n    s.clone()\n}"])
 }
 
 fn dual_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  written_arm_check(name: "dual", includes: ["pub type BniA = String;", "pub fn bni_g(a: String) -> String {\n    a\n}", "pub fn bni_f(a: String) -> String {\n    bni_g(a)\n}"])
+  test.claim.brand_nominal_identity_witness.written_arm_check(name: "dual", includes: ["pub type BniA = String;", "pub fn bni_g(a: String) -> String {\n    a\n}", "pub fn bni_f(a: String) -> String {\n    bni_g(a)\n}"])
 }
 
 fn strip_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  written_arm_check(name: "strip", includes: ["pub type BniA = String;", "pub type BniB = String;", "pub fn bni_f(a: String) -> String {\n    a.clone()\n}"])
+  test.claim.brand_nominal_identity_witness.written_arm_check(name: "strip", includes: ["pub type BniA = String;", "pub type BniB = String;", "pub fn bni_f(a: String) -> String {\n    a.clone()\n}"])
 }
 
 fn arm_names() -> std.types.List<String> {
-  brand_arms |> map(a => a.name)
+  test.claim.brand_nominal_identity_witness.brand_arms |> map(a => a.name)
 }
 
 fn count_occurrences(xs: std.types.List<String>, wanted: String) -> Int {
@@ -119,41 +119,41 @@ fn count_occurrences(xs: std.types.List<String>, wanted: String) -> Int {
 }
 
 test fn b_all_six_arms_are_enrolled() -> Bool {
-  let total = brand_arms |> count
-  let refusing = brand_arms |> filter(a => a.expect_blocking) |> count
-  let accepting = brand_arms |> filter(a => !a.expect_blocking) |> count
-  let names = arm_names()
+  let total = test.claim.brand_nominal_identity_witness.brand_arms |> count
+  let refusing = test.claim.brand_nominal_identity_witness.brand_arms |> filter(a => a.expect_blocking) |> count
+  let accepting = test.claim.brand_nominal_identity_witness.brand_arms |> filter(a => !a.expect_blocking) |> count
+  let names = test.claim.brand_nominal_identity_witness.arm_names()
   let required = ["collision", "mismatch", "construct", "dual", "strip", "undeclared_site"]
   total == 6 && refusing == 3 && accepting == 3 && refusing + accepting == total
-    && std.algebra.for_all(xs: required, predicate: fn(n) { count_occurrences(xs: names, wanted: n) == 1 })
+    && std.algebra.for_all(xs: required, predicate: fn(n) { test.claim.brand_nominal_identity_witness.count_occurrences(xs: names, wanted: n) == 1 })
 }
 
 test fn b_arm_names_are_pairwise_distinct() -> Bool {
-  arm_names() |> all(n => count_occurrences(xs: arm_names(), wanted: n) == 1)
+  test.claim.brand_nominal_identity_witness.arm_names() |> all(n => test.claim.brand_nominal_identity_witness.count_occurrences(xs: test.claim.brand_nominal_identity_witness.arm_names(), wanted: n) == 1)
 }
 
 test fn b_every_arm_behaves_as_declared() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    collision_check(),
-    mismatch_check(),
-    construct_check(),
-    dual_check(),
-    strip_check(),
-    undeclared_site_check()])
+    test.claim.brand_nominal_identity_witness.collision_check(),
+    test.claim.brand_nominal_identity_witness.mismatch_check(),
+    test.claim.brand_nominal_identity_witness.construct_check(),
+    test.claim.brand_nominal_identity_witness.dual_check(),
+    test.claim.brand_nominal_identity_witness.strip_check(),
+    test.claim.brand_nominal_identity_witness.undeclared_site_check()])
 }
 
 test fn b_collision_and_dual_are_distinguished() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [collision_check(), dual_check()])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [test.claim.brand_nominal_identity_witness.collision_check(), test.claim.brand_nominal_identity_witness.dual_check()])
 }
 
 test fn b_mismatch_and_construct_are_distinguished() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [mismatch_check(), construct_check()])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [test.claim.brand_nominal_identity_witness.mismatch_check(), test.claim.brand_nominal_identity_witness.construct_check()])
 }
 
 test fn b_strip_is_accepted_where_bare_mismatch_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [mismatch_check(), strip_check()])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [test.claim.brand_nominal_identity_witness.mismatch_check(), test.claim.brand_nominal_identity_witness.strip_check()])
 }
 
 test fn b_undeclared_site_refuses_like_a_declared_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [undeclared_site_check(), mismatch_check()])
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [test.claim.brand_nominal_identity_witness.undeclared_site_check(), test.claim.brand_nominal_identity_witness.mismatch_check()])
 }
