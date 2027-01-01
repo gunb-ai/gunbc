@@ -9,6 +9,10 @@ fn refused(source: String, rendered: String, cls: String, subject: String) -> gu
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.auth_store_seal_witness.sf(source), rendered_path: rendered, rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cls, subject: subject)])
 }
 
+fn refused_two(source: String, rendered: String, cls1: String, subject1: String, cls2: String, subject2: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.auth_store_seal_witness.sf(source), rendered_path: rendered, rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cls1, subject: subject1), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cls2, subject: subject2)])
+}
+
 fn emitted(source: String, file: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.auth_store_seal_witness.sf(source), emitted_file: file, includes: ["fn f"], excludes: [])
 }
@@ -318,14 +322,16 @@ test fn a_forged_assertion_counter_store_cast_is_refused_at_compile() -> gunbc.i
 test fn an_instance_jwks_cache_over_a_literal_path_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_literal", body: "fn f(i: NonEmptyStr, r: JwksCacheRoot) -> InstanceJwksCache {\n  InstanceJwksCache { instance: i, cache: r }\n}\n"), rendered: "src/probe_instance_jwks_literal.rs", cls: "SoleConstructorViolation", subject: "InstanceJwksCache"),
-    test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_literal", body: "fn f(x: InstanceJwksCache) -> InstanceJwksCache {\n  x\n}\n"), file: "src/probe_instance_jwks_literal.rs")
+    test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_literal", body: "fn f(x: InstanceJwksCache) -> InstanceJwksCache {\n  x\n}\n"), file: "src/probe_instance_jwks_literal.rs"),
+    test.claim.auth.auth_store_seal_witness.refused_two(source: test.claim.auth.auth_store_seal_witness.literal_source(name: "probe_instance_jwks_nested_literal", subject: "InstanceJwksCache", literal: "InstanceJwksCache { instance: \"srv1-lab\", cache: JwksCacheRoot { root: \"/tmp/forged-auth-jwks\" } }"), rendered: "src/probe_instance_jwks_nested_literal.rs", cls1: "SoleConstructorViolation", subject1: "InstanceJwksCache", cls2: "SoleConstructorViolation", subject2: "JwksCacheRoot")
   ])
 }
 
 test fn a_broker_jwks_cache_over_a_literal_path_is_refused_at_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_literal", body: "fn f(r: JwksCacheRoot) -> BrokerJwksCache {\n  BrokerJwksCache { cache: r }\n}\n"), rendered: "src/probe_broker_jwks_literal.rs", cls: "SoleConstructorViolation", subject: "BrokerJwksCache"),
-    test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_literal", body: "fn f(x: BrokerJwksCache) -> BrokerJwksCache {\n  x\n}\n"), file: "src/probe_broker_jwks_literal.rs")
+    test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_literal", body: "fn f(x: BrokerJwksCache) -> BrokerJwksCache {\n  x\n}\n"), file: "src/probe_broker_jwks_literal.rs"),
+    test.claim.auth.auth_store_seal_witness.refused_two(source: test.claim.auth.auth_store_seal_witness.literal_source(name: "probe_broker_jwks_nested_literal", subject: "BrokerJwksCache", literal: "BrokerJwksCache { cache: JwksCacheRoot { root: \"/tmp/forged-auth-jwks\" } }"), rendered: "src/probe_broker_jwks_nested_literal.rs", cls1: "SoleConstructorViolation", subject1: "BrokerJwksCache", cls2: "SoleConstructorViolation", subject2: "JwksCacheRoot")
   ])
 }
 
