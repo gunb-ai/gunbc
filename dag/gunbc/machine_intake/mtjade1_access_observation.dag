@@ -15,6 +15,8 @@ type RecordedManagerCaptureGap
   | CaptureChassisLinkUnread { field: std.types.NonEmptyStr, cause: String }
   | CaptureBoundToAnotherChassis { chassis: String }
   | CaptureNamesAnotherResource { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | ManagerIdNamesAnotherManager { expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | CaptureFirmwareVersionEmpty { resource: std.types.NonEmptyStr }
 
 type RecordedManagerDecode
   = RecordedManagerDecoded { observation: gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation }
@@ -40,6 +42,8 @@ fn capture_gap_text(gap: RecordedManagerCaptureGap) -> std.types.NonEmptyStr {
     CaptureChassisLinkUnread { field: f, cause: c } => join(["the recorded Manager capture does not carry ", f as String, ": ", c], "") as std.types.NonEmptyStr
     CaptureBoundToAnotherChassis { chassis: c } => join(["the recorded Manager capture is the Manager of chassis ", c, ", not the board this reader declared"], "") as std.types.NonEmptyStr
     CaptureNamesAnotherResource { expected: e, observed: o } => join(["the answer is the Manager at ", o, ", not the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
+    ManagerIdNamesAnotherManager { expected: e, observed: o } => join(["the answer calls itself Manager ", o, ", which is not the last part of the resource this reader asked for: ", e as String], "") as std.types.NonEmptyStr
+    CaptureFirmwareVersionEmpty { resource: r } => join(["the Manager answer at ", r as String, " carries an empty FirmwareVersion, so no firmware version can be read from it"], "") as std.types.NonEmptyStr
   }
 }
 
@@ -237,6 +241,43 @@ fn decode_manager_capture_json(root: extdeps.languages.json.emit.JsonValue, bind
   }
 }
 
+fn resource_tail_part(parts: std.types.List<String>) -> String? {
+  match first(parts) {
+    std.optional.Absent => none
+    std.optional.Present { value: head } =>
+      match resource_tail_part(parts.skip(n: 1)) {
+        std.optional.Present { value: deeper } => std.optional.Present { value: deeper }
+        std.optional.Absent => std.optional.Present { value: head }
+      }
+  }
+}
+
+fn check_manager_id_names_the_resource(root: extdeps.languages.json.emit.JsonValue, resource: std.types.NonEmptyStr, binding: ManagerCaptureBinding) -> RecordedManagerDecode {
+  match resource_tail_part(parts: std.host_text.string_split_on(s: resource as String, delimiter: "/")) {
+    none => RecordedManagerRefused { gap: CaptureFieldUnread { field: "Id", cause: "the requested resource names no Manager id" } }
+    std.optional.Present { value: want } => {
+      let id = extdeps.languages.json.parse.json_field_string(obj: root, key: "Id")
+      match extdeps.languages.json.parse.json_field_value(r: id) {
+        std.optional.Absent => field_unread(field: "Id", cause: read_cause(r: id))
+        std.optional.Present { value: observed } =>
+          if observed == want {
+            match decode_manager_capture_json(root: root, binding: binding) {
+              RecordedManagerDecoded { observation: observation } =>
+                if observation.firmware_version == "" {
+                  RecordedManagerRefused { gap: CaptureFirmwareVersionEmpty { resource: resource } }
+                } else {
+                  RecordedManagerDecoded { observation: observation }
+                }
+              RecordedManagerRefused { gap: gap } => RecordedManagerRefused { gap: gap }
+            }
+          } else {
+            RecordedManagerRefused { gap: ManagerIdNamesAnotherManager { expected: want as std.types.NonEmptyStr, observed: observed as std.types.NonEmptyStr } }
+          }
+      }
+    }
+  }
+}
+
 fn decode_fresh_manager_answer(
   content: String,
   resource: std.types.NonEmptyStr,
@@ -250,7 +291,7 @@ fn decode_fresh_manager_answer(
         std.optional.Absent => field_unread(field: "@odata.id", cause: read_cause(r: odata))
         std.optional.Present { value: observed } =>
           if observed == (resource as String) {
-            decode_manager_capture_json(root: root, binding: binding)
+            check_manager_id_names_the_resource(root: root, resource: resource, binding: binding)
           } else {
             RecordedManagerRefused { gap: CaptureNamesAnotherResource { expected: resource, observed: observed as std.types.NonEmptyStr } }
           }

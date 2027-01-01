@@ -39,6 +39,23 @@ fn other_generation_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialRe
   }
 }
 
+fn same_account_other_secret_version_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "2", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn version_split_goal() -> gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+  gunbc.machine_intake.bmc_secure.BmcSecureGoal {
+    managed: root_ref(),
+    published_break_glass: same_account_other_secret_version_ref(),
+    policy: gunbc.machine_intake.phase.machine_qualification_policy(admits: gunbc.deployment_risk.TestRisk),
+  }
+}
+
 fn policy_row() -> gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey? { Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key() } }
 data served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface> = [gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession]
 
@@ -193,6 +210,29 @@ test fn another_break_glass_generation_leaves_it_unestablished_with_its_own_unkn
   }
 }
 
+test fn a_break_glass_reference_that_differs_only_in_the_secret_version_is_refused_by_name() -> Bool {
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
+    captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
+    board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: root_ref(),
+    managed_user: root_user, published_user: root_user, published_account: "root",
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
+    published_generation_is_password: false, served_surfaces: served_surfaces,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
+  ) {
+    gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: obs } =>
+      match gunbc.machine_intake.bmc_secure.assess_bmc_account_state(goal: version_split_goal(), observed: obs) {
+        std.goal_assessment.GoalAssessmentRefused { cause: cause } =>
+          match cause {
+            gunbc.machine_intake.bmc_secure.AccountStateForOtherBreakGlassReference { goal: g, observed: o } =>
+              g == same_account_other_secret_version_ref() && o == root_ref() && g.account == o.account
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
 test fn a_refused_managed_login_diverges_with_the_rejection_as_its_deviation() -> Bool {
   match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
     captures: refused_login_captures(), subject: lab_subject(), endpoint: lab_endpoint,
@@ -208,7 +248,16 @@ test fn a_refused_managed_login_diverges_with_the_rejection_as_its_deviation() -
           match d.head {
             gunbc.machine_intake.bmc_secure.ConjunctionFinding { cause: cause } =>
               match cause {
-                gunbc.machine_intake.bmc_secure.ManagedCredentialRejected => true
+                gunbc.machine_intake.bmc_secure.ManagedCredentialRejected =>
+                  match obs.managed_probe {
+                    gunbc.machine_intake.bmc_secure.ObservedCredentialRejected { reading: managed_reading } =>
+                      match obs.break_glass_probe {
+                        gunbc.machine_intake.bmc_secure.ObservedCredentialRejected { reading: break_glass_reading } =>
+                          managed_reading.evidence == break_glass_reading.evidence && managed_reading.observed_at == break_glass_reading.observed_at
+                        _ => false
+                      }
+                    _ => false
+                  }
                 _ => false
               }
             _ => false

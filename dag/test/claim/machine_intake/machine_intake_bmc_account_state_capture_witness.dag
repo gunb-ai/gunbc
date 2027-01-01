@@ -36,6 +36,33 @@ fn managed_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
   }
 }
 
+fn same_account_other_secret_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: "host-021171-bmc-another", version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_secret_version_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "2", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_credential_epoch_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 2,
+  }
+}
+
 fn other_break_glass_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
   gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
     account: "breakglass",
@@ -70,6 +97,9 @@ fn assembled(
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_served_redfish_with_an_unreadable_accounts_body_refuses_never_a_fabricated_census"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_census_entry_the_collection_does_not_list_refuses"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "no_break_glass_answer_assembles_unmaterializable_never_a_substituted_reference"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_secret_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_secret_version_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_credential_epoch_is_not_the_managed_generation"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "one_managed_login_is_the_break_glass_answer_when_the_references_are_one_generation"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_refused_managed_login_is_the_refused_break_glass_answer_when_the_references_are_one_generation"),    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_malformed_getaccess_table_refuses_user_access_rows_never_a_defaulted_census"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_served_census_over_a_non_redfish_surface_refuses_never_an_unfounded_census"),
@@ -334,5 +364,45 @@ test fn the_service_root_is_decoded_structurally_not_by_keyword() -> Bool {
         _ => false
       }
     _ => false
+  }
+}
+
+
+test fn a_break_glass_reference_that_differs_only_in_the_secret_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_secret_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_secret_version_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_secret_version_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_credential_epoch_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_credential_epoch_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
   }
 }
