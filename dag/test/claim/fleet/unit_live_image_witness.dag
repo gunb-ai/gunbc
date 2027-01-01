@@ -26,7 +26,7 @@ fn standing_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImag
 }
 
 fn borrowed_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  unit_size_at(count: 7, path: unit_other_path)
+  unit_size_at(count: 2000000000, path: unit_other_path)
 }
 
 fn unreadable_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
@@ -172,20 +172,25 @@ test fn a_standing_image_names_its_measured_size() -> Bool {
   contains(s: text, pattern: "measured at 2000000000 bytes")
 }
 
-test fn a_size_measured_at_another_file_names_no_location() -> Bool {
+data borrowed_size_sentence: String = "host-ba61f9: an image with build key abc stands as image sha256-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, but its size was measured at another file than the published one; staging would refuse it and nothing is admitted."
+
+test fn a_size_measured_at_another_file_admits_nothing() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: borrowed_size()),
   )
-  contains(s: text, pattern: "another file")
+  text == borrowed_size_sentence
     && !contains(s: text, pattern: "other.iso")
     && !contains(s: text, pattern: "/srv")
+    && !contains(s: text, pattern: "admitted by digest")
 }
 
-test fn an_unreadable_size_says_so() -> Bool {
+test fn an_unreadable_size_admits_nothing() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: unreadable_size()),
   )
-  contains(s: text, pattern: "its size could not be read")
+  contains(s: text, pattern: "but its size could not be read: wc of ")
+    && contains(s: text, pattern: "staging would refuse it and nothing is admitted")
+    && !contains(s: text, pattern: "admitted by digest")
 }
 
 test fn an_image_never_built_names_the_free_room() -> Bool {
@@ -267,9 +272,44 @@ test fn a_record_naming_no_digest_is_reported_as_unreadable() -> Bool {
   )
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(observation: observation)
   match observation {
-    gunbc.fleet.unit_live_image.CannotSee { reason: r } => contains(s: r, pattern: "<nope>")
+    gunbc.fleet.unit_live_image.CannotSee { why: gunbc.fleet.unit_live_image.RecordNamesNoDigest { record_text: t } } => t == ("nope" as std.types.NonEmptyStr)
     _ => false
   }
+    && contains(s: text, pattern: "<nope>")
+    && !contains(s: text, pattern: "/srv")
+}
+
+test fn a_file_answering_no_digest_is_reported_as_unreadable() -> Bool {
+  let observation = observed_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    asked: "abc" as std.types.NonEmptyStr,
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: "junk" as std.types.NonEmptyStr },
+    size: standing_size(),
+    room: room_with(bytes: 1),
+  )
+  let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(observation: observation)
+  match observation {
+    gunbc.fleet.unit_live_image.CannotSee { why: gunbc.fleet.unit_live_image.FileAnswersNoDigest { file_text: t } } => t == ("junk" as std.types.NonEmptyStr)
+    _ => false
+  }
+    && contains(s: text, pattern: "<junk>")
+}
+
+test fn an_unobservable_resolution_is_reported_with_its_account() -> Bool {
+  let observation = observed_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    asked: "abc" as std.types.NonEmptyStr,
+    resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "the record folder could not be listed" },
+    size: standing_size(),
+    room: room_with(bytes: 1),
+  )
+  let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(observation: observation)
+  match observation {
+    gunbc.fleet.unit_live_image.CannotSee { why: gunbc.fleet.unit_live_image.ResolutionUnreadable { resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } } } => r == "the record folder could not be listed"
+    _ => false
+  }
+    && contains(s: text, pattern: "the record folder could not be listed")
+    && contains(s: text, pattern: "Nothing is admitted")
 }
 
 test fn an_image_built_for_another_unit_names_both_build_keys() -> Bool {
@@ -306,6 +346,10 @@ data runner_scratch_dir: std.types.NonEmptyStr = "/var/tmp/gunbc-unit-live-image
 data edge_scratch_dir: std.types.NonEmptyStr = "/var/tmp/gunbc-unit-live-image.bbbbbb"
 data unit_image_name: std.types.NonEmptyStr = "gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso"
 data baked_revision: std.types.CommitSha = "a47ce298890ac8dca72cda501b8a1225fcb740ec" as std.types.CommitSha
+data unit_image_bytes: std.nat.Nat = 2000000000
+data edge_reserve_bytes: std.nat.Nat = 4000000000
+data same_filesystem_room: std.nat.Nat = 8000000000
+data one_byte_short_room: std.nat.Nat = 7999999999
 
 fn baked_for(architecture: extdeps.toolchain.types.Architecture) -> gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
   gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
@@ -348,132 +392,373 @@ fn failed_push(local_path: std.types.NonEmptyStr, remote_dir: std.types.NonEmpty
   gunbc.host_command_binding.HostCommandFailed { exit_code: 2, stderr: "the edge refused the push" }
 }
 
-fn copy_of(unit: gunbc.fleet.unit_live_image.UnitLiveImageUnit, runner_scratch: gunbc.host_command_binding.ScratchAcquisition, edge_scratch: gunbc.host_command_binding.ScratchAcquisition, pull: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome, push: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
+fn room_leg_ok(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  room_with(bytes: same_filesystem_room)
+}
+
+fn room_leg_short(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  room_with(bytes: one_byte_short_room)
+}
+
+fn room_leg_exact(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  room_with(bytes: unit_image_bytes)
+}
+
+fn room_leg_tiny(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  room_with(bytes: 1000)
+}
+
+fn room_leg_unreadable(dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  unreadable_room()
+}
+
+data staged_image_path: std.types.NonEmptyStr = "/srv/pxe/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso"
+data staged_record_path: std.types.NonEmptyStr = "/srv/pxe/.records/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso.sha256"
+data staged_receipt_path: std.types.NonEmptyStr = "/srv/pxe/.records/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.receipt"
+
+fn stage_placed(pushed_path: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome {
+  gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced {
+    image_path: staged_image_path,
+    record_path: staged_record_path,
+    receipt_path: staged_receipt_path,
+    size: std.measure.byte_size(count: unit_image_bytes),
+    leftovers: [],
+    cause: "placed",
+  }
+}
+
+fn copy_of(
+  unit: gunbc.fleet.unit_live_image.UnitLiveImageUnit,
+  runner_scratch: gunbc.host_command_binding.ScratchAcquisition,
+  edge_scratch: gunbc.host_command_binding.ScratchAcquisition,
+  pull: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
+  room_leg: fn(std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace,
+  relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation,
+  push: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome,
+  stage: fn(std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome,
+) -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
   gunbc.fleet.unit_live_image.unit_live_image_copy_to_edge(
     unit: unit,
     image_name: unit_image_name,
-    needed: 2000000000,
+    needed: std.measure.byte_size(count: unit_image_bytes),
     runner_scratch: runner_scratch,
     edge_scratch: edge_scratch,
     pull: pull,
+    read_room: room_leg,
+    relation: relation,
     push: push,
-    room: room,
+    stage: stage,
     runner_cleanup: removed,
     edge_cleanup: removed,
   )
 }
 
-test fn a_unit_without_a_speed_stops_the_build_before_anything_else() -> Bool {
-  match gunbc.fleet.unit_live_image.unit_live_image_build(unit: john_row(), baked: baked_for(architecture: extdeps.toolchain.types.X86_64), export: gunbc.host_command_binding.LocalCommandHost) {
-    gunbc.fleet.unit_live_image.BuildRefused { reason: r } =>
-      contains(s: r, pattern: "sol info")
-        && contains(s: r, pattern: "SPCR")
-        && contains(s: r, pattern: "No default")
-    gunbc.fleet.unit_live_image.ImageBuilt { unit: _, publication: _, receipt: _ } => false
+fn happy_copy() -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
+  copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+}
+
+fn route_of(answer: gunbc.fleet.unit_live_image.UnitLiveImageCopy) -> std.types.List<gunbc.fleet.unit_live_image.UnitLiveImageCopyAsk> {
+  match answer {
+    gunbc.fleet.unit_live_image.Copied { route: r } => r
+    gunbc.fleet.unit_live_image.CopyRefused { route: r } => r
   }
 }
 
-test fn a_baked_release_of_another_architecture_refuses_the_build() -> Bool {
-  match gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), baked: baked_for(architecture: extdeps.toolchain.types.Aarch64), export: gunbc.host_command_binding.LocalCommandHost) {
-    gunbc.fleet.unit_live_image.BuildRefused { reason: r } =>
-      contains(s: r, pattern: "X86_64")
-        && contains(s: r, pattern: "Aarch64")
-        && contains(s: r, pattern: "the image is not built")
-    gunbc.fleet.unit_live_image.ImageBuilt { unit: _, publication: _, receipt: _ } => false
-  }
+fn asked_paths(route: std.types.List<gunbc.fleet.unit_live_image.UnitLiveImageCopyAsk>) -> std.types.List<String> {
+  map(route, a => match a {
+    gunbc.fleet.unit_live_image.PulledTo { local_path: p } => join(["pull ", p as String], "")
+    gunbc.fleet.unit_live_image.RoomReadAt { dir: d } => join(["room ", d as String], "")
+    gunbc.fleet.unit_live_image.PushedTo { local_path: l, edge_dir: e } => join(["push ", l as String, " ", e as String], "")
+    gunbc.fleet.unit_live_image.StagedFrom { pushed_path: p } => join(["stage ", p as String], "")
+    gunbc.fleet.unit_live_image.RunnerScratchRemoved { dir: d } => join(["clean-runner ", d as String], "")
+    gunbc.fleet.unit_live_image.EdgeScratchRemoved { dir: d } => join(["clean-edge ", d as String], "")
+  })
+}
+
+data happy_route: std.types.List<String> = [
+  "pull /var/tmp/gunbc-unit-live-image.aaaaaa/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso",
+  "room /var/tmp/gunbc-unit-live-image.bbbbbb",
+  "push /var/tmp/gunbc-unit-live-image.aaaaaa/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso /var/tmp/gunbc-unit-live-image.bbbbbb",
+  "stage /var/tmp/gunbc-unit-live-image.bbbbbb/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso",
+  "clean-runner /var/tmp/gunbc-unit-live-image.aaaaaa",
+  "clean-edge /var/tmp/gunbc-unit-live-image.bbbbbb",
+]
+
+test fn the_copy_asks_in_the_recorded_order() -> Bool {
+  asked_paths(route_of(answer: happy_copy())) == happy_route
 }
 
 test fn the_copy_places_the_image_and_removes_both_scratch_dirs() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: always_done_two, room: room_with(bytes: 3000000000)) {
-    gunbc.fleet.unit_live_image.Copied { image_name: n, needed: _, runner_scratch_removed: r, edge_scratch_removed: e } =>
+  match happy_copy() {
+    gunbc.fleet.unit_live_image.Copied { image_name: n, staged: st, runner_scratch_removed: r, edge_scratch_removed: e } =>
       n == unit_image_name
+        && match st { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: p } => p == staged_image_path _ => false }
         && match r { gunbc.host_command_binding.Removed { dir: d } => d == runner_scratch_dir _ => false }
         && match e { gunbc.host_command_binding.Removed { dir: d } => d == edge_scratch_dir _ => false }
-    gunbc.fleet.unit_live_image.CopyRefused { unit: _, step: _, reason: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+    gunbc.fleet.unit_live_image.CopyRefused { unit: _, image_name: _, why: _, route: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
   }
 }
 
-test fn a_room_too_small_refuses_the_copy_and_names_both_numbers() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: always_done_two, room: room_with(bytes: 1000)) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "room"
-        && contains(s: r, pattern: "1000 bytes")
-        && contains(s: r, pattern: "2000000000 bytes")
-        && match rr { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == runner_scratch_dir _ => false }
-        && match er { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == edge_scratch_dir _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+data pushed_edge_file: std.types.NonEmptyStr = "/var/tmp/gunbc-unit-live-image.bbbbbb/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso"
+
+test fn staging_is_asked_for_the_pushed_file_on_the_edge() -> Bool {
+  match happy_copy() {
+    gunbc.fleet.unit_live_image.Copied { route: r } =>
+      count(r) == 6
+        && match get(xs: r, index: 3) {
+             std.optional.Present { value: gunbc.fleet.unit_live_image.StagedFrom { pushed_path: p } } => p == pushed_edge_file
+             std.optional.Present { value: _ } => false
+             std.optional.Absent => false
+           }
+    _ => false
+  }
+}
+
+fn stage_refused(pushed_path: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingOutcome {
+  gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { step: "source on the edge", reason: "the pushed file does not stand where it was asked", leftovers: [] }
+}
+
+test fn a_refused_staging_still_carries_its_answer_and_removes_everything() -> Bool {
+  match copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_refused,
+  ) {
+    gunbc.fleet.unit_live_image.Copied { staged: st, runner_scratch_removed: r, edge_scratch_removed: e } =>
+      match st { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingRefused { reason: x } => x == "the pushed file does not stand where it was asked" _ => false }
+        && match r { gunbc.host_command_binding.Removed { dir: d } => d == runner_scratch_dir _ => false }
+        && match e { gunbc.host_command_binding.Removed { dir: d } => d == edge_scratch_dir _ => false }
+    _ => false
+  }
+}
+
+test fn a_room_too_small_for_the_copy_and_the_reserve_refuses_the_copy_and_names_both_numbers() -> Bool {
+  let answer = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_short,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+  match answer {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.RoomTooSmall { available: a, required: r, relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem } } =>
+      std.measure.byte_size_count(b: a) == one_byte_short_room && std.measure.byte_size_count(b: r) == same_filesystem_room
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_copy_text(answer: answer), pattern: "7999999999 bytes free")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_copy_text(answer: answer), pattern: "needs 8000000000 bytes")
+}
+
+test fn an_unobserved_filesystem_relation_counts_the_reserve_too() -> Bool {
+  match copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_short,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.FileSystemRelationUnobserved,
+    push: always_done_two,
+    stage: stage_placed,
+  ) {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.RoomTooSmall { available: a, required: r, relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.FileSystemRelationUnobserved } } =>
+      std.measure.byte_size_count(b: a) == one_byte_short_room && std.measure.byte_size_count(b: r) == same_filesystem_room
+    _ => false
+  }
+}
+
+test fn a_separate_file_system_needs_only_the_copy_itself() -> Bool {
+  match copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_exact,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalDifferentFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  ) {
+    gunbc.fleet.unit_live_image.Copied { needed: n, staged: st } =>
+      std.measure.byte_size_count(b: n) == unit_image_bytes
+        && match st { gunbc.fleet.site_pxe_edge_live_staging.LiveStagingPlaced { image_path: p } => p == staged_image_path _ => false }
+    _ => false
+  }
+}
+
+test fn a_room_too_small_for_the_copy_alone_refuses_even_on_a_separate_file_system() -> Bool {
+  match copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_tiny,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalDifferentFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  ) {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.RoomTooSmall { available: a, required: r } } =>
+      std.measure.byte_size_count(b: a) == 1000 && std.measure.byte_size_count(b: r) == unit_image_bytes
+    _ => false
   }
 }
 
 test fn an_unreadable_room_refuses_the_copy_and_removes_everything() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: always_done_two, room: unreadable_room()) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "room"
-        && contains(s: r, pattern: "could not be read")
-        && match rr { std.optional.Present { value: _ } => true _ => false }
-        && match er { std.optional.Present { value: _ } => true _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+  let answer = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_unreadable,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+  match answer {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.RoomUnreadable { reading: r }, route: rt } =>
+      match r { gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: x } => x == "df answered nothing" _ => false }
+        && asked_paths(route: rt) == [
+          "pull /var/tmp/gunbc-unit-live-image.aaaaaa/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso",
+          "room /var/tmp/gunbc-unit-live-image.bbbbbb",
+          "clean-runner /var/tmp/gunbc-unit-live-image.aaaaaa",
+          "clean-edge /var/tmp/gunbc-unit-live-image.bbbbbb",
+        ]
+    _ => false
   }
 }
 
 test fn a_failed_pull_refuses_the_copy_and_still_removes_everything() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: failed_pull, push: always_done_two, room: room_with(bytes: 3000000000)) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "pull"
-        && contains(s: r, pattern: "the export host refused the pull")
-        && match rr { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == runner_scratch_dir _ => false }
-        && match er { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == edge_scratch_dir _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+  let answer = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: failed_pull,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+  match answer {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.PullNotDone { outcome: o }, route: rt } =>
+      match o { gunbc.host_command_binding.HostCommandFailed { stderr: e } => e == "the export host refused the pull" _ => false }
+        && asked_paths(route: rt) == [
+          "clean-runner /var/tmp/gunbc-unit-live-image.aaaaaa",
+          "clean-edge /var/tmp/gunbc-unit-live-image.bbbbbb",
+        ]
+    _ => false
   }
 }
 
 test fn a_failed_push_refuses_the_copy_and_still_removes_everything() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: failed_push, room: room_with(bytes: 3000000000)) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "push"
-        && contains(s: r, pattern: "the edge refused the push")
-        && match rr { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == runner_scratch_dir _ => false }
-        && match er { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == edge_scratch_dir _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+  let answer = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: failed_push,
+    stage: stage_placed,
+  )
+  match answer {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.PushNotDone { outcome: o }, route: rt } =>
+      match o { gunbc.host_command_binding.HostCommandFailed { stderr: e } => e == "the edge refused the push" _ => false }
+        && asked_paths(route: rt) == [
+          "pull /var/tmp/gunbc-unit-live-image.aaaaaa/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso",
+          "room /var/tmp/gunbc-unit-live-image.bbbbbb",
+          "clean-runner /var/tmp/gunbc-unit-live-image.aaaaaa",
+          "clean-edge /var/tmp/gunbc-unit-live-image.bbbbbb",
+        ]
+    _ => false
   }
 }
 
 test fn an_unacquired_runner_scratch_copies_nothing() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: unacquired_scratch(), edge_scratch: acquired_edge_scratch(), pull: failed_pull, push: failed_push, room: unreadable_room()) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "runner scratch"
-        && contains(s: r, pattern: "mktemp refused")
+  match copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: unacquired_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  ) {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.RunnerScratchNotAcquired { outcome: o }, route: rt, runner_scratch_removed: rr, edge_scratch_removed: er } =>
+      match o { gunbc.host_command_binding.CreationFailed { stderr: e } => e == "mktemp refused" _ => false }
+        && rt == []
         && match rr { std.optional.Absent => true _ => false }
         && match er { std.optional.Absent => true _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+    _ => false
   }
 }
 
 test fn an_unacquired_edge_scratch_still_removes_the_runner_scratch() -> Bool {
-  match copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: unacquired_scratch(), pull: failed_pull, push: failed_push, room: unreadable_room()) {
-    gunbc.fleet.unit_live_image.CopyRefused { step: s, runner_scratch_removed: rr, edge_scratch_removed: er } =>
-      s == "edge scratch"
+  let answer = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: unacquired_scratch(),
+    pull: always_done,
+    room_leg: room_leg_ok,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+  match answer {
+    gunbc.fleet.unit_live_image.CopyRefused { why: gunbc.fleet.unit_live_image.EdgeScratchNotAcquired { outcome: o }, route: rt, runner_scratch_removed: rr } =>
+      match o { gunbc.host_command_binding.CreationFailed { stderr: e } => e == "mktemp refused" _ => false }
+        && asked_paths(route: rt) == ["clean-runner /var/tmp/gunbc-unit-live-image.aaaaaa"]
         && match rr { std.optional.Present { value: gunbc.host_command_binding.Removed { dir: d } } => d == runner_scratch_dir _ => false }
-        && match er { std.optional.Absent => true _ => false }
-    gunbc.fleet.unit_live_image.Copied { unit: _, image_name: _, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => false
+    _ => false
   }
 }
 
 test fn no_copy_answer_names_a_location() -> Bool {
-  let happy = copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: always_done_two, room: room_with(bytes: 3000000000))
-  let small = copy_of(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), runner_scratch: acquired_runner_scratch(), edge_scratch: acquired_edge_scratch(), pull: always_done, push: always_done_two, room: room_with(bytes: 1000))
+  let happy = happy_copy()
+  let small = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_tiny,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.ScratchAndFinalSameFileSystem,
+    push: always_done_two,
+    stage: stage_placed,
+  )
   match happy {
-    gunbc.fleet.unit_live_image.Copied { image_name: n, needed: _, runner_scratch_removed: _, edge_scratch_removed: _ } => n == unit_image_name
+    gunbc.fleet.unit_live_image.Copied { image_name: n } => n == unit_image_name
     _ => false
   }
-    && match small {
-      gunbc.fleet.unit_live_image.CopyRefused { step: s, reason: r, runner_scratch_removed: _, edge_scratch_removed: _ } =>
-        s == "room"
-          && !contains(s: s, pattern: "/var/tmp")
-          && !contains(s: r, pattern: "/var/tmp")
-          && !contains(s: r, pattern: "/srv")
-      _ => false
-    }
+    && !contains(s: gunbc.fleet.unit_live_image.unit_live_image_copy_text(answer: small), pattern: "/srv")
+}
+
+test fn the_copy_text_names_the_reserve_reason_for_the_relation() -> Bool {
+  let small = copy_of(
+    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    runner_scratch: acquired_runner_scratch(),
+    edge_scratch: acquired_edge_scratch(),
+    pull: always_done,
+    room_leg: room_leg_short,
+    relation: gunbc.fleet.unit_live_image.UnitLiveImageEdgeFileSystemRelation.FileSystemRelationUnobserved,
+    push: always_done_two,
+    stage: stage_placed,
+  )
+  contains(s: gunbc.fleet.unit_live_image.unit_live_image_copy_text(answer: small), pattern: "no reading says whether the scratch folder and the served root share a file system")
 }
 
 data speed_refusal_sentence: String = "host-ba61f9 has no console serial speed on its row: read it from the serial-over-LAN settings of the board management controller with `ipmitool sol info <channel>`, or, without a root login on host-ba61f9, read the serial console redirection table (SPCR) that its firmware publishes. No default is taken, and nothing is built, copied or admitted until the speed is a row."
@@ -510,4 +795,28 @@ test fn the_not_built_sentence_is_written_once_in_the_text_function() -> Bool {
       room: room_with(bytes: 1234567890),
     ),
   ) == not_built_sentence
+}
+
+test fn a_unit_without_a_speed_stops_the_build_before_anything_else() -> Bool {
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: john_row(), baked: baked_for(architecture: extdeps.toolchain.types.X86_64), export: gunbc.host_command_binding.LocalCommandHost)
+  match answer {
+    gunbc.fleet.unit_live_image.BuildRefused { why: gunbc.fleet.unit_live_image.ConsoleSpeedNotOnTheRow } => true
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "sol info")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "SPCR")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "No default")
+}
+
+test fn a_baked_release_of_another_architecture_refuses_the_build() -> Bool {
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), baked: baked_for(architecture: extdeps.toolchain.types.Aarch64), export: gunbc.host_command_binding.LocalCommandHost)
+  match answer {
+    gunbc.fleet.unit_live_image.BuildRefused {
+      why: gunbc.fleet.unit_live_image.BakedReleaseArchitectureDiffers { host_architecture: extdeps.toolchain.types.X86_64, baked_architecture: extdeps.toolchain.types.Aarch64 },
+    } => true
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "X86_64")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "Aarch64")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "the image is not built")
 }
