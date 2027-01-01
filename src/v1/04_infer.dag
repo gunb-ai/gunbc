@@ -167,6 +167,7 @@ type FieldInferResult {
 }
 
 type BuildTypeEnvResult {
+  equality_declarations: List<AnalyzedEqualityDeclaration>
   env: v1.compiler.infer_env.TypeEnv
   cache: v1.compiler.infer_env.TypeEnvCache
   diagnostics: List<v1.std.core.ErrorNode>
@@ -2618,14 +2619,21 @@ fn equality_refused(carrier: String, member: String, member_judged: Bool) -> Equ
   Present { value: EqualityAdmissionRefusal { type_name: carrier, member: member, member_judged: member_judged } }
 }
 
+type EqualityApplication {
+  arguments: List<v1.std.core.Node>
+  parameters: List<String>
+  depth: Int
+}
+
 type EqualityWalk {
+  applications: List<EqualityApplication>
   refusal: EqualityAdmissionRefusal?
   step: std.operator_realization.EqualityStep
   plans: List<std.operator_realization.DeclarationEqualityPlan>
 }
 
 fn equality_walk_refused(r: EqualityAdmissionRefusal?) -> EqualityWalk {
-  EqualityWalk { refusal: r, step: std.operator_realization.EqualityByTarget, plans: [] }
+  EqualityWalk { applications: [], refusal: r, step: std.operator_realization.EqualityByTarget, plans: [] }
 }
 
 fn equality_walk_by_target() -> EqualityWalk {
@@ -2643,11 +2651,12 @@ fn equality_route_walk(route: EqualityRouteDeclaration, name: String, at_root: B
   if at_root && !route.admitted_at_root {
     equality_walk_refused(r: equality_refused(carrier: name, member: equality_inadmissible_member, member_judged: true))
   } else {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityRouted { function: route.function }, plans: [] }
+    EqualityWalk { applications: [], refusal: none, step: std.operator_realization.EqualityRouted { function: route.function }, plans: [] }
   }
 }
 
 type EqualityArmWalk {
+  applications: List<EqualityApplication>
   refusal: EqualityAdmissionRefusal?
   fields: List<std.operator_realization.EqualityPlanField>
   plans: List<std.operator_realization.DeclarationEqualityPlan>
@@ -2663,12 +2672,13 @@ fn equality_field_walk(owner_name: String, ch: v1.std.core.Node, scope: v1.compi
 }
 
 fn equality_member_fields_walk(owner_name: String, fields: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityArmWalk {
-  fold(fields, init: EqualityArmWalk { refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
+  fold(fields, init: EqualityArmWalk { applications: [], refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
         let w = equality_field_walk(owner_name: owner_name, ch: ch, scope: scope, visited: visited, depth: depth)
         EqualityArmWalk {
+          applications: concat(acc.applications, w.applications),
           refusal: w.refusal,
           fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: ch), step: w.step }),
           plans: concat(acc.plans, w.plans)
@@ -2701,15 +2711,16 @@ fn equality_reading_is_read(reading: std.operator_realization.EqualityDeclaratio
   }
 }
 
-fn equality_structure_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, structure: std.operator_realization.EqualityStructure, refusal: EqualityAdmissionRefusal?, plans: List<std.operator_realization.DeclarationEqualityPlan>) -> EqualityWalk {
+fn equality_structure_walk(applications: List<EqualityApplication>, identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, structure: std.operator_realization.EqualityStructure, refusal: EqualityAdmissionRefusal?, plans: List<std.operator_realization.DeclarationEqualityPlan>) -> EqualityWalk {
   if refusal != none {
     equality_walk_refused(r: refusal)
   } else if equality_structure_is_by_target(structure: structure) {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: plans }
+    EqualityWalk { applications, refusal: none, step: std.operator_realization.EqualityByTarget, plans: plans }
   } else if identity == "::" {
     equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member below a structure with no declaration identity", member_judged: false))
   } else {
     EqualityWalk {
+      applications,
       refusal: none,
       step: std.operator_realization.EqualityThroughPlan { declaration: identity },
       plans: std.algebra.list_snoc_item(xs: plans, item: std.operator_realization.DeclarationEqualityPlan { declaration: identity, reading: equality_declaration_reading(identity: identity, reference: reference), generic: generic, structure: structure })
@@ -2733,62 +2744,64 @@ fn equality_structure_reference(rt: v1.std.core.Node, peeled: v1.std.core.Node, 
 
 fn equality_product_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, fields: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
   let a = equality_member_fields_walk(owner_name: name, fields: fields, scope: scope, visited: visited, depth: depth + 1)
-  equality_structure_walk(identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.ProductPlan { fields: a.fields }, refusal: a.refusal, plans: a.plans)
+  equality_structure_walk(applications: a.applications, identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.ProductPlan { fields: a.fields }, refusal: a.refusal, plans: a.plans)
 }
 
 fn equality_coproduct_walk(identity: String, reference: std.decl_ref.DeclarationRef?, generic: Bool, name: String, variants: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
   let source_indices = scope.type_env.source_indices
-  let arms_walk = fold(variants, init: EqualityCoproductWalk { refusal: none, arms: [], plans: [] }, f: (acc, v) =>
+  let arms_walk = fold(variants, init: EqualityCoproductWalk { applications: [], refusal: none, arms: [], plans: [] }, f: (acc, v) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
         let arm_name = v1.std.core.authored_name_at(source_indices: source_indices, node: v)
         let a = equality_member_fields_walk(owner_name: concat(name, ".", arm_name), fields: v.children, scope: scope, visited: visited, depth: depth + 1)
         EqualityCoproductWalk {
+          applications: concat(acc.applications, a.applications),
           refusal: a.refusal,
           arms: std.algebra.list_snoc_item(xs: acc.arms, item: std.operator_realization.EqualityVariantArm { arm: arm_name, fields: a.fields }),
           plans: concat(acc.plans, a.plans)
         }
     })
   match arms_walk.arms |> first {
-    Absent => EqualityWalk { refusal: arms_walk.refusal, step: std.operator_realization.EqualityByTarget, plans: arms_walk.plans }
+    Absent => EqualityWalk { applications: arms_walk.applications, refusal: arms_walk.refusal, step: std.operator_realization.EqualityByTarget, plans: arms_walk.plans }
     Present { value: head } =>
-      equality_structure_walk(identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.CoproductPlan { first: head, rest: arms_walk.arms |> skip(1) }, refusal: arms_walk.refusal, plans: arms_walk.plans)
+      equality_structure_walk(applications: arms_walk.applications, identity: identity, reference: reference, generic: generic, name: name, structure: std.operator_realization.CoproductPlan { first: head, rest: arms_walk.arms |> skip(1) }, refusal: arms_walk.refusal, plans: arms_walk.plans)
   }
 }
 
 type EqualityCoproductWalk {
+  applications: List<EqualityApplication>
   refusal: EqualityAdmissionRefusal?
   arms: List<std.operator_realization.EqualityVariantArm>
   plans: List<std.operator_realization.DeclarationEqualityPlan>
 }
 
 fn equality_container_walk(name: String, arguments: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int) -> EqualityWalk {
-  let a = fold(arguments, init: EqualityArmWalk { refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
+  let a = fold(arguments, init: EqualityArmWalk { applications: [], refusal: none, fields: [], plans: [] }, f: (acc, ch) =>
     match acc.refusal {
       Present { value: _ } => acc
       Absent =>
         let w = equality_operand_walk(n: v1.compiler.infer_types.child_type_node(ch: ch), scope: scope, visited: visited, depth: depth + 1, at_root: false)
-        EqualityArmWalk { refusal: w.refusal, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: w.step }), plans: concat(acc.plans, w.plans) }
+        EqualityArmWalk { applications: concat(acc.applications, w.applications), refusal: w.refusal, fields: std.algebra.list_snoc_item(xs: acc.fields, item: std.operator_realization.EqualityPlanField { field: "", step: w.step }), plans: concat(acc.plans, w.plans) }
     })
   let steps = a.fields |> map(f => f.step)
   if a.refusal != none {
     equality_walk_refused(r: a.refusal)
   } else if steps |> all(s => equality_step_is_by_target(s: s)) {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
+    EqualityWalk { applications: a.applications, refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
   } else {
     match equality_container_profile(leaf: v1.std.core.qualified_last_segment(name: name)) {
       Present { value: std.algebra.FreeMonoidCollectionProfile } =>
         match steps |> first {
-          Present { value: e } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityElements { element: e }, plans: a.plans }
+          Present { value: e } => EqualityWalk { applications: a.applications, refusal: none, step: std.operator_realization.EqualityElements { element: e }, plans: a.plans }
           Absent => equality_walk_by_target()
         }
       Present { value: std.algebra.FinitelySupportedFunctionProfile } =>
         match steps |> last {
-          Present { value: v } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityMapValues { value: v }, plans: a.plans }
+          Present { value: v } => EqualityWalk { applications: a.applications, refusal: none, step: std.operator_realization.EqualityMapValues { value: v }, plans: a.plans }
           Absent => equality_walk_by_target()
         }
-      Present { value: std.algebra.FinitePowerSetProfile } => EqualityWalk { refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
+      Present { value: std.algebra.FinitePowerSetProfile } => EqualityWalk { applications: a.applications, refusal: none, step: std.operator_realization.EqualityByTarget, plans: a.plans }
       _ => equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member inside a container whose shape the equality plan does not model", member_judged: false))
     }
   }
@@ -2813,7 +2826,7 @@ fn equality_presence_walk(inner: EqualityWalk) -> EqualityWalk {
   if inner.refusal != none || equality_step_is_by_target(s: inner.step) {
     inner
   } else {
-    EqualityWalk { refusal: none, step: std.operator_realization.EqualityPresence { inner: inner.step }, plans: inner.plans }
+    EqualityWalk { applications: inner.applications, refusal: none, step: std.operator_realization.EqualityPresence { inner: inner.step }, plans: inner.plans }
   }
 }
 
@@ -2841,7 +2854,7 @@ fn equality_operand_walk(n: v1.std.core.Node, scope: v1.compiler.infer_queries.I
       let leaf = v1.std.core.qualified_last_segment(name: name)
       let identity = type_reference_identity(n: peeled, source_indices: source_indices)
       if identity != "::" && map_contains_key(visited, identity) {
-        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: identity }, plans: [] }
+        EqualityWalk { applications: [], refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: identity }, plans: [] }
       } else {
         let visited2 = if identity == "::" { visited } else { map_insert(visited, identity, true) }
         match equality_route_at_reference(n: peeled, identity: identity, scope: scope) {
@@ -2935,7 +2948,7 @@ fn equality_resolved_declaration_walk(rt: v1.std.core.Node, peeled: v1.std.core.
     Present { value: route } => equality_route_walk(route: route, name: name, at_root: at_root)
     Absent =>
       if rt_identity != "::" && map_contains_key(visited, rt_identity) {
-        EqualityWalk { refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: rt_identity }, plans: [] }
+        EqualityWalk { applications: [], refusal: none, step: std.operator_realization.EqualityThroughPlan { declaration: rt_identity }, plans: [] }
       } else {
         equality_declaration_walk(rt: rt, peeled: peeled, name: name, identity: rt_identity, scope: scope, visited: visited, depth: depth, at_root: at_root)
       }
@@ -2957,8 +2970,15 @@ fn equality_declaration_walk(rt: v1.std.core.Node, peeled: v1.std.core.Node, nam
 fn equality_resolved_declaration_structure(rt: v1.std.core.Node, peeled: v1.std.core.Node, name: String, identity: String, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int, at_root: Bool) -> EqualityWalk {
   let applied = equality_reference_applies_arguments(peeled: peeled)
   let w = equality_resolved_declaration_structure_core(rt: rt, peeled: peeled, name: name, identity: identity, scope: equality_scope_with_params(scope: scope, rt: rt), visited: visited, depth: depth, at_root: at_root)
-  if w.refusal != none || !applied || equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1) {
+  if w.refusal != none || !applied {
     w
+  } else if equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1) {
+    let application = EqualityApplication {
+      arguments: peeled.children,
+      parameters: scope.enclosing_declared_type_param_names,
+      depth: depth + 1
+    }
+    EqualityWalk { applications: std.algebra.list_snoc_item(xs: w.applications, item: application), refusal: none, step: w.step, plans: w.plans }
   } else {
     equality_walk_refused(r: equality_refused(carrier: name, member: "a routed member inside a generic application whose shape the equality plan does not model", member_judged: false))
   }
@@ -2982,6 +3002,10 @@ fn equality_argument_is_enclosing_type_parameter(n: v1.std.core.Node, scope: v1.
 
 fn equality_scope_with_params(scope: v1.compiler.infer_queries.InferScope, rt: v1.std.core.Node) -> v1.compiler.infer_queries.InferScope {
   let names = rt.params |> map(p => v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: p))
+  equality_extend_parameters(scope: scope, names: names)
+}
+
+fn equality_extend_parameters(scope: v1.compiler.infer_queries.InferScope, names: List<String>) -> v1.compiler.infer_queries.InferScope {
   if names |> count == 0 {
     scope
   } else {
@@ -3084,37 +3108,99 @@ fn equality_declaration_is_marker(item: v1.std.core.Node, source_indices: Map<St
   head.connective == v1.std.core.NoConnective && (head.children |> count) == 0 && head.transport == none && head.type_annotation == none && (head.properties |> filter(p => !type_head_preserving_property(p: p)) |> count) == 0 && !std.types.is_kernel_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: head)) && v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: source_indices) != "::"
 }
 
-fn build_equality_by_target(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> Map<String, Bool> {
+type DeclarationEquality
+  = TargetEquality
+  | PlannedEquality { plan: std.operator_realization.EqualityPlan }
+  | RefusedEquality { reason: EqualityAdmissionRefusal }
+
+type AnalyzedEqualityDeclaration {
+  applications: List<EqualityApplication>
+  item: v1.std.core.Node
+  identity: String
+  decision: DeclarationEquality
+}
+
+type EqualityRound {
+  by_target: Map<String, Bool>
+  declarations: List<AnalyzedEqualityDeclaration>
+}
+
+fn declaration_equality(walk: EqualityWalk) -> DeclarationEquality {
+  match walk.refusal {
+    Present { value: reason } => RefusedEquality { reason }
+    Absent =>
+      match equality_plan_of_walk(w: walk) {
+        Present { value: plan } => PlannedEquality { plan }
+        Absent => TargetEquality
+      }
+  }
+}
+
+fn analyze_equality_declarations(declarations: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String, table: Map<String, Bool>) -> List<AnalyzedEqualityDeclaration> {
+  let scope = equality_synthesis_scope(env: v1.compiler.infer_env.type_env_with_equality_by_target(env: env, by_target: table), module_name: module_name)
+  declarations |> map(d => analyze_equality_declaration(item: d, scope: scope))
+}
+
+fn analyze_equality_declaration(item: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> AnalyzedEqualityDeclaration {
+  let identity = v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: scope.type_env.source_indices)
+  let name = v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: item)
+  let walk = equality_declaration_walk(rt: item, peeled: item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
+  AnalyzedEqualityDeclaration { item, identity, decision: declaration_equality(walk: walk), applications: walk.applications }
+}
+
+fn equality_application_still_holds(application: EqualityApplication, scope: v1.compiler.infer_queries.InferScope) -> Bool {
+  let enclosing = equality_extend_parameters(scope: scope, names: application.parameters)
+  equality_arguments_by_target(arguments: application.arguments, scope: enclosing, depth: application.depth)
+}
+
+fn revalidate_equality_declaration(analysis: AnalyzedEqualityDeclaration, scope: v1.compiler.infer_queries.InferScope) -> AnalyzedEqualityDeclaration {
+  let reusable = match analysis.decision {
+    RefusedEquality { reason: _ } => false
+    _ => analysis.applications |> all(a => equality_application_still_holds(application: a, scope: scope))
+  }
+  if reusable { analysis } else { analyze_equality_declaration(item: analysis.item, scope: scope) }
+}
+
+fn build_equality_by_target(items: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String) -> EqualityRound {
   let source_indices = env.source_indices
   let declarations = items |> filter(item => equality_declaration_is_walked(item: item))
   let seed = fold(declarations, init: env.equality_by_target, f: (acc, d) =>
     map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), true))
-  let settled = equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: seed, fuel: (declarations |> count) + 1)
-  fold(items |> filter(item => equality_declaration_is_marker(item: item, source_indices: source_indices)), init: settled, f: (acc, d) =>
+  let first_round = EqualityRound {
+    by_target: seed,
+    declarations: analyze_equality_declarations(declarations: declarations, env: env, module_name: module_name, table: seed)
+  }
+  let settled = equality_by_target_rounds(round: first_round, env: env, module_name: module_name, fuel: (declarations |> count) + 1)
+  let published = fold(items |> filter(item => equality_declaration_is_marker(item: item, source_indices: source_indices)), init: settled.by_target, f: (acc, d) =>
     map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), true))
+  equality_round_for_table(previous: settled, env: env, module_name: module_name, table: published)
 }
 
-fn equality_by_target_rounds(declarations: List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, module_name: String, table: Map<String, Bool>, fuel: Int) -> Map<String, Bool> {
-  let scope = equality_synthesis_scope(env: v1.compiler.infer_env.type_env_with_equality_by_target(env: env, by_target: table), module_name: module_name)
-  let next = fold(declarations, init: table, f: (acc, d) =>
-    map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: env.source_indices), equality_declaration_by_target(d: d, scope: scope)))
-  if equality_true_count(declarations: declarations, table: next, source_indices: env.source_indices) == equality_true_count(declarations: declarations, table: table, source_indices: env.source_indices) {
-    next
-  } else if fuel <= 0 {
-    fold(declarations, init: next, f: (acc, d) => map_insert(acc, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: env.source_indices), false))
-  } else {
-    equality_by_target_rounds(declarations: declarations, env: env, module_name: module_name, table: next, fuel: fuel - 1)
+fn equality_round_for_table(previous: EqualityRound, env: v1.compiler.infer_env.TypeEnv, module_name: String, table: Map<String, Bool>) -> EqualityRound {
+  if table == previous.by_target { previous } else {
+    let scope = equality_synthesis_scope(env: v1.compiler.infer_env.type_env_with_equality_by_target(env: env, by_target: table), module_name: module_name)
+    EqualityRound {
+      by_target: table,
+      declarations: previous.declarations |> map(d => revalidate_equality_declaration(analysis: d, scope: scope))
+    }
   }
 }
 
-fn equality_true_count(declarations: List<v1.std.core.Node>, table: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Int {
-  declarations |> filter(d => map_get(table, v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices)) == Present { value: true }) |> count
+fn equality_by_target_rounds(round: EqualityRound, env: v1.compiler.infer_env.TypeEnv, module_name: String, fuel: Int) -> EqualityRound {
+  let next = fold(round.declarations, init: round.by_target, f: (acc, d) =>
+    map_insert(acc, d.identity, match d.decision { TargetEquality => true _ => false }))
+  let stable = equality_true_count(declarations: round.declarations, table: next) == equality_true_count(declarations: round.declarations, table: round.by_target)
+  let table = if !stable && fuel <= 0 {
+    fold(round.declarations, init: next, f: (acc, d) => map_insert(acc, d.identity, false))
+  } else { next }
+  let revised = equality_round_for_table(previous: round, env: env, module_name: module_name, table: table)
+  if stable || fuel <= 0 { revised } else {
+    equality_by_target_rounds(round: revised, env: env, module_name: module_name, fuel: fuel - 1)
+  }
 }
 
-fn equality_declaration_by_target(d: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> Bool {
-  let source_indices = scope.type_env.source_indices
-  let w = equality_declaration_walk(rt: d, peeled: d, name: v1.std.core.authored_name_at(source_indices: source_indices, node: d), identity: v1.compiler.infer_types.node_declaration_identity(n: d, source_indices: source_indices), scope: scope, visited: empty_map(), depth: 0, at_root: false)
-  w.refusal == none && (match equality_plan_of_walk(w: w) { Absent => true Present { value: _ } => false })
+fn equality_true_count(declarations: List<AnalyzedEqualityDeclaration>, table: Map<String, Bool>) -> Int {
+  declarations |> filter(d => map_get(table, d.identity) == Present { value: true }) |> count
 }
 
 fn equality_resolved_declaration_structure_core(rt: v1.std.core.Node, peeled: v1.std.core.Node, name: String, identity: String, scope: v1.compiler.infer_queries.InferScope, visited: Map<String, Bool>, depth: Int, at_root: Bool) -> EqualityWalk {
@@ -16482,7 +16568,8 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
     unit_variant_index_observed: resolved_env_out.unit_variant_index_observed,
     equality_by_target: equality_by_target,
   }
-  let summarized_env = v1.compiler.infer_env.type_env_with_equality_by_target(env: final_env, by_target: build_equality_by_target(items: items, env: final_env, module_name: module_name_str))
+  let equality = build_equality_by_target(items: items, env: final_env, module_name: module_name_str)
+  let summarized_env = v1.compiler.infer_env.type_env_with_equality_by_target(env: final_env, by_target: equality.by_target)
   let cache_str_bindings = map_merge(final_env.ancestry_str_bindings, final_env.str_bindings)
   let type_env_cache = v1.compiler.infer_env.TypeEnvCache {
     deps_map: all_deps_map,
@@ -16492,6 +16579,7 @@ fn build_type_env(module: v1.compiler.resolve.ResolvedModule, items: List<v1.std
   }
   BuildTypeEnvResult {
     env: summarized_env,
+    equality_declarations: equality.declarations,
     cache: type_env_cache,
     diagnostics: concat(concat(import_diags, namespace_alias_diags), resolved_diags),
     binding_forks: binding_forks
@@ -16590,7 +16678,7 @@ fn build_type_env_unresolved(module: v1.compiler.resolve.ResolvedModule, parent_
     cycle_set_str: cycle_set_str,
     variant_locals: empty_map()
   }
-  BuildTypeEnvResult { env: unresolved_env, cache: type_env_cache, diagnostics: [], binding_forks: [] }
+  BuildTypeEnvResult { equality_declarations: [], env: unresolved_env, cache: type_env_cache, diagnostics: [], binding_forks: [] }
 }
 
 fn refresh_one_item_service_names(
@@ -18015,10 +18103,9 @@ type RealizedModuleItems {
   newly_indexed: List<v1.std.core.Node>
 }
 
-fn compiler_realized_synthesized_items(items: List<v1.std.core.Node>, module_name: String, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>, program_source_closure: List<String>) -> RealizedModuleItems {
+fn compiler_realized_synthesized_items(equality_declarations: List<AnalyzedEqualityDeclaration>, items: List<v1.std.core.Node>, module_name: String, env: v1.compiler.infer_env.TypeEnv, source_indices: Map<String, v1.std.core.NewlineIndex>, program_source_closure: List<String>) -> RealizedModuleItems {
   let scope = RealizeScope { module_name: module_name, program_source_closure: program_source_closure, env: env }
-  let equality_keys = items |> filter(item => (item.connective == v1.std.core.Conj || item.connective == v1.std.core.Disj) && item.transport == none)
-  let equality_rows = equality_keys |> map(item => EqualityRow { key: item })
+  let equality_rows = equality_declarations |> map(analysis => EqualityRow { analysis })
   let nullary_rows = compiler_nullary_rows(items: items, module_name: module_name, env: env)
   let rows = concat(concat(equality_rows, nullary_rows), compiler_realization_rows())
   let outcomes = rows |> map(row => synthesize_realization(row: row, scope: scope))
@@ -18068,7 +18155,7 @@ fn refusal_carrier_declaration(module_name: String, decl_name: String) -> v1.std
 }
 
 type RealizeRow
-  = EqualityRow { key: v1.std.core.Node }
+  = EqualityRow { analysis: AnalyzedEqualityDeclaration }
   | TypeArgumentRow { key: std.decl_ref.DeclarationRef }
   | ArgumentFreeRow { key: std.decl_ref.DeclarationRef }
 
@@ -18088,8 +18175,9 @@ fn compiler_realization_rows() -> List<RealizeRow> {
 
 fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcome {
   match row {
-    EqualityRow { key: item } =>
-      match equality_synthesized_for(item: item, scope: equality_synthesis_scope(env: scope.env, module_name: scope.module_name)) |> first {
+    EqualityRow { analysis: analysis } =>
+      let item = analysis.item
+      match equality_synthesized_for(analysis: analysis, scope: equality_synthesis_scope(env: scope.env, module_name: scope.module_name)) |> first {
         Absent => Refused { reason: concat("derived equality not synthesizable for a declared type in ", scope.module_name) }
         Present { value: synthesized_item } => Synthesized {
           item: synthesized_item,
@@ -18683,34 +18771,35 @@ fn equality_dependency_refused(dep: std.operator_realization.DeclarationEquality
   }
 }
 
-fn equality_synthesized_for(item: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
-  let is_type_decl = (item.connective == v1.std.core.Conj || item.connective == v1.std.core.Disj) && item.transport == none
-  if !is_type_decl { [] } else {
-    let si = scope.type_env.source_indices
-    let name = v1.std.core.authored_name_at(source_indices: si, node: item)
-    let identity = v1.compiler.infer_types.node_declaration_identity(n: item, source_indices: si)
-    let resolved_item = match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: name) {
-      Present { value: d } => if d.span.file == item.span.file && d.span.start == item.span.start { d } else { item }
-      Absent => item
-    }
-    let raw = equality_declaration_walk(rt: item, peeled: item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
-    let resolved = equality_declaration_walk(rt: resolved_item, peeled: resolved_item, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false)
-    if raw.refusal != none || resolved.refusal != none { [] } else {
-      let chosen = match equality_plan_of_walk(w: resolved) {
-        Present { value: resolved_plan } => Present { value: resolved_plan }
-        Absent => equality_plan_of_walk(w: raw)
+fn equality_synthesized_for(analysis: AnalyzedEqualityDeclaration, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
+  match analysis.decision {
+    RefusedEquality { reason: _ } => return []
+    _ => {}
+  }
+  let item = analysis.item
+  let si = scope.type_env.source_indices
+  let name = v1.std.core.authored_name_at(source_indices: si, node: item)
+  let identity = analysis.identity
+  let resolved = match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: name) {
+    Present { value: d } =>
+      if d.span.file == item.span.file && d.span.start == item.span.start {
+        declaration_equality(walk: equality_declaration_walk(rt: d, peeled: d, name: name, identity: identity, scope: scope, visited: empty_map(), depth: 0, at_root: false))
+      } else { analysis.decision }
+    Absent => analysis.decision
+  }
+  let chosen = match resolved {
+    TargetEquality => analysis.decision
+    _ => resolved
+  }
+  match chosen {
+    PlannedEquality { plan: plan } =>
+      if !equality_plan_synthesizable(plan: plan) || (plan.declarations |> any(dep => equality_dependency_refused(dep: dep, identity: identity, scope: scope))) { [] } else {
+        match plan.declarations |> filter(d => d.declaration == identity) |> first {
+          Absent => []
+          Present { value: dp } => [equality_derived_declaration(module_name: scope.module_name, decl_name: name, dp: dp)]
+        }
       }
-      match chosen {
-        Absent => []
-        Present { value: plan } =>
-          if !equality_plan_synthesizable(plan: plan) || (plan.declarations |> any(dep => equality_dependency_refused(dep: dep, identity: identity, scope: scope))) { [] } else {
-            match plan.declarations |> filter(d => d.declaration == identity) |> first {
-              Absent => []
-              Present { value: dp } => [equality_derived_declaration(module_name: scope.module_name, decl_name: name, dp: dp)]
-            }
-          }
-      }
-    }
+    _ => []
   }
 }
 
@@ -18906,7 +18995,7 @@ fn typecheck_module_reusing(resolved: v1.compiler.resolve.ResolvedModule, parent
   }
 
   let resolved_module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: resolved.module)
-  let realized_out = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure)
+  let realized_out = compiler_realized_synthesized_items(equality_declarations: env_result.equality_declarations, items: realized_items, module_name: resolved_module_name, env: env, source_indices: source_indices, program_source_closure: program_source_closure)
   let module_items_out = realized_out.items
   let realized_index = fold(realized_out.newly_indexed, init: env.symbol_index, f: (index, item) =>
     v1.compiler.infer_env.symbol_index_insert_decl(

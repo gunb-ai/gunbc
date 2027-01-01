@@ -8,6 +8,7 @@ use self::BuiltinResultAtCall::*;
 use self::CallArgumentFormalSelection::*;
 use self::CarrierMatch::*;
 use self::DeclarationDemand::*;
+use self::DeclarationEquality::*;
 use self::DeclarationScope::*;
 use self::DeclaredTypePosition::*;
 use self::DescentSizeExpr::*;
@@ -468,6 +469,7 @@ pub struct FieldInferResult {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BuildTypeEnvResult {
+    pub equality_declarations: Rc<Vec<Rc<AnalyzedEqualityDeclaration>>>,
     pub env: Rc<crate::v1_compiler_infer_env::TypeEnv>,
     pub cache: Rc<crate::v1_compiler_infer_env::TypeEnvCache>,
     pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
@@ -5051,7 +5053,15 @@ pub fn equality_refused(
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EqualityApplication {
+    pub arguments: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub parameters: Rc<Vec<String>>,
+    pub depth: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EqualityWalk {
+    pub applications: Rc<Vec<Rc<EqualityApplication>>>,
     pub refusal: Option<Rc<EqualityAdmissionRefusal>>,
     pub step: Rc<crate::std_operator_realization::EqualityStep>,
     pub plans: Rc<Vec<Rc<crate::std_operator_realization::DeclarationEqualityPlan>>>,
@@ -5059,6 +5069,7 @@ pub struct EqualityWalk {
 
 pub fn equality_walk_refused(r: Option<Rc<EqualityAdmissionRefusal>>) -> Rc<EqualityWalk> {
     Rc::new(EqualityWalk {
+        applications: Rc::new(vec![]),
         refusal: r.clone(),
         step: Rc::new(EqualityStep::EqualityByTarget),
         plans: Rc::new(vec![]),
@@ -5085,6 +5096,7 @@ pub fn equality_route_walk(
         equality_walk_refused(equality_refused(name, equality_inadmissible_member(), true))
     } else {
         Rc::new(EqualityWalk {
+            applications: Rc::new(vec![]),
             refusal: std::option::Option::None,
             step: Rc::new(EqualityStep::EqualityRouted {
                 function: route.function.clone(),
@@ -5096,6 +5108,7 @@ pub fn equality_route_walk(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EqualityArmWalk {
+    pub applications: Rc<Vec<Rc<EqualityApplication>>>,
     pub refusal: Option<Rc<EqualityAdmissionRefusal>>,
     pub fields: Rc<Vec<Rc<crate::std_operator_realization::EqualityPlanField>>>,
     pub plans: Rc<Vec<Rc<crate::std_operator_realization::DeclarationEqualityPlan>>>,
@@ -5134,6 +5147,7 @@ pub fn equality_member_fields_walk(
 ) -> Rc<EqualityArmWalk> {
     fields.iter().cloned().fold(
         Rc::new(EqualityArmWalk {
+            applications: Rc::new(vec![]),
             refusal: std::option::Option::None,
             fields: Rc::new(vec![]),
             plans: Rc::new(vec![]),
@@ -5149,6 +5163,7 @@ pub fn equality_member_fields_walk(
                     depth.clone(),
                 );
                 Rc::new(EqualityArmWalk {
+                    applications: v1_rt::concat(acc.applications.clone(), w.applications.clone()),
                     refusal: w.refusal.clone(),
                     fields: crate::std_algebra::list_snoc_item(
                         acc.fields.clone(),
@@ -5239,6 +5254,7 @@ pub fn equality_reading_is_read(reading: Rc<EqualityDeclarationReading>) -> bool
 }
 
 pub fn equality_structure_walk(
+    applications: Rc<Vec<Rc<EqualityApplication>>>,
     identity: String,
     reference: Option<Rc<DeclarationRef>>,
     generic: bool,
@@ -5252,6 +5268,7 @@ pub fn equality_structure_walk(
     } else {
         if equality_structure_is_by_target(structure.clone()) {
             Rc::new(EqualityWalk {
+                applications: applications.clone(),
                 refusal: std::option::Option::None,
                 step: Rc::new(EqualityStep::EqualityByTarget),
                 plans: plans.clone(),
@@ -5265,6 +5282,7 @@ pub fn equality_structure_walk(
                 ))
             } else {
                 Rc::new(EqualityWalk {
+                    applications: applications.clone(),
                     refusal: std::option::Option::None,
                     step: Rc::new(EqualityStep::EqualityThroughPlan {
                         declaration: identity.clone(),
@@ -5328,6 +5346,7 @@ pub fn equality_product_walk(
             v1_rt::int_add(depth.clone(), 1),
         );
         equality_structure_walk(
+            a.applications.clone(),
             identity,
             reference,
             generic,
@@ -5355,6 +5374,7 @@ pub fn equality_coproduct_walk(
         let source_indices = scope.type_env.source_indices.clone();
         let arms_walk = variants.iter().cloned().fold(
             Rc::new(EqualityCoproductWalk {
+                applications: Rc::new(vec![]),
                 refusal: std::option::Option::None,
                 arms: Rc::new(vec![]),
                 plans: Rc::new(vec![]),
@@ -5372,6 +5392,10 @@ pub fn equality_coproduct_walk(
                         v1_rt::int_add(depth.clone(), 1),
                     );
                     Rc::new(EqualityCoproductWalk {
+                        applications: v1_rt::concat(
+                            acc.applications.clone(),
+                            a.applications.clone(),
+                        ),
                         refusal: a.refusal.clone(),
                         arms: crate::std_algebra::list_snoc_item(
                             acc.arms.clone(),
@@ -5387,11 +5411,13 @@ pub fn equality_coproduct_walk(
         );
         match arms_walk.arms.clone().first().cloned() {
             std::option::Option::None => Rc::new(EqualityWalk {
+                applications: arms_walk.applications.clone(),
                 refusal: arms_walk.refusal.clone(),
                 step: Rc::new(EqualityStep::EqualityByTarget),
                 plans: arms_walk.plans.clone(),
             }),
             Some(head) => equality_structure_walk(
+                arms_walk.applications.clone(),
                 identity,
                 reference,
                 generic,
@@ -5409,6 +5435,7 @@ pub fn equality_coproduct_walk(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EqualityCoproductWalk {
+    pub applications: Rc<Vec<Rc<EqualityApplication>>>,
     pub refusal: Option<Rc<EqualityAdmissionRefusal>>,
     pub arms: Rc<Vec<Rc<crate::std_operator_realization::EqualityVariantArm>>>,
     pub plans: Rc<Vec<Rc<crate::std_operator_realization::DeclarationEqualityPlan>>>,
@@ -5424,6 +5451,7 @@ pub fn equality_container_walk(
     {
         let a = arguments.iter().cloned().fold(
             Rc::new(EqualityArmWalk {
+                applications: Rc::new(vec![]),
                 refusal: std::option::Option::None,
                 fields: Rc::new(vec![]),
                 plans: Rc::new(vec![]),
@@ -5439,6 +5467,10 @@ pub fn equality_container_walk(
                         false,
                     );
                     Rc::new(EqualityArmWalk {
+                        applications: v1_rt::concat(
+                            acc.applications.clone(),
+                            w.applications.clone(),
+                        ),
                         refusal: w.refusal.clone(),
                         fields: crate::std_algebra::list_snoc_item(
                             acc.fields.clone(),
@@ -5473,6 +5505,7 @@ pub fn equality_container_walk(
                 __all
             } {
                 Rc::new(EqualityWalk {
+                    applications: a.applications.clone(),
                     refusal: std::option::Option::None,
                     step: Rc::new(EqualityStep::EqualityByTarget),
                     plans: a.plans.clone(),
@@ -5481,6 +5514,7 @@ pub fn equality_container_walk(
                 match equality_container_profile(crate::v1_std_core::qualified_last_segment(name.clone())) {
     Some(crate::std_algebra::AlgebraProfile::FreeMonoidCollectionProfile) => match steps.clone().first().cloned() {
     Some(e) => Rc::new(EqualityWalk {
+    applications: a.applications.clone(),
     refusal: std::option::Option::None,
     step: Rc::new(EqualityStep::EqualityElements {
     element: e.clone(),
@@ -5491,6 +5525,7 @@ pub fn equality_container_walk(
 },
     Some(crate::std_algebra::AlgebraProfile::FinitelySupportedFunctionProfile) => match steps.clone().last().cloned() {
     Some(v) => Rc::new(EqualityWalk {
+    applications: a.applications.clone(),
     refusal: std::option::Option::None,
     step: Rc::new(EqualityStep::EqualityMapValues {
     value: v.clone(),
@@ -5500,6 +5535,7 @@ pub fn equality_container_walk(
     std::option::Option::None => equality_walk_by_target(),
 },
     Some(crate::std_algebra::AlgebraProfile::FinitePowerSetProfile) => Rc::new(EqualityWalk {
+    applications: a.applications.clone(),
     refusal: std::option::Option::None,
     step: Rc::new(EqualityStep::EqualityByTarget),
     plans: a.plans.clone(),
@@ -5556,6 +5592,7 @@ pub fn equality_presence_walk(inner: Rc<EqualityWalk>) -> Rc<EqualityWalk> {
         inner.clone()
     } else {
         Rc::new(EqualityWalk {
+            applications: inner.applications.clone(),
             refusal: std::option::Option::None,
             step: Rc::new(EqualityStep::EqualityPresence {
                 inner: inner.step.clone(),
@@ -5631,6 +5668,7 @@ pub fn equality_operand_walk(
                             && v1_rt::map_contains_key(&visited, identity.clone()))
                         {
                             Rc::new(EqualityWalk {
+                                applications: Rc::new(vec![]),
                                 refusal: std::option::Option::None,
                                 step: Rc::new(EqualityStep::EqualityThroughPlan {
                                     declaration: identity.clone(),
@@ -6000,6 +6038,7 @@ pub fn equality_resolved_declaration_walk(
                     && v1_rt::map_contains_key(&visited, rt_identity.clone()))
                 {
                     Rc::new(EqualityWalk {
+                        applications: Rc::new(vec![]),
                         refusal: std::option::Option::None,
                         step: Rc::new(EqualityStep::EqualityThroughPlan {
                             declaration: rt_identity.clone(),
@@ -6081,16 +6120,33 @@ pub fn equality_resolved_declaration_structure(
             depth.clone(),
             at_root,
         );
-        if (((w.refusal.clone() != std::option::Option::None) || !applied.clone())
-            || equality_arguments_by_target(
+        if ((w.refusal.clone() != std::option::Option::None) || !applied.clone()) {
+            w.clone()
+        } else {
+            if equality_arguments_by_target(
                 peeled.children.clone(),
                 scope.clone(),
                 v1_rt::int_add(depth.clone(), 1),
-            ))
-        {
-            w
-        } else {
-            equality_walk_refused(equality_refused(name.clone(), "a routed member inside a generic application whose shape the equality plan does not model".to_string(), false))
+            ) {
+                {
+                    let application = Rc::new(EqualityApplication {
+                        arguments: peeled.children.clone(),
+                        parameters: scope.enclosing_declared_type_param_names.clone(),
+                        depth: v1_rt::int_add(depth.clone(), 1),
+                    });
+                    Rc::new(EqualityWalk {
+                        applications: crate::std_algebra::list_snoc_item(
+                            w.applications.clone(),
+                            application,
+                        ),
+                        refusal: std::option::Option::None,
+                        step: w.step.clone(),
+                        plans: w.plans.clone(),
+                    })
+                }
+            } else {
+                equality_walk_refused(equality_refused(name.clone(), "a routed member inside a generic application whose shape the equality plan does not model".to_string(), false))
+            }
         }
     }
 }
@@ -6136,27 +6192,31 @@ pub fn equality_scope_with_params(scope: Rc<InferScope>, rt: Rc<Node>) -> Rc<Inf
             }
             __result
         });
-        if ((names.clone().len() as i64) == 0) {
-            scope.clone()
-        } else {
-            Rc::new(crate::v1_compiler_infer_queries::InferScope {
-                type_env: scope.type_env.clone(),
-                func_env: scope.func_env.clone(),
-                locals: scope.locals.clone(),
-                body_locals: scope.body_locals.clone(),
-                match_bound_names: scope.match_bound_names.clone(),
-                module_name: scope.module_name.clone(),
-                service_registry: scope.service_registry.clone(),
-                item_registry: scope.item_registry.clone(),
-                lambda_param_provenance: scope.lambda_param_provenance.clone(),
-                caller_decl_name: scope.caller_decl_name.clone(),
-                in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
-                enclosing_declared_type_param_names: v1_rt::concat(
-                    scope.enclosing_declared_type_param_names.clone(),
-                    names.clone(),
-                ),
-            })
-        }
+        equality_extend_parameters(scope.clone(), names)
+    }
+}
+
+pub fn equality_extend_parameters(scope: Rc<InferScope>, names: Rc<Vec<String>>) -> Rc<InferScope> {
+    if ((names.clone().len() as i64) == 0) {
+        scope.clone()
+    } else {
+        Rc::new(crate::v1_compiler_infer_queries::InferScope {
+            type_env: scope.type_env.clone(),
+            func_env: scope.func_env.clone(),
+            locals: scope.locals.clone(),
+            body_locals: scope.body_locals.clone(),
+            match_bound_names: scope.match_bound_names.clone(),
+            module_name: scope.module_name.clone(),
+            service_registry: scope.service_registry.clone(),
+            item_registry: scope.item_registry.clone(),
+            lambda_param_provenance: scope.lambda_param_provenance.clone(),
+            caller_decl_name: scope.caller_decl_name.clone(),
+            in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
+            enclosing_declared_type_param_names: v1_rt::concat(
+                scope.enclosing_declared_type_param_names.clone(),
+                names.clone(),
+            ),
+        })
     }
 }
 
@@ -6395,11 +6455,144 @@ pub fn equality_declaration_is_marker(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum DeclarationEquality {
+    TargetEquality,
+    PlannedEquality {
+        plan: Rc<crate::std_operator_realization::EqualityPlan>,
+    },
+    RefusedEquality {
+        reason: Rc<EqualityAdmissionRefusal>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AnalyzedEqualityDeclaration {
+    pub applications: Rc<Vec<Rc<EqualityApplication>>>,
+    pub item: Rc<crate::v1_std_core::Node>,
+    pub identity: String,
+    pub decision: Rc<DeclarationEquality>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct EqualityRound {
+    pub by_target: Rc<HashMap<String, bool>>,
+    pub declarations: Rc<Vec<Rc<AnalyzedEqualityDeclaration>>>,
+}
+
+pub fn declaration_equality(walk: Rc<EqualityWalk>) -> Rc<DeclarationEquality> {
+    match walk.refusal.clone() {
+        Some(reason) => Rc::new(DeclarationEquality::RefusedEquality {
+            reason: reason.clone(),
+        }),
+        std::option::Option::None => match equality_plan_of_walk(walk.clone()) {
+            Some(plan) => Rc::new(DeclarationEquality::PlannedEquality { plan: plan.clone() }),
+            std::option::Option::None => Rc::new(DeclarationEquality::TargetEquality),
+        },
+    }
+}
+
+pub fn analyze_equality_declarations(
+    declarations: Rc<Vec<Rc<Node>>>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+    table: Rc<HashMap<String, bool>>,
+) -> Rc<Vec<Rc<AnalyzedEqualityDeclaration>>> {
+    {
+        let scope = equality_synthesis_scope(
+            crate::v1_compiler_infer_env::type_env_with_equality_by_target(env, table),
+            module_name,
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for d in declarations.iter().cloned() {
+                __result.push(analyze_equality_declaration(d.clone(), scope.clone()));
+            }
+            __result
+        })
+    }
+}
+
+pub fn analyze_equality_declaration(
+    item: Rc<Node>,
+    scope: Rc<InferScope>,
+) -> Rc<AnalyzedEqualityDeclaration> {
+    {
+        let identity = crate::v1_compiler_infer_types::node_declaration_identity(
+            item.clone(),
+            scope.type_env.source_indices.clone(),
+        );
+        let name = crate::v1_std_core::authored_name_at(
+            scope.type_env.source_indices.clone(),
+            item.clone(),
+        );
+        let walk = equality_declaration_walk(
+            item.clone(),
+            item.clone(),
+            name,
+            identity.clone(),
+            scope.clone(),
+            v1_rt::rc_empty_map::<String, bool>(),
+            0,
+            false,
+        );
+        Rc::new(AnalyzedEqualityDeclaration {
+            item: item.clone(),
+            identity: identity.clone(),
+            decision: declaration_equality(walk.clone()),
+            applications: walk.applications.clone(),
+        })
+    }
+}
+
+pub fn equality_application_still_holds(
+    application: Rc<EqualityApplication>,
+    scope: Rc<InferScope>,
+) -> bool {
+    {
+        let enclosing = equality_extend_parameters(scope, application.parameters.clone());
+        equality_arguments_by_target(
+            application.arguments.clone(),
+            enclosing,
+            application.depth.clone(),
+        )
+    }
+}
+
+pub fn revalidate_equality_declaration(
+    analysis: Rc<AnalyzedEqualityDeclaration>,
+    scope: Rc<InferScope>,
+) -> Rc<AnalyzedEqualityDeclaration> {
+    {
+        let reusable = match (*analysis.decision.clone()).clone() {
+            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality {
+                reason: _, ..
+            } => false,
+            _ => {
+                let mut __all = true;
+                for a in analysis.applications.clone().iter().cloned() {
+                    if !(equality_application_still_holds(a.clone(), scope.clone())) {
+                        __all = false;
+                        break;
+                    }
+                }
+                __all
+            }
+        };
+        if reusable.clone() {
+            analysis
+        } else {
+            analyze_equality_declaration(analysis.item.clone(), scope.clone())
+        }
+    }
+}
+
 pub fn build_equality_by_target(
     items: Rc<Vec<Rc<Node>>>,
     env: Rc<TypeEnv>,
     module_name: String,
-) -> Rc<HashMap<String, bool>> {
+) -> Rc<EqualityRound> {
     {
         let source_indices = env.source_indices.clone();
         let declarations = Rc::new({
@@ -6424,14 +6617,22 @@ pub fn build_equality_by_target(
                 )
             },
         );
+        let first_round = Rc::new(EqualityRound {
+            by_target: seed.clone(),
+            declarations: analyze_equality_declarations(
+                declarations.clone(),
+                env.clone(),
+                module_name.clone(),
+                seed.clone(),
+            ),
+        });
         let settled = equality_by_target_rounds(
-            declarations.clone(),
+            first_round,
             env.clone(),
-            module_name,
-            seed,
+            module_name.clone(),
             v1_rt::int_add((declarations.clone().len() as i64), 1),
         );
-        {
+        let published = {
             let mut __result = std::vec::Vec::new();
             for item in items.iter().cloned() {
                 if equality_declaration_is_marker(item.clone(), source_indices.clone()) {
@@ -6442,7 +6643,7 @@ pub fn build_equality_by_target(
         }
         .into_iter()
         .fold(
-            settled.clone(),
+            settled.by_target.clone(),
             |acc: Rc<HashMap<String, bool>>, d: Rc<Node>| {
                 v1_rt::rc_map_insert(
                     acc,
@@ -6453,88 +6654,95 @@ pub fn build_equality_by_target(
                     true,
                 )
             },
-        )
+        );
+        equality_round_for_table(settled.clone(), env.clone(), module_name.clone(), published)
+    }
+}
+
+pub fn equality_round_for_table(
+    previous: Rc<EqualityRound>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+    table: Rc<HashMap<String, bool>>,
+) -> Rc<EqualityRound> {
+    if (table.clone() == previous.by_target.clone()) {
+        previous
+    } else {
+        {
+            let scope = equality_synthesis_scope(
+                crate::v1_compiler_infer_env::type_env_with_equality_by_target(env, table.clone()),
+                module_name,
+            );
+            Rc::new(EqualityRound {
+                by_target: table.clone(),
+                declarations: Rc::new({
+                    let mut __result = Vec::new();
+                    for d in previous.declarations.clone().iter().cloned() {
+                        __result.push(revalidate_equality_declaration(d.clone(), scope.clone()));
+                    }
+                    __result
+                }),
+            })
+        }
     }
 }
 
 pub fn equality_by_target_rounds(
-    mut __tco_loop_declarations: Rc<Vec<Rc<Node>>>,
+    mut __tco_loop_round: Rc<EqualityRound>,
     mut __tco_loop_env: Rc<TypeEnv>,
     mut __tco_loop_module_name: String,
-    mut __tco_loop_table: Rc<HashMap<String, bool>>,
     mut __tco_loop_fuel: i64,
-) -> Rc<HashMap<String, bool>> {
+) -> Rc<EqualityRound> {
     {
         loop {
             #[allow(unused_mut)]
-            let mut declarations = __tco_loop_declarations;
+            let mut round = __tco_loop_round;
             #[allow(unused_mut)]
             let mut env = __tco_loop_env;
             #[allow(unused_mut)]
             let mut module_name = __tco_loop_module_name;
             #[allow(unused_mut)]
-            let mut table = __tco_loop_table;
-            #[allow(unused_mut)]
             let mut fuel = __tco_loop_fuel;
-            let scope = equality_synthesis_scope(
-                crate::v1_compiler_infer_env::type_env_with_equality_by_target(
-                    env.clone(),
-                    table.clone(),
-                ),
-                module_name.clone(),
-            );
-            let next = declarations.iter().cloned().fold(
-                table.clone(),
-                |acc: Rc<HashMap<String, bool>>, d: Rc<Node>| {
+            let next = round.declarations.clone().iter().cloned().fold(
+                round.by_target.clone(),
+                |acc: Rc<HashMap<String, bool>>, d: Rc<AnalyzedEqualityDeclaration>| {
                     v1_rt::rc_map_insert(
                         acc,
-                        crate::v1_compiler_infer_types::node_declaration_identity(
-                            d.clone(),
-                            env.source_indices.clone(),
-                        ),
-                        equality_declaration_by_target(d.clone(), scope.clone()),
+                        d.identity.clone(),
+                        match (*d.decision.clone()).clone() {
+                            crate::v1_compiler_infer::DeclarationEquality::TargetEquality => true,
+                            _ => false,
+                        },
                     )
                 },
             );
-            if (equality_true_count(
-                declarations.clone(),
-                next.clone(),
-                env.source_indices.clone(),
-            ) == equality_true_count(
-                declarations.clone(),
-                table.clone(),
-                env.source_indices.clone(),
-            )) {
-                break next.clone();
+            let stable = (equality_true_count(round.declarations.clone(), next.clone())
+                == equality_true_count(round.declarations.clone(), round.by_target.clone()));
+            let table = if (!stable.clone() && (fuel.clone() <= 0)) {
+                round.declarations.clone().iter().cloned().fold(
+                    next.clone(),
+                    |acc: Rc<HashMap<String, bool>>, d: Rc<AnalyzedEqualityDeclaration>| {
+                        v1_rt::rc_map_insert(acc, d.identity.clone(), false)
+                    },
+                )
             } else {
-                if (fuel.clone() <= 0) {
-                    break declarations.iter().cloned().fold(
-                        next.clone(),
-                        |acc: Rc<HashMap<String, bool>>, d: Rc<Node>| {
-                            v1_rt::rc_map_insert(
-                                acc,
-                                crate::v1_compiler_infer_types::node_declaration_identity(
-                                    d.clone(),
-                                    env.source_indices.clone(),
-                                ),
-                                false,
-                            )
-                        },
-                    );
-                } else {
-                    {
-                        let __tco_0 = declarations;
-                        let __tco_1 = env;
-                        let __tco_2 = module_name;
-                        let __tco_3 = next.clone();
-                        let __tco_4 = v1_rt::int_sub(fuel, 1);
-                        __tco_loop_declarations = __tco_0;
-                        __tco_loop_env = __tco_1;
-                        __tco_loop_module_name = __tco_2;
-                        __tco_loop_table = __tco_3;
-                        __tco_loop_fuel = __tco_4;
-                        continue;
-                    }
+                next.clone()
+            };
+            let revised =
+                equality_round_for_table(round.clone(), env.clone(), module_name.clone(), table);
+            if (stable.clone() || (fuel.clone() <= 0)) {
+                break revised.clone();
+            } else {
+                {
+                    let __tco_0 = revised.clone();
+                    let __tco_1 = env;
+                    let __tco_2 = module_name;
+                    let __tco_3 = v1_rt::int_sub(fuel, 1);
+                    __tco_loop_round = __tco_0;
+                    __tco_loop_env = __tco_1;
+                    __tco_loop_module_name = __tco_2;
+                    __tco_loop_fuel = __tco_3;
+                    continue;
                 }
             }
         }
@@ -6542,50 +6750,18 @@ pub fn equality_by_target_rounds(
 }
 
 pub fn equality_true_count(
-    declarations: Rc<Vec<Rc<Node>>>,
+    declarations: Rc<Vec<Rc<AnalyzedEqualityDeclaration>>>,
     table: Rc<HashMap<String, bool>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> i64 {
     {
         let mut __result = 0i64;
         for d in declarations.iter().cloned() {
-            if (v1_rt::map_get(
-                &table,
-                crate::v1_compiler_infer_types::node_declaration_identity(
-                    d.clone(),
-                    source_indices.clone(),
-                ),
-            ) == Some(true))
-            {
+            if (v1_rt::map_get(&table, d.identity.clone()) == Some(true)) {
                 let _ = d;
                 __result += 1;
             }
         }
         __result
-    }
-}
-
-pub fn equality_declaration_by_target(d: Rc<Node>, scope: Rc<InferScope>) -> bool {
-    {
-        let source_indices = scope.type_env.source_indices.clone();
-        let w = equality_declaration_walk(
-            d.clone(),
-            d.clone(),
-            crate::v1_std_core::authored_name_at(source_indices.clone(), d.clone()),
-            crate::v1_compiler_infer_types::node_declaration_identity(
-                d.clone(),
-                source_indices.clone(),
-            ),
-            scope.clone(),
-            v1_rt::rc_empty_map::<String, bool>(),
-            0,
-            false,
-        );
-        ((w.refusal.clone() == std::option::Option::None)
-            && match equality_plan_of_walk(w.clone()) {
-                std::option::Option::None => true,
-                Some(_) => false,
-            })
     }
 }
 
@@ -36631,9 +36807,11 @@ pub fn build_type_env(
             unit_variant_index_observed: resolved_env_out.unit_variant_index_observed.clone(),
             equality_by_target: equality_by_target.clone(),
         });
+        let equality =
+            build_equality_by_target(items.clone(), final_env.clone(), module_name_str.clone());
         let summarized_env = crate::v1_compiler_infer_env::type_env_with_equality_by_target(
             final_env.clone(),
-            build_equality_by_target(items.clone(), final_env.clone(), module_name_str.clone()),
+            equality.by_target.clone(),
         );
         let cache_str_bindings = v1_rt::rc_map_merge(
             final_env.ancestry_str_bindings.clone(),
@@ -36650,6 +36828,7 @@ pub fn build_type_env(
         });
         Rc::new(BuildTypeEnvResult {
             env: summarized_env.clone(),
+            equality_declarations: equality.declarations.clone(),
             cache: type_env_cache.clone(),
             diagnostics: v1_rt::concat(
                 v1_rt::concat(import_diags.clone(), namespace_alias_diags.clone()),
@@ -37086,6 +37265,7 @@ v1_rt::rc_map_insert(acc.clone(), item_ident.clone(), Rc::new(crate::v1_compiler
             >(),
         });
         Rc::new(BuildTypeEnvResult {
+            equality_declarations: Rc::new(vec![]),
             env: unresolved_env.clone(),
             cache: type_env_cache.clone(),
             diagnostics: Rc::new(vec![]),
@@ -40721,6 +40901,7 @@ pub struct RealizedModuleItems {
 }
 
 pub fn compiler_realized_synthesized_items(
+    equality_declarations: Rc<Vec<Rc<AnalyzedEqualityDeclaration>>>,
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
     env: Rc<TypeEnv>,
@@ -40733,22 +40914,12 @@ pub fn compiler_realized_synthesized_items(
             program_source_closure: program_source_closure.clone(),
             env: env.clone(),
         });
-        let equality_keys = Rc::new({
-            let mut __result = Vec::new();
-            for item in items.iter().cloned() {
-                if (((item.connective.clone() == Connective::Conj)
-                    || (item.connective.clone() == Connective::Disj))
-                    && (item.transport.clone() == std::option::Option::None))
-                {
-                    __result.push(item);
-                }
-            }
-            __result
-        });
         let equality_rows = Rc::new({
             let mut __result = Vec::new();
-            for item in equality_keys.iter().cloned() {
-                __result.push(Rc::new(RealizeRow::EqualityRow { key: item.clone() }));
+            for analysis in equality_declarations.iter().cloned() {
+                __result.push(Rc::new(RealizeRow::EqualityRow {
+                    analysis: analysis.clone(),
+                }));
             }
             __result
         });
@@ -40925,7 +41096,7 @@ pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc
 #[serde(tag = "_variant")]
 pub enum RealizeRow {
     EqualityRow {
-        key: Rc<crate::v1_std_core::Node>,
+        analysis: Rc<AnalyzedEqualityDeclaration>,
     },
     TypeArgumentRow {
         key: Rc<crate::std_decl_ref::DeclarationRef>,
@@ -40965,9 +41136,12 @@ pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
     match (*row.clone()).clone() {
-        crate::v1_compiler_infer::RealizeRow::EqualityRow { key: item, .. } => {
+        crate::v1_compiler_infer::RealizeRow::EqualityRow {
+            analysis: analysis, ..
+        } => {
+            let item = analysis.item.clone();
             match equality_synthesized_for(
-                item.clone(),
+                analysis.clone(),
                 equality_synthesis_scope(scope.env.clone(), scope.module_name.clone()),
             )
             .first()
@@ -40986,7 +41160,7 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                         scope.module_name.clone(),
                         equality_derived_name(crate::v1_std_core::authored_name_at(
                             scope.env.source_indices.clone(),
-                            item.clone(),
+                            item,
                         )),
                     ),
                 }),
@@ -42314,108 +42488,87 @@ pub fn equality_dependency_refused(
     }
 }
 
-pub fn equality_synthesized_for(item: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>>> {
+pub fn equality_synthesized_for(
+    analysis: Rc<AnalyzedEqualityDeclaration>,
+    scope: Rc<InferScope>,
+) -> Rc<Vec<Rc<Node>>> {
     {
-        let is_type_decl = (((item.connective.clone() == Connective::Conj)
-            || (item.connective.clone() == Connective::Disj))
-            && (item.transport.clone() == std::option::Option::None));
-        if !is_type_decl.clone() {
-            Rc::new(vec![])
-        } else {
-            {
-                let si = scope.type_env.source_indices.clone();
-                let name = crate::v1_std_core::authored_name_at(si.clone(), item.clone());
-                let identity = crate::v1_compiler_infer_types::node_declaration_identity(
-                    item.clone(),
-                    si.clone(),
-                );
-                let resolved_item = match crate::v1_compiler_infer_env::lookup_type_by_name(
-                    scope.type_env.clone(),
-                    name.clone(),
-                ) {
-                    Some(d) => {
-                        if ((d.span.file.clone() == item.span.file.clone())
-                            && (d.span.start.clone() == item.span.start.clone()))
+        match (*analysis.decision.clone()).clone() {
+            crate::v1_compiler_infer::DeclarationEquality::RefusedEquality {
+                reason: _, ..
+            } => return Rc::new(vec![]),
+            _ => {}
+        }
+        let item = analysis.item.clone();
+        let si = scope.type_env.source_indices.clone();
+        let name = crate::v1_std_core::authored_name_at(si, item.clone());
+        let identity = analysis.identity.clone();
+        let resolved = match crate::v1_compiler_infer_env::lookup_type_by_name(
+            scope.type_env.clone(),
+            name.clone(),
+        ) {
+            Some(d) => {
+                if ((d.span.file.clone() == item.span.file.clone())
+                    && (d.span.start.clone() == item.span.start.clone()))
+                {
+                    declaration_equality(equality_declaration_walk(
+                        d.clone(),
+                        d.clone(),
+                        name.clone(),
+                        identity.clone(),
+                        scope.clone(),
+                        v1_rt::rc_empty_map::<String, bool>(),
+                        0,
+                        false,
+                    ))
+                } else {
+                    analysis.decision.clone()
+                }
+            }
+            std::option::Option::None => analysis.decision.clone(),
+        };
+        let chosen = match (*resolved.clone()).clone() {
+            crate::v1_compiler_infer::DeclarationEquality::TargetEquality => {
+                analysis.decision.clone()
+            }
+            _ => resolved.clone(),
+        };
+        match (*chosen.clone()).clone() {
+            crate::v1_compiler_infer::DeclarationEquality::PlannedEquality {
+                plan: plan, ..
+            } => {
+                if (!equality_plan_synthesizable(plan.clone()) || {
+                    let mut __found = false;
+                    for dep in plan.declarations.clone().iter().cloned() {
+                        if equality_dependency_refused(dep.clone(), identity.clone(), scope.clone())
                         {
-                            d.clone()
-                        } else {
-                            item.clone()
+                            __found = true;
+                            break;
                         }
                     }
-                    std::option::Option::None => item.clone(),
-                };
-                let raw = equality_declaration_walk(
-                    item.clone(),
-                    item.clone(),
-                    name.clone(),
-                    identity.clone(),
-                    scope.clone(),
-                    v1_rt::rc_empty_map::<String, bool>(),
-                    0,
-                    false,
-                );
-                let resolved = equality_declaration_walk(
-                    resolved_item.clone(),
-                    resolved_item.clone(),
-                    name.clone(),
-                    identity.clone(),
-                    scope.clone(),
-                    v1_rt::rc_empty_map::<String, bool>(),
-                    0,
-                    false,
-                );
-                if ((raw.refusal.clone() != std::option::Option::None)
-                    || (resolved.refusal.clone() != std::option::Option::None))
-                {
+                    __found
+                }) {
                     Rc::new(vec![])
                 } else {
-                    {
-                        let chosen = match equality_plan_of_walk(resolved.clone()) {
-                            Some(resolved_plan) => Some(resolved_plan.clone()),
-                            std::option::Option::None => equality_plan_of_walk(raw.clone()),
-                        };
-                        match chosen.clone() {
-                            std::option::Option::None => Rc::new(vec![]),
-                            Some(plan) => {
-                                if (!equality_plan_synthesizable(plan.clone()) || {
-                                    let mut __found = false;
-                                    for dep in plan.declarations.clone().iter().cloned() {
-                                        if equality_dependency_refused(
-                                            dep.clone(),
-                                            identity.clone(),
-                                            scope.clone(),
-                                        ) {
-                                            __found = true;
-                                            break;
-                                        }
-                                    }
-                                    __found
-                                }) {
-                                    Rc::new(vec![])
-                                } else {
-                                    match {
-                                        let mut __result = std::option::Option::None;
-                                        for d in plan.declarations.clone().iter().cloned() {
-                                            if (d.declaration.clone() == identity.clone()) {
-                                                __result =
-                                                    __result.or(std::option::Option::Some(d));
-                                            }
-                                        }
-                                        __result
-                                    } {
-                                        std::option::Option::None => Rc::new(vec![]),
-                                        Some(dp) => Rc::new(vec![equality_derived_declaration(
-                                            scope.module_name.clone(),
-                                            name.clone(),
-                                            dp.clone(),
-                                        )]),
-                                    }
-                                }
+                    match {
+                        let mut __result = std::option::Option::None;
+                        for d in plan.declarations.clone().iter().cloned() {
+                            if (d.declaration.clone() == identity.clone()) {
+                                __result = __result.or(std::option::Option::Some(d));
                             }
                         }
+                        __result
+                    } {
+                        std::option::Option::None => Rc::new(vec![]),
+                        Some(dp) => Rc::new(vec![equality_derived_declaration(
+                            scope.module_name.clone(),
+                            name.clone(),
+                            dp.clone(),
+                        )]),
                     }
                 }
             }
+            _ => Rc::new(vec![]),
         }
     }
 }
@@ -43118,6 +43271,7 @@ pub fn typecheck_module_reusing(
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
         let realized_out = compiler_realized_synthesized_items(
+            env_result.equality_declarations.clone(),
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
