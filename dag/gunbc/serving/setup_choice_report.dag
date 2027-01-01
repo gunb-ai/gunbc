@@ -1,0 +1,154 @@
+module gunbc.serving.setup_choice_report
+
+
+fn padded(n: std.nat.Nat, digits: std.nat.Nat) -> String {
+  let s = to_string(n)
+  if digits == 3 && n < 10 { concat("00", s) } else if digits == 3 && n < 100 { concat("0", s) } else if digits == 2 && n < 10 { concat("0", s) } else { s }
+}
+
+fn tenths(milli: std.nat.Nat) -> String {
+  let t = (milli + 50) / 100
+  join([to_string(t / 10), ".", to_string(t % 10)], "")
+}
+
+fn whole_dollars(micros: std.nat.Nat) -> String { concat("$", to_string((micros + 500000) / 1000000)) }
+
+fn cents(micros: std.nat.Nat) -> String {
+  let c = (micros + 5000) / 10000
+  join(["$", to_string(c / 100), ".", padded(n: c % 100, digits: 2)], "")
+}
+
+fn rate(r: std.measure.MilliTokensPerSecond) -> String { to_string((std.measure.milli_tokens_per_second_count(r: r) + 500) / 1000) }
+
+fn date_text(d: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> String { join([to_string(d.year), extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.month), extdeps.units.iso8601_calendar.iso8601_two_digits(n: d.day)], "-") }
+
+fn at_most_dollars(micros: std.nat.Nat) -> String { concat("$", to_string(micros / 1000000)) }
+
+fn ceiling_text(c: gunbc.serving.setup_choice.PriceCeiling) -> String {
+  match c {
+    gunbc.serving.setup_choice.WorthUpTo { price: p, instead_of: n } => join([at_most_dollars(micros: p), " against ", n as String], "")
+    gunbc.serving.setup_choice.WorthTheBudget { price: p } => concat(at_most_dollars(micros: p), ", the whole budget")
+    gunbc.serving.setup_choice.NotWorthBuying { instead_of: n } => concat("nothing: electricity alone costs more than ", n as String)
+    gunbc.serving.setup_choice.DoesNotQualify { reasons: _ } => "does not qualify at any price"
+  }
+}
+
+fn price_text(price: std.measure.MoneyAmountMicro?) -> String {
+  match price { std.optional.Present { value: p } => whole_dollars(micros: std.measure.money_amount_micro_count(m: p)), std.optional.Absent => "unknown" }
+}
+
+fn gap_text(g: gunbc.serving.setup_choice.Gap) -> String {
+  match g {
+    gunbc.serving.setup_choice.SpeedNotMeasured => "speed not measured"
+    gunbc.serving.setup_choice.ModelNotGraded => "model not graded on tasks"
+    gunbc.serving.setup_choice.NoTaskSucceeded => "no graded task succeeded"
+  }
+}
+
+fn verdict(c: gunbc.serving.setup_choice.Choice, plan: gunbc.serving.setup_choice.Plan) -> String {
+  let chosen = gunbc.serving.setup_choice.is_picked(winner: c.winner, p: plan)
+  let reasons = gunbc.serving.setup_choice.refusals(p: plan, r: c.requirement)
+  if chosen { "CHEAPEST" } else if count(reasons) == 0 { "qualifies" } else { join(reasons, ", ") }
+}
+
+data headings: std.types.List<String> = [
+  "Setup", "Model", "Weights", "KV cache", "Cards", "Verdict", "Tasks succeeded", "Success", "Tasks succeeded on this setup", "Requests at once", "Read tok/s", "Decode tok/s",
+  "Watts reading", "Watts writing", "Watts are", "Succeeded per hour, one setup", "Wh per succeeded task", "Price of one setup", "Setups needed", "Slots", "Watts at the limit", "Purchase", "Electricity per month", "Total per month", "Per 1,000 succeeded", "Worth paying per setup",
+]
+
+fn first_columns(s: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<String> {
+  [s.name as String, s.model as String, gunbc.serving.compute_benchmark_coverage.precision_text(p: s.precision.weights), gunbc.serving.compute_benchmark_coverage.precision_text(p: s.precision.kv_cache), to_string(count(s.power_limits))]
+}
+
+fn on_setup_text(runs: std.types.List<gunbc.serving.task_benchmark.GradedRun>) -> String {
+  if count(runs) == 0 { "none run here" } else {
+    join(map(runs, x => join([to_string(x.succeeded), " of ", to_string(x.attempted), if count(x.ran_on) > 1 { join([" across ", to_string(count(x.ran_on)), " setups"], "") } else { "" }], "")), ", ")
+  }
+}
+
+fn estimate_columns(e: gunbc.serving.setup_choice.Estimate) -> std.types.List<String> {
+  [
+    join([to_string(e.work.succeeded), " of ", to_string(e.work.attempted)], ""),
+    concat(tenths(milli: gunbc.serving.task_benchmark.success_permille(p: e.work) * 100), "%"),
+    on_setup_text(runs: e.work.on_setup),
+    to_string(e.speed.requests), if e.speed.read_with == e.speed.requests { rate(r: e.speed.read) } else { join([rate(r: e.speed.read), ", read with ", to_string(e.speed.read_with), " waiting"], "") }, rate(r: e.speed.decode), to_string(e.speed.read_watts), to_string(e.speed.decode_watts),
+    match e.speed.power { gunbc.serving.setup_choice.PowerMeasured => "measured", gunbc.serving.setup_choice.PowerMeasuredAt { prompt: p } => join(["measured with ", to_string(std.measure.token_count_value(t: p)), "-token prompts"], ""), gunbc.serving.setup_choice.PowerLimitAssumed => "assumed at the limit" },
+    tenths(milli: gunbc.serving.setup_choice.succeeded_per_hour_milli(e: e)),
+    tenths(milli: gunbc.serving.setup_choice.work_joules(e: e) * 10 / 36 / e.work.succeeded),
+  ]
+}
+
+fn cost_columns(p: gunbc.serving.setup_choice.Plan, r: gunbc.serving.setup_choice.Requirement, priced: Bool) -> std.types.List<String> {
+  let money = fn(text) { if priced { text } else { "unknown" } }
+  let succeeded = r.succeeded_per_hour * std.measure.billing_month_as_hour_count()
+  [to_string(p.units), to_string(p.slots), to_string(p.watts), money(whole_dollars(micros: p.purchase)), cents(micros: p.electricity), money(cents(micros: p.monthly)), money(cents(micros: p.monthly * 1000 / succeeded))]
+}
+
+fn blanks(n: std.nat.Nat) -> std.types.List<String> { if n == 0 { [] } else { concat([""], blanks(n: n - 1)) } }
+
+fn row(c: gunbc.serving.setup_choice.Choice, candidate: gunbc.serving.setup_choice.Candidate) -> std.types.List<String> {
+  match candidate {
+    gunbc.serving.setup_choice.CannotEstimate { setup: s, gap: g, price: p } => concat(first_columns(s: s), concat([gap_text(g: g)], concat(blanks(n: 11), concat([price_text(price: p)], blanks(n: 8)))))
+    gunbc.serving.setup_choice.CanEstimate { estimate: e, price: p } => {
+      let priced = match p { std.optional.Present { value: _ } => true, std.optional.Absent => false }
+      let amount = match p { std.optional.Present { value: m } => std.measure.money_amount_micro_count(m: m), std.optional.Absent => 0 }
+      let plan = gunbc.serving.setup_choice.plan_at(e: e, price: amount, r: c.requirement)
+      let standing = if priced { verdict(c: c, plan: plan) } else { "price unknown" }
+      concat(first_columns(s: e.setup), concat([standing], concat(estimate_columns(e: e), concat([price_text(price: p)], concat(cost_columns(p: plan, r: c.requirement, priced: priced), [ceiling_text(c: gunbc.serving.setup_choice.price_ceiling(e: e, candidates: c.candidates, r: c.requirement))])))))
+    }
+  }
+}
+
+fn line(cells: std.types.List<String>) -> String { join(["| ", join(cells, " | "), " |"], "") }
+
+fn deciding_text(g: gunbc.serving.setup_choice.DecidingGap) -> String {
+  match g {
+    gunbc.serving.setup_choice.MeasureSpeed { setup: s } => concat("measure the speed of ", s as String)
+    gunbc.serving.setup_choice.GradeModel { setup: s } => concat("grade the model that runs on ", s as String)
+    gunbc.serving.setup_choice.FindPrice { setup: s, worth: w } => join(["find the price of ", s as String, ": worth ", ceiling_text(c: w)], "")
+    gunbc.serving.setup_choice.GradeMoreTasks { setup: s } => join(["grade more tasks for the model on ", s as String, ": its success rate is too close to the minimum to tell apart from chance"], "")
+    gunbc.serving.setup_choice.MeasurePower { setup: s } => join(["measure the watts of ", s as String, " at the prompt size its speed was read at"], "")
+    gunbc.serving.setup_choice.TimeRealTasks { setup: s, rival: n } => join(["time real tasks on ", s as String, " and ", n as String, ": their costs are closer than the largest speed error seen"], "")
+  }
+}
+
+fn winner_text(w: gunbc.serving.setup_choice.Pick) -> String {
+  match w {
+    gunbc.serving.setup_choice.NothingQualifies => "nothing measured and priced meets this"
+    gunbc.serving.setup_choice.PickRefused { causes: cs } => concat("not decided: ", join(cs, "; "))
+    gunbc.serving.setup_choice.Picked { plan: p } => join([to_string(p.units), " x ", p.estimate.setup.name as String, ", ", whole_dollars(micros: p.purchase), " to buy, ", cents(micros: p.monthly), " a month with ", cents(micros: p.electricity), " of it electricity"], "")
+  }
+}
+
+fn requirement_text(r: gunbc.serving.setup_choice.Requirement) -> String {
+  join([
+    to_string(r.succeeded_per_hour), " succeeded tasks an hour, at least ", tenths(milli: std.measure.permille_count(p: r.minimum_success) * 100), "% success, ",
+    to_string(r.slots), " slots, ", to_string(std.measure.watt_count(w: r.watts)), " W, ", whole_dollars(micros: std.measure.money_amount_micro_count(m: r.budget)), " to spend, cards kept ",
+    to_string(gunbc.serving.setup_choice.months(r: r)), " months, ", tenths(milli: std.measure.money_per_kilowatt_hour_micros(q: r.electricity) / 10), " cents per kWh",
+  ], "")
+}
+
+fn check_text(c: gunbc.serving.setup_choice.SpeedCheck) -> String {
+  join(["- ", c.setup as String, ": estimated ", to_string(c.estimated_ms / 1000), " s, took ", to_string(c.measured_ms / 1000), " s"], "")
+}
+
+fn bullets(texts: std.types.List<String>) -> std.types.List<String> { if count(texts) == 0 { ["- none"] } else { map(texts, t => concat("- ", t)) } }
+
+fn price_lines(prices: std.types.List<gunbc.serving.setup_prices.CardPrice>) -> std.types.List<String> {
+  map(prices, p => join([p.card as String, ": ", whole_dollars(micros: std.measure.money_amount_micro_count(m: p.price)), ", ", date_text(d: p.stated), ", ", p.basis as String], ""))
+}
+
+fn report(c: gunbc.serving.setup_choice.Choice, others: std.types.List<gunbc.serving.setup_choice.Choice>, prices: std.types.List<gunbc.serving.setup_prices.CardPrice>, sources: std.types.List<String>) -> String {
+  join(concat([
+    "# Which setup to buy or keep", "",
+    concat("Needed: ", requirement_text(r: c.requirement)), "",
+    concat("Cheapest: ", winner_text(w: c.winner)), "",
+    line(cells: headings), line(cells: map(headings, _ => "---")),
+  ], concat(map(c.candidates, x => line(cells: row(c: c, candidate: x))), concat(
+    concat(["", "## What could change this answer", ""], bullets(texts: map(c.gaps, g => deciding_text(g: g)))),
+    concat(concat(["", "## The same limits at other volumes", ""], map(others, o => join(["- ", to_string(o.requirement.succeeded_per_hour), " an hour: ", winner_text(w: o.winner)], ""))),
+    concat(concat(["", "## Estimated against timed task runs", ""], map(c.checks, k => check_text(c: k))),
+    concat(concat(["", "## Prices", ""], bullets(texts: price_lines(prices: prices))),
+    ["", "## Left out", "", "- The host machine, idle power, and resale value", "- Mixing different setups to meet one requirement", "- A failed task is not tried again; its time and electricity are charged to the tasks that succeeded", "",
+      concat("Sources: ", join(sources, ", ")), ""])))))), "\n")
+}

@@ -36,18 +36,6 @@ pub mod extdeps_currency_currency;
 #[path = "../../stage0/src/std_decl_ref.rs"]
 pub mod std_decl_ref;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_kernel_spelling.rs"]
-pub mod std_kernel_spelling;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_keyed_row.rs"]
-pub mod std_keyed_row;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_keyed_roster.rs"]
-pub mod std_keyed_roster;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_roster_frontier.rs"]
-pub mod std_roster_frontier;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_dissolution.rs"]
 pub mod std_dissolution;
 #[rustfmt::skip]
@@ -56,9 +44,6 @@ pub mod std_disposition;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_error_primitives.rs"]
 pub mod std_error_primitives;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_float.rs"]
-pub mod std_float;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_emit_model.rs"]
 pub mod std_emit_model;
@@ -84,17 +69,11 @@ pub mod std_algebra;
 #[path = "../../stage0/src/std_nat.rs"]
 pub mod std_nat;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_constructors.rs"]
-pub mod std_constructors;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_machine_constraints.rs"]
 pub mod std_machine_constraints;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_integer.rs"]
 pub mod std_integer;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_node.rs"]
-pub mod std_node;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_syntax.rs"]
 pub mod std_syntax;
@@ -111,38 +90,20 @@ pub mod std_checked_arithmetic;
 #[path = "../../stage0/src/std_induction.rs"]
 pub mod std_induction;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_graph.rs"]
-pub mod std_graph;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_unicode_scalar.rs"]
-pub mod std_unicode_scalar;
-#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_uri.rs"]
 pub mod extdeps_uri;
 #[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_external_authority.rs"]
 pub mod extdeps_external_authority;
 #[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_posix_clock_gettime.rs"]
-pub mod extdeps_posix_clock_gettime;
-#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_ietf_http_semantics.rs"]
 pub mod extdeps_ietf_http_semantics;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_list.rs"]
-pub mod std_list;
-#[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_linux_cgroup_v2_memory.rs"]
-pub mod extdeps_linux_cgroup_v2_memory;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_primitive_projection.rs"]
 pub mod std_primitive_projection;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_host_seam_realization.rs"]
 pub mod std_host_seam_realization;
-#[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_container_oci_digest.rs"]
-pub mod extdeps_container_oci_digest;
 #[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_units_dimensionless.rs"]
 pub mod extdeps_units_dimensionless;
@@ -155,15 +116,6 @@ pub mod extdeps_units_iso8601;
 #[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_units_iso_80000_3.rs"]
 pub mod extdeps_units_iso_80000_3;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_occurrence_identity.rs"]
-pub mod std_occurrence_identity;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_generated_provider.rs"]
-pub mod std_generated_provider;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_source_annotation.rs"]
-pub mod std_source_annotation;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_kernel_type_name.rs"]
 pub mod std_kernel_type_name;
@@ -179,18 +131,3 @@ pub mod std_integer_width_construction;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_literal_elaboration.rs"]
 pub mod std_literal_elaboration;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_operator_realization.rs"]
-pub mod std_operator_realization;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_import_statement.rs"]
-pub mod std_import_statement;
-#[rustfmt::skip]
-#[path = "../../stage0/src/v1_std_core.rs"]
-pub mod v1_std_core;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_rust_emitted_edge.rs"]
-pub mod gunbc_rust_emitted_edge;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_rust_emitted_crate.rs"]
-pub mod gunbc_rust_emitted_crate;

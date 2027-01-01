@@ -32,6 +32,7 @@ fn ceiling_of(role: product.fleet_fan_policy.ThermalGuardRole) -> std.measure.Ce
     product.fleet_fan_policy.SocJunction => std.optional.Present { value: extdeps.cpu.ampere.ampere_altra_max_m12830_thermal_limits.maximum_continuous_junction_temperature }
     product.fleet_fan_policy.DimmChannel => std.optional.Absent
     product.fleet_fan_policy.VoltageRegulator => std.optional.Absent
+    product.fleet_fan_policy.NetworkController => std.optional.Absent
     product.fleet_fan_policy.ChassisOutlet => std.optional.Absent
   }
 }
@@ -47,10 +48,26 @@ test fn witness_fleet_policy_holds_a_duty_of_its_own() -> Bool {
   }
 }
 
+fn full_from(role: product.fleet_fan_policy.ThermalGuardRole, ceiling: std.measure.Celsius?) -> std.types.List<Int> {
+  match product.fleet_fan_policy.fleet_fan_full_speed_from(policy: product.fleet_fan_policy.fleet_fan_policy, role: role, component_ceiling: ceiling, kept_free: std.measure.celsius_delta(5)) {
+    std.optional.Absent => []
+    std.optional.Present { value: t } => [std.measure.celsius_count(t)]
+  }
+}
+
+test fn witness_full_speed_is_asked_for_before_the_guard_trips_and_never_without_a_ceiling_the_role_needs() -> Bool {
+  full_from(role: product.fleet_fan_policy.SocJunction, ceiling: ceiling_of(role: product.fleet_fan_policy.SocJunction)) == [85]
+    && full_from(role: product.fleet_fan_policy.SocJunction, ceiling: std.optional.Absent) == []
+    && full_from(role: product.fleet_fan_policy.DimmChannel, ceiling: std.optional.Absent) == [80]
+    && full_from(role: product.fleet_fan_policy.VoltageRegulator, ceiling: std.optional.Absent) == [85]
+    && full_from(role: product.fleet_fan_policy.NetworkController, ceiling: std.optional.Absent) == [85]
+}
+
 test fn witness_guard_trips_at_boundary_per_role() -> Bool {
   reading_trips(role: product.fleet_fan_policy.SocJunction, c: 85) && !reading_trips(role: product.fleet_fan_policy.SocJunction, c: 84)
     && reading_trips(role: product.fleet_fan_policy.DimmChannel, c: 85) && !reading_trips(role: product.fleet_fan_policy.DimmChannel, c: 84)
     && reading_trips(role: product.fleet_fan_policy.VoltageRegulator, c: 90) && !reading_trips(role: product.fleet_fan_policy.VoltageRegulator, c: 89)
+    && reading_trips(role: product.fleet_fan_policy.NetworkController, c: 90) && !reading_trips(role: product.fleet_fan_policy.NetworkController, c: 89)
     && reading_trips(role: product.fleet_fan_policy.ChassisOutlet, c: 70) && !reading_trips(role: product.fleet_fan_policy.ChassisOutlet, c: 69)
 }
 
@@ -115,7 +132,8 @@ test fn witness_megarac_guard_reads_the_fleet_policy() -> Bool {
     && !sensor_trips(sensor: "CPU0_SOC_Temp", c: 84, l: m128)
     && sensor_trips(sensor: "Outlet_1_Temp", c: 70, l: m128)
     && !sensor_trips(sensor: "Not_A_Guard_Sensor", c: 120, l: m128)
-    && !is_present_limits(extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.ampere.altra_q8030_catalog))
+    && is_present_limits(extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.ampere.altra_q8030_catalog))
+    && !is_present_limits(extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.ampere.altra_q6430_catalog))
     && !is_present_limits(extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: foreign_vendor_m128()))
 }
 
@@ -162,22 +180,22 @@ fn sensor_trips(sensor: String, c: Int, l: extdeps.cpu.types.ProcessorThermalLim
 }
 
 test fn witness_unestablished_ceiling_is_not_a_temperature_trip() -> Bool {
-  let q80 = extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.ampere.altra_q8030_catalog)
-  let sensor = match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_sensor_verdict(sensor: "CPU0_SOC_Temp" as std.types.NonEmptyStr, temperature: std.measure.celsius(30), cpu_limits: q80) {
+  let q64 = extdeps.cpu.ampere.ampere_altra_thermal_limits_for_catalog(row: extdeps.cpu.ampere.altra_q6430_catalog)
+  let sensor = match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_sensor_verdict(sensor: "CPU0_SOC_Temp" as std.types.NonEmptyStr, temperature: std.measure.celsius(30), cpu_limits: q64) {
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacSensorCeilingUnestablished => true
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacSensorTrips => false
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacSensorHolds => false
   }
-  let whole = match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q8030_catalog) {
+  let whole = match gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q6430_catalog) {
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardCeilingUnestablished { sensor: s, model: m, read_obligation: _ } =>
-      (s as String) == "CPU0_SOC_Temp" && (m as String) == (extdeps.cpu.ampere.altra_q8030_catalog.model_number as String)
+      (s as String) == "CPU0_SOC_Temp" && (m as String) == (extdeps.cpu.ampere.altra_q6430_catalog.model_number as String)
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardTrip { sensor: _, temperature: _ } => false
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardHolds => false
     gunbc.machine_intake.megarac_fan_thermal_guard.MegaRacThermalGuardUnread { sensor: _ } => false
   }
   let policy = product.fleet_fan_policy.fleet_fan_policy
   let undefined = product.fleet_fan_policy.LostReadingNotDefined { read_obligation: "designed question" }
-  let answer = gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_control_after(policy: policy, lost_temperature: undefined, verdict: gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q8030_catalog))
+  let answer = gunbc.machine_intake.megarac_fan_thermal_guard.megarac_fan_control_after(policy: policy, lost_temperature: undefined, verdict: gunbc.machine_intake.megarac_fan_thermal_guard.megarac_thermal_guard_verdict(readings: soc_readings(soc: 30), cpu: extdeps.cpu.ampere.altra_q6430_catalog))
   sensor && whole && answer == product.fleet_fan_policy.FleetFanControlNotDefined { read_obligation: "designed question" }
 }
 

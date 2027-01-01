@@ -205,7 +205,7 @@ fn typed_item_rows(module_file: String, item: v1.std.core.Node, env: v1.compiler
     no_typed_rows()
   } else {
     typed_occurrence_rows(module_file: module_file, enclosing: enclosing, position_kind: "fn_signature_return",
-      n: v1.compiler.infer.declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
+      n: v1.compiler.infer_queries.declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
   }
   concat(concat(decl_rows, param_rows_t), return_rows)
 }
@@ -335,7 +335,7 @@ fn typed_census_from_sources(sources: std.types.List<v1.compiler.compile.SourceF
   match result.graph {
     Absent => "REFUSED\tcompile_to_resolved produced no graph"
     Present { value: g } =>
-      let type_decls = v1.compiler.infer.build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
+      let type_decls = v1.compiler.infer_queries.build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
       typed_census_tsv(rows: g.modules |> fold(init: no_typed_rows(), f: (acc, m) =>
         concat(acc, typed_module_rows(m: m, type_decls: type_decls, si: result.source_indices))))
   }

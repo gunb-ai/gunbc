@@ -31,18 +31,18 @@ fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
 
 type BlockEmitState {
   text: List<String>
-  scope: v1.compiler.infer.InferScope
+  scope: v1.compiler.infer_queries.InferScope
 }
 
 type TcoFrame {
   expr: v1.std.core.Node
-  scope: v1.compiler.infer.InferScope
+  scope: v1.compiler.infer_queries.InferScope
   depth: Int
 }
 
 type TcoReassignInput {
   args: List<v1.std.core.Node>
-  scope: v1.compiler.infer.InferScope
+  scope: v1.compiler.infer_queries.InferScope
   depth: Int
 }
 
@@ -61,15 +61,15 @@ fn emit_simple_expr(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderT
   match expr.expr_data {
     v1.std.core.ExprLiteral { value: v } => emit_literal(value: v, target: target)
     v1.std.core.ExprError { kind: _, message: message } =>
-      emit_error_expr(message: message, target: target)
-    v1.std.core.ExprVar { binding_kind: _ } => emit_ident(name: v1.std.core.expr_var_name_at(texpr: expr, source_indices: source_indices), target: target)
+      v1.compiler.emit_core_support.emit_error_expr(message: message, target: target)
+    v1.std.core.ExprVar { binding_kind: _ } => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.expr_var_name_at(texpr: expr, source_indices: source_indices), target: target)
     v1.std.core.ExprFieldAccess { summary: _ } =>
       let f = v1.std.core.field_access_field_at(texpr: expr, source_indices: source_indices)
       let b = v1.std.core.field_access_base(texpr: expr)
       if v1.compiler.infer_service.is_typed_service_call_receiver(receiver: expr, source_indices: source_indices) {
         match v1.compiler.infer_service.extract_typed_service_name(receiver: expr, source_indices: source_indices) {
           Present { value: svc_name } => v1.compiler.emit_core_support.service_var_name(service_name: svc_name)
-          Absent => concat(emit_simple_expr(expr: b, target: target, source_indices: source_indices), ".", emit_ident(name: f, target: target))
+          Absent => concat(emit_simple_expr(expr: b, target: target, source_indices: source_indices), ".", v1.compiler.emit_core_support.emit_ident(name: f, target: target))
         }
       } else {
 
@@ -84,7 +84,7 @@ fn emit_simple_expr(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderT
         let base_str = emit_simple_expr(expr: b, target: target, source_indices: source_indices)
         let base_call = if base_is_fn { concat(base_str, "()") } else { base_str }
 
-        let field_str = concat(base_call, ".", emit_ident(name: f, target: target))
+        let field_str = concat(base_call, ".", v1.compiler.emit_core_support.emit_ident(name: f, target: target))
         let needs_clone = base_is_fn && match target { v1.compiler.artifact.Rust => true  _ => false }
         if needs_clone { concat(field_str, ".clone()") } else { field_str }
       }
@@ -96,21 +96,21 @@ fn emit_simple_expr(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderT
       emit_simple_string_interp(parts: ps, target: target, source_indices: source_indices)
     v1.std.core.ExprListLit =>
       match target {
-        v1.compiler.artifact.Go => emit_error_expr(message: "list literal in simple expr not yet supported for Go", target: target)
+        v1.compiler.artifact.Go => v1.compiler.emit_core_support.emit_error_expr(message: "list literal in simple expr not yet supported for Go", target: target)
         _ =>
           let el_strs = expr.children |> map(e => emit_simple_expr(expr: e, target: target, source_indices: source_indices))
           concat("[", el_strs |> join(separator: ", "), "]")
       }
     v1.std.core.ExprRecordLit { parent_enum: _ } =>
       match target {
-        v1.compiler.artifact.Go => emit_error_expr(message: "record literal in simple expr not yet supported for Go", target: target)
+        v1.compiler.artifact.Go => v1.compiler.emit_core_support.emit_error_expr(message: "record literal in simple expr not yet supported for Go", target: target)
         _ =>
           let field_strs = expr.children |> map(f =>
             concat("\"", v1.compiler.emit_core_support.escape_string_literal_body(s: v1.std.core.field_init_node_name_at(n: f, source_indices: source_indices)), "\": ",
               emit_simple_expr(expr: v1.std.core.field_init_node_value(n: f), target: target, source_indices: source_indices)))
           concat("{", field_strs |> join(separator: ", "), "}")
       }
-    _ => emit_error_expr(message: "unsupported simple expr in test/mock binding", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "unsupported simple expr in test/mock binding", target: target)
   }
 }
 
@@ -150,8 +150,8 @@ fn emit_simple_string_interp(parts: List<v1.std.core.StringPart>, target: v1.com
   }
 }
 
-fn empty_emit_scope() -> v1.compiler.infer.InferScope {
-  v1.compiler.infer.InferScope {
+fn empty_emit_scope() -> v1.compiler.infer_queries.InferScope {
+  v1.compiler.infer_queries.InferScope {
     type_env: v1.compiler.infer_env.TypeEnv { module_path: "", bindings: empty_map(), str_bindings: empty_map(), ancestry_str_bindings: empty_map(), parents: [], recursive_types: [], recursive_type_set: empty_map(), inductive_fields: empty_map(), source_indices: empty_map(), intern_table: v1.std.core.empty_intern_table(), source_visible_names: empty_map(), authored_import_names: empty_map(), symbol_index: v1.compiler.infer_env.empty_symbol_index(), unit_variant_index: empty_map(), unit_variant_index_observed: false, equality_by_target: empty_map() },
     func_env: v1.compiler.infer_sigs.ResolvedFuncEnv { name: "", local: empty_map(), parents: [] },
     locals: empty_map(),
@@ -167,31 +167,14 @@ fn empty_emit_scope() -> v1.compiler.infer.InferScope {
   }
 }
 
-fn module_emit_scope(typed_module: v1.compiler.infer_items.TypedModule) -> v1.compiler.infer.InferScope {
-  v1.compiler.infer.InferScope {
-    type_env: typed_module.type_env,
-    func_env: typed_module.func_env,
-    locals: empty_map(),
-    body_locals: empty_map(),
-    match_bound_names: empty_map(),
-    module_name: v1.std.core.authored_name_at(source_indices: typed_module.type_env.source_indices, node: typed_module.module),
-    service_registry: empty_map(),
-    item_registry: typed_module.item_registry,
-    lambda_param_provenance: empty_map(),
-    caller_decl_name: "",
-    in_flight_lambda_param_names: [],
-    enclosing_declared_type_param_names: []
-  }
-}
-
-fn scope_after_expr(texpr: v1.std.core.Node, scope: v1.compiler.infer.InferScope) -> v1.compiler.infer.InferScope {
+fn scope_after_expr(texpr: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope) -> v1.compiler.infer_queries.InferScope {
   match texpr.expr_data {
     v1.std.core.ExprLet =>
       let ch = texpr.children
       let has_body = (ch |> count) > 1
       if has_body == false {
         let value = v1.std.core.let_value(texpr: texpr)
-        v1.compiler.infer.extend_scope(scope: scope, name: v1.std.core.let_binding_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), resolved: v1.compiler.infer_types.resolved_type(n: value), provenance: std.induction.SubValueUnknown)
+        v1.compiler.infer_queries.extend_scope(scope: scope, name: v1.std.core.let_binding_name_at(texpr: texpr, source_indices: scope.type_env.source_indices), resolved: v1.compiler.infer_types.resolved_type(n: value), provenance: std.induction.SubValueUnknown)
       } else {
         scope
       }
@@ -199,11 +182,7 @@ fn scope_after_expr(texpr: v1.std.core.Node, scope: v1.compiler.infer.InferScope
   }
 }
 
-fn lookup_item_by_identity(registry: Map<String, v1.compiler.infer_items.ItemInfo>, id: v1.std.core.DeclaredCallableIdentity) -> v1.compiler.infer_items.ItemInfo? {
-  map_get(registry, v1.std.core.callable_identity(id: id))
-}
-
-fn lookup_func_sig_in_scope(scope: v1.compiler.infer.InferScope, name: String) -> v1.compiler.infer_sigs.ResolvedFuncSig? {
+fn lookup_func_sig_in_scope(scope: v1.compiler.infer_queries.InferScope, name: String) -> v1.compiler.infer_sigs.ResolvedFuncSig? {
   match v1.compiler.infer_sigs.func_sig_for_derivation(
     lookup: v1.compiler.infer_lookup.lookup_func_sig(func_env: scope.func_env, type_env: scope.type_env, name: name)
   ) {
@@ -212,7 +191,7 @@ fn lookup_func_sig_in_scope(scope: v1.compiler.infer.InferScope, name: String) -
   }
 }
 
-fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
+fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
   let has_unnamed = args |> any(arg => v1.std.core.arg_name_at(n: arg, source_indices: scope.type_env.source_indices) == none)
   if has_unnamed {
     args
@@ -225,12 +204,12 @@ fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.c
           if n != none { map_insert(acc, n.value, arg) } else { acc }
         )
         let param_label_set = sig.params |> fold(init: empty_map(), f: (acc, param) =>
-          v1.compiler.infer.call_param_caller_labels(param_name: v1.std.core.param_node_name_at(n: param, source_indices: scope.type_env.source_indices))
+          v1.compiler.infer_queries.call_param_caller_labels(param_name: v1.std.core.param_node_name_at(n: param, source_indices: scope.type_env.source_indices))
             |> fold(init: acc, f: (labels, label) => map_insert(labels, label, true))
         )
         let ordered = sig.params |> flat_map(param =>
           let param_name = v1.std.core.param_node_name_at(n: param, source_indices: scope.type_env.source_indices)
-          let matching = v1.compiler.infer.call_param_caller_labels(param_name: param_name)
+          let matching = v1.compiler.infer_queries.call_param_caller_labels(param_name: param_name)
             |> flat_map(label => match map_get(arg_map, label) {
               Present { value: arg } => [arg]
               Absent => []
@@ -254,7 +233,7 @@ fn order_typed_call_args(args: List<v1.std.core.Node>, func: String, scope: v1.c
   }
 }
 
-fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, scope: v1.compiler.infer.InferScope) -> List<v1.std.core.Node> {
+fn order_typed_call_args_from_semantics(args: List<v1.std.core.Node>, func: String, call_semantics: v1.std.core.CallSemantics?, scope: v1.compiler.infer_queries.InferScope) -> List<v1.std.core.Node> {
   match call_semantics {
     Present { value: v1.std.core.ResolvedDirectCallSemantics { target: _, application_plan: plan } } =>
       plan |> flat_map(app => match app.matched_argument_index {
@@ -425,21 +404,6 @@ fn emit_data_value_json(value: v1.std.core.Node, source_indices: Map<String, v1.
   }
 }
 
-fn to_camel(name: String) -> String {
-  let parts = name |> split(delimiter: "_")
-  if parts |> count == 0 { name }
-  else {
-    let first_part = match parts |> first {
-      Present { value: p } => std.unicode.scalar.ascii_lowercase(s: p)
-      Absent => ""
-    }
-    let rest_parts = parts |> enumerate
-      |> filter(pair => pair.first > 0)
-      |> map(pair => v1.compiler.emit_core_support.capitalize_first(s: pair.second))
-    concat(first_part, rest_parts |> join(separator: ""))
-  }
-}
-
 fn apply_naming_case(name: String, case_style: v1.compiler.languages.NamingCase) -> String {
   match case_style {
     v1.compiler.languages.PascalCase => {
@@ -448,7 +412,7 @@ fn apply_naming_case(name: String, case_style: v1.compiler.languages.NamingCase)
       pascal_parts |> join(separator: "")
     }
     v1.compiler.languages.SnakeCase => v1.compiler.emit_core_support.to_snake(name: name)
-    v1.compiler.languages.CamelCase => to_camel(name: name)
+    v1.compiler.languages.CamelCase => v1.compiler.emit_core_support.to_camel(name: name)
     v1.compiler.languages.AsAuthored => name
   }
 }
@@ -467,10 +431,6 @@ fn escape_rust_interp_text(s: String) -> String {
   extdeps.languages.string_literal.escape_cooked_interp_string_literal_body(s: s, pairs: extdeps.languages.rust.string_literal.rust_string_interp_escape_pairs)
 }
 
-fn emit_string_literal(s: String, suffix: String) -> String {
-  concat("\"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"", suffix)
-}
-
 fn is_null_coalesce(op: std.syntax.BinOp) -> Bool {
   match op {
     std.syntax.NullCoalesce => true
@@ -480,8 +440,8 @@ fn is_null_coalesce(op: std.syntax.BinOp) -> Bool {
 
 fn rust_literal_for_pattern(value: std.syntax.LiteralValue) -> String {
   match value {
-    LitStr { value: s } => emit_string_literal(s: s, suffix: "")
-    LitSymbol { value: s } => emit_string_literal(s: s, suffix: ".to_string()")
+    LitStr { value: s } => v1.compiler.emit_core_support.emit_string_literal(s: s, suffix: "")
+    LitSymbol { value: s } => v1.compiler.emit_core_support.emit_string_literal(s: s, suffix: ".to_string()")
     LitInt { value: i } => v1.compiler.emit_core_support.to_string(value: i)
     LitFloat { value: f } => f
     LitBool { value: b } => if b { emit_keyword(key: "true", target: v1.compiler.artifact.Rust) } else { emit_keyword(key: "false", target: v1.compiler.artifact.Rust) }
@@ -499,9 +459,9 @@ fn emit_literal(value: std.syntax.LiteralValue, target: v1.compiler.artifact.Ren
 
       let suffix = match v1.compiler.coercion.literal_suffix(decision: v1.compiler.coercion.type_realization_decision(target: target, dag_name: "String", provenance: std.coercion.DeclarationIdentityAbsent)) {
         Present { value: sfx } => sfx
-        Absent => emit_error_expr(message: "missing TypeCheckpoint for String literal suffix", target: target)
+        Absent => v1.compiler.emit_core_support.emit_error_expr(message: "missing TypeCheckpoint for String literal suffix", target: target)
       }
-      emit_string_literal(s: s, suffix: suffix)
+      v1.compiler.emit_core_support.emit_string_literal(s: s, suffix: suffix)
     LitInt { value: i } => v1.compiler.emit_core_support.to_string(value: i)
     LitFloat { value: f } => f
     LitBool { value: b } => if b { emit_keyword(key: "true", target: target) } else { emit_keyword(key: "false", target: target) }
@@ -511,17 +471,17 @@ fn emit_literal(value: std.syntax.LiteralValue, target: v1.compiler.artifact.Ren
         Present { value: sfx } => sfx
         Absent => match v1.compiler.coercion.literal_suffix(decision: v1.compiler.coercion.type_realization_decision(target: target, dag_name: "String", provenance: std.coercion.DeclarationIdentityAbsent)) {
           Present { value: sfx } => sfx
-          Absent => emit_error_expr(message: "missing TypeCheckpoint for Symbol literal suffix", target: target)
+          Absent => v1.compiler.emit_core_support.emit_error_expr(message: "missing TypeCheckpoint for Symbol literal suffix", target: target)
         }
       }
-      emit_string_literal(s: s, suffix: suffix)
+      v1.compiler.emit_core_support.emit_string_literal(s: s, suffix: suffix)
   }
 }
 
 fn emit_bin_op_symbol(op: std.syntax.BinOp, target: v1.compiler.artifact.RenderTarget, algebra_field: std.syntax.AlgebraFieldKind?) -> String {
   match v1.compiler.languages.binop_symbol(target: target, op: op, algebra_field: algebra_field) {
     Present { value: sym } => sym
-    Absent => emit_error_expr(message: "missing OperatorSpec for BinOp in target language", target: target)
+    Absent => v1.compiler.emit_core_support.emit_error_expr(message: "missing OperatorSpec for BinOp in target language", target: target)
   }
 }
 
@@ -1402,7 +1362,7 @@ fn emit_unified_transport_dispatch(
     FileBound { verb: _, path_template: __pt, result_fields: __rf } =>
       emit_unmodeled_file_transport_refusal(op_name: op_name, target: target)
     BindingRefused { cause: cz } =>
-      emit_error_expr(
+      v1.compiler.emit_core_support.emit_error_expr(
         message: concat("transport binding refused for operation '", op_name, "': ", transport_binding_refusal_fact(cause: cz)),
         target: target)
   }
@@ -1431,7 +1391,7 @@ fn emit_unified_operation_method(
   let ret_str = v1.compiler.languages.service_return_str(spec: spec, ret_type: ret_type)
   let method_name = match spec.visibility {
     v1.compiler.languages.CaseVisibility { export_case: _ } => emit_export_ident(name: op_text, target: target)
-    _ => emit_ident(name: op_text, target: target)
+    _ => v1.compiler.emit_core_support.emit_ident(name: op_text, target: target)
   }
   let eff_transport = effective_operation_transport(op_node: op_node, fallback: fallback_transport)
   let bound = bind_operation_transport(t: eff_transport, op_node: op_node, source_indices: si)
@@ -1525,7 +1485,7 @@ type TcoExprShape
   | TcoOther { expr: v1.std.core.Node }
 
 fn is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match lookup_item_by_identity(registry: registry, id: id) {
+  match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: id) {
     Present { value: info } => info.is_self_recursive && info.has_non_tail_self_call == false
     Absent => {
       v1.std.core.expr_has_self_call(texpr: body, fn_name: id.decl_name, source_indices: source_indices)
@@ -1535,7 +1495,7 @@ fn is_tco_eligible(id: v1.std.core.DeclaredCallableIdentity, body: v1.std.core.N
 }
 
 fn is_self_recursive(id: v1.std.core.DeclaredCallableIdentity, body: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match lookup_item_by_identity(registry: registry, id: id) {
+  match v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: id) {
     Present { value: info } => info.is_self_recursive
     Absent => v1.std.core.expr_has_self_call(texpr: body, fn_name: id.decl_name, source_indices: source_indices)
   }
@@ -1548,8 +1508,8 @@ fn tco_loop_slot_name(param_name: String) -> String {
 fn tco_loop_iteration_lets(params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>, depth: Int) -> String {
   params |> map(p =>
     let n = v1.std.core.param_node_name_at(n: p, source_indices: source_indices)
-    let authored = emit_ident(name: n, target: v1.compiler.artifact.Rust)
-    let slot = emit_ident(name: tco_loop_slot_name(param_name: n), target: v1.compiler.artifact.Rust)
+    let authored = v1.compiler.emit_core_support.emit_ident(name: n, target: v1.compiler.artifact.Rust)
+    let slot = v1.compiler.emit_core_support.emit_ident(name: tco_loop_slot_name(param_name: n), target: v1.compiler.artifact.Rust)
     concat(
       v1.compiler.emit_core_support.make_indent(level: depth),
       "#[allow(unused_mut)]\n",
@@ -1637,7 +1597,7 @@ fn shared_tco_body(inner: String, depth: Int, spec: v1.compiler.languages.Langua
 fn shared_tco_default_return(
   frame: TcoFrame,
   spec: v1.compiler.languages.LanguageSpec,
-  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String
+  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String
 ) -> String {
   let val_str = recurse_expr(frame.expr, frame.scope, frame.depth)
   concat(spec.tco.break_return, " ", val_str)
@@ -1647,14 +1607,14 @@ fn shared_tco_non_self_call(
   frame: TcoFrame,
   target: v1.compiler.artifact.RenderTarget,
   spec: v1.compiler.languages.LanguageSpec,
-  recurse_call: fn(String, List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> String
+  recurse_call: fn(String, List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> String
 ) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
       let f = v1.std.core.expr_call_func_at(texpr: frame.expr, source_indices: frame.scope.type_env.source_indices)
       let call_str = recurse_call(f, frame.expr.children, frame.scope, frame.depth)
       concat(spec.tco.break_return, " ", call_str)
-    _ => emit_error_expr(message: "shared_tco_non_self_call expected ExprCall", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "shared_tco_non_self_call expected ExprCall", target: target)
   }
 }
 
@@ -1664,8 +1624,8 @@ fn shared_tco_if(
   params: List<v1.std.core.Node>,
   target: v1.compiler.artifact.RenderTarget,
   spec: v1.compiler.languages.LanguageSpec,
-  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String,
-  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String
+  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String,
+  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String
 ) -> String {
   let syntax = spec.block_syntax
   match frame.expr.expr_data {
@@ -1701,7 +1661,7 @@ fn shared_tco_if(
               syntax.block_close)
           }
       }
-    _ => emit_error_expr(message: "shared_tco_if expected ExprIf", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "shared_tco_if expected ExprIf", target: target)
   }
 }
 
@@ -1710,8 +1670,8 @@ fn shared_tco_let(
   fn_name: String,
   params: List<v1.std.core.Node>,
   target: v1.compiler.artifact.RenderTarget,
-  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String,
-  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String
+  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String,
+  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String
 ) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprLet =>
@@ -1720,13 +1680,13 @@ fn shared_tco_let(
       let bd = v1.std.core.let_body(texpr: frame.expr)
       let val_str = recurse_expr(v, frame.scope, frame.depth)
       let let_line = emit_let_binding(name: n, value: val_str, target: target)
-      let next_scope = v1.compiler.infer.extend_scope(scope: frame.scope, name: n, resolved: v1.compiler.infer_types.resolved_type(n: v), provenance: std.induction.SubValueUnknown)
+      let next_scope = v1.compiler.infer_queries.extend_scope(scope: frame.scope, name: n, resolved: v1.compiler.infer_types.resolved_type(n: v), provenance: std.induction.SubValueUnknown)
       match bd {
         Present { value: b } =>
           concat(let_line, "\n", recurse_tco(b, next_scope, frame.depth))
         Absent => let_line
       }
-    _ => emit_error_expr(message: "shared_tco_let expected ExprLet", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "shared_tco_let expected ExprLet", target: target)
   }
 }
 
@@ -1736,8 +1696,8 @@ fn shared_tco_block(
   params: List<v1.std.core.Node>,
   target: v1.compiler.artifact.RenderTarget,
   spec: v1.compiler.languages.LanguageSpec,
-  emit_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState,
-  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String
+  emit_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState,
+  recurse_tco: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String
 ) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprBlock =>
@@ -1753,7 +1713,7 @@ fn shared_tco_block(
         }
         if init_state.text |> count == 0 { last_str } else { concat(init_state.text |> join(separator: "\n"), "\n", last_str) }
       }
-    _ => emit_error_expr(message: "shared_tco_block expected ExprBlock", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "shared_tco_block expected ExprBlock", target: target)
   }
 }
 
@@ -1770,11 +1730,11 @@ fn shared_tco_reassign(
   all_lines |> join(separator: "\n")
 }
 
-fn unified_tco_recurse(expr: v1.std.core.Node, scope: v1.compiler.infer.InferScope, depth: Int,
+fn unified_tco_recurse(expr: v1.std.core.Node, scope: v1.compiler.infer_queries.InferScope, depth: Int,
     fn_name: String, params: List<v1.std.core.Node>, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-    recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String,
+    recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String,
     render_match: fn(TcoFrame) -> String,
-    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState) -> String {
+    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState) -> String {
   emit_unified_tco_expr(
     frame: TcoFrame { expr: expr, scope: scope, depth: depth },
     fn_name: fn_name, params: params, target: target, registry: registry,
@@ -1787,9 +1747,9 @@ fn emit_unified_tco_expr(
   params: List<v1.std.core.Node>,
   target: v1.compiler.artifact.RenderTarget,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String,
+  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String,
   render_match: fn(TcoFrame) -> String,
-  render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState
+  render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState
 ) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   emit_shared_tco_expr(
@@ -1833,11 +1793,11 @@ fn emit_unified_tco_body(
   params: List<v1.std.core.Node>,
   target: v1.compiler.artifact.RenderTarget,
   registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-  scope: v1.compiler.infer.InferScope,
+  scope: v1.compiler.infer_queries.InferScope,
   depth: Int,
-  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String,
+  recurse_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String,
   render_match: fn(TcoFrame) -> String,
-  render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState
+  render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState
 ) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   let inner = emit_unified_tco_expr(
@@ -1849,7 +1809,7 @@ fn emit_unified_tco_body(
 
 fn emit_unified_init_block_stmts(
     remaining: List<v1.std.core.Node>, text: List<String>,
-    scope: v1.compiler.infer.InferScope, depth: Int,
+    scope: v1.compiler.infer_queries.InferScope, depth: Int,
     target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>,
     render_pattern: fn(v1.std.core.MatchPattern) -> String) -> BlockEmitState {
   let prepend = if v1.compiler.emit_core_support.language_spec(target: target).block_syntax.significant_whitespace { false } else { true }
@@ -1861,9 +1821,9 @@ fn emit_unified_init_block_stmts(
 fn emit_tco_match_go(
     scrutinee_str: String, arms: List<v1.std.core.Node>, depth: Int,
     fn_name: String, params: List<v1.std.core.Node>,
-    registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope,
+    registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope,
     render_pattern: fn(v1.std.core.MatchPattern) -> String,
-    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState) -> String {
+    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState) -> String {
   let si = scope.type_env.source_indices
   let bs = v1.compiler.emit_core_support.language_spec(target: v1.compiler.artifact.Go).block_syntax
   let case_depth = depth + 1
@@ -1887,7 +1847,7 @@ fn emit_unified_tco_match(
     frame: TcoFrame, fn_name: String, params: List<v1.std.core.Node>,
     target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>,
     render_pattern: fn(v1.std.core.MatchPattern) -> String,
-    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState) -> String {
+    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState) -> String {
   match frame.expr.expr_data {
     v1.std.core.ExprMatch =>
       let s = v1.std.core.match_scrutinee(texpr: frame.expr)
@@ -1908,16 +1868,16 @@ fn emit_unified_tco_match(
             concat(bs.match_keyword, scrut_str, bs.block_open, arms_str, "\n", bs.block_close)
           }
       }
-    _ => emit_error_expr(message: "emit_unified_tco_match expected ExprMatch", target: target)
+    _ => v1.compiler.emit_core_support.emit_error_expr(message: "emit_unified_tco_match expected ExprMatch", target: target)
   }
 }
 
 fn emit_unified_tco_match_arm(
     arm: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>,
     target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-    scope: v1.compiler.infer.InferScope, depth: Int,
+    scope: v1.compiler.infer_queries.InferScope, depth: Int,
     render_pattern: fn(v1.std.core.MatchPattern) -> String,
-    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState) -> String {
+    render_init_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState) -> String {
   let bs = v1.compiler.emit_core_support.language_spec(target: target).block_syntax
   let case_depth = if bs.significant_whitespace { depth + 1 } else { depth }
   let body_depth = case_depth + 1
@@ -1936,7 +1896,7 @@ fn emit_unified_tco_match_arm(
 fn emit_tco_unified(
     texpr: v1.std.core.Node, fn_name: String, params: List<v1.std.core.Node>,
     target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>,
-    scope: v1.compiler.infer.InferScope, depth: Int,
+    scope: v1.compiler.infer_queries.InferScope, depth: Int,
     render_pattern: fn(v1.std.core.MatchPattern) -> String) -> String {
   emit_unified_tco_body(
     texpr: texpr, fn_name: fn_name, params: params, target: target, registry: registry, scope: scope, depth: depth,
@@ -1946,7 +1906,7 @@ fn emit_tco_unified(
     render_init_stmts: (stmts, scope, depth) => emit_unified_init_block_stmts(remaining: stmts, text: [], scope: scope, depth: depth, target: target, registry: registry, render_pattern: render_pattern))
 }
 
-fn emit_unified_typed_func_body(body: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int) -> String {
+fn emit_unified_typed_func_body(body: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int) -> String {
   let es = v1.compiler.emit_core_support.language_spec(target: target).expression_semantics
   let bs = v1.compiler.emit_core_support.language_spec(target: target).block_syntax
   let si = scope.type_env.source_indices
@@ -1960,7 +1920,7 @@ fn emit_unified_typed_func_body(body: v1.std.core.Node, target: v1.compiler.arti
       let val_str = emit_unified_typed_expr(texpr: v, target: target, registry: registry, scope: scope, depth: depth, fuel: 1024,
         render_pattern: pat => emit_unified_pattern(pattern: pat, target: target, source_indices: si))
       let let_line = concat(prefix, emit_let_binding(name: n, value: val_str, target: target))
-      let next_scope = v1.compiler.infer.extend_scope(scope: scope, name: n, resolved: v1.compiler.infer_types.resolved_type(n: v), provenance: std.induction.SubValueUnknown)
+      let next_scope = v1.compiler.infer_queries.extend_scope(scope: scope, name: n, resolved: v1.compiler.infer_types.resolved_type(n: v), provenance: std.induction.SubValueUnknown)
       match inner {
         Present { value: bd } =>
           concat(let_line, "\n", emit_unified_typed_func_body(body: bd, target: target, registry: registry, scope: next_scope, depth: depth))
@@ -2020,96 +1980,6 @@ fn is_tco_candidate(texpr: v1.std.core.Node, func_name: String, source_indices: 
   }
 }
 
-fn suffix_escape_collides_with_reserved_chain(name: String, suffix: String, keywords: List<String>) -> Bool {
-  let suffix_len = string_length(s: suffix)
-  let name_len = string_length(s: name)
-  if suffix_len == 0 || name_len < suffix_len {
-    false
-  } else if substring(s: name, start: name_len - suffix_len, end: name_len) != suffix {
-    false
-  } else {
-    let base = substring(s: name, start: 0, end: name_len - suffix_len)
-    if keywords |> any(r => r == base) {
-      true
-    } else {
-      suffix_escape_collides_with_reserved_chain(name: base, suffix: suffix, keywords: keywords)
-    }
-  }
-}
-
-fn emit_suffix_escape_ident(converted: String, suffix: String, keywords: List<String>) -> String {
-  let is_reserved = keywords |> any(r => r == converted)
-  if is_reserved || suffix_escape_collides_with_reserved_chain(name: converted, suffix: suffix, keywords: keywords) {
-    concat(converted, suffix)
-  } else {
-    converted
-  }
-}
-
-fn hex_digit_char(d: Int) -> String {
-  substring(s: "0123456789ABCDEF", start: d, end: d + 1)
-}
-
-fn int_to_upper_hex_inner(n: Int, acc: String) -> String {
-  if n == 0 { acc }
-  else { int_to_upper_hex_inner(n: n / 16, acc: concat(hex_digit_char(d: n % 16), acc)) }
-}
-
-fn int_to_upper_hex(n: Int) -> String {
-  if n == 0 { "0" }
-  else { int_to_upper_hex_inner(n: n, acc: "") }
-}
-
-fn escape_emoji_codepoints_inner(s: String, pos: Int, n: Int, acc: String, prefix: String, suffix: String) -> String {
-  if pos >= n { acc }
-  else {
-    let ch_str = char_at(s: s, pos: pos)
-    let cp = code_point(c: ch_str)
-    let next_acc = if is_emoji_ident(cp: cp) {
-      concat(acc, prefix, int_to_upper_hex(n: cp), suffix)
-    } else {
-      concat(acc, ch_str)
-    }
-    escape_emoji_codepoints_inner(s: s, pos: pos + 1, n: n, acc: next_acc, prefix: prefix, suffix: suffix)
-  }
-}
-
-fn escape_emoji_codepoints(name: String, prefix: String, suffix: String) -> String {
-  escape_emoji_codepoints_inner(s: name, pos: 0, n: string_length(s: name), acc: "", prefix: prefix, suffix: suffix)
-}
-
-fn apply_char_sanitization(name: String, rule: v1.compiler.languages.CharSanitization) -> String {
-  let esc = v1.compiler.languages.canonical_emoji_char_escape()
-  match rule {
-    v1.compiler.languages.NoCharSanitization => name
-    v1.compiler.languages.EmojiEscape => escape_emoji_codepoints(name: name, prefix: esc.prefix, suffix: esc.suffix)
-  }
-}
-
-fn emit_ident(name: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  let converted = match spec.naming_case {
-    v1.compiler.languages.SnakeCase => v1.compiler.emit_core_support.to_snake(name: name)
-    v1.compiler.languages.CamelCase => to_camel(name: name)
-    v1.compiler.languages.PascalCase => v1.compiler.emit_core_support.capitalize_first(s: to_camel(name: name))
-    v1.compiler.languages.AsAuthored => name
-  }
-  let sanitized = apply_char_sanitization(name: converted, rule: spec.char_sanitization)
-  let is_reserved = spec.reserved_words.keywords |> any(r => r == sanitized)
-  if is_reserved {
-    match spec.reserved_words.strategy {
-      v1.compiler.languages.PrefixEscape { prefix: p } => concat(p, sanitized)
-      v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: sanitized, suffix: s, keywords: spec.reserved_words.keywords)
-      v1.compiler.languages.NoEscape => sanitized
-    }
-  } else {
-    match spec.reserved_words.strategy {
-      v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: sanitized, suffix: s, keywords: spec.reserved_words.keywords)
-      _ => sanitized
-    }
-  }
-}
-
 fn emit_export_ident(name: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   match spec.visibility {
@@ -2118,18 +1988,18 @@ fn emit_export_ident(name: String, target: v1.compiler.artifact.RenderTarget) ->
       let is_reserved = spec.reserved_words.keywords |> any(r => r == result)
       if is_reserved {
         match spec.reserved_words.strategy {
-          v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: result, suffix: s, keywords: spec.reserved_words.keywords)
+          v1.compiler.languages.SuffixEscape { suffix: s } => v1.compiler.emit_core_support.emit_suffix_escape_ident(converted: result, suffix: s, keywords: spec.reserved_words.keywords)
           v1.compiler.languages.PrefixEscape { prefix: p } => concat(p, result)
           v1.compiler.languages.NoEscape => result
         }
       } else {
         match spec.reserved_words.strategy {
-          v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: result, suffix: s, keywords: spec.reserved_words.keywords)
+          v1.compiler.languages.SuffixEscape { suffix: s } => v1.compiler.emit_core_support.emit_suffix_escape_ident(converted: result, suffix: s, keywords: spec.reserved_words.keywords)
           _ => result
         }
       }
     v1.compiler.languages.KeywordVisibility { prefix: _ } =>
-      emit_ident(name: name, target: target)
+      v1.compiler.emit_core_support.emit_ident(name: name, target: target)
   }
 }
 
@@ -2142,12 +2012,12 @@ fn apply_bridge_method_overrides(name: String, overrides: Map<String, String>) -
 
 fn emit_let_binding(name: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  v1.compiler.emit_core_support.apply_type_template2(template: spec.annotations.let_binding_inferred, arg0: emit_ident(name: name, target: target), arg1: value)
+  v1.compiler.emit_core_support.apply_type_template2(template: spec.annotations.let_binding_inferred, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: value)
 }
 
 fn emit_let_binding_annotated(name: String, type_str: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  v1.compiler.emit_core_support.apply_type_template3(template: spec.annotations.let_binding_annotated, arg0: emit_ident(name: name, target: target), arg1: type_str, arg2: value)
+  v1.compiler.emit_core_support.apply_type_template3(template: spec.annotations.let_binding_annotated, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: type_str, arg2: value)
 }
 
 fn emit_return(value: String, target: v1.compiler.artifact.RenderTarget) -> String {
@@ -2171,12 +2041,6 @@ fn go_lambda_emits_statement_body(body: v1.std.core.Node) -> Bool {
 fn emit_lambda(params_str: String, body_str: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   v1.compiler.emit_core_support.apply_type_template2(template: spec.lambda_template, arg0: params_str, arg1: body_str)
-}
-
-fn emit_error_expr(message: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  let msg = emit_string_literal(s: message, suffix: "")
-  let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  v1.compiler.emit_core_support.apply_type_template1(template: spec.error_expr_template, arg0: msg)
 }
 
 fn render_target_name(target: v1.compiler.artifact.RenderTarget) -> String {
@@ -2555,19 +2419,19 @@ fn target_realizes_rest_result(target: v1.compiler.artifact.RenderTarget) -> Boo
 }
 
 fn rest_result_not_realized_fact(target: v1.compiler.artifact.RenderTarget) -> String {
-  concat("the ", render_target_name(target: target), concat(" target has no realization of ", concat(v1.compiler.infer.rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer")))
+  concat("the ", render_target_name(target: target), concat(" target has no realization of ", concat(v1.compiler.infer_queries.rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer")))
 }
 
 fn rest_result_module_in_closure(typed: v1.compiler.infer_items.ResolvedGraph) -> Bool {
-  let home = v1.compiler.infer.rest_result_carrier_declaration.module_path as String
-  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home && tm.items |> any(item => v1.compiler.infer.rest_result_carrier_declaration_is_valid(decl: item, env: tm.type_env)))
+  let home = v1.compiler.infer_queries.rest_result_carrier_declaration.module_path as String
+  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home && tm.items |> any(item => v1.compiler.infer_queries.rest_result_carrier_declaration_is_valid(decl: item, env: tm.type_env)))
 }
 
 fn rest_emission_refusal_fact(target: v1.compiler.artifact.RenderTarget, result_module_in_closure: Bool) -> String? {
   if !target_realizes_rest_result(target: target) {
     Present { value: rest_result_not_realized_fact(target: target) }
   } else if !result_module_in_closure {
-    Present { value: concat(v1.compiler.infer.rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module") }
+    Present { value: concat(v1.compiler.infer_queries.rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module") }
   } else {
     none
   }
@@ -2630,13 +2494,13 @@ fn unmodeled_transport_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph,
 }
 
 fn emit_unrealized_rest_result_refusal(op_name: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  emit_error_expr(
+  v1.compiler.emit_core_support.emit_error_expr(
     message: concat("rest transport emission is not modeled for operation '", op_name, "' -- ", rest_result_not_realized_fact(target: target)),
     target: target)
 }
 
 fn emit_unmodeled_file_transport_refusal_with_cause(op_name: String, target: v1.compiler.artifact.RenderTarget, refusal: FileEmissionRefusal) -> String {
-  emit_error_expr(
+  v1.compiler.emit_core_support.emit_error_expr(
     message: concat(
       "file transport emission is not modeled for operation '", op_name, "' (target ",
       render_target_name(target: target), ") -- ", file_emission_refusal_fact(refusal: refusal)),
@@ -2644,7 +2508,7 @@ fn emit_unmodeled_file_transport_refusal_with_cause(op_name: String, target: v1.
 }
 
 fn emit_unbound_operation_refusal(op_name: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  emit_error_expr(
+  v1.compiler.emit_core_support.emit_error_expr(
     message: concat("operation '", op_name, "' has no realization for target ", render_target_name(target: target), ": its service declares no transport"),
     target: target)
 }
@@ -2658,7 +2522,7 @@ fn emit_unmodeled_file_transport_refusal(op_name: String, target: v1.compiler.ar
 fn emit_lambda_params(param_names: List<String>, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   let param_strs = param_names |> map(p =>
-    v1.compiler.emit_core_support.apply_type_template1(template: spec.annotations.lambda_param_untyped, arg0: emit_ident(name: p, target: target))
+    v1.compiler.emit_core_support.apply_type_template1(template: spec.annotations.lambda_param_untyped, arg0: v1.compiler.emit_core_support.emit_ident(name: p, target: target))
   )
   param_strs |> join(separator: ", ")
 }
@@ -2682,7 +2546,7 @@ fn emit_expr_var_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.Ren
   let n = v1.std.core.expr_var_name_at(texpr: expr, source_indices: source_indices)
   if n == "none" { emit_keyword(key: "null", target: target) }
   else if n == "true" || n == "false" { emit_keyword(key: n, target: target) }
-  else { emit_ident(name: n, target: target) }
+  else { v1.compiler.emit_core_support.emit_ident(name: n, target: target) }
 }
 
 fn emit_expr_field_access_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, emit_field: fn(v1.std.core.Node) -> String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
@@ -2694,13 +2558,6 @@ fn emit_expr_field_access_shared(expr: v1.std.core.Node, target: v1.compiler.art
   } else {
     emit_field(expr)
   }
-}
-
-fn extract_string_interp_parts(expr: v1.std.core.Node) -> List<v1.std.core.StringPart> {
-  expr.children |> map(child => match child.expr_data {
-    v1.std.core.ExprLiteral { value: LitStr { value: text } } => v1.std.core.Text { value: text }
-    _ => v1.std.core.Interpolation { expr: v1.std.core.arg_value(n: child) }
-  })
 }
 
 type RepresentationCarrier
@@ -2727,7 +2584,7 @@ fn representation_carrier(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEn
     none
   } else if n.return_cardinality == v1.std.core.CardOptional {
     none
-  } else if v1.compiler.infer.is_where_refinement_type(ty: n) {
+  } else if v1.compiler.infer_queries.is_where_refinement_type(ty: n) {
     match n.children |> first {
       Present { value: base } => representation_carrier(n: base, env: env, fuel: fuel - 1)
       Absent => none
@@ -2770,7 +2627,7 @@ fn unidentified_representation_carrier(n: v1.std.core.Node, env: v1.compiler.inf
 }
 
 fn node_is_identified_or_refinement(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  if v1.compiler.infer.is_where_refinement_type(ty: n) {
+  if v1.compiler.infer_queries.is_where_refinement_type(ty: n) {
     true
   } else {
     match v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: env.source_indices, env: env) {
@@ -2833,7 +2690,7 @@ fn non_alias_declaration_edge(n: v1.std.core.Node, d: std.decl_ref.DeclarationRe
 }
 
 fn edge_moves_past(next: v1.std.core.Node, d: std.decl_ref.DeclarationRef, env: v1.compiler.infer_env.TypeEnv) -> Bool {
-  if v1.compiler.infer.is_where_refinement_type(ty: next) {
+  if v1.compiler.infer_queries.is_where_refinement_type(ty: next) {
     true
   } else {
     match v1.compiler.infer_env.type_reference_declaration_reading(n: next, source_indices: env.source_indices, env: env) {
@@ -2962,12 +2819,12 @@ fn cast_realization_diagnostics_in(texpr: v1.std.core.Node, target: v1.compiler.
   concat(here, texpr.children |> flat_map(c => cast_realization_diagnostics_in(texpr: c, target: target, env: env, module_name: module_name)), nested_body)
 }
 
-fn emit_typed_for_each_shared(variable: String, collection: v1.std.core.Node, body: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, depth: Int, source_indices: Map<String, v1.std.core.NewlineIndex>, recurse: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String, scope: v1.compiler.infer.InferScope) -> String {
+fn emit_typed_for_each_shared(variable: String, collection: v1.std.core.Node, body: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, depth: Int, source_indices: Map<String, v1.std.core.NewlineIndex>, recurse: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String, scope: v1.compiler.infer_queries.InferScope) -> String {
   let coll_str = recurse(collection, scope, depth)
   let elem_type = v1.compiler.infer_types.for_each_element_type_node(n: v1.compiler.infer_types.resolved_type(n: collection), source_indices: source_indices)
-  let body_scope = v1.compiler.infer.extend_scope(scope: scope, name: variable, resolved: elem_type, provenance: std.induction.SubValueUnknown)
+  let body_scope = v1.compiler.infer_queries.extend_scope(scope: scope, name: variable, resolved: elem_type, provenance: std.induction.SubValueUnknown)
   let body_str = recurse(body, body_scope, depth + 1)
-  let var_str = emit_ident(name: variable, target: target)
+  let var_str = v1.compiler.emit_core_support.emit_ident(name: variable, target: target)
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   let fes = spec.for_each_syntax
   let bs = spec.block_syntax
@@ -3004,12 +2861,12 @@ fn emit_typed_slice_shared(base: v1.std.core.Node, start: v1.std.core.Node, end:
   if v1.compiler.languages.is_string_like(target: target, name: v1.std.core.authored_name_at(source_indices: source_indices, node: base_node)) {
     match spec.indexing.string_slice {
       Present { value: tmpl } => v1.compiler.emit_core_support.apply_type_template3(template: tmpl, arg0: base_str, arg1: start_str, arg2: end_str)
-      Absent => emit_error_expr(message: "unsupported string slice for target", target: target)
+      Absent => v1.compiler.emit_core_support.emit_error_expr(message: "unsupported string slice for target", target: target)
     }
   } else {
     match spec.indexing.list_slice {
       Present { value: tmpl } => v1.compiler.emit_core_support.apply_type_template3(template: tmpl, arg0: base_str, arg1: start_str, arg2: end_str)
-      Absent => emit_error_expr(message: "unsupported slice for target", target: target)
+      Absent => v1.compiler.emit_core_support.emit_error_expr(message: "unsupported slice for target", target: target)
     }
   }
 }
@@ -3042,10 +2899,10 @@ fn emit_shared_expr(
     v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } =>
       match texpr.children |> first {
         Present { value: image } => recurse(image)
-        Absent => wrap_result(emit_error_expr(message: "elaborated literal carries no image (v1.compiler.infer unfold_literal_image)", target: target))
+        Absent => wrap_result(v1.compiler.emit_core_support.emit_error_expr(message: "elaborated literal carries no image (v1.compiler.infer unfold_literal_image)", target: target))
       }
     v1.std.core.ExprError { kind: _, message: message } =>
-      wrap_result(emit_error_expr(message: message, target: target))
+      wrap_result(v1.compiler.emit_core_support.emit_error_expr(message: message, target: target))
     v1.std.core.ExprVar { binding_kind: _ } =>
       emit_var(texpr)
     v1.std.core.ExprFieldAccess { summary: _ } =>
@@ -3110,15 +2967,15 @@ fn emit_default_bin_op(texpr: v1.std.core.Node, target: v1.compiler.artifact.Ren
         let op_str = emit_bin_op_symbol(op: op, target: target, algebra_field: algebra)
         wrap_result(concat("(", left_str, " ", op_str, " ", right_str, ")"))
       }
-    _ => wrap_result(emit_error_expr(message: "emit_default_bin_op expected ExprBinOp", target: target))
+    _ => wrap_result(v1.compiler.emit_core_support.emit_error_expr(message: "emit_default_bin_op expected ExprBinOp", target: target))
   }
 }
 
 fn emit_block_stmts_shared(
     remaining: List<v1.std.core.Node>, text: List<String>,
-    scope: v1.compiler.infer.InferScope, depth: Int,
+    scope: v1.compiler.infer_queries.InferScope, depth: Int,
     prepend_indent: Bool,
-    emit_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String) -> BlockEmitState {
+    emit_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String) -> BlockEmitState {
   match remaining |> first {
     Absent => BlockEmitState { text: text, scope: scope }
     Present { value: stmt } =>
@@ -3134,9 +2991,9 @@ fn emit_block_stmts_shared(
 
 fn emit_init_block_stmts_shared(
     remaining: List<v1.std.core.Node>, text: List<String>,
-    scope: v1.compiler.infer.InferScope, depth: Int,
+    scope: v1.compiler.infer_queries.InferScope, depth: Int,
     prepend_indent: Bool,
-    emit_expr: fn(v1.std.core.Node, v1.compiler.infer.InferScope, Int) -> String) -> BlockEmitState {
+    emit_expr: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope, Int) -> String) -> BlockEmitState {
   match remaining |> first {
     Absent => BlockEmitState { text: text, scope: scope }
     Present { value: stmt } =>
@@ -3156,11 +3013,11 @@ fn emit_init_block_stmts_shared(
 }
 
 fn emit_typed_let_shared(name: String, value_str: String, body: v1.std.core.Node?, target: v1.compiler.artifact.RenderTarget,
-    recurse: fn(v1.std.core.Node, v1.compiler.infer.InferScope) -> String, scope: v1.compiler.infer.InferScope, value_node: v1.std.core.Node) -> String {
+    recurse: fn(v1.std.core.Node, v1.compiler.infer_queries.InferScope) -> String, scope: v1.compiler.infer_queries.InferScope, value_node: v1.std.core.Node) -> String {
   let let_line = emit_let_binding(name: name, value: value_str, target: target)
   match body {
     Present { value: bd } =>
-      let next_scope = v1.compiler.infer.extend_scope(scope: scope, name: name, resolved: v1.compiler.infer_types.resolved_type(n: value_node), provenance: std.induction.SubValueUnknown)
+      let next_scope = v1.compiler.infer_queries.extend_scope(scope: scope, name: name, resolved: v1.compiler.infer_types.resolved_type(n: value_node), provenance: std.induction.SubValueUnknown)
       concat(let_line, "\n", recurse(bd, next_scope))
     Absent => let_line
   }
@@ -3226,7 +3083,7 @@ fn emit_typed_if_shared(
 
 fn emit_param_shared(param: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   let ty = emit_node_type(n: v1.std.core.param_node_type_expr(n: param), target: target, source_indices: source_indices)
-  concat(emit_ident(name: v1.std.core.param_node_name_at(n: param, source_indices: source_indices), target: target), v1.compiler.emit_core_support.language_spec(target: target).items.param_type_sep, ty)
+  concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.param_node_name_at(n: param, source_indices: source_indices), target: target), v1.compiler.emit_core_support.language_spec(target: target).items.param_type_sep, ty)
 }
 
 fn emit_params_shared(params: List<v1.std.core.Node>, target: v1.compiler.artifact.RenderTarget, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
@@ -3244,8 +3101,8 @@ fn emit_inferred_shared(inferred: v1.std.core.Node, target: v1.compiler.artifact
 }
 
 fn emit_typed_block_join(
-    stmts: List<v1.std.core.Node>, scope: v1.compiler.infer.InferScope, depth: Int,
-    emit_block_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer.InferScope, Int) -> BlockEmitState) -> String {
+    stmts: List<v1.std.core.Node>, scope: v1.compiler.infer_queries.InferScope, depth: Int,
+    emit_block_stmts: fn(List<v1.std.core.Node>, v1.compiler.infer_queries.InferScope, Int) -> BlockEmitState) -> String {
   let state = emit_block_stmts(stmts, scope, depth)
   state.text |> join(separator: "\n")
 }
@@ -3275,7 +3132,7 @@ fn emit_algebra_method_template(method_name: String, recv_str: String,
 fn emit_typed_first_arg_shared(args: List<v1.std.core.Node>, target: v1.compiler.artifact.RenderTarget, recurse: fn(v1.std.core.Node) -> String) -> String {
   match args |> first {
     Present { value: a } => recurse(v1.std.core.arg_value(n: a))
-    Absent => emit_error_expr(message: "missing method argument", target: target)
+    Absent => v1.compiler.emit_core_support.emit_error_expr(message: "missing method argument", target: target)
   }
 }
 
@@ -3353,13 +3210,13 @@ fn emit_go_v2rt_free_call(func: String, arg_strs: List<String>) -> String {
   concat("v2rt.", emit_export_ident(name: bridge_method_name_unified(method_name: func, target: v1.compiler.artifact.Go), target: v1.compiler.artifact.Go), "(", arg_strs |> join(separator: ", "), ")")
 }
 
-fn emit_typed_call_unified(func: String, args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, recurse: fn(v1.std.core.Node) -> String) -> String {
+fn emit_typed_call_unified(func: String, args: List<v1.std.core.Node>, call_semantics: v1.std.core.CallSemantics?, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, recurse: fn(v1.std.core.Node) -> String) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   let ordered_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
   let arg_strs = ordered_args |> map(a => recurse(v1.std.core.arg_value(n: a)))
   let callee = match v1.std.core.call_semantics_target(cs: call_semantics) {
     v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-      lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity {
+      v1.compiler.emit_core_support.lookup_item_by_identity(registry: registry, id: v1.std.core.DeclaredCallableIdentity {
         owner_module_path: owner,
         decl_name: decl
       })
@@ -3371,7 +3228,7 @@ fn emit_typed_call_unified(func: String, args: List<v1.std.core.Node>, call_sema
     Present { value: info } =>
       let has_effects = v1.compiler.infer_items.item_is_effectful_callee(info: info)
       if has_effects {
-        let resource_args = v1.compiler.infer_items.item_resource_names(info: info) |> map(rn => emit_ident(name: rn, target: target))
+        let resource_args = v1.compiler.infer_items.item_resource_names(info: info) |> map(rn => v1.compiler.emit_core_support.emit_ident(name: rn, target: target))
         let service_args = info.service_names |> map(sn => v1.compiler.emit_core_support.service_var_name(service_name: sn))
         concat(resource_args, service_args)
       } else { [] }
@@ -3419,7 +3276,7 @@ fn emit_plain_method_call_unified(receiver: v1.std.core.Node, method: String, ar
   concat(recv_str, ".", emit_export_ident(name: method, target: target), "(", args_str, ")")
 }
 
-fn emit_typed_method_call_unified(receiver: v1.std.core.Node, method: String, args: List<v1.std.core.Node>, method_semantics: v1.std.core.MethodSemantics?, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, recurse: fn(v1.std.core.Node) -> String) -> String {
+fn emit_typed_method_call_unified(receiver: v1.std.core.Node, method: String, args: List<v1.std.core.Node>, method_semantics: v1.std.core.MethodSemantics?, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, recurse: fn(v1.std.core.Node) -> String) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   let source_indices = scope.type_env.source_indices
   if method_semantics != none { match method_semantics.value {
@@ -3444,7 +3301,7 @@ fn emit_typed_method_call_unified(receiver: v1.std.core.Node, method: String, ar
           let arg_strs = args |> map(a => recurse(v1.std.core.arg_value(n: a)))
           let args_str = arg_strs |> join(separator: ", ")
           concat(spec.async_call_prefix, var_name, ".", emit_export_ident(name: method, target: target), "(", args_str, ")")
-        Absent => emit_error_expr(message: "unsupported service receiver", target: target)
+        Absent => v1.compiler.emit_core_support.emit_error_expr(message: "unsupported service receiver", target: target)
       }
     } else {
       emit_plain_method_call_unified(receiver: receiver, method: method, args: args, target: target, recurse: recurse)
@@ -3454,7 +3311,7 @@ fn emit_typed_method_call_unified(receiver: v1.std.core.Node, method: String, ar
 
 fn emit_unified_pattern(pattern: v1.std.core.MatchPattern, target: v1.compiler.artifact.RenderTarget, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
   match pattern {
-    v1.std.core.Bind { declaration: declaration } => emit_ident(name: declaration.name, target: target)
+    v1.std.core.Bind { declaration: declaration } => v1.compiler.emit_core_support.emit_ident(name: declaration.name, target: target)
     v1.std.core.LitPattern { value: v } => emit_literal(value: v, target: target)
     v1.std.core.VariantPattern { name: n, parent_enum: pe, field_bindings: fbs, parent_identity: _ } =>
       emit_unified_variant_pattern(name: n, parent_enum: pe, field_bindings: fbs, target: target, source_indices: source_indices)
@@ -3478,7 +3335,7 @@ fn emit_unified_variant_pattern(name: String, parent_enum: String?, field_bindin
       } else {
         let binding_strs = field_bindings |> map(fb =>
           let pat_str = emit_unified_pattern(pattern: v1.std.core.field_binding_pattern(n: fb), target: target, source_indices: source_indices)
-          concat(emit_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: target), vps.binding_sep, pat_str)
+          concat(v1.compiler.emit_core_support.emit_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: target), vps.binding_sep, pat_str)
         )
         concat(name, vps.open, binding_strs |> join(separator: ", "), vps.close)
       }
@@ -3487,7 +3344,7 @@ fn emit_unified_variant_pattern(name: String, parent_enum: String?, field_bindin
         v1.compiler.artifact.Go => go_variant_case_type(name: name, parent_enum: parent_enum)
         _ =>
           if field_bindings |> count > 0 {
-            emit_error_expr(message: "variant patterns with field bindings are not supported for this target", target: target)
+            v1.compiler.emit_core_support.emit_error_expr(message: "variant patterns with field bindings are not supported for this target", target: target)
           } else {
             go_variant_case_type(name: name, parent_enum: parent_enum)
           }
@@ -3526,7 +3383,7 @@ fn emit_arm_guard(arm: v1.std.core.Node, target: v1.compiler.artifact.RenderTarg
   match v1.std.core.arm_guard(n: arm) {
     Present { value: g } => match es.guard_prefix {
       Present { value: prefix } => concat(prefix, render_guard_expr(g))
-      Absent => emit_error_expr(message: "target does not support pattern guards", target: target)
+      Absent => v1.compiler.emit_core_support.emit_error_expr(message: "target does not support pattern guards", target: target)
     }
     Absent => ""
   }
@@ -3536,7 +3393,7 @@ fn emit_go_match_arm_bindings(arm: v1.std.core.Node, indent_level: Int, source_i
   match v1.std.core.arm_pattern(n: arm) {
     v1.std.core.VariantPattern { name: _, parent_enum: _, field_bindings: fbs, parent_identity: _ } =>
       if fbs |> count == 0 { "" } else {
-        fbs |> map(fb => concat(v1.compiler.emit_core_support.make_indent(level: indent_level), emit_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: v1.compiler.artifact.Go), " := __gunbcMatch.", emit_export_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: v1.compiler.artifact.Go), "\n")) |> join(separator: "")
+        fbs |> map(fb => concat(v1.compiler.emit_core_support.make_indent(level: indent_level), v1.compiler.emit_core_support.emit_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: v1.compiler.artifact.Go), " := __gunbcMatch.", emit_export_ident(name: v1.std.core.field_binding_name_at(n: fb, source_indices: source_indices), target: v1.compiler.artifact.Go), "\n")) |> join(separator: "")
       }
     _ => ""
   }
@@ -3589,7 +3446,7 @@ fn emit_field_access_unified(base_str: String, field: String, summary: v1.std.co
   }
 }
 
-fn emit_unified_typed_expr(texpr: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, fuel: Int, render_pattern: fn(v1.std.core.MatchPattern) -> String) -> String {
+fn emit_unified_typed_expr(texpr: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer_queries.InferScope, depth: Int, fuel: Int, render_pattern: fn(v1.std.core.MatchPattern) -> String) -> String {
   let si = scope.type_env.source_indices
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   emit_shared_expr(
@@ -3645,7 +3502,7 @@ fn emit_unified_typed_expr(texpr: v1.std.core.Node, target: v1.compiler.artifact
       emit_typed_record_lit_unified(type_name: v1.std.core.record_lit_type_name_at(texpr: expr, source_indices: si), fields: expr.children, target: target, source_indices: si,
         recurse: n => emit_unified_typed_expr(texpr: n, target: target, registry: registry, scope: scope, depth: depth, fuel: 1024, render_pattern: render_pattern)),
     emit_string_interp: expr =>
-      emit_typed_string_interp_unified(parts: extract_string_interp_parts(expr: expr), target: target,
+      emit_typed_string_interp_unified(parts: v1.compiler.emit_core_support.extract_string_interp_parts(expr: expr), target: target,
         recurse: e => emit_unified_typed_expr(texpr: e, target: target, registry: registry, scope: scope, depth: depth, fuel: 1024, render_pattern: render_pattern)),
     emit_block: expr =>
       emit_typed_block_join(stmts: expr.children, scope: scope, depth: depth,
@@ -3689,7 +3546,7 @@ fn emit_typed_tco_reassign_shared(args: List<v1.std.core.Node>, params: List<v1.
     let av = match arg_values |> skip(pair.first) |> first { Present { value: v } => v  Absent => pair.second }
     recurse(av)
   )
-  let param_names = pairs |> map(pair => emit_ident(name: v1.std.core.param_node_name_at(n: pair.second, source_indices: source_indices), target: target))
+  let param_names = pairs |> map(pair => v1.compiler.emit_core_support.emit_ident(name: v1.std.core.param_node_name_at(n: pair.second, source_indices: source_indices), target: target))
   shared_tco_reassign(ordered_args: ordered_args, param_names: param_names, spec: v1.compiler.emit_core_support.language_spec(target: target))
 }
 

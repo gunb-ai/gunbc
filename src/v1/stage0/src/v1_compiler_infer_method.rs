@@ -43,22 +43,23 @@ pub fn algebra_param_templates(
     match Rc::new({
         let mut __result = Vec::new();
         for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
-                        .iter()
-                        .cloned()
-                    {
-                        if (t.name.clone() == method.clone()) {
-                            __result.push(t);
-                        }
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
+                    .iter()
+                    .cloned()
+                {
+                    if (t.name.clone() == method.clone()) {
+                        __result.push(t);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -100,17 +101,11 @@ pub fn pair_declared_names(
 ) -> Rc<Vec<Rc<BuiltinParam>>> {
     Rc::new({
         let mut __result = Vec::new();
-        for pair in Rc::new(
-            names
-                .clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+        for pair in names
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
         {
             __result.push(Rc::new(BuiltinParam {
                 name: pair.1.clone(),
@@ -132,22 +127,23 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
     match Rc::new({
         let mut __result = Vec::new();
         for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
-            __result.extend(
-                (*Rc::new({
-                    let mut __result = Vec::new();
-                    for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
-                        .iter()
-                        .cloned()
-                    {
-                        if (t.name.clone() == method.clone()) {
-                            __result.push(t);
-                        }
+            for __item in (*Rc::new({
+                let mut __result = Vec::new();
+                for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
+                    .iter()
+                    .cloned()
+                {
+                    if (t.name.clone() == method.clone()) {
+                        __result.push(t);
                     }
-                    __result
-                }))
-                .iter()
-                .cloned(),
-            );
+                }
+                __result
+            }))
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -184,22 +180,23 @@ pub fn builtin_operands_close_over_the_result(name: String) -> bool {
             let result_is_self = match Rc::new({
                 let mut __result = Vec::new();
                 for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
-                    __result.extend(
-                        (*Rc::new({
-                            let mut __result = Vec::new();
-                            for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
-                                .iter()
-                                .cloned()
-                            {
-                                if (t.name.clone() == name.clone()) {
-                                    __result.push(t);
-                                }
+                    for __item in (*Rc::new({
+                        let mut __result = Vec::new();
+                        for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
+                            .iter()
+                            .cloned()
+                        {
+                            if (t.name.clone() == name.clone()) {
+                                __result.push(t);
                             }
-                            __result
-                        }))
-                        .iter()
-                        .cloned(),
-                    );
+                        }
+                        __result
+                    }))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             })
@@ -1259,7 +1256,7 @@ pub fn builtin_param_names(name: String) -> Rc<Vec<String>> {
     match builtin_signature(name) {
         Some(sig) => Rc::new({
             let mut __result = Vec::new();
-            for p in sig.params.clone().iter().cloned() {
+            for p in sig.params.clone().iter() {
                 __result.push(p.name.clone());
             }
             __result
@@ -1287,8 +1284,8 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
             };
             Rc::new({
                 let mut __result = Vec::new();
-                for p in Rc::new({
-                    let mut __result = Vec::new();
+                for p in {
+                    let mut __result = std::vec::Vec::new();
                     for p in sig.params.clone().iter().cloned() {
                         if match (*p.ty.clone()).clone() {
                             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate {
@@ -1304,9 +1301,8 @@ pub fn builtin_host_text_param_names(name: String) -> Rc<Vec<String>> {
                         }
                     }
                     __result
-                })
-                .iter()
-                .cloned()
+                }
+                .into_iter()
                 {
                     __result.push(p.name.clone());
                 }
@@ -1339,8 +1335,8 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
             } {
                 Rc::new({
                     let mut __result = Vec::new();
-                    for p in Rc::new({
-                        let mut __result = Vec::new();
+                    for p in {
+                        let mut __result = std::vec::Vec::new();
                         for p in sig.params.clone().iter().cloned() {
                             if match (*p.ty.clone()).clone() {
                                 crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
@@ -1350,9 +1346,8 @@ pub fn builtin_receiver_self_host_text_param_names(name: String) -> Rc<Vec<Strin
                             }
                         }
                         __result
-                    })
-                    .iter()
-                    .cloned()
+                    }
+                    .into_iter()
                     {
                         __result.push(p.name.clone());
                     }

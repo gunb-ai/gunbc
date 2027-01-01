@@ -105,7 +105,7 @@ pub fn stage0_partition_module_owner_package_name(
     {
         let owners = Rc::new({
             let mut __result = Vec::new();
-            for row in Rc::new({ let mut __result = Vec::new(); for row in rows.iter().cloned() { if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_is_module_bearing(row.kind.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == module_basename.clone()) { __found = true; break; } } __found }) { __result.push(row); } } __result }).iter().cloned() { __result.push(row.package_name.clone()); }
+            for row in { let mut __result = std::vec::Vec::new(); for row in rows.iter().cloned() { if (crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_is_module_bearing(row.kind.clone()) && { let mut __found = false; for m in row.modules.clone().iter().cloned() { if (m.clone() == module_basename.clone()) { __found = true; break; } } __found }) { __result.push(row); } } __result }.into_iter() { __result.push(row.package_name.clone()); }
             __result
         });
         let owner_count = (owners.clone().len() as i64);
@@ -196,19 +196,18 @@ pub fn stage0_package_direct_dependencies(
     } else {
         Rc::new({
             let mut __result = Vec::new();
-            for row in Rc::new({
-                let mut __result = Vec::new();
+            for row in {
+                let mut __result = std::vec::Vec::new();
                 for row in packages.rows.clone().iter().cloned() {
                     if (row.package_name.clone() == package_name.clone()) {
                         __result.push(row);
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
-                __result.extend((*crate::gunbc_stage0_stage0_partition_package_graph::partition_package_dependency_names_over(row.clone(), packages.rows.clone())).iter().cloned());
+                for __item in (*crate::gunbc_stage0_stage0_partition_package_graph::partition_package_dependency_names_over(row.clone(), packages.rows.clone())).iter().cloned() { __result.push(__item); }
             }
             __result
         })
@@ -227,11 +226,13 @@ pub fn stage0_package_reachable(
                 Rc::new({
                     let mut __result = Vec::new();
                     for p in reached.iter().cloned() {
-                        __result.extend(
+                        for __item in
                             (*stage0_package_direct_dependencies(p.clone(), packages.clone()))
                                 .iter()
-                                .cloned(),
-                        );
+                                .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }),
@@ -251,7 +252,7 @@ pub fn stage0_package_reachable(
                 } {
                     acc.clone()
                 } else {
-                    v1_rt::concat(acc.clone(), Rc::new(vec![p.clone()]))
+                    v1_rt::rc_list_push(acc.clone(), p.clone())
                 }
             })
         },
@@ -273,7 +274,7 @@ pub fn stage0_package_reach_table(
             Rc::new(vec![packages.host_shell_package_name.clone()]),
             Rc::new({
                 let mut __result = Vec::new();
-                for row in packages.rows.clone().iter().cloned() {
+                for row in packages.rows.clone().iter() {
                     __result.push(row.package_name.clone());
                 }
                 __result
@@ -350,7 +351,7 @@ pub fn stage0_emitted_edge_uncovered(
         .iter()
         .cloned()
         {
-            __result.extend((*match (*stage0_emitted_module_owner(m.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
+            for __item in (*match (*stage0_emitted_module_owner(m.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwnedByTwoPackages { .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![Rc::new(Stage0EmittedEdgeUncovered {
@@ -358,7 +359,7 @@ pub fn stage0_emitted_edge_uncovered(
     edge_from: edge.from.clone(),
     provenance: edge.provenance.clone(),
 })]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -377,7 +378,7 @@ pub fn stage0_emitted_edge_crossing(
             .iter()
             .cloned()
         {
-            __result.extend((*match (*stage0_emitted_module_owner(edge.from.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
+            for __item in (*match (*stage0_emitted_module_owner(edge.from.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleNotCovered => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwnedByTwoPackages { .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedModuleOwner::Stage0EmittedModuleOwned { package_name: from_package, .. } => match (*stage0_emitted_module_owner(target.clone(), host_shell_modules.clone(), host_shell_package_name.clone(), owner_inputs.clone())).clone() {
@@ -395,7 +396,7 @@ pub fn stage0_emitted_edge_crossing(
 })])
     },
 },
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -414,14 +415,14 @@ pub fn stage0_emitted_edge_partition_ambiguous(
         .iter()
         .cloned()
         {
-            __result.extend((*match (*stage0_partition_module_owner_package_name(m.clone(), owner_inputs.clone())).clone() {
+            for __item in (*match (*stage0_partition_module_owner_package_name(m.clone(), owner_inputs.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename: owner_module, packages: owner_packages, .. } => Rc::new(vec![Rc::new(Stage0EmittedEdgePartitionAmbiguous {
     module: owner_module.clone(),
     packages: owner_packages.clone(),
 })]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -459,11 +460,11 @@ pub fn stage0_partition_missing_module_names(
     Rc::new({
         let mut __result = Vec::new();
         for owner in owners.iter().cloned() {
-            __result.extend((*match (*owner.clone()).clone() {
+            for __item in (*match (*owner.clone()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: module_basename, .. } => Rc::new(vec![module_basename.clone()]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { .. } => Rc::new(vec![]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
         }
         __result
     })
@@ -515,14 +516,14 @@ pub fn stage0_lib_rs_declaration_owners(
         let refused = Rc::new({
             let mut __result = Vec::new();
             for owner in answers.iter().cloned() {
-                __result.extend((*match (*owner.clone()).clone() {
+                for __item in (*match (*owner.clone()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: _, .. } => Rc::new(vec![]),
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerAmbiguous { module_basename, packages, .. } => Rc::new(vec![Rc::new(Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersRefused {
     module_basename: module_basename.clone(),
     packages: packages.clone(),
 })]),
-}).iter().cloned());
+}).iter().cloned() { __result.push(__item); }
             }
             __result
         });
@@ -569,27 +570,30 @@ pub fn stage0_emitted_edge_admission(
         let ambiguous = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.extend(
+                for __item in
                     (*stage0_emitted_edge_partition_ambiguous(edge.clone(), owner_inputs.clone()))
                         .iter()
-                        .cloned(),
-                );
+                        .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
         let uncovered = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.extend(
-                    (*stage0_emitted_edge_uncovered(
-                        edge.clone(),
-                        host_shell_modules.clone(),
-                        packages.host_shell_package_name.clone(),
-                        owner_inputs.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*stage0_emitted_edge_uncovered(
+                    edge.clone(),
+                    host_shell_modules.clone(),
+                    packages.host_shell_package_name.clone(),
+                    owner_inputs.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -597,17 +601,18 @@ pub fn stage0_emitted_edge_admission(
         let crossings = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.extend(
-                    (*stage0_emitted_edge_crossing(
-                        edge.clone(),
-                        host_shell_modules.clone(),
-                        packages.host_shell_package_name.clone(),
-                        owner_inputs.clone(),
-                        reach.clone(),
-                    ))
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*stage0_emitted_edge_crossing(
+                    edge.clone(),
+                    host_shell_modules.clone(),
+                    packages.host_shell_package_name.clone(),
+                    owner_inputs.clone(),
+                    reach.clone(),
+                ))
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -665,8 +670,8 @@ pub fn stage0_emitted_edge_admission_refusal(
 ) -> Option<String> {
     match (*outcome.clone()).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesAdmitted { edge_count: _, .. } => std::option::Option::None,
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgesPartitionAmbiguous: ".to_string(), ((ambiguous.clone().len() as i64)).to_string()), " emitted edge endpoint(s) are claimed by several module-bearing partition rows:\n".to_string()), Rc::new({ let mut __result = Vec::new(); for a in ambiguous.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), a.module.clone()), " claimed by ".to_string()), a.packages.clone().join(&", ".to_string()))); } __result }).join(&"\n".to_string()))),
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesNotCovered { uncovered: uncovered, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgesNotCovered: ".to_string(), ((uncovered.clone().len() as i64)).to_string()), " emitted edge endpoint(s) have no stage0 crate (neither a module-bearing partition row nor the host shell lists them):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for u in uncovered.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), u.module.clone()), " (edge from ".to_string()), u.edge_from.clone()), ", ".to_string()), stage0_emitted_edge_provenance_name(u.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
-    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesRefused { crossings: crossings, .. } => Some(v1_rt::concat(v1_rt::concat(v1_rt::concat("Stage0EmittedEdgeCrossesCrateBoundary: ".to_string(), ((crossings.clone().len() as i64)).to_string()), " emitted edge(s) name a module in a package their source crate does not depend on (E0432 class):\n".to_string()), Rc::new({ let mut __result = Vec::new(); for c in crossings.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("  ".to_string(), c.from_module.clone()), " [".to_string()), c.from_package.clone()), "] -> ".to_string()), c.to_module.clone()), " [".to_string()), c.to_package.clone()), "] (".to_string()), stage0_emitted_edge_provenance_name(c.provenance.clone())), ")".to_string())); } __result }).join(&"\n".to_string()))),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesPartitionAmbiguous { ambiguous: ambiguous, .. } => Some(["Stage0EmittedEdgesPartitionAmbiguous: ", (((ambiguous.clone().len() as i64)).to_string()).as_str(), " emitted edge endpoint(s) are claimed by several module-bearing partition rows:\n", (Rc::new({ let mut __result = Vec::new(); for a in ambiguous.iter().cloned() { __result.push(["  ", (a.module.clone()).as_str(), " claimed by ", (a.packages.clone().join(&", ".to_string())).as_str()].concat()); } __result }).join(&"\n".to_string())).as_str()].concat()),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesNotCovered { uncovered: uncovered, .. } => Some(["Stage0EmittedEdgesNotCovered: ", (((uncovered.clone().len() as i64)).to_string()).as_str(), " emitted edge endpoint(s) have no stage0 crate (neither a module-bearing partition row nor the host shell lists them):\n", (Rc::new({ let mut __result = Vec::new(); for u in uncovered.iter().cloned() { __result.push(["  ", (u.module.clone()).as_str(), " (edge from ", (u.edge_from.clone()).as_str(), ", ", (stage0_emitted_edge_provenance_name(u.provenance.clone())).as_str(), ")"].concat()); } __result }).join(&"\n".to_string())).as_str()].concat()),
+    crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0EmittedEdgeAdmission::Stage0EmittedEdgesRefused { crossings: crossings, .. } => Some(["Stage0EmittedEdgeCrossesCrateBoundary: ", (((crossings.clone().len() as i64)).to_string()).as_str(), " emitted edge(s) name a module in a package their source crate does not depend on (E0432 class):\n", (Rc::new({ let mut __result = Vec::new(); for c in crossings.iter().cloned() { __result.push(["  ", (c.from_module.clone()).as_str(), " [", (c.from_package.clone()).as_str(), "] -> ", (c.to_module.clone()).as_str(), " [", (c.to_package.clone()).as_str(), "] (", (stage0_emitted_edge_provenance_name(c.provenance.clone())).as_str(), ")"].concat()); } __result }).join(&"\n".to_string())).as_str()].concat()),
 }
 }

@@ -70,17 +70,16 @@ pub fn partition_module_bearing_package_names_over(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for row in Rc::new({
-            let mut __result = Vec::new();
+        for row in {
+            let mut __result = std::vec::Vec::new();
             for row in rows.iter().cloned() {
                 if stage0_partition_row_is_module_bearing_package(row.clone()) {
                     __result.push(row);
                 }
             }
             __result
-        })
-        .iter()
-        .cloned()
+        }
+        .into_iter()
         {
             __result.push(row.package_name.clone());
         }

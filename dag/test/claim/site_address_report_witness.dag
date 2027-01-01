@@ -1,0 +1,275 @@
+module test.claim.site_address_report_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data census_answer: String = "\{\"result\":\{\"input\":\{\"address\":\{\"address\":\"411 Main St, Catskill, NY\"},\"vintage\":\{\"isDefault\":true,\"id\":\"4\",\"vintageName\":\"Current_Current\",\"vintageDescription\":\"Current Vintage - Current Benchmark\"},\"benchmark\":\{\"isDefault\":true,\"benchmarkDescription\":\"Public Address Ranges - Current Benchmark\",\"id\":\"4\",\"benchmarkName\":\"Public_AR_Current\"}},\"addressMatches\":[\{\"tigerLine\":\{\"side\":\"L\",\"tigerLineId\":\"35672904\"},\"geographies\":\{\"States\":[\{\"STATENS\":\"01779796\",\"GEOID\":\"36\",\"CENTLAT\":\"+42.9196122\",\"AREAWATER\":19256680224,\"STATE\":\"36\",\"BASENAME\":\"New York\",\"STUSAB\":\"NY\",\"OID\":\"27490100833860\",\"LSADC\":\"00\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.9133974\",\"DIVISION\":\"2\",\"NAME\":\"New York\",\"REGION\":\"1\",\"OBJECTID\":25,\"CENTLON\":\"-075.5941454\",\"AREALAND\":122049230845,\"INTPTLON\":\"-075.5962723\",\"MTFCC\":\"G4000\"}],\"County Subdivisions\":[\{\"COUSUB\":\"13013\",\"GEOID\":\"3603913013\",\"CENTLAT\":\"+42.2062651\",\"AREAWATER\":9650633,\"STATE\":\"36\",\"BASENAME\":\"Catskill\",\"OID\":\"27690720132518\",\"LSADC\":\"43\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2086890\",\"NAME\":\"Catskill town\",\"OBJECTID\":13661,\"CENTLON\":\"-073.9435348\",\"COUSUBCC\":\"T1\",\"AREALAND\":156530007,\"INTPTLON\":\"-073.9388876\",\"MTFCC\":\"G4040\",\"COUSUBNS\":\"00978803\",\"COUNTY\":\"039\"}],\"Incorporated Places\":[\{\"DISP_CLR\":4,\"STGEOMETRY_Area\":13507093.424728973,\"NECTAPCI\":\"N\",\"GEOID\":\"3613002\",\"CENTLAT\":\"+42.2144910\",\"AREAWATER\":1500234,\"BASENAME\":\"Catskill\",\"STATE\":\"36\",\"OID\":\"27890720137172\",\"LSADC\":\"47\",\"PLACE\":\"13002\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2173149\",\"NAME\":\"Catskill village\",\"OBJECTID\":19165,\"PLACECC\":\"C1\",\"CENTLON\":\"-073.8656987\",\"STGEOMETRY_Length\":17544.403574188625,\"CBSAPCI\":\"N\",\"AREALAND\":5904023,\"INTPTLON\":\"-073.8580282\",\"PLACENS\":\"02391588\",\"MTFCC\":\"G4110\"}],\"Counties\":[\{\"GEOID\":\"36039\",\"CENTLAT\":\"+42.2765618\",\"AREAWATER\":28201062,\"STATE\":\"36\",\"BASENAME\":\"Greene\",\"OID\":\"27590720072149\",\"LSADC\":\"06\",\"FUNCSTAT\":\"A\",\"INTPTLAT\":\"+42.2869702\",\"NAME\":\"Greene County\",\"OBJECTID\":196,\"CENTLON\":\"-074.1228803\",\"COUNTYCC\":\"H1\",\"COUNTYNS\":\"00974118\",\"AREALAND\":1676140479,\"INTPTLON\":\"-074.1495421\",\"MTFCC\":\"G4020\",\"COUNTY\":\"039\"}]},\"coordinates\":\{\"x\":-73.866069420363,\"y\":42.220411120481},\"addressComponents\":\{\"zip\":\"12414\",\"streetName\":\"MAIN\",\"preType\":\"\",\"city\":\"CATSKILL\",\"preDirection\":\"\",\"suffixDirection\":\"\",\"fromAddress\":\"401\",\"state\":\"NY\",\"suffixType\":\"ST\",\"toAddress\":\"411\",\"suffixQualifier\":\"\",\"preQualifier\":\"\"},\"matchedAddress\":\"411 MAIN ST, CATSKILL, NY, 12414\"}]}}"
+
+data ulster_zones_answer: String = "\{\"features\":[\{\"attributes\":\{\"ZONE_CODE\":\"T5N\",\"ZONE_DESC\":\"Neighborhood Mixed Use\",\"YEAR\":\"2023\"}},\{\"attributes\":\{\"ZONE_CODE\":\"T5MS\",\"ZONE_DESC\":\"Main Street Mixed Use\",\"YEAR\":\"2023\"}}]}"
+
+data exact_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"630 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":100,\"attributes\":\{\"Addr_type\":\"PointAddress\"}}]}"
+
+data street_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"630 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":100,\"attributes\":\{\"Addr_type\":\"StreetAddress\"}}]}"
+
+data other_house_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"632 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":100,\"attributes\":\{\"Addr_type\":\"PointAddress\"}}]}"
+
+data weak_answer: String = "\{\"spatialReference\":\{\"wkid\":4326},\"candidates\":[\{\"address\":\"630 Avenue C, Bayonne, New Jersey, 07002\",\"location\":\{\"x\":-74.116845000001,\"y\":40.668399000003},\"score\":91,\"attributes\":\{\"Addr_type\":\"PointAddress\"}}]}"
+
+fn sample_place(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, town: std.types.NonEmptyStr, reach: extdeps.esri.arcgis_rest.PointReach) -> gunbc.site_address_report.SitePlace {
+  gunbc.site_address_report.SitePlace { address: "sample", region_code: region_code, county: county, town: town, village: none, point: extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.1", latitude: "40.6" }, reach: reach, spot_note: "" }
+}
+
+fn report_of(place: gunbc.site_address_report.SitePlace, zones: std.types.List<gunbc.site_address_report.LayerAnswer>) -> String {
+  gunbc.site_address_report.report_text(place: place, zones: zones, limits: [], ask: gunbc.site_county_survey.designed_site())
+}
+
+test fn a_census_answer_names_the_town_the_county_and_the_village() -> Bool {
+  match extdeps.census.geocoder.read_census(body: census_answer) {
+    extdeps.census.geocoder.CensusFound { place: p } => (p.region_code as String) == "NY" && (p.county as String) == "Greene" && (p.town as String) == "Catskill town"
+      && (p.point.longitude as String) == "-73.866069420363"
+      && report_of(place: gunbc.site_address_report.estimated_place(found: p), zones: []).contains("may zone for itself: Catskill village")
+      && report_of(place: gunbc.site_address_report.estimated_place(found: p), zones: []).contains("only the limits for towns have been read")
+    _ => false
+  }
+}
+
+test fn an_unknown_address_and_a_broken_answer_are_told_apart() -> Bool {
+  let unknown = match extdeps.census.geocoder.read_census(body: "\{\"result\":\{\"addressMatches\":[]}}") { extdeps.census.geocoder.CensusNoMatch => true, _ => false }
+  let broken = match extdeps.census.geocoder.read_census(body: "<html>") { extdeps.census.geocoder.CensusUnreadable { cause: _ } => true, _ => false }
+  unknown && broken
+}
+
+test fn two_census_matches_are_listed_and_neither_is_chosen() -> Bool {
+  let one = "\{\"matchedAddress\":\"1 MAIN ST, A, PA, 18000\"}"
+  let two = "\{\"matchedAddress\":\"1 MAIN ST, B, PA, 18001\"}"
+  let read = x => match extdeps.census.geocoder.read_census(body: x) { extdeps.census.geocoder.CensusSeveral { addresses: a } => join(a, "|"), _ => "" }
+  read(join(["\{\"result\":\{\"addressMatches\":[", one, ",", two, "]}}"], "")) == "1 MAIN ST, A, PA, 18000|1 MAIN ST, B, PA, 18001"
+    && read(join(["\{\"result\":\{\"addressMatches\":[", two, ",", one, "]}}"], "")) == "1 MAIN ST, B, PA, 18001|1 MAIN ST, A, PA, 18000"
+}
+
+test fn a_match_list_of_the_wrong_shape_is_unreadable_and_not_empty() -> Bool {
+  match extdeps.census.geocoder.read_census(body: "\{\"result\":\{\"addressMatches\":\{}}}") { extdeps.census.geocoder.CensusUnreadable { cause: _ } => true, _ => false }
+}
+
+test fn a_refused_map_query_is_not_read_as_an_empty_map() -> Bool {
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let refused = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: "\{\"error\":\{\"code\":400,\"message\":\"Failed to execute query.\"}}", layer: layer) }
+  let empty = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: "\{\"features\":[]}", layer: layer) }
+  let near = extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }
+  gunbc.site_address_report.answer_text(answer: refused, reach: near).contains("check by hand")
+    && gunbc.site_address_report.answer_text(answer: empty, reach: near).contains("within 30 m of the estimated spot")
+    && gunbc.site_address_report.answer_text(answer: empty, reach: extdeps.esri.arcgis_rest.AtThePoint).contains("at the address")
+}
+
+test fn two_zones_near_an_estimated_spot_are_both_shown() -> Bool {
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let answer = gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: ulster_zones_answer, layer: layer) }
+  let text = report_of(place: sample_place(region_code: "NY", county: "Ulster", town: "Kingston city", reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }), zones: [answer])
+  text.contains("one or more of: T5N, Neighborhood Mixed Use") && text.contains("T5MS, Main Street Mixed Use")
+}
+
+fn bayonne() -> gunbc.site_address_report.SitePlace {
+  gunbc.site_address_report.SitePlace {
+    address: "630 AVENUE C, BAYONNE, NJ, 07002", region_code: "NJ", county: "Hudson", town: "Bayonne City", village: none,
+    point: extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.1", latitude: "40.6" }, reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }, spot_note: "",
+  }
+}
+
+fn agrees(body: String) -> Bool {
+  match gunbc.site_address_report.agreed_candidate(place: bayonne(), found: extdeps.esri.arcgis_rest.sole_candidate(body: body)) { std.optional.Present { value: _ } => true, std.optional.Absent => false }
+}
+
+test fn only_a_full_match_on_the_same_house_and_zip_replaces_the_estimate() -> Bool {
+  agrees(body: exact_answer) && !agrees(body: street_answer) && !agrees(body: other_house_answer) && !agrees(body: weak_answer)
+}
+
+fn town_layer_read(geoid: String) -> extdeps.esri.arcgis_rest.LayerRead {
+  extdeps.esri.arcgis_rest.read_layer(body: join(["\{\"features\":[\{\"attributes\":\{\"CENSUS2010\":\"", geoid, "\"}}]}"], ""), layer: extdeps.land_use.njdep_map_layers.nj_town_layer)
+}
+
+fn settled(read: extdeps.esri.arcgis_rest.LayerRead) -> gunbc.site_address_report.SitePlace {
+  gunbc.site_address_report.settled_place(place: bayonne(), spot: extdeps.esri.arcgis_rest.AddressCandidate { address: "spot", point: extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.2", latitude: "40.7" }, at_address: true, full_score: true }, town: gunbc.site_address_report.layer_position(read: read))
+}
+
+fn at_point(place: gunbc.site_address_report.SitePlace) -> Bool { match place.reach { extdeps.esri.arcgis_rest.AtThePoint => true, _ => false } }
+
+test fn the_state_spot_is_used_only_when_its_town_is_confirmed_in_the_same_county() -> Bool {
+  let good = settled(read: town_layer_read(geoid: "3401703580"))
+  let other_county = settled(read: town_layer_read(geoid: "3400100100"))
+  let failed = settled(read: extdeps.esri.arcgis_rest.LayerUnanswered { cause: "down" })
+  at_point(place: good) && (good.town as String) == "Bayonne City"
+    && !at_point(place: other_county) && other_county.spot_note.contains("different counties") && (other_county.point.latitude as String) == "40.6"
+    && !at_point(place: failed) && failed.spot_note.contains("could not be confirmed")
+}
+
+test fn the_search_radius_reaches_the_map_query_only_for_an_estimate() -> Bool {
+  let point = extdeps.esri.arcgis_rest.MapPoint { longitude: "-74.1", latitude: "40.6" }
+  let layer = extdeps.county.ulster_ny.ulster_zone_layer
+  let near = extdeps.esri.arcgis_rest.point_query_url(layer: layer, point: point, reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 }) as String
+  let at = extdeps.esri.arcgis_rest.point_query_url(layer: layer, point: point, reach: extdeps.esri.arcgis_rest.AtThePoint) as String
+  near.contains("geometry=-74.1,40.6") && near.contains("&distance=30&units=esriSRUnit_Meter") && !at.contains("distance")
+}
+
+fn report_at(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
+  report_of(place: sample_place(region_code: region_code, county: county, town: town, reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+}
+
+test fn pennsylvania_hearings_leave_time_for_opponents_and_are_not_added_up() -> Bool {
+  let text = report_at(region_code: "PA", county: "Northampton", town: "Easton city")
+  text.contains("opponents finish theirs, if there are any: up to 100 calendar days") && text.contains("day 30 after filing") && text.contains("lists it as a conditional use")
+    && !text.contains("205 calendar days")
+}
+
+test fn a_new_york_site_plan_can_go_without_a_hearing() -> Bool {
+  let text = report_at(region_code: "NY", county: "Ulster", town: "Rochester town")
+  text.contains("the application if no hearing is held") && text.contains("which the town may skip") && !text.contains("124 calendar days")
+}
+
+test fn a_larger_new_jersey_site_has_its_own_clock() -> Bool {
+  let text = report_at(region_code: "NJ", county: "Hudson", town: "Bayonne City")
+  text.contains("site plan decision for a larger site: up to 95 calendar days") && text.contains("conditional use decision: up to 95 calendar days")
+}
+
+test fn bayonne_exempts_your_own_room() -> Bool {
+  let text = report_of(place: sample_place(region_code: "NJ", county: "Hudson", town: "Bayonne City", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+  text.contains("used only there: not a data center")
+    && text.contains("Zone: not on a zone map this can search")
+}
+
+test fn a_town_without_a_rule_on_record_is_not_called_open() -> Bool {
+  let text = report_of(place: sample_place(region_code: "PA", county: "Wayne", town: "Honesdale borough", reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+  text.contains("no data center rule found; ordinary zoning still applies") && text.contains("has not been read")
+}
+
+fn town_text(region_code: std.types.NonEmptyStr, county: std.types.NonEmptyStr, town: std.types.NonEmptyStr) -> String {
+  report_of(place: sample_place(region_code: region_code, county: county, town: town, reach: extdeps.esri.arcgis_rest.AtThePoint), zones: [])
+}
+
+test fn an_office_server_exemption_covers_your_own_room() -> Bool {
+  let kutztown = town_text(region_code: "PA", county: "Berks", town: "Kutztown borough")
+  kutztown.contains("used only there: not a data center")
+}
+
+test fn a_rule_that_counts_part_of_a_building_catches_your_own_room() -> Bool {
+  town_text(region_code: "PA", county: "Luzerne", town: "Rice township").contains("used only there: a data center")
+}
+
+test fn jersey_city_offices_are_sorted_by_the_approval_each_zone_needs() -> Bool {
+  let text = town_text(region_code: "NJ", county: "Hudson", town: "Jersey City")
+  text.contains("office by right: I (") && text.contains("office by right, limited: professional and medical offices, ground floor, named streets or existing storefronts: RC-3")
+    && text.contains("office as a conditional use, limited: offices only as conditional corner commercial use, ground floor or basement: R-1") && text.contains("office not listed: R-2")
+}
+
+test fn without_a_map_palmer_shows_both_computing_routes_and_their_lot_sizes() -> Bool {
+  let text = town_text(region_code: "PA", county: "Northampton", town: "Palmer township")
+  text.contains("computing by right, main or accessory use, listed as data center: NEB") && text.contains("computing by special exception, main or accessory use, listed as data center: IOC")
+    && text.contains("note, NEB: Minimum lot 10 acres.") && text.contains("compare the wording before relying on it")
+}
+
+test fn a_tracker_does_not_hide_west_whitelands_own_rules() -> Bool {
+  let text = town_text(region_code: "PA", county: "Chester", town: "West Whiteland township")
+  text.contains("computing prohibited: R-1") && text.contains("computing as a conditional use, main use: I-2") && text.contains("accessory only, limited: smaller than 5,000 sq ft") && text.contains("the four residential districts")
+}
+
+test fn jersey_city_bars_a_main_use_in_one_district_and_not_the_city() -> Bool {
+  let text = town_text(region_code: "NJ", county: "Hudson", town: "Jersey City")
+  text.contains("prohibited, the Industrial district") && !text.contains("prohibited, by the town's definition")
+}
+
+fn same_name(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool { (a as String) == (b as String) }
+
+fn county_tracked_once(county: gunbc.land_use.types.County) -> Bool {
+  let towns = extdeps.census.town_positions_2020.towns_in(county: county)
+  let tracked = map(filter(extdeps.land_use.pa_data_center_tracker.pa_town_rules, r => gunbc.land_use.types.county_eq(a: r.county, b: county)), r => r.town)
+  (tracked |> count) == (towns |> count) && std.list.list_cover(held: tracked, expected: towns, eq: same_name)
+}
+
+test fn every_listed_pennsylvania_town_has_one_tracker_status_and_no_other_does() -> Bool {
+  let counties = extdeps.census.town_positions_2020.counties_in(region_code: "PA")
+  (counties |> count) > 0 && counties.all(c => county_tracked_once(county: c))
+    && extdeps.land_use.pa_data_center_tracker.pa_town_rules.all(t => counties.any(c => gunbc.land_use.types.county_eq(a: c, b: t.county)))
+}
+
+test fn every_pennsylvania_and_new_york_county_lists_its_towns() -> Bool {
+  gunbc.site_county_survey.county_readings.all(r => (extdeps.census.town_positions_2020.towns_in(county: r.county) |> count) > 0)
+}
+
+test fn finishing_your_own_pennsylvania_case_late_wins_nothing() -> Bool {
+  let yours = gunbc.site_address_report.step_line(region_code: "PA", step: gunbc.land_use.review_clock.ApplicantCase)
+  let theirs = gunbc.site_address_report.step_line(region_code: "PA", step: gunbc.land_use.review_clock.BoardDecision)
+  yours.contains("100 calendar days") && !yours.contains("count as approved") && theirs.contains("count as approved")
+}
+
+fn coded(row: String) -> extdeps.esri.arcgis_rest.MapFeature {
+  extdeps.esri.arcgis_rest.MapFeature { code: match first(row.split(delimiter: ", ")) { std.optional.Present { value: c } => std.optional.Present { value: c as std.types.NonEmptyStr }, std.optional.Absent => none }, text: row }
+}
+
+fn berks_zones(rows: std.types.List<String>) -> std.types.List<gunbc.site_address_report.LayerAnswer> {
+  [gunbc.site_address_report.LayerAnswer { layer: extdeps.county.berks_pa.berks_zone_layer, read: extdeps.esri.arcgis_rest.LayerFeatures { features: map(rows, x => coded(row: x)), complete: true } }]
+}
+
+test fn a_county_zone_code_finds_the_town_rule_spelled_with_a_dash() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Kutztown borough", reach: extdeps.esri.arcgis_rest.AtThePoint)
+  let text = report_of(place: place, zones: berks_zones(rows: ["CC, Business Commercial Central"]))
+  text.contains("The zone at this address") && text.contains("office by right: C-C (") && !text.contains("C-1 (") && !text.contains("look up the lot's zone")
+}
+
+test fn a_zone_code_the_town_rules_do_not_have_falls_back_to_the_whole_list() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Kutztown borough", reach: extdeps.esri.arcgis_rest.AtThePoint)
+  let text = report_of(place: place, zones: berks_zones(rows: ["ZZ, Unknown"]))
+  !text.contains("The zone at this address") && text.contains("look up the lot's zone") && text.contains("not matched to a zone rule: ZZ")
+}
+
+test fn an_estimated_spot_does_not_claim_the_zone_is_the_lots() -> Bool {
+  let place = sample_place(region_code: "PA", county: "Berks", town: "Maxatawny township", reach: extdeps.esri.arcgis_rest.WithinMetres { metres: 30 })
+  let text = report_of(place: place, zones: berks_zones(rows: ["AR, Agricultural Residential"]))
+  text.contains("on or near the lot, if it is in Maxatawny township") && text.contains("A-R") && !text.contains("The zone at this address")
+}
+
+fn easton_text(row: String) -> String {
+  report_of(place: sample_place(region_code: "PA", county: "Northampton", town: "Easton city", reach: extdeps.esri.arcgis_rest.AtThePoint),
+    zones: [gunbc.site_address_report.LayerAnswer { layer: extdeps.municipality.easton_city_pa.easton_zone_layer, read: extdeps.esri.arcgis_rest.LayerFeatures { features: [coded(row: row)], complete: true } }])
+}
+
+test fn easton_downtown_lists_data_processing_and_its_street_corridor_keeps_it() -> Bool {
+  easton_text(row: "DD, Downtown District").contains("computing by right, listed as data processing: DD")
+    && easton_text(row: "DDSCO, Downtown District Street Corridor").contains("computing by right, listed as data processing: DDSCO (")
+}
+
+test fn easton_west_ward_corridor_adds_offices_and_not_data_processing() -> Bool {
+  let text = easton_text(row: "WWSCO, West Ward Street Corridor")
+  text.contains("office by right: WWSCO (") && text.contains("computing not listed: WWSCO") && easton_text(row: "WW, West Ward").contains("office not listed")
+}
+
+test fn a_zone_code_with_a_space_still_finds_its_rule() -> Bool {
+  easton_text(row: "WW/INS-2 T, West Ward/Institutional 2 Transitional Zone").contains("WW/INS-2T (")
+}
+
+fn easton_answer(body: String) -> String {
+  let layer = extdeps.municipality.easton_city_pa.easton_zone_layer
+  report_of(place: sample_place(region_code: "PA", county: "Northampton", town: "Easton city", reach: extdeps.esri.arcgis_rest.AtThePoint),
+    zones: [gunbc.site_address_report.LayerAnswer { layer: layer, read: extdeps.esri.arcgis_rest.read_layer(body: body, layer: layer) }])
+}
+
+test fn a_name_that_looks_like_a_code_is_not_read_as_the_zone() -> Bool {
+  let text = easton_answer(body: "\{\"features\":[\{\"attributes\":\{\"Name\":\"DD\"}}],\"exceededTransferLimit\":true}")
+  !text.contains("The zone at this address") && text.contains("not matched to a zone rule: DD") && text.contains("cut its answer short")
+}
+
+test fn a_known_zone_beside_an_unknown_one_is_not_a_settled_answer() -> Bool {
+  let text = easton_answer(body: "\{\"features\":[\{\"attributes\":\{\"Zoning_ABR\":\"DD\",\"Name\":\"Downtown\"}},\{\"attributes\":\{\"Zoning_ABR\":\"QQ\",\"Name\":\"New\"}}]}")
+  text.contains("not settled to one") && text.contains("not matched to a zone rule: QQ") && text.contains("listed as data processing: DD (") && !text.contains("The zone at this address")
+}
+
+test fn a_cut_short_map_answer_does_not_settle_the_zone() -> Bool {
+  let whole = "\{\"features\":[\{\"attributes\":\{\"Zoning_ABR\":\"DD\",\"Name\":\"Downtown\"}}]"
+  easton_answer(body: concat(whole, "}")).contains("The zone at this address") && easton_answer(body: concat(whole, ",\"exceededTransferLimit\":true}")).contains("not settled to one")
+}
+
+test fn an_easton_address_shows_the_draft_rules_and_its_neighbour_does_not() -> Bool {
+  let text = report_at(region_code: "PA", county: "Northampton", town: "Easton city")
+  text.contains("Draft zoning change, council hearing 2027-01-12")
+    && text.contains("accessory data center (I17): by right in WW/INS-2T, INS-1, INS-2, AR, ET.")
+    && text.contains("data center (G12): special exception in AR, ET.")
+    && !report_at(region_code: "PA", county: "Northampton", town: "West Easton borough").contains("Draft zoning change")
+}

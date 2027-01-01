@@ -1,0 +1,26 @@
+module gunbc.planning.piece.each_card_takes_the_number_of_requests_its_benchmark_supports
+
+
+data count_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.request_count")
+
+data witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.request_count_witness")
+
+data each_card_takes_the_number_of_requests_its_benchmark_supports: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "each-card-takes-the-number-of-requests-its-benchmark-supports"),
+  identity: gunbc.planning.piece.minted(s: "rn_0V2BNFJ6DYJA6WVYNX3TCMDD1D"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "Each card takes the number of requests its benchmark supports",
+  produces: [
+    gunbc.planning.piece.creates(module_path: count_module),
+    gunbc.planning.piece.creates(module_path: witness_module),
+    gunbc.planning.piece.creates(module_path: gunbc.planning.result.every_card_runs_at_its_calculated_number_of_requests.closing_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.serving_deployment", decl_name: "serving_deployments"),
+    gunbc.planning.piece.changes(module_path: "gunbc.serving.serving_layout", decl_name: "q4_lite_launch"),
+    gunbc.planning.piece.changes(module_path: "gunbc.instruments.compute_benchmark_run", decl_name: "run_bench"),
+  ],
+  delivers: [gunbc.planning.result.every_card_runs_at_its_calculated_number_of_requests.every_card_runs_at_its_calculated_number_of_requests.id],
+  needs: [gunbc.planning.piece.every_candidate_setup_is_measured_or_names_its_gap.every_candidate_setup_is_measured_or_names_its_gap.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: witness_module),
+  ],
+}

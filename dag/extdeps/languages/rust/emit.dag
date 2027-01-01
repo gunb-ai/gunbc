@@ -27,10 +27,34 @@ data rust_keywords: Map<String, String> = {
   "div": "/"
 }
 
+type RustSequenceUse
+  = RustSequenceValue
+  | RustImmediateTraversal
+  | RustSortWorkspace
+
+type RustSequenceStorage
+  = RustTargetVector
+  | RustOwnedBuffer
+
+fn rust_sequence_storage(demand: RustSequenceUse) -> RustSequenceStorage {
+  match demand {
+    RustSequenceValue => RustTargetVector
+    RustImmediateTraversal => RustOwnedBuffer
+    RustSortWorkspace => RustOwnedBuffer
+  }
+}
+
+fn rust_sequence_buffer(demand: RustSequenceUse) -> String {
+  match rust_sequence_storage(demand: demand) {
+    RustTargetVector => "Vec"
+    RustOwnedBuffer => "std::vec::Vec"
+  }
+}
+
 data rust_container_templates: Map<String, String> = {
-  "list": "Vec<\{0\}>", "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
+  "list": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"), "set": "BTreeSet<\{0\}>", "pointwise_power": "BTreeSet<\{0\}>",
   "optional": "Option<\{0\}>", "map": "HashMap<\{0\}, \{1\}>",
-  "free_monoid": "Vec<\{0\}>",
+  "free_monoid": concat(rust_sequence_buffer(demand: RustSequenceValue), "<\{0\}>"),
   "boolean_algebra": "bool"
 }
 
@@ -58,13 +82,17 @@ data rust_machine_word_lowering: MachineWordLowering = {
   template: "v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"\{label\}\")\}, \{bits\}>(\{a\}, \{b\})"
 }
 
+fn rust_indexed_iteration(iter: String) -> String {
+  concat(iter, ".enumerate().map(|(i, v)| (i as i64, v))")
+}
+
 data rust_simple_method_specs: List<std.emit_model.SimpleMethodSpec> = [
   { method_name: "count",     template: "(\{recv\}.len() as i64)",                                                                    wraps_result: false },
   { method_name: "join",      template: "\{recv\}.join(&\{arg\})",                                                                    wraps_result: false },
   { method_name: "split",     template: "\{recv\}.split(&\{arg\}).map(|s| s.to_string()).collect::<Vec<_>>()",                         wraps_result: true },
   { method_name: "last",      template: "\{recv\}.last().cloned()",                                                                    wraps_result: false },
   { method_name: "first",     template: "\{recv\}.first().cloned()",                                                                   wraps_result: false },
-  { method_name: "enumerate", template: "\{recv\}.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()",         wraps_result: true },
+  { method_name: "enumerate", template: concat(rust_indexed_iteration(iter: "\{recv\}.iter().cloned()"), ".collect::<Vec<_>>()"),         wraps_result: true },
   { method_name: "chars",     template: "\{recv\}.chars().map(|c| c as i64).collect::<Vec<_>>()",                                      wraps_result: true },
   { method_name: "skip",      template: "v1_rt::list_skip(&\{recv\}, \{arg\})",                                                       wraps_result: true },
   { method_name: "take",      template: "v1_rt::list_take(&\{recv\}, \{arg\})",                                                       wraps_result: true },
@@ -245,6 +273,22 @@ fn rust_refusing_int_operator_helper(op: std.syntax.BinOp) -> String? {
 }
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
+
+type RustListExtension
+  = RustSingletonElement { element: String }
+  | RustListOperand { operand: String }
+
+fn rust_list_assembly(head: String, extensions: List<RustListExtension>) -> String {
+  let opens = extensions |> reverse |> map(step => match step {
+    RustSingletonElement { element: _ } => "v1_rt::rc_list_push("
+    RustListOperand { operand: _ } => "v1_rt::concat("
+  })
+  let closes = extensions |> map(step => match step {
+    RustSingletonElement { element: e } => concat(", ", e, ")")
+    RustListOperand { operand: xs } => concat(", ", xs, ")")
+  })
+  concat(join(opens, separator: ""), head, join(closes, separator: ""))
+}
 
 type RustHostBridgeShape {
   primitive: std.primitive_projection.PrimitiveIdentity
@@ -613,17 +657,126 @@ fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> Bool {
 
 type HigherOrderMethodSpec {
   method_name: String
+  yields: RustSequenceYield?
   inline_template: String
   fn_ref_template: String
   wraps_in_sharing: Bool
 }
 
-data rust_higher_order_methods: List<HigherOrderMethodSpec> = [
-  { method_name: "filter", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ if \{body\} \{ __result.push(\{param\}); \} \} __result \}", fn_ref_template: "\{iter\}.filter(|__item| (\{arg\})((*__item).clone())).collect::<Vec<_>>()", wraps_in_sharing: true },
-  { method_name: "any", inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
-  { method_name: "all", inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
-  { method_name: "flat_map", inline_template: "\{ let mut __result = Vec::new(); for \{param\} in \{iter\} \{ __result.extend(\{inner_iter\}); \} __result \}", fn_ref_template: "\{iter\}.flat_map(\{arg\}).collect::<Vec<_>>()", wraps_in_sharing: true }
+type RustSequenceYield
+  = RustMappedValue
+  | RustMatchingInput
+  | RustInnerValues
+
+type RustSequenceRetention
+  = RustKeepSequence
+  | RustKeepFirst
+  | RustKeepCount
+
+fn rust_scalar_retention(method: String) -> std.optional.Optional<RustSequenceRetention> {
+  if method == "first" { std.optional.Present { value: RustKeepFirst } }
+  else if method == "count" { std.optional.Present { value: RustKeepCount } }
+  else { std.optional.Absent }
+}
+
+fn rust_retain_value(retention: RustSequenceRetention, value: String) -> String {
+  match retention {
+    RustKeepSequence => concat("__result.push(", value, ");")
+    RustKeepFirst => concat("__result = __result.or(std::option::Option::Some(", value, "));")
+    RustKeepCount => concat("let _ = ", value, "; __result += 1;")
+  }
+}
+
+type RustCallbackRead
+  = RustOrderedCallback
+  | RustItemRead
+  | RustFieldRead
+
+type RustElementDemand
+  = RustNeedsValue
+  | RustNeedsReference
+  | RustCanInspect
+
+type RustTraversalPlan {
+  input: RustElementDemand
+  adapter: String?
+}
+
+fn rust_traversal_plan(spec: HigherOrderMethodSpec, demand: RustSequenceUse, reads: RustCallbackRead) -> RustTraversalPlan {
+  let eager = RustTraversalPlan { input: RustNeedsValue, adapter: none }
+  if reads == RustOrderedCallback { eager } else {
+    match spec.yields {
+      std.optional.Absent => eager
+      std.optional.Present { value: yields } =>
+        let input = if reads == RustFieldRead && yields != RustMatchingInput { RustCanInspect } else { RustNeedsValue }
+        let adapter = if demand == RustImmediateTraversal && spec.wraps_in_sharing {
+          std.optional.Present { value: rust_inline_adapter(yields: yields) }
+        } else { std.optional.Absent }
+        RustTraversalPlan { input: input, adapter: adapter }
+    }
+  }
+}
+
+fn rust_inline_adapter(yields: RustSequenceYield) -> String {
+  match yields {
+    RustMappedValue => "\{iter\}.map(|\{param\}| \{body\})"
+    RustMatchingInput => "\{iter\}.filter_map(|\{param\}| if \{body\} \{ std::option::Option::Some(\{param\}) \} else \{ std::option::Option::None \})"
+    RustInnerValues => "\{iter\}.map(|\{param\}| \{body\}).flat_map(v1_rt::take_owned)"
+  }
+}
+
+fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: RustSequenceRetention) -> HigherOrderMethodSpec {
+  let init = match retention {
+    RustKeepSequence => "\{buffer\}::new()"
+    RustKeepFirst => "std::option::Option::None"
+    RustKeepCount => "0i64"
+  }
+  let step = match yields {
+    RustMappedValue => rust_retain_value(retention: retention, value: "\{body\}")
+    RustMatchingInput => concat("if \{body\} \{ ", rust_retain_value(retention: retention, value: "\{param\}"), " \}")
+    RustInnerValues => concat("for __item in \{inner_iter\} \{ ", rust_retain_value(retention: retention, value: "__item"), " \}")
+  }
+  let adapter = match yields {
+    RustMappedValue => ".map(\{arg\})"
+    RustMatchingInput => ".filter(|__item| (\{arg\})((*__item).clone()))"
+    RustInnerValues => ".map(\{arg\}).flat_map(v1_rt::take_owned)"
+  }
+  let iter = concat("\{iter\}", adapter)
+  let result = match retention {
+    RustKeepSequence => concat(iter, ".collect::<\{buffer\}<_>>()")
+    RustKeepFirst => concat(iter, ".fold(std::option::Option::None, |acc, item| acc.or(std::option::Option::Some(item)))")
+    RustKeepCount => concat("(", iter, ".count() as i64)")
+  }
+  HigherOrderMethodSpec {
+    method_name: method,
+    yields: std.optional.Present { value: yields },
+    inline_template: concat("\{ let mut __result = ", init, "; for \{param\} in \{iter\} \{ ", step, " \} __result \}"),
+    fn_ref_template: result,
+    wraps_in_sharing: retention == RustKeepSequence,
+  }
+}
+
+fn rust_sequence_transform(method: String, retention: RustSequenceRetention) -> std.optional.Optional<HigherOrderMethodSpec> {
+  if method == "map" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustMappedValue, retention: retention) }
+  } else if method == "filter" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustMatchingInput, retention: retention) }
+  } else if method == "flat_map" {
+    std.optional.Present { value: rust_transform_spec(method: method, yields: RustInnerValues, retention: retention) }
+  } else { std.optional.Absent }
+}
+
+data rust_predicate_methods: List<HigherOrderMethodSpec> = [
+  { method_name: "any", yields: std.optional.Absent, inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
+  { method_name: "all", yields: std.optional.Absent, inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
 ]
+
+fn rust_higher_order_method(method: String) -> std.optional.Optional<HigherOrderMethodSpec> {
+  match rust_sequence_transform(method: method, retention: RustKeepSequence) {
+    std.optional.Present { value: spec } => std.optional.Present { value: spec }
+    std.optional.Absent => rust_predicate_methods |> filter(s => s.method_name == method) |> first
+  }
+}
 
 fn rust_qualified_module_mod_basename(qualified_module: String) -> String {
   qualified_module |> split(delimiter: ".") |> join(separator: "_")

@@ -47,12 +47,15 @@ fn pairs(checks: std.types.List<String>, main: String, merged: String, control: 
   let without = run(control, asked)
   let original = if merged == main { on_main } else { run(kept, asked) }
   map(checks, name => match gunbc.roadmap.piece_judge.target(check: name) {
-    Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }, control: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" } }
+    Absent => gunbc.roadmap.piece_judge.Pair { name: name, main: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }, control: gunbc.roadmap.piece_judge.Unread { why: "no test host runs it" }, moved: [] }
     Present { value: t } => {
       let sent = gunbc.roadmap.piece_judge.request_for(target: t, targets: targets)
       let control_read = gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: without)
+      let with_work = gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: at_merge)
+      let first_test = gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: original)
       gunbc.roadmap.piece_judge.Pair { name: name, main: gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: on_main),
-        control: if merged == main { control_read } else { gunbc.roadmap.piece_judge.without_work(with_work: gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: at_merge), without: control_read, kept: gunbc.roadmap.piece_judge.read_answer(target: t, asked: sent, answer: original)) } }
+        control: if merged == main { control_read } else { gunbc.roadmap.piece_judge.without_work(with_work: with_work, without: control_read, kept: first_test) },
+        moved: if merged == main { [] } else { gunbc.roadmap.piece_judge.fallen_originals(with_work: with_work, kept: first_test) } }
     }
   })
 }
@@ -66,6 +69,67 @@ fn proof(checks: std.types.List<String>, main: String) -> std.types.List<gunbc.r
       concat(acc, [gunbc.roadmap.piece_reading.ProofFile { file: t.entry, text: if read.success { read.content } else { "" } }])
     }
   })
+}
+
+type TestEdits = EditsRead { edits: std.types.List<gunbc.roadmap.piece_reading.ProofFile> } | EditsNotShown { why: String } | EditsUnread { why: String }
+
+fn file_text(dir: String, file: String) -> gunbc.roadmap.piece_test_files.FileText {
+  let path = join([dir, "/", file], "")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => gunbc.roadmap.piece_test_files.FileHolds { text: content }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => gunbc.roadmap.piece_test_files.NoSuchFile
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => gunbc.roadmap.piece_test_files.unread(error: error)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => gunbc.roadmap.piece_test_files.FileUnreadable { why: error }
+  }
+}
+
+fn test_edits(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, current: String, kept: String, base: String, main: String) -> TestEdits {
+  let entries = gunbc.roadmap.piece_test_files.distinct(names: map(gunbc.roadmap.piece_judgement.known(checks: map(moved, m => m.check)), t => t.entry))
+  if count(entries) == 0 { gunbc.roadmap.piece_judgement.EditsRead { edits: [] } }
+  else {
+    match gunbc.roadmap.piece_judgement.test_tree(dir: current, commit: base) {
+      gunbc.roadmap.piece_judgement.TreeUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: why }
+      gunbc.roadmap.piece_judgement.TreeListed { files: files_before } => match gunbc.roadmap.piece_judgement.test_tree(dir: current, commit: main) {
+        gunbc.roadmap.piece_judgement.TreeUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: why }
+        gunbc.roadmap.piece_judgement.TreeListed { files: files_after } => gunbc.roadmap.piece_judgement.edits_of(entries: entries, files_before: files_before, files_after: files_after, current: current, kept: kept, base: base, main: main)
+      }
+    }
+  }
+}
+
+type TestTree = TreeListed { files: std.types.List<gunbc.roadmap.piece_test_files.TestFile> } | TreeUnread { why: String }
+
+fn test_tree(dir: String, commit: String) -> TestTree {
+  match gunbc.roadmap.piece_control.git(dir: dir, args: ["-c", "core.quotePath=false", "ls-tree", "-r", "--full-tree", "--name-only", commit, "--", "dag/test", "src/v2/test"]) {
+    gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.TreeUnread { why: concat("the test files could not be listed: ", reason) }
+    gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.TreeListed { files: gunbc.roadmap.piece_test_files.test_files(paths: gunbc.roadmap.piece_control.lines(text: text)) }
+  }
+}
+
+fn edits_of(entries: std.types.List<String>, files_before: std.types.List<gunbc.roadmap.piece_test_files.TestFile>, files_after: std.types.List<gunbc.roadmap.piece_test_files.TestFile>, current: String, kept: String, base: String, main: String) -> TestEdits {
+  match gunbc.roadmap.piece_test_files.used_on_either_side(before: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: kept, file: file) }, files_before: files_before, after: fn(file) { gunbc.roadmap.piece_judgement.file_text(dir: current, file: file) }, files_after: files_after, entries: entries) {
+    gunbc.roadmap.piece_test_files.NotComparable { why } => gunbc.roadmap.piece_judgement.EditsNotShown { why: why }
+    gunbc.roadmap.piece_test_files.FileUnread { why } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("a test file could not be read: ", why) }
+    gunbc.roadmap.piece_test_files.FilesRead { files } =>
+      match gunbc.roadmap.piece_control.git(dir: current, args: concat(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=100000", base, main, "--"], map(files, f => gunbc.roadmap.piece_test_files.exact_path(file: f)))) {
+        gunbc.roadmap.piece_control.Stopped { step: _, reason } => gunbc.roadmap.piece_judgement.EditsUnread { why: concat("the changes to a test could not be read: ", reason) }
+        gunbc.roadmap.piece_control.Done { text } => gunbc.roadmap.piece_judgement.edits_shown(entries: entries, text: text)
+      }
+  }
+}
+
+fn edits_shown(entries: std.types.List<String>, text: String) -> TestEdits {
+  if gunbc.roadmap.piece_test_files.shows_every_line(diff: text) { gunbc.roadmap.piece_judgement.EditsRead { edits: [gunbc.roadmap.piece_reading.ProofFile { file: join(entries, ", "), text: text }] } } else { gunbc.roadmap.piece_judgement.EditsNotShown { why: "git shows a changed file only as a binary difference" } }
+}
+
+fn tests_still_ask(moved: std.types.List<gunbc.roadmap.piece_judge.Moved>, edits: TestEdits, ask: fn(String) -> gunbc.roadmap.piece_reading.Answer, model: String) -> gunbc.roadmap.piece_reading.Reading {
+  if count(moved) == 0 { gunbc.roadmap.piece_reading.Accepts }
+  else { match edits {
+    gunbc.roadmap.piece_judgement.EditsUnread { why } => gunbc.roadmap.piece_reading.NoReading { why: why }
+    gunbc.roadmap.piece_judgement.EditsNotShown { why } => gunbc.roadmap.piece_reading.CannotTell { missing: map(flat_map(moved, m => m.tests), t => join(["Its original test no longer passes, and its changes cannot be compared (", why, "): ", t], "")) }
+    gunbc.roadmap.piece_judgement.EditsRead { edits: read } => gunbc.roadmap.piece_reading.compare_tests(tests: flat_map(moved, m => m.tests), edits: read, ask: ask, model: model)
+  } }
 }
 
 fn read_verdict(request: Request, tests: std.types.List<gunbc.roadmap.piece_judge.TestResult>, reading: gunbc.roadmap.piece_reading.Reading, red_at: String, base: String) -> extdeps.languages.json.emit.JsonValue {
@@ -97,8 +161,11 @@ fn judge(
         gunbc.roadmap.piece_judge.Rejected { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "reject", tests: tests, missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.Unclear { tests, missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "cannot_tell", tests: tests, missing: missing, red_at: red_at, base: base)
         gunbc.roadmap.piece_judge.NotJudged { missing } => gunbc.roadmap.piece_judgement.verdict(request: request, word: "not_judged", tests: [], missing: missing, red_at: red_at, base: base)
-        gunbc.roadmap.piece_judge.Proven { tests } => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_reading.conclude(
+        gunbc.roadmap.piece_judge.Proven { tests, moved } => match gunbc.roadmap.piece_judgement.tests_still_ask(moved: moved, edits: gunbc.roadmap.piece_judgement.test_edits(moved: moved, current: current, kept: kept, base: base, main: request.main), ask: ask, model: model) {
+          gunbc.roadmap.piece_reading.Accepts => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: gunbc.roadmap.piece_reading.conclude(
           work: gunbc.roadmap.piece_reading.Work { goal: request.goal, output: request.output, tests: request.tests, change: change, proof: gunbc.roadmap.piece_judgement.proof(checks: request.tests, main: with_work) }, ask: ask, model: model))
+          unsettled => gunbc.roadmap.piece_judgement.read_verdict(request: request, tests: tests, red_at: red_at, base: base, reading: unsettled)
+        }
       }
   } }
 }
@@ -112,6 +179,11 @@ fn labelled(targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> std.ty
   })
 }
 
+fn answered(run: gunbc.compute.remote_build_client.RemoteTestRounds, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile>) -> gunbc.roadmap.piece_judge.Answer {
+  if !gunbc.compute.remote_build_client.remote_test_sent(run: run) { gunbc.roadmap.piece_judge.Unsent { why: join(gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: run), "; ") } }
+  else { gunbc.roadmap.piece_judge.Sent { modules: run.modules, unfound: unfound, marked: marked } }
+}
+
 fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer {
   let asked = gunbc.roadmap.piece_judgement.labelled(targets: targets)
   if count(asked) != count(targets) { gunbc.roadmap.piece_judge.Unsent { why: "a test label was refused" } }
@@ -119,11 +191,8 @@ fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targe
     let folder = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.remote_build_client.remote_build_client_receipt_root as std.types.FilePath)
     let answer = gunbc.compute.remote_build_client.remote_test_answer(worktree: checkout, patterns: map(asked, a => a.pattern), profile: gunbc.compute.remote_build.remote_build_shared_os_isolation, identity_file: identity, host: none, bound: bound)
     let unfound = map(filter(asked, a => any(answer.unfound, u => u == extdeps.bazel.target_pattern.render_target_pattern(pattern: a.pattern))), a => a.label)
-    let causes = gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: answer.run)
     if !folder.success { gunbc.roadmap.piece_judge.Unsent { why: "the receipt folder could not be made" } }
     else if count(unfound) == count(asked) { gunbc.roadmap.piece_judge.Sent { modules: [], unfound: unfound, marked: answer.marked } }
-    else if count(causes) > 0 || !gunbc.compute.remote_build_client.remote_test_sent(run: answer.run) { gunbc.roadmap.piece_judge.Unsent { why: join(causes, "; ") } }
-    else { gunbc.roadmap.piece_judge.Sent { modules: answer.run.modules, unfound: unfound,
-      marked: answer.marked } }
+    else { gunbc.roadmap.piece_judgement.answered(run: answer.run, unfound: unfound, marked: answer.marked) }
   }
 }

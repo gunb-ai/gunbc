@@ -162,7 +162,16 @@ pub const GUNBC_PLANNING_RESULT: DerivedRowRoster = DerivedRowRoster {
     rows_only: true,
 };
 
-pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 7] = [
+pub const GUNBC_DESIGN_RULING: DerivedRowRoster = DerivedRowRoster {
+    row_module: "gunbc.design_ruling",
+    row_dir_rel: "gunbc/design_ruling",
+    row_type: "DesignRuling",
+    roster_module: "gunbc.design_ruling.roster",
+    roster_declaration: "design_ruling_roster",
+    rows_only: true,
+};
+
+pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 8] = [
     &GUNBC_RECURRING_FAILURE_MODE,
     &GUNBC_RUNG_DROP,
     &GUNBC_GUARANTEE_STALL,
@@ -170,4 +179,5 @@ pub const DERIVED_ROW_ROSTERS: [&DerivedRowRoster; 7] = [
     &GUNBC_INTEGRATION_CONCERN,
     &GUNBC_PLANNING_PIECE,
     &GUNBC_PLANNING_RESULT,
+    &GUNBC_DESIGN_RULING,
 ];

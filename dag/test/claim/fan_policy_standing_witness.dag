@@ -114,7 +114,7 @@ test fn witness_unparsed_chassis_and_undecodable_thermal_are_not_off_and_silent(
     extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => !on
     _ => false
   } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : unknown\n") {
-    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => string_contains(c, "unknown")
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: c } => c == "the System Power line carried a value this decoder does not recognise"
     _ => false
   } && match extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         :\n") {
     extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => true
@@ -593,6 +593,19 @@ test fn w_own_duty_is_no_gap_unless_full_cooling_is_wanted() -> Bool {
   all(product.fan_policy_standing.fan_control_occasions, o =>
     gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) == std.optional.Absent
       && gap_of(occasion: o, fans: own, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) != std.optional.Absent)
+}
+
+fn at_full_while(work: product.fan_policy_standing.WorkWhileTheReadingIsLost) -> product.fan_policy_standing.FansWithoutControl {
+  product.fan_policy_standing.FansTurnAtFull { evidence: designed_authority.declaration, work: work }
+}
+
+test fn w_full_speed_is_no_gap_only_where_it_is_wanted_and_the_work_is_reduced_too() -> Bool {
+  let reduced = at_full_while(work: product.fan_policy_standing.WorkIsReduced { evidence: designed_authority.declaration })
+  let goes_on = at_full_while(work: product.fan_policy_standing.WorkGoesOn { read_obligation: "designed question" })
+  let lost = product.fan_policy_standing.TemperatureReadingLost
+  gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Absent
+    && gap_of(occasion: lost, fans: goes_on, wanted: product.fleet_fan_policy.FullCoolingAndLessHeat) == std.optional.Present { value: product.fan_policy_standing.LessHeatNotInForce { read_obligation: "designed question" } }
+    && gap_of(occasion: lost, fans: reduced, wanted: product.fleet_fan_policy.KeepTheFansOwnDuty) != std.optional.Absent
 }
 
 test fn w_a_board_that_drives_the_fans_is_right_only_at_full_duty_where_full_is_wanted() -> Bool {

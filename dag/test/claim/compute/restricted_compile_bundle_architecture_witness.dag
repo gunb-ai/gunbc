@@ -10,7 +10,7 @@ data w_digest: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest { h
 
 fn w_set(builds: std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileBundleBuild>) -> gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles? {
   match std.content_hash.sha256_hex_digest(hex: w_lock_hex) {
-    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: builds } }
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles { lockfile_sha256: d, external_packages_sha256: d, builds: builds } }
     std.optional.Absent => none
   }
 }
@@ -54,9 +54,9 @@ test fn two_builds_for_one_architecture_refuse() -> Bool {
 }
 
 test fn the_approved_row_serves_each_architecture_its_own_build() -> Bool {
-  w_selects_real(s: gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64), version: "v2-416a20162f34-aarch64-unknown-linux-gnu", triple: w_aarch64)
-    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, version: "v2-416a20162f34-aarch64-unknown-linux-gnu", triple: w_aarch64)
-    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, version: "v2-416a20162f34-x86_64-unknown-linux-gnu", triple: w_x86_64)
+  w_selects_real(s: gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64), triple: w_aarch64)
+    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, triple: w_aarch64)
+    && w_host_stands_on(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, triple: w_x86_64)
     && match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: w_unclassified_host) {
       gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason } => std.algebra.string_contains(s: reason, pattern: "has not classified host")
       gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle: _, limits: _ } => false
@@ -65,20 +65,27 @@ test fn the_approved_row_serves_each_architecture_its_own_build() -> Bool {
 
 data w_unclassified_host: product.host_identity.HostIdentity = "host-000000"
 
-fn w_selects_real(s: gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelection, version: String, triple: extdeps.toolchain.types.TargetTriple) -> Bool {
-  match w_selected(s: s) { std.optional.Present { value: b } => (b.version as String) == version && b.triple == triple  std.optional.Absent => false }
+fn w_names_its_target(version: String, triple: extdeps.toolchain.types.TargetTriple) -> Bool {
+  match extdeps.rust.target_triple.render_rust_target_triple(triple: triple) {
+    std.optional.Present { value: target } => ends_with(s: version, suffix: concat("-", target as String))
+    std.optional.Absent => false
+  }
 }
 
-fn w_host_stands_on(host: product.host_identity.HostIdentity, version: String, triple: extdeps.toolchain.types.TargetTriple) -> Bool {
+fn w_selects_real(s: gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelection, triple: extdeps.toolchain.types.TargetTriple) -> Bool {
+  match w_selected(s: s) { std.optional.Present { value: b } => w_names_its_target(version: b.version as String, triple: triple) && b.triple == triple  std.optional.Absent => false }
+}
+
+fn w_host_stands_on(host: product.host_identity.HostIdentity, triple: extdeps.toolchain.types.TargetTriple) -> Bool {
   match gunbc.compute.restricted_compile_serve.restricted_compile_standing_for_host(host: host) {
-    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits: _ } => (bundle.version as String) == version && bundle.triple == triple
+    gunbc.compute.restricted_compile_units.RestrictedCompileApproved { bundle, limits: _ } => w_names_its_target(version: bundle.version as String, triple: triple) && bundle.triple == triple
     gunbc.compute.restricted_compile_units.RestrictedCompileUnapproved { reason: _ } => false
   }
 }
 
 fn w_bundle(triple: extdeps.toolchain.types.TargetTriple) -> gunbc.compute.restricted_compile_units.RestrictedCompileBundle? {
   match std.content_hash.sha256_hex_digest(hex: w_lock_hex) {
-    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, triple: triple } }
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.compute.restricted_compile_units.RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, external_packages_sha256: d, triple: triple } }
     std.optional.Absent => none
   }
 }

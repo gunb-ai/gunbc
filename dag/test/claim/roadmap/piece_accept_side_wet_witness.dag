@@ -31,15 +31,13 @@ fn the_time() -> String { "2026-12-11T09:07:00Z" }
 
 fn the_day() -> String { "2026-12-11" }
 
-fn the_token() -> String { "t1" }
-
 
 type Ready {
   work: String, merged: String, judged: String, red: String,
   at: String, day: std.types.NonEmptyStr, named: String,
   item: gunbc.roadmap.piece_snapshot.Item, verdict: extdeps.languages.json.emit.JsonValue,
   pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>,
-  asked: gunbc.planning.piece.Piece,
+  asked: gunbc.planning.piece.Piece, token: String,
   main: String, store: String, head: String, made: Bool,
 }
 
@@ -106,10 +104,53 @@ fn finish_doc_of(merges: std.types.List<String>, last: Int) -> extdeps.languages
     gunbc.roadmap.piece_history.list_member(key: "merges", values: merges)])
 }
 
-fn lease_doc(green: String) -> extdeps.languages.json.emit.JsonValue {
-  extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "token", value: test.claim.roadmap.piece_accept_side_wet_witness.the_token()),
-    gunbc.roadmap.piece_history.string_member(key: "main", value: green),
-    gunbc.roadmap.piece_history.integer_member(key: "expires", n: 100)])
+fn lease_ctx(work: String, item: gunbc.roadmap.piece_snapshot.Item, judged: String, head: String,
+    pulls: std.types.List<gunbc.roadmap.piece_snapshot.Pull>, at: String, day: std.types.NonEmptyStr,
+    store: String) -> gunbc.roadmap.piece_recorder.Context {
+  gunbc.roadmap.piece_recorder.Context { layout: test.claim.roadmap.piece_accept_side_wet_witness.layout_of(work: work),
+    snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: judged, head: head, items: [item], pulls: pulls },
+    request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 50, at: at, day: day, probe_store: store }
+}
+
+fn is_appended(d: gunbc.roadmap.piece_recorder.Decision) -> Bool {
+  match d {
+    gunbc.roadmap.piece_recorder.Append { events, token } =>
+      count(events) == 1 && token != "" && test.claim.roadmap.piece_accept_side_wet_witness.is_the_judging_event(events: events)
+    _ => false }
+}
+
+fn is_the_judging_event(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
+  match events.first() {
+    std.optional.Present { value: e } => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => action == "piece_judging"
+      _ => false }
+    std.optional.Absent => false }
+}
+
+fn the_leased_token(d: gunbc.roadmap.piece_recorder.Decision) -> String {
+  match d {
+    gunbc.roadmap.piece_recorder.Append { events: _, token } => token
+    _ => "" }
+}
+
+fn no_lease_event() -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity,
+    action: "piece_judging", body: extdeps.languages.json.emit.JsonNull, parent: none,
+    at: test.claim.roadmap.piece_accept_side_wet_witness.the_time())
+}
+
+fn the_leased_event(d: gunbc.roadmap.piece_recorder.Decision) -> gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope {
+  match d {
+    gunbc.roadmap.piece_recorder.Append { events, token: _ } => match events.first() {
+      std.optional.Present { value: e } => e
+      std.optional.Absent => test.claim.roadmap.piece_accept_side_wet_witness.no_lease_event() }
+    _ => test.claim.roadmap.piece_accept_side_wet_witness.no_lease_event() }
+}
+
+fn the_store_takes(ready: Bool, store: String, repo: String, refspec: String) -> Bool {
+  ready
+    && test.claim.roadmap.piece_accept_side_wet_witness.git(dir: store,
+        args: ["fetch", "-q", "--no-tags", repo, refspec]) == ""
 }
 
 fn result_of(name: String) -> extdeps.languages.json.emit.JsonValue {
@@ -134,18 +175,19 @@ fn verdict_doc(p: gunbc.planning.piece.Piece, green: String, red: String, base: 
     extdeps.languages.json.emit.json_kv(key: "tests", value: extdeps.languages.json.emit.json_array(elements: given))])
 }
 
-fn request_doc(verdict: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+fn request_doc(verdict: extdeps.languages.json.emit.JsonValue, token: String) -> extdeps.languages.json.emit.JsonValue {
   extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "kind", value: "verdict"),
     gunbc.roadmap.piece_history.string_member(key: "id", value: test.claim.roadmap.piece_accept_side_wet_witness.piece.id as String),
-    gunbc.roadmap.piece_history.string_member(key: "token", value: test.claim.roadmap.piece_accept_side_wet_witness.the_token()),
+    gunbc.roadmap.piece_history.string_member(key: "token", value: token),
     extdeps.languages.json.emit.json_kv(key: "backlog", value: extdeps.languages.json.emit.json_bool(b: false)),
     extdeps.languages.json.emit.json_kv(key: "verdict", value: verdict)])
 }
 
-fn pull_of(n: Int, commit: String, when: String, seq: Int) -> gunbc.roadmap.piece_snapshot.Pull {
+fn pull_of(n: Int, commit: String, when: String) -> gunbc.roadmap.piece_snapshot.Pull {
   let body = concat("Finishes: ", test.claim.roadmap.piece_accept_side_wet_witness.piece.id as String)
   gunbc.roadmap.piece_snapshot.Pull { number: n, head: test.claim.roadmap.piece_accept_side_wet_witness.head_of(n: n), body: body,
-    url: test.claim.roadmap.piece_accept_side_wet_witness.url_of(n: n), merged: seq, at: when,
+    url: test.claim.roadmap.piece_accept_side_wet_witness.url_of(n: n),
+    merged: gunbc.roadmap.piece_store.merged_order(at: when, number: n), at: when,
     commit: commit, exempt: "", names: gunbc.roadmap.piece_snapshot.piece_names(body: body),
     finishes: gunbc.roadmap.piece_snapshot.finish_names(body: body) }
 }
@@ -257,7 +299,10 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
   let onto = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "-b", "delivered", merge2])
   let red = test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "the check fails here")
   let back = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "main"])
-  let pushed = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["push", "-q", store, concat("delivered:refs/heads/red-control/", red)])
+  let settled = begun == ["", ""] && made && onto == "" && back == ""
+    && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [red])
+  let pushed = test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(
+    ready: settled, store: store, repo: repo, refspec: concat("delivered:refs/heads/red-control/", red))
   let cloned = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: root, args: ["clone", "-q", "-b", "main", repo, work])
   let saved = gunbc.roadmap.piece_history.freeze(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, main: start, backlog: false)
   let claimed = test.claim.roadmap.piece_accept_side_wet_witness.claim_of(parent: none, at: "2026-12-11T08:58:00Z")
@@ -269,10 +314,16 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
   let delivered2 = test.claim.roadmap.piece_accept_side_wet_witness.event_of(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity,
     kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: test.claim.roadmap.piece_accept_side_wet_witness.delivery_doc(n: 18002, commit: merge2, when: test.claim.roadmap.piece_accept_side_wet_witness.later_at()) },
     parent: std.optional.Present { value: delivered1.id }, at: "2026-12-11T09:00:00Z")
+  let pull1 = test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at())
+  let pull2 = test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18002, commit: merge2, when: test.claim.roadmap.piece_accept_side_wet_witness.later_at())
+  let through_deliveries = gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, events: [claimed, started, delivered1, delivered2])
+  let order = gunbc.roadmap.piece_snapshot.finish_order(item: through_deliveries, pulls: [pull1, pull2])
   let done = test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity, action: "piece_finished",
-    body: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc_of(merges: [merged, merge2], last: 81), parent: std.optional.Present { value: delivered2.id }, at: "2026-12-11T09:01:00Z")
-  let judging = test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity, action: "piece_judging",
-    body: test.claim.roadmap.piece_accept_side_wet_witness.lease_doc(green: judged), parent: std.optional.Present { value: done.id }, at: "2026-12-11T09:02:00Z")
+    body: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc_of(merges: [merged, merge2], last: order), parent: std.optional.Present { value: delivered2.id }, at: "2026-12-11T09:01:00Z")
+  let waiting = gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, events: [claimed, started, delivered1, delivered2, done])
+  let leased = gunbc.roadmap.piece_recorder.lease(ctx: test.claim.roadmap.piece_accept_side_wet_witness.lease_ctx(work: work, item: waiting, judged: judged, head: red,
+    pulls: [pull1, pull2], at: "2026-12-11T09:02:00Z", day: test.claim.roadmap.piece_accept_side_wet_witness.the_day() as std.types.NonEmptyStr, store: store), item: waiting)
+  let judging = test.claim.roadmap.piece_accept_side_wet_witness.the_leased_event(d: leased)
   let item = gunbc.roadmap.piece_snapshot.item_for(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, events: [claimed, started, delivered1, delivered2, done, judging])
   test.claim.roadmap.piece_accept_side_wet_witness.Ready { work: work, merged: merge2, judged: judged, red: red,
     at: test.claim.roadmap.piece_accept_side_wet_witness.the_time(), day: test.claim.roadmap.piece_accept_side_wet_witness.the_day() as std.types.NonEmptyStr,
@@ -280,11 +331,13 @@ fn build_two(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_sid
     item: item,
     verdict: test.claim.roadmap.piece_accept_side_wet_witness.verdict_doc(p: test.claim.roadmap.piece_accept_side_wet_witness.piece, green: judged, red: red, base: merge2, named: concat("red-control/", red),
       given: test.claim.roadmap.piece_accept_side_wet_witness.results(upto: count(test.claim.roadmap.piece_accept_side_wet_witness.piece.checks))),
-    pulls: [test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at(), seq: 80),
-      test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18002, commit: merge2, when: test.claim.roadmap.piece_accept_side_wet_witness.later_at(), seq: 81)],
+    pulls: [pull1, pull2],
     asked: test.claim.roadmap.piece_accept_side_wet_witness.piece,
+    token: test.claim.roadmap.piece_accept_side_wet_witness.the_leased_token(d: leased),
     main: onward, store: store, head: red,
-    made: begun == ["", ""] && made && onto == "" && back == "" && cloned == "" && pushed == ""
+    made: settled && cloned == "" && pushed
+      && order == 1796466600018002
+      && test.claim.roadmap.piece_accept_side_wet_witness.is_appended(d: leased)
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, merge2, onward, judged, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, merge2, onward, judged, red])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, merge2, onward, red]) }
@@ -315,22 +368,33 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
   let control = if case == "probe_named_other" { test.claim.roadmap.piece_accept_side_wet_witness.other_control_ref() } else { concat("red-control/", red) }
   let away = if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["checkout", "-q", "-b", "another", merged]) } else { "" }
   let other = if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.put(repo: repo, text: "work that is not the control") } else { merged }
-  let pushed = if case == "no_probe" { "" }
-    else if case == "probe_named_other" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["push", "-q", store, concat("delivered:refs/heads/", control)]) }
-    else if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["push", "-q", store, concat("another:refs/heads/red-control/", red)]) }
-    else { test.claim.roadmap.piece_accept_side_wet_witness.git(dir: repo, args: ["push", "-q", store, concat("delivered:refs/heads/red-control/", red)]) }
+  let settled = begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && back_to_main == "" && carries == "" && home == "" && onto == "" && back == ""
+    && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [red])
+  let pushed = if case == "no_probe" { true }
+    else if case == "probe_named_other" { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled,
+      store: store, repo: repo, refspec: concat("delivered:refs/heads/", control)) }
+    else if case == "probe_names_another" { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled && away == "",
+      store: store, repo: repo, refspec: concat("another:refs/heads/red-control/", red)) }
+    else { test.claim.roadmap.piece_accept_side_wet_witness.the_store_takes(ready: settled,
+      store: store, repo: repo, refspec: concat("delivered:refs/heads/red-control/", red)) }
   let cloned = test.claim.roadmap.piece_accept_side_wet_witness.git(dir: root, args: ["clone", "-q", "-b", "main", repo, work])
   let saved = gunbc.roadmap.piece_history.freeze(p: p, main: start, backlog: false)
   let claimed = test.claim.roadmap.piece_accept_side_wet_witness.claim_of(parent: none, at: "2026-12-11T08:58:00Z")
   let started = test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity, action: "piece_started",
     body: saved, parent: std.optional.Present { value: claimed.id }, at: "2026-12-11T08:59:00Z")
+  let told = if case == "delivery_event_merge_differs" { start } else { merged }
   let delivered = test.claim.roadmap.piece_accept_side_wet_witness.event_of(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity,
-    kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: test.claim.roadmap.piece_accept_side_wet_witness.delivery_doc(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at()) },
+    kind: gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge: test.claim.roadmap.piece_accept_side_wet_witness.delivery_doc(n: 18001, commit: told, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at()) },
     parent: std.optional.Present { value: started.id }, at: "2026-12-11T08:59:30Z")
+  let pull = test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at())
+  let through_deliveries = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [claimed, started, delivered])
+  let order = gunbc.roadmap.piece_snapshot.finish_order(item: through_deliveries, pulls: [pull])
   let done = test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity, action: "piece_finished",
-    body: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc(merge: merged, last: 80), parent: std.optional.Present { value: delivered.id }, at: "2026-12-11T09:01:00Z")
-  let judging = test.claim.roadmap.piece_accept_side_wet_witness.moved(identity: test.claim.roadmap.piece_accept_side_wet_witness.piece.identity, action: "piece_judging",
-    body: test.claim.roadmap.piece_accept_side_wet_witness.lease_doc(green: green), parent: std.optional.Present { value: done.id }, at: "2026-12-11T09:02:00Z")
+    body: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc(merge: merged, last: order), parent: std.optional.Present { value: delivered.id }, at: "2026-12-11T09:01:00Z")
+  let waiting = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [claimed, started, delivered, done])
+  let leased = gunbc.roadmap.piece_recorder.lease(ctx: test.claim.roadmap.piece_accept_side_wet_witness.lease_ctx(work: work, item: waiting, judged: green, head: red,
+    pulls: [pull], at: "2026-12-11T09:02:00Z", day: test.claim.roadmap.piece_accept_side_wet_witness.the_day() as std.types.NonEmptyStr, store: store), item: waiting)
+  let judging = test.claim.roadmap.piece_accept_side_wet_witness.the_leased_event(d: leased)
   let item = gunbc.roadmap.piece_snapshot.item_for(p: p, events: [claimed, started, delivered, done, judging])
   let given = if case == "missing_result" { test.claim.roadmap.piece_accept_side_wet_witness.results(upto: 1) }
     else { test.claim.roadmap.piece_accept_side_wet_witness.results(upto: count(test.claim.roadmap.piece_accept_side_wet_witness.piece.checks)) }
@@ -340,27 +404,32 @@ fn build(root: String, case: String) -> test.claim.roadmap.piece_accept_side_wet
     named: control,
     item: item,
     verdict: test.claim.roadmap.piece_accept_side_wet_witness.verdict_doc(p: p, green: green, red: red, base: merged, named: control, given: given),
-    pulls: [test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: merged, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at(), seq: 80)],
+    pulls: [pull],
     asked: p,
+    token: test.claim.roadmap.piece_accept_side_wet_witness.the_leased_token(d: leased),
     main: tip, store: store, head: red,
-    made: begun == ["", ""] && made && aside == "" && kept == "" && rewound == "" && back_to_main == "" && carries == "" && home == "" && onto == "" && back == ""
-      && away == "" && cloned == "" && pushed == ""
+    made: settled && away == "" && cloned == "" && pushed && order == 1796463000018001
+      && test.claim.roadmap.piece_accept_side_wet_witness.is_appended(d: leased)
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: repo, shas: [start, merged, green, onward, other, red, carried])
       && test.claim.roadmap.piece_accept_side_wet_witness.commits_are_readable(dir: work, shas: [start, merged, green, onward, other, red, tip, carried])
       && test.claim.roadmap.piece_accept_side_wet_witness.distinct([start, merged, green, onward, red]) }
 }
 
-fn ctx_of(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready) -> gunbc.roadmap.piece_recorder.Context {
+fn ctx_with(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready, token: String) -> gunbc.roadmap.piece_recorder.Context {
   gunbc.roadmap.piece_recorder.Context { layout: test.claim.roadmap.piece_accept_side_wet_witness.layout_of(work: b.work),
     snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: b.main, head: b.head, items: [b.item],
       pulls: b.pulls },
-    request: test.claim.roadmap.piece_accept_side_wet_witness.request_doc(verdict: b.verdict), principal: "acceptor", now: 50,
+    request: test.claim.roadmap.piece_accept_side_wet_witness.request_doc(verdict: b.verdict, token: token), principal: "acceptor", now: 50,
     at: b.at, day: b.day, probe_store: b.store }
 }
 
 fn asked(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready) -> gunbc.roadmap.piece_recorder.Decision {
+  test.claim.roadmap.piece_accept_side_wet_witness.asked_with(b: b, token: b.token)
+}
+
+fn asked_with(b: test.claim.roadmap.piece_accept_side_wet_witness.Ready, token: String) -> gunbc.roadmap.piece_recorder.Decision {
   if !b.made { gunbc.roadmap.piece_recorder.Refuse { reason: "the git fixture is not built" } }
-  else { gunbc.roadmap.piece_recorder.decide(ctx: test.claim.roadmap.piece_accept_side_wet_witness.ctx_of(b: b), item: b.item) }
+  else { gunbc.roadmap.piece_recorder.decide(ctx: test.claim.roadmap.piece_accept_side_wet_witness.ctx_with(b: b, token: token), item: b.item) }
 }
 
 fn finish_build(root: String, carried: Bool) -> test.claim.roadmap.piece_accept_side_wet_witness.Finishing {
@@ -396,7 +465,7 @@ fn finish_ask(f: test.claim.roadmap.piece_accept_side_wet_witness.Finishing) -> 
   else {
     let ctx = gunbc.roadmap.piece_recorder.Context { layout: test.claim.roadmap.piece_accept_side_wet_witness.layout_of(work: f.work),
       snapshot: gunbc.roadmap.piece_snapshot.Snapshot { main: f.main, head: f.main, items: [f.item],
-        pulls: [test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: f.merge, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at(), seq: 80)] },
+        pulls: [test.claim.roadmap.piece_accept_side_wet_witness.pull_of(n: 18001, commit: f.merge, when: test.claim.roadmap.piece_accept_side_wet_witness.merged_at())] },
       request: extdeps.languages.json.emit.JsonNull, principal: "acceptor", now: 50,
       at: test.claim.roadmap.piece_accept_side_wet_witness.the_time(), day: test.claim.roadmap.piece_accept_side_wet_witness.the_day() as std.types.NonEmptyStr,
       probe_store: "" }
@@ -526,6 +595,20 @@ test fn a_verdict_that_leaves_the_later_delivered_merge_behind_is_refused() -> B
       d: test.claim.roadmap.piece_accept_side_wet_witness.asked(b: b)) == "incomplete evidence, stale lease or operator approval required" })
 }
 
+test fn a_verdict_with_no_event_standing_for_the_delivery_is_refused() -> Bool {
+  test.claim.roadmap.piece_accept_side_wet_witness.scoped(body: fn(root) {
+    let b = test.claim.roadmap.piece_accept_side_wet_witness.build(root: root, case: "delivery_event_merge_differs")
+    b.made && test.claim.roadmap.piece_accept_side_wet_witness.outcome_of(
+      d: test.claim.roadmap.piece_accept_side_wet_witness.asked(b: b)) == "missing delivery" })
+}
+
+test fn a_verdict_whose_token_is_not_the_lease_is_refused() -> Bool {
+  test.claim.roadmap.piece_accept_side_wet_witness.scoped(body: fn(root) {
+    let b = test.claim.roadmap.piece_accept_side_wet_witness.build(root: root, case: "accept")
+    b.made && b.token != "" && test.claim.roadmap.piece_accept_side_wet_witness.outcome_of(
+      d: test.claim.roadmap.piece_accept_side_wet_witness.asked_with(b: b, token: concat(b.token, "-other"))) == "invalid judging lease" })
+}
+
 test fn a_finish_whose_merge_is_not_on_main_is_refused() -> Bool {
   test.claim.roadmap.piece_accept_side_wet_witness.scoped(body: fn(root) {
     let f = test.claim.roadmap.piece_accept_side_wet_witness.finish_build(root: root, carried: false)
@@ -552,7 +635,7 @@ test fn a_finish_whose_merge_main_carries_is_recorded() -> Bool {
         && test.claim.roadmap.piece_accept_side_wet_witness.same(x: both.two,
           y: test.claim.roadmap.piece_accept_side_wet_witness.want_under(
             kind: gunbc.roadmap.roadmap_event_log.PieceTransition { action: "piece_finished" as std.types.NonEmptyStr,
-              payload: extdeps.languages.json.emit.serialize_json(v: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc(merge: f.merge, last: 80)) as std.types.NonEmptyStr },
+              payload: extdeps.languages.json.emit.serialize_json(v: test.claim.roadmap.piece_accept_side_wet_witness.finish_doc(merge: f.merge, last: 1796463000018001)) as std.types.NonEmptyStr },
             parent: std.optional.Present { value: both.one }, at: f.at))
         && test.claim.roadmap.piece_accept_side_wet_witness.author_is_the_acceptor(e: both.two)
         && test.claim.roadmap.piece_accept_side_wet_witness.outcome_of(d: d) == "recorded other"

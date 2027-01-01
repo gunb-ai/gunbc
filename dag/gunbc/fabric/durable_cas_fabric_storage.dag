@@ -47,9 +47,17 @@ type CasSlotHead
   | CasSlotHeadAt { object: std.fabric_storage.FabricObjectRef, version: std.durable_compare_and_set.CasSlotVersion<std.types.NonEmptyStr> }
   | CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableSlot }
 
+fn cas_fault_kind_cause(fault: std.fabric_storage.FabricStorageFault) -> std.types.NonEmptyStr {
+  match fault {
+    std.fabric_storage.FabricObjectMissing { object: _ } => "object-missing" as std.types.NonEmptyStr
+    std.fabric_storage.FabricObjectCorrupt { object: _, detail: _ } => "object-corrupt" as std.types.NonEmptyStr
+    _ => std.fabric_storage.fabric_storage_fault_kind_words(fault: fault) as std.types.NonEmptyStr
+  }
+}
+
 fn fabric_storage_observe_cas_slot_head(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, key: std.types.NonEmptyStr) -> CasSlotHead {
   match gunbc.fabric.fabric_storage_client.fabric_storage_closure(binding: store, name: cas_slot_head(key: key), bound: 1) {
-    std.fabric_storage.FabricClosureRefused { fault: f } => CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: std.fabric_storage.fabric_storage_fault_wire(fault: f) as std.types.NonEmptyStr } }
+    std.fabric_storage.FabricClosureRefused { fault: f } => gunbc.fabric.durable_cas_fabric_storage.CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: f) } }
     std.fabric_storage.FabricClosureBudgetExhausted { at: _, bound: _ } => CasSlotHeadUnreadable { cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: 1 } }
     std.fabric_storage.FabricClosureRead { reading: r, newest_first: xs } =>
       match r {
@@ -113,7 +121,7 @@ fn cas_slot_advance(store: gunbc.fabric.fabric_storage_client.FabricStorageBindi
         std.durable_compare_and_set.CasCommitted { committed: std.durable_compare_and_set.CasSlotVersion { generation: g, content: attempt.proposed_content, value: attempt.proposed } }
       }
     std.fabric_storage.FabricHeadAdvanceRefused { fault: f } =>
-      std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: std.fabric_storage.fabric_storage_fault_wire(fault: f) as std.types.NonEmptyStr } }
+      std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: f) } }
     std.fabric_storage.FabricHeadMoved { expected: _, observed: _ } =>
       match fabric_storage_observe_cas_slot(store: store, key: attempt.key) {
         std.durable_compare_and_set.CasObservedUnreadable { cause: c } => std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: c } }

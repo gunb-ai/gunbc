@@ -18,7 +18,7 @@ fn required_ci_contract() -> RequiredCiContractResult {
       RequiredCiContractReady {
         identity: std.contract_identity.ContractIdentity {
           surface: fleet_repository_full_name() as std.contract_identity.ContractNamingSurface,
-          name: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) as std.contract_identity.ContractName,
+          name: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact) as std.contract_identity.ContractName,
           epoch: epoch,
         }
       }
@@ -152,11 +152,11 @@ fn accept_required_ci_workflow_run<E>(
   evidence: E,
   observed_epoch: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation,
 ) -> RequiredCiAdmission<E> {
-  if event.workflow_path != gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) {
+  if event.workflow_path != gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact) {
     RequiredCiRefused {
       cause: CiWorkflowNotTheRequiredFloor {
         observed_path: event.workflow_path,
-        required_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+        required_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact),
       },
     }
   } else {
@@ -251,7 +251,7 @@ fn run_id_list_text(ids: std.types.List<extdeps.github.workflow_runs.GitHubWorkf
 
 fn manual_run_is_floor_on(run: extdeps.github.workflow_runs.WorkflowRun, revision: extdeps.git.object_store.GitObjectId) -> Bool {
   let path_matches = match run.path {
-    Present { value: p } => p == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
+    Present { value: p } => p == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.witness_floor_yaml_artifact)
     none => false
   }
   let revision_matches = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: run.head_sha as String) {
