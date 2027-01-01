@@ -835,6 +835,14 @@ test fn an_unreadable_clock_on_a_request_pending_attempt_stays_loud() -> Bool {
     now: std.optional.Absent,
   }
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: obs })
+  let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
+    instance: test.claim.roadmap.belt_nothing_to_start_witness.nothing_to_start_witness_instance(),
+    node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "unreadable-clock-node", prs: [], title: "Unreadable clock stays loud"),
+    launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "unreadable-clock-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance", revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
+    request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
+    executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
+    answer: (gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision: plan }),
+  )
   (match plan {
     gunbc.roadmap.roadmap_attempt_continuation.RedeliveryClockUnreadable { reason, attempt_key } =>
       attempt_key == "a1" && reason.contains("could not read the clock") && reason.contains("the belt re-delivers it on a sweep that can read the clock")
@@ -845,20 +853,17 @@ test fn an_unreadable_clock_on_a_request_pending_attempt_stays_loud() -> Bool {
         step == "attempt-clock" && detail.contains("could not read the clock")
       _ => false
     })
-    && (match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
-      instance: test.claim.roadmap.belt_nothing_to_start_witness.nothing_to_start_witness_instance(),
-      node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "unreadable-clock-node", prs: [], title: "Unreadable clock stays loud"),
-      launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "unreadable-clock-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance", revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
-      request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
-      executor: gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault,
-      answer: (gunbc.roadmap.roadmap_belt_actuate.StartPermitted { decision: plan }),
-    ) {
+    && (match outcome {
       gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id, step, detail, provider, launch: _ } =>
         node_id == "unreadable-clock-node" && step == "attempt-clock" && detail.contains("could not read the clock")
           && provider == gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_spawn_unselected_provider_wire_label()
       _ => false
     })
-    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: "a1", step: "attempt-clock", detail: "the clock could not be read", provider: "systemd_user", launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "a1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, instance_id: "belt-test" as std.types.NonEmptyStr, revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() } }]).failed == 1
+    && (match gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_result_band(r: outcome) {
+      gunbc.roadmap.roadmap_belt_actuate.BandLoud => true
+      _ => false
+    })
+    && gunbc.roadmap.roadmap_belt_actuate.belt_spawn_tally(outcomes: [outcome]).failed == 1
 }
 
 test fn an_unobservable_run_host_liveness_refuses_loudly_and_fails_the_start() -> Bool {

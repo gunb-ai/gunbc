@@ -159,7 +159,7 @@ test fn nothing_to_start_answers_200_and_its_own_label() -> Bool {
 test fn the_answer_names_the_cause_and_the_detail_in_words() -> Bool {
   let reason = gunbc.roadmap.roadmap_launch_admission.launch_refusal_reason(r: gunbc.roadmap.roadmap_launch_admission.LaunchNothingToStart { cause: gunbc.roadmap.roadmap_launch_admission.WaitingForOperator { origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts: 3 } }, detail: "the prior attempt verified green and its review refused: minimize-redundancy is open" })
   string_contains(s: reason, pattern: "a person must decide")
-    && string_contains(s: reason, pattern: "spent after 3 attempts")
+    && string_contains(s: reason, pattern: "the retry ledger holds 3 marks and the belt makes no further retry")
     && string_contains(s: reason, pattern: "minimize-redundancy is open")
 }
 
@@ -174,7 +174,7 @@ test fn an_order_on_a_waiting_item_answers_in_words_and_exits_a_loud_failure() -
     gunbc.cli_wire.CliWirePrintable { bytes, exit } =>
       (match exit { std.process.ExitSuccess => false  std.process.ExitFailure { code, reason: _ } => code != 0 })
         && string_contains(s: bytes, pattern: "waiting_for_operator")
-        && string_contains(s: bytes, pattern: "spent after 3 attempts")
+        && string_contains(s: bytes, pattern: "the retry ledger holds 3 marks and the belt makes no further retry")
         && string_contains(s: bytes, pattern: "minimize-redundancy is open")
     gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
   }
