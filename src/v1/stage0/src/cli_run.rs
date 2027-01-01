@@ -69,8 +69,14 @@ pub use native_lane_runner::{
     NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
     PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
+mod entry_anchor;
 #[allow(clippy::disallowed_macros)]
 mod entry_resolve;
+
+pub(crate) use entry_anchor::{
+    admit_entry, entry_identity, plain_entry, AdmittedEntry, EntryRefusal,
+};
+
 #[allow(clippy::disallowed_macros)]
 pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
@@ -459,18 +465,21 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
     GUNBC_WORKSPACE_ROOT_ENV, RELEASE_LOCUS_TREE_RECEIPT_NAME,
 };
 
-fn spawn_workspace_root_env() -> Option<String> {
-    std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+fn spawn_workspace_root_env() -> Option<PathBuf> {
+    std::env::var_os(GUNBC_WORKSPACE_ROOT_ENV)
+        .map(PathBuf::from)
+        .filter(|named| !named.to_string_lossy().trim().is_empty())
 }
 
 /// The resolver over supplied values, so a test can drive the env arm without touching the
 /// process environment: `spawn` set → the locus or a refusal, never the walk; `spawn` unset → the
 /// `.git`-ancestor walk exactly as before.
-pub(crate) fn workspace_root_resolve(spawn: Option<&str>, start_cwd: &Path) -> PathBuf {
+pub(crate) fn workspace_root_resolve(
+    spawn: Option<&(impl AsRef<Path> + ?Sized)>,
+    start_cwd: &Path,
+) -> PathBuf {
     if let Some(named) = spawn {
-        return spawn_workspace_root_admitted(Path::new(named));
+        return spawn_workspace_root_admitted(named.as_ref());
     }
     for dir in start_cwd.ancestors() {
         if dir.join(".git").exists() {
@@ -494,6 +503,13 @@ fn spawn_workspace_root_admitted(named: &Path) -> PathBuf {
 /// own exit contract; `spawn_workspace_root_admitted` is the same check for the readers that
 /// still answer an absent root with a panic.
 fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
+    let named = std::path::absolute(named).map_err(|failure| {
+        format!(
+            "workspace_root: {}={} could not be bound to an absolute path: {failure}",
+            GUNBC_WORKSPACE_ROOT_ENV,
+            named.display()
+        )
+    })?;
     if !named.join("dag").is_dir() {
         return Err(format!(
             "workspace_root: {}={} names no release locus: missing member dag/ (the walk is not \
@@ -511,7 +527,7 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
             RELEASE_LOCUS_TREE_RECEIPT_NAME
         ));
     }
-    Ok(named.to_path_buf())
+    Ok(named)
 }
 
 #[cfg(test)]
@@ -3507,8 +3523,9 @@ mod run_route_path_admission_tests {
         // THE ENTRY HALF, with every root admitted, so the entry is what refuses.
         let by_entry = refusal_of(&["dag".to_string()], &entry);
         assert!(
-            by_entry.starts_with(&format!("--entry {entry} is outside the workspace root"))
-                && by_entry.contains(&workspace),
+            by_entry.starts_with(&format!(
+                "the entry `{entry}` is outside the workspace root"
+            )) && by_entry.contains(&workspace),
             "the entry must be refused by name: {by_entry}"
         );
     }
@@ -6824,15 +6841,18 @@ pub fn load_entry_for_functions(
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
-    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. An absolute
-    // entry or root in another tree otherwise reached the module-graph keying panic. For
-    // `gunbc run` the root half is already decided by the bind and answers `None` here.
+    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. A named entry
+    // is admitted by the rule in `load_program`; only a source a selection already read still needs
+    // the check here, where its path was not chosen by the reader.
     let workspace = process_workspace_root();
     let source_roots = session.source_roots;
+    let entry_check = matches!(entry, ProgramEntry::Read { .. })
+        .then(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
+        .flatten();
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
-        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
+        .or(entry_check)
     {
         return Err(LoadEntryRefusal::Resolve(
             EntryResolveRefusal::ResolveInfrastructure { message: refusal },
@@ -7400,13 +7420,14 @@ impl<'a> EntrySession<'a> {
         entry: &str,
         functions: &[String],
     ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        let identity = entry_identity(entry, workspace);
         resolved_program_store::program_scope(
             crate::closure_identity::carried_compiler_identity(),
             root,
             workspace,
             self.source_roots,
             &self.admission_identity(),
-            entry,
+            &identity,
             functions,
         )
         .map_err(LoadEntryRefusal::Store)
@@ -7560,10 +7581,21 @@ fn lookup_program(
     }
 }
 
+fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
+    let message = refusal.text;
+    let kind = if refusal.missing {
+        EntryResolveRefusal::EntryMissing { message }
+    } else {
+        EntryResolveRefusal::ResolveInfrastructure { message }
+    };
+    LoadEntryRefusal::Resolve(kind)
+}
+
 fn resolve_program(
     mut load: ProgramLoad<'_>,
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
+    read: &str,
     functions: &[String],
     workspace: &Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
@@ -7576,12 +7608,9 @@ fn resolve_program(
         acquisition.replay_admission_facts();
         let checking = (load.store.is_some() && load.slice.is_none()).then_some(&mut load.reuse);
         match entry {
-            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions, checking),
+            ProgramEntry::Path(_) => acquisition.resolve_path(read, functions, checking),
             ProgramEntry::Read { module, source } => {
-                demand_acquire::read_set_record(
-                    "file",
-                    &workspace_relative_entry_path(&source.path),
-                );
+                demand_acquire::read_set_record("file", &entry_identity(&source.path, workspace));
                 acquisition.resolve_checking(module, source, functions, checking)
             }
         }
@@ -7637,12 +7666,24 @@ pub(crate) fn load_program(
             },
         ));
     }
+    // Admission happens once per entry, here where the scope is made: the workspace route admits
+    // the spelling the caller named, and the key and the read fact come from that one admission.
+    let admitted = match &entry {
+        ProgramEntry::Path(spelled) => {
+            admit_entry(spelled, workspace_root).map_err(entry_refusal)?
+        }
+        ProgramEntry::Read { source, .. } => AdmittedEntry {
+            read: source.path.clone(),
+            identity: source.path.clone(),
+        },
+    };
+    let read = admitted.read.clone();
     let mut load = ProgramLoad {
         started: std::time::Instant::now(),
         store: match resolved_program_store_root {
             Some(root) => Some((
                 root,
-                session.program_scope(root, workspace_root, entry.spelling(), functions)?,
+                session.program_scope(root, workspace_root, &admitted.identity, functions)?,
             )),
             None => None,
         },
@@ -7652,7 +7693,7 @@ pub(crate) fn load_program(
     if let Some(loaded) = lookup_program(&mut load, workspace_root)? {
         return Ok(loaded);
     }
-    resolve_program(load, session, entry, functions, workspace_root)
+    resolve_program(load, session, entry, &read, functions, workspace_root)
 }
 
 /// The running binary's source slice, read from the object store of the checkout the process runs in
@@ -7763,12 +7804,17 @@ fn load_entry_from_binary_slice(
 > {
     let resolve_started = std::time::Instant::now();
     let session = EntrySession::per_entry(source_roots);
+    let plain = plain_entry(entry_file).map_err(|reason| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+            message: entry_anchor::not_plain(entry_file, &reason).text,
+        })
+    })?;
     let mut load = ProgramLoad {
         started: resolve_started,
         store: resolved_program_store_root.map(|root| {
             (
                 root,
-                binary_slice_program_scope(&session, source_roots, entry_file, functions),
+                binary_slice_program_scope(&session, source_roots, &plain, functions),
             )
         }),
         slice: Some(slice),
@@ -7810,6 +7856,7 @@ fn load_entry_from_binary_slice(
             load,
             &session,
             ProgramEntry::Path(&entry),
+            &entry,
             functions,
             &exported,
         )
@@ -7858,7 +7905,9 @@ fn binary_slice_stored_key(
     functions: &[String],
 ) -> Result<String, String> {
     let session = EntrySession::per_entry(source_roots);
-    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    let plain = plain_entry(entry_file)
+        .map_err(|reason| entry_anchor::not_plain(entry_file, &reason).text)?;
+    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
         resolved_program_store::Lookup::Hit { key, .. } => Ok(key),
         resolved_program_store::Lookup::Miss => Err(format!(
@@ -7888,7 +7937,10 @@ fn binary_slice_program_is_stored(
     functions: &[String],
 ) -> bool {
     let session = EntrySession::per_entry(source_roots);
-    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    let Ok(plain) = plain_entry(entry_file) else {
+        return false;
+    };
+    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     resolved_program_store::program_path(
         root,
         &resolved_program_store::program_key(&scope, &slice.closure),
@@ -7900,17 +7952,13 @@ fn binary_slice_program_is_stored(
 /// other spelling -- absolute, or stepping out with `..` -- would name a file outside the export, so it
 /// refuses.
 fn exported_entry_path(exported: &Path, entry_file: &str) -> Result<String, String> {
-    let spelled = Path::new(entry_file);
-    if entry_file.is_empty()
-        || !spelled
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err(format!(
-            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout, so it \
-             names no file of the running binary's source slice"
-        ));
-    }
+    let spelled = plain_entry(entry_file).map_err(|reason| {
+        format!(
+            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout: {}, \
+             so it names no file of the running binary's source slice",
+            entry_anchor::plain_cause_text(&reason)
+        )
+    })?;
     exported
         .join(spelled)
         .into_os_string()
@@ -7923,21 +7971,27 @@ mod exported_entry_path_tests {
     use super::exported_entry_path;
     use std::path::Path;
 
-    /// The row's entry is named inside the export; a spelling that would leave it refuses. The red:
-    /// a join without the check answers the absolute path, a file outside the slice.
+    /// The row's entry is named inside the export; a spelling that would leave it refuses.
     #[test]
     fn an_entry_is_named_inside_the_export_or_refused() {
         let export = Path::new("/tmp/gunbc-binary-slice-1");
-        assert_eq!(
-            exported_entry_path(export, "dag/gunbc/compute/remote_build_client.dag"),
-            Ok("/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag".to_string())
-        );
+        for spelled in [
+            "dag/gunbc/compute/remote_build_client.dag",
+            "./dag/gunbc/compute/remote_build_client.dag",
+        ] {
+            assert_eq!(
+                exported_entry_path(export, spelled),
+                Ok(
+                    "/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag"
+                        .to_string()
+                )
+            );
+        }
         for refused in [
             "",
             "/home/x/dag/gunbc/compute/remote_build_client.dag",
             "../dag/gunbc/compute/remote_build_client.dag",
             "dag/../../etc/passwd",
-            "./dag/gunbc/compute/remote_build_client.dag",
         ] {
             assert!(
                 exported_entry_path(export, refused).is_err(),
@@ -8049,7 +8103,7 @@ pub fn command_function_designations(
     entry_file: &str,
     functions: &[String],
 ) -> Result<Vec<String>, CommandFunctionRefusal> {
-    let entry_rel = workspace_relative_entry_path(entry_file);
+    let entry_rel = entry_identity(entry_file, &process_workspace_root());
     let entry_module = entry_module_designation(ctx, &entry_rel);
     let mut designations = Vec::with_capacity(functions.len());
     for function in functions {

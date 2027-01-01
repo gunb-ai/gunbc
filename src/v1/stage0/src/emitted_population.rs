@@ -44,6 +44,7 @@
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
+// src/gunbc_entry_one_path.rs
 // src/gunbc_host_memory_policy.rs
 // src/gunbc_host_placement.rs
 // src/gunbc_instruments_multi_module_compile_fixture.rs
