@@ -1347,6 +1347,8 @@ fn network_install_run(
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  boot_nic_readings: std.types.List<BootNicReading>,
+  boot_nic_carrier: BootNicCarrier,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
@@ -1410,6 +1412,7 @@ fn network_install_run(
               password_file_raw: password_file_raw, request: request, population: population, managed: managed,
               intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier,
               decided_at: decided_at, window: window, contents_report: contents_report,
               os_observation: os_observation,
             ),
@@ -1421,6 +1424,7 @@ fn network_install_run(
               password_file_raw: password_file_raw, request: request, population: population, managed: managed,
               intended_controller: intended_controller, evidence: evidence, board: board,
               route: route, capability_row: capability_row, qualification: qualification, reading: reading,
+              boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier,
               decided_at: decided_at, window: window, contents_report: contents_report,
               os_observation: os_observation,
             ),
@@ -1479,6 +1483,8 @@ fn network_install_run_staged(
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  boot_nic_readings: std.types.List<BootNicReading>,
+  boot_nic_carrier: BootNicCarrier,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
@@ -1501,7 +1507,7 @@ fn network_install_run_staged(
           ),
         }
         std.optional.Absent => match network_install_boot_nic_request_refusal(
-          host: host, readings: boot_nic_readings_for(host: host), carrier: boot_nic_carrier(host: host), request: one_request
+          host: host, readings: boot_nic_readings, carrier: boot_nic_carrier, request: one_request
         ) {
           std.optional.Present { value: cause } => NetworkInstallRunRefused {
             receipt: network_install_cause_refused_receipt(
@@ -1527,7 +1533,7 @@ fn network_install_run_staged(
               }
               gunbc.host.network_install_attempt.AttemptRecorded { proof: proof } => match network_install_staging_decision(
                 port: NetworkInstallStagingPort { stage_binding: r => ports.stage_binding(proof: proof, request: r) },
-                host: host, readings: boot_nic_readings_for(host: host), carrier: boot_nic_carrier(host: host), request: one_request,
+                host: host, readings: boot_nic_readings, carrier: boot_nic_carrier, request: one_request,
               ) {
                 StagingRefused { cause: cause } => match network_install_attempt_closed_before_publication(
                   ports: ports, host: host, unit: install_subject.attempt.unit, proof: proof
@@ -2267,6 +2273,8 @@ fn network_install_run_and_release(
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?,
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading,
+  boot_nic_readings: std.types.List<BootNicReading>,
+  boot_nic_carrier: BootNicCarrier,
   decided_at: std.types.EpochMs,
   window: std.types.Milliseconds,
   contents_report: DiskContentsReport,
@@ -2289,6 +2297,8 @@ fn network_install_run_and_release(
     capability_row: capability_row,
     qualification: qualification,
     reading: reading,
+    boot_nic_readings: boot_nic_readings,
+    boot_nic_carrier: boot_nic_carrier,
     decided_at: decided_at,
     window: window,
     contents_report: contents_report,

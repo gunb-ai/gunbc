@@ -742,7 +742,9 @@ test fn a_run_the_edge_never_admitted_is_refused_by_the_edges_answer() -> Bool {
         decided_at: ci_decided_at,
         password_file: std.optional.Present { value: ci_password_path },
         edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady }
-      ),
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: unadmitted_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: unadmitted_host),
+),
       where: item =>
         (item.input as String) == "install-client row"
           && std.algebra.string_contains(s: item.cause as String, pattern: "network_install_edge_request_answer withheld it: ")
@@ -818,6 +820,81 @@ test fn a_run_refused_after_it_took_the_unit_is_told_the_lock_was_released() -> 
       gunbc.host.network_install.RunHoldReleaseRefused { outcome: _, refusal: _ } => false
       gunbc.host.network_install.RunHoldNotHeld { outcome: _, why: _ } => false
     }
+  }
+}
+
+fn boot_nic_disagreeing_edge_readings_for(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.host.network_install.BootNicReading> {
+  [
+    gunbc.host.network_install.BootNicReading {
+      host: host,
+      source: gunbc.host.network_install.NetworkBootEdgeObservation,
+      mac: "00:25:90:00:00:02" as std.types.NonEmptyStr,
+      observed_at: 1700000000000,
+    },
+    gunbc.host.network_install.BootNicReading {
+      host: host,
+      source: gunbc.host.network_install.NetworkBootEdgeObservation,
+      mac: "00:25:90:00:00:03" as std.types.NonEmptyStr,
+      observed_at: 1700000000001,
+    },
+  ]
+}
+
+fn run_outcome_with_boot_nic(
+  call: test.claim.host.network_install_witness.RunGateCall,
+  boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>,
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier,
+  request: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest?,
+) -> gunbc.host.network_install.NetworkInstallRunOutcome {
+  gunbc.host.network_install.network_install_run(
+    ports: call.ports,
+    host: call.host,
+    install_subject: call.install_subject,
+    expected_serial: call.expected_serial,
+    dispatch_owner: call.dispatch_owner,
+    password_file_raw: call.password_file_raw,
+    request: request,
+    population: call.population,
+    managed: call.managed,
+    intended_controller: call.intended_controller,
+    evidence: call.evidence,
+    board: call.board,
+    route: call.route,
+    capability_row: call.capability_row,
+    qualification: call.qualification,
+    reading: call.reading,
+    boot_nic_readings: boot_nic_readings,
+    boot_nic_carrier: boot_nic_carrier,
+    decided_at: call.decided_at,
+    window: call.window,
+    contents_report: call.contents_report,
+    os_observation: call.os_observation
+  )
+}
+
+test fn a_run_refuses_by_name_for_a_disagreement_in_the_boot_nic_readings_it_was_given() -> Bool {
+  match test.claim.host.network_install_witness.run_gate_call(
+    ports: hold_answering_ports(hold: gunbc.host.network_install.HoldFree),
+    intended_override: std.optional.Absent,
+    run_host: test.claim.host.network_install_witness.install_unit,
+    attempt_override: std.optional.Absent,
+    capability_row_override: std.optional.Absent
+  ) {
+    std.optional.Absent => false
+    std.optional.Present { value: call } =>
+      match run_outcome_with_boot_nic(
+        call: call,
+        boot_nic_readings: boot_nic_disagreeing_edge_readings_for(host: call.host),
+        boot_nic_carrier: gunbc.host.network_install.CarrierNoCarryingPort { host: call.host },
+        request: std.optional.Present { value: staging_request(mac: client) }
+      ) {
+        gunbc.host.network_install.NetworkInstallRunRefused { receipt: receipt } =>
+          std.algebra.string_contains(s: receipt.refusal as String, pattern: "the boot-NIC readings disagree on the boot port")
+            && std.algebra.string_contains(s: receipt.refusal as String, pattern: "00:25:90:00:00:02")
+            && std.algebra.string_contains(s: receipt.refusal as String, pattern: "00:25:90:00:00:03")
+        gunbc.host.network_install.NetworkInstallRunWithheld { receipt: _ } => false
+        gunbc.host.network_install.NetworkInstallRunCompleted { receipt: _ } => false
+      }
   }
 }
 

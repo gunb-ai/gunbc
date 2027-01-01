@@ -314,7 +314,9 @@ test fn w_the_refusal_names_the_missing_secured_controller_evidence_and_its_prod
     xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  ),
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+),
     where: item =>
       std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence")
         && std.algebra.string_contains(s: item.cause as String, pattern: "arrival_secured_controller_evidence")
@@ -326,7 +328,9 @@ test fn w_the_refusal_names_the_arrival_row_and_the_unit_key_binding_too() -> Bo
   let missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   let names_arrival = any(xs: missing, where: item =>
     std.algebra.string_contains(s: item.input as String, pattern: "secured-controller evidence"))
   let names_unit = any(xs: missing, where: item =>
@@ -339,7 +343,9 @@ test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() ->
     xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  ),
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+),
     where: item =>
       std.algebra.string_contains(s: item.input as String, pattern: "disk-contents")
         && std.algebra.string_contains(s: item.cause as String, pattern: "network_install_disk_contents")
@@ -358,11 +364,15 @@ test fn w_no_password_file_path_is_invented_when_the_fetch_did_not_name_one() ->
   let without = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Absent, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   let with_path = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   any(xs: without, where: item => std.algebra.string_contains(s: item.input as String, pattern: "BMC password file"))
     && ! any(xs: with_path, where: item => std.algebra.string_contains(s: item.input as String, pattern: "BMC password file"))
 }
@@ -379,7 +389,9 @@ test fn w_the_edge_refusal_the_receipt_prints_is_produced_by_the_module_not_by_t
           xs: gunbc.host.network_install_ci.network_install_ci_missing(
             host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
             password_file: std.optional.Present { value: ci_password_path }, edge_view: produced_view,
-          ),
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+),
           where: item =>
             std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context")
               && std.algebra.string_contains(s: item.cause as String, pattern: "SSH_AUTH_SOCK is empty"),
@@ -393,11 +405,15 @@ test fn w_a_refused_edge_agent_context_is_refused_by_name_and_a_ready_one_is_not
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path },
     edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeRefused { cause: "no agent, no key loaded" } },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   let ready = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   any(xs: refused, where: item =>
     std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context")
       && std.algebra.string_contains(s: item.cause as String, pattern: "no agent, no key loaded"))
@@ -408,7 +424,9 @@ test fn w_an_edge_view_that_was_never_produced_refuses_the_edge_too() -> Bool {
   let never_prepared = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Absent,
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   any(xs: never_prepared, where: item =>
     std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context"))
 }
@@ -499,11 +517,15 @@ test fn w_the_account_is_keyed_by_the_unit_and_the_executor_resolves_no_unit_row
   let unit_missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   let executor_missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+)
   any(
     xs: unit_missing,
     where: item => std.algebra.string_contains(s: item.input as String, pattern: "firmware release capability row")
@@ -624,7 +646,9 @@ test fn w_the_capability_refusal_names_the_hpm_check_and_forbids_typing_a_releas
   let missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
     password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
-  )
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: ci_host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: ci_host),
+)
   any(
     xs: missing,
     where: item =>

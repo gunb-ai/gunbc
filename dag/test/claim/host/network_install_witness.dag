@@ -1355,6 +1355,8 @@ type RunGateCall {
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier
   decided_at: std.types.EpochMs
   window: std.types.Milliseconds
   contents_report: gunbc.host.network_install.DiskContentsReport
@@ -1402,6 +1404,8 @@ fn run_gate_call(
             },
             qualification: std.optional.Absent,
             reading: reported_disk(host: install_unit, read_at: reading_instant),
+            boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: run_host),
+            boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: run_host),
             decided_at: reading_instant + 1,
             window: window,
             contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
@@ -1445,6 +1449,8 @@ fn run_gate(
       capability_row: c.capability_row,
       qualification: c.qualification,
       reading: c.reading,
+      boot_nic_readings: c.boot_nic_readings,
+      boot_nic_carrier: c.boot_nic_carrier,
       decided_at: c.decided_at,
       window: c.window,
       contents_report: c.contents_report,
@@ -1485,6 +1491,8 @@ fn run_gate_and_release(
       capability_row: c.capability_row,
       qualification: c.qualification,
       reading: c.reading,
+      boot_nic_readings: c.boot_nic_readings,
+      boot_nic_carrier: c.boot_nic_carrier,
       decided_at: c.decided_at,
       window: c.window,
       contents_report: c.contents_report,

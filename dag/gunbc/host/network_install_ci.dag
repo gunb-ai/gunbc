@@ -25,6 +25,8 @@ type NetworkInstallCiPlan {
   capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow
   qualification: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<product.host_identity.HostIdentity>?
   reading: gunbc.provisioning.install_target_disk.TargetDiskReading
+  boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier
   decided_at: std.types.EpochMs
   window: std.types.Milliseconds
   contents_report: gunbc.host.network_install.DiskContentsReport
@@ -185,7 +187,11 @@ fn network_install_ci_preflight() -> std.process.ProcessExit {
 fn network_install_ci_preflight_refusal(
   host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs,
 ) -> std.process.ProcessExit {
-  match network_install_ci_committed_gate(host: host, dispatch_id: dispatch_id, decided_at: decided_at) {
+  match network_install_ci_committed_gate(
+    host: host, dispatch_id: dispatch_id, decided_at: decided_at,
+    boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: host),
+    boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: host),
+  ) {
     CiGateReadCredential => std.process.ExitSuccess
     CiGateRefuse { missing: missing } =>
       network_install_ci_finish(
@@ -469,7 +475,11 @@ fn network_install_ci_credential_then_body(host: product.host_identity.HostIdent
     executor: executor,
     dispatch_id: dispatch_id,
     decided_at: decided_at,
-    gate: network_install_ci_committed_gate(host: host, dispatch_id: dispatch_id, decided_at: decided_at),
+    gate: network_install_ci_committed_gate(
+      host: host, dispatch_id: dispatch_id, decided_at: decided_at,
+      boot_nic_readings: gunbc.host.network_install.boot_nic_readings_for(host: host),
+      boot_nic_carrier: gunbc.host.network_install.boot_nic_carrier(host: host),
+    ),
   )
 }
 
@@ -582,8 +592,8 @@ fn network_install_ci_disposition(host: product.host_identity.HostIdentity, exec
   }
 }
 
-fn network_install_ci_committed_gate(host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs) -> NetworkInstallCiGate {
-  let committed = network_install_ci_committed_missing(host: host, dispatch_id: dispatch_id, decided_at: decided_at)
+fn network_install_ci_committed_gate(host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>, boot_nic_carrier: gunbc.host.network_install.BootNicCarrier) -> NetworkInstallCiGate {
+  let committed = network_install_ci_committed_missing(host: host, dispatch_id: dispatch_id, decided_at: decided_at, boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier)
   if std.algebra.length(xs: committed) > 0 {
     CiGateRefuse { missing: committed }
   } else {
@@ -688,6 +698,8 @@ fn network_install_ci_execute(plan: NetworkInstallCiPlan) -> NetworkInstallCiVer
     capability_row: plan.capability_row,
     qualification: plan.qualification,
     reading: plan.reading,
+    boot_nic_readings: plan.boot_nic_readings,
+    boot_nic_carrier: plan.boot_nic_carrier,
     decided_at: plan.decided_at,
     window: plan.window,
     contents_report: plan.contents_report,
@@ -817,13 +829,15 @@ data network_install_disk_contents: std.types.List<NetworkInstallDiskContentsRow
 fn network_install_ci_missing(
   host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
   edge_view: std.optional.Optional<NetworkInstallCiEdgeView>,
+  boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>,
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier,
 ) -> std.types.List<NetworkInstallCiMissing> {
-  network_install_ci_committed_missing(host: host, dispatch_id: dispatch_id, decided_at: decided_at)
+  network_install_ci_committed_missing(host: host, dispatch_id: dispatch_id, decided_at: decided_at, boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier)
     + network_install_ci_context_missing(edge_view: edge_view)
     + network_install_ci_password_missing(password_file: password_file)
 }
 
-fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs) -> std.types.List<NetworkInstallCiMissing> {
+fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>, boot_nic_carrier: gunbc.host.network_install.BootNicCarrier) -> std.types.List<NetworkInstallCiMissing> {
   network_install_ci_dropped(
     input: "arrival population row",
     source: "gunbc.machine_intake.arrival_subject arrival_converge_population",
@@ -837,7 +851,7 @@ fn network_install_ci_committed_missing(host: product.host_identity.HostIdentity
     + network_install_ci_disk_missing(host: host)
     + network_install_ci_contents_missing(host: host)
     + network_install_ci_client_missing(host: host)
-    + network_install_ci_boot_nic_missing(host: host)
+    + network_install_ci_boot_nic_missing(host: host, boot_nic_readings: boot_nic_readings, boot_nic_carrier: boot_nic_carrier)
     + network_install_ci_chain_missing(host: host)
     + network_install_ci_binding_missing(host: host, decided_at: decided_at)
     + network_install_ci_trust_missing()
@@ -1088,8 +1102,8 @@ fn network_install_ci_client_refused(host: product.host_identity.HostIdentity) -
   }
 }
 
-fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity) -> std.types.List<NetworkInstallCiMissing> {
-  let verdict = gunbc.host.network_install.observe_boot_nic(host: host)
+fn network_install_ci_boot_nic_missing(host: product.host_identity.HostIdentity, boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>, boot_nic_carrier: gunbc.host.network_install.BootNicCarrier) -> std.types.List<NetworkInstallCiMissing> {
+  let verdict = gunbc.host.network_install.boot_nic_verdict(host: host, readings: boot_nic_readings, carrier: boot_nic_carrier)
   match verdict {
     gunbc.host.network_install.BootNicObserved { host: _, mac: _ } => []
     gunbc.host.network_install.BootNicUnread { host: named } =>
@@ -1217,9 +1231,13 @@ fn network_install_ci_resolve(
   host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
   edge_context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>, edge_view: std.optional.Optional<NetworkInstallCiEdgeView>,
 ) -> NetworkInstallCiResolution {
+  let boot_nic_readings = gunbc.host.network_install.boot_nic_readings_for(host: host)
+  let boot_nic_carrier = gunbc.host.network_install.boot_nic_carrier(host: host)
   let missing = network_install_ci_missing(
     host: host, dispatch_id: dispatch_id, decided_at: decided_at, password_file: password_file,
     edge_view: edge_view,
+    boot_nic_readings: boot_nic_readings,
+    boot_nic_carrier: boot_nic_carrier,
   )
   if std.algebra.length(xs: missing) > 0 {
     NetworkInstallCiIncomplete { missing: missing }
@@ -1227,6 +1245,8 @@ fn network_install_ci_resolve(
     network_install_ci_build(
       host: host, executor: executor, dispatch_id: dispatch_id, decided_at: decided_at, password_file: password_file,
       edge_context: edge_context,
+      boot_nic_readings: boot_nic_readings,
+      boot_nic_carrier: boot_nic_carrier,
     )
   }
 }
@@ -1235,6 +1255,8 @@ fn network_install_ci_resolve(
 fn network_install_ci_build(
   host: product.host_identity.HostIdentity, executor: product.host_identity.HostIdentity, dispatch_id: std.types.NonEmptyStr, decided_at: std.types.EpochMs, password_file: std.optional.Optional<String>,
   edge_context: std.optional.Optional<gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext>,
+  boot_nic_readings: std.types.List<gunbc.host.network_install.BootNicReading>,
+  boot_nic_carrier: gunbc.host.network_install.BootNicCarrier,
 ) -> NetworkInstallCiResolution {
   let admission = gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission
   match gunbc.machine_intake.arrival_subject.arrival_secured_controller_evidence_lookup(host: host, admission: admission) {
@@ -1325,6 +1347,8 @@ fn network_install_ci_build(
                                                                       capability_row: capability_row,
                                                                       qualification: std.optional.Absent,
                                                                       reading: gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: host),
+                                                                      boot_nic_readings: boot_nic_readings,
+                                                                      boot_nic_carrier: boot_nic_carrier,
                                                                       decided_at: decided_at,
                                                                       window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window,
                                                                       contents_report: contents_report.report,
