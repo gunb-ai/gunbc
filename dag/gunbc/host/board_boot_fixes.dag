@@ -192,10 +192,16 @@ fn table_step(fix: BoardBootFix, walk: TableWalk, line: String) -> TableWalk {
   }
 }
 
-fn without_the_moving_address(fix: BoardBootFix, shipped: String) -> String? {
+type RecognisableTable {
+  body: String
+  without_the_moving_address: String
+}
+
+fn recognisable_table(fix: BoardBootFix, shipped: String) -> RecognisableTable? {
   let opening = region_opening(data_region: fix.firmware_data)
   let from_heading = split(s: shipped, delimiter: fix.heading.shipped as String)
-  let around_address = split(s: join(std.algebra.skip(xs: from_heading, n: 1), fix.heading.shipped as String), delimiter: opening)
+  let after_heading = join(std.algebra.skip(xs: from_heading, n: 1), fix.heading.shipped as String)
+  let around_address = split(s: after_heading, delimiter: opening)
   match get(xs: around_address, index: 1) {
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: rest } => {
@@ -204,7 +210,10 @@ fn without_the_moving_address(fix: BoardBootFix, shipped: String) -> String? {
         std.optional.Absent => std.optional.Absent
         std.optional.Present { value: _ } =>
           if from_heading.length() == 2 && around_address.length() == 2 {
-            std.optional.Present { value: join([fix.heading.shipped as String, up_to(text: join(std.algebra.skip(xs: from_heading, n: 1), ""), delimiter: opening), opening, substring(s: rest, start: digits.length(), end: rest.length())], "") }
+            std.optional.Present { value: RecognisableTable {
+              body: concat(fix.heading.shipped as String, after_heading),
+              without_the_moving_address: join([fix.heading.shipped as String, up_to(text: after_heading, delimiter: opening), opening, substring(s: rest, start: digits.length(), end: rest.length())], ""),
+            } }
           } else {
             std.optional.Absent
           }
@@ -213,26 +222,33 @@ fn without_the_moving_address(fix: BoardBootFix, shipped: String) -> String? {
   }
 }
 
-fn recognised_digest(fix: BoardBootFix, shipped: String) -> String {
-  match without_the_moving_address(fix: fix, shipped: shipped) {
-    std.optional.Absent => ""
-    std.optional.Present { value: text } => std.content_hash.sha256_hex_of_text(text: text)
-  }
+fn table_digest(table: RecognisableTable) -> String {
+  std.content_hash.sha256_hex_of_text(text: table.without_the_moving_address)
 }
 
 fn corrected_table(fix: BoardBootFix, shipped: String) -> TableCorrection {
-  if recognised_digest(fix: fix, shipped: shipped) != (fix.recognised as String) {
-    TableCorrectionRefused { cause: "this is not the hardware table this correction was written for" }
+  match recognisable_table(fix: fix, shipped: shipped) {
+    std.optional.Absent => TableCorrectionRefused { cause: not_the_recorded_table }
+    std.optional.Present { value: table } =>
+      if table_digest(table: table) == (fix.recognised as String) {
+        corrected_body(fix: fix, body: table.body)
+      } else {
+        TableCorrectionRefused { cause: not_the_recorded_table }
+      }
+  }
+}
+
+data not_the_recorded_table: std.types.NonEmptyStr = "this is not the hardware table this correction was written for"
+
+fn corrected_body(fix: BoardBootFix, body: String) -> TableCorrection {
+  let start = TableWalk { place: OutsideEveryRoot, lines: [], headings: 0, regions: 0, fields: 0, filled: [] }
+  let walk = fold(split(s: body, delimiter: "\n"), init: start, f: (acc, line) => table_step(fix: fix, walk: acc, line: line))
+  let wanted = map(fix.ranges, r => r.device as String)
+  if walk.headings != 1 || walk.regions != 1 || walk.fields != 1 {
+    TableCorrectionRefused { cause: "the firmware's data region was not found exactly once" }
+  } else if walk.filled.length() != wanted.length() || any(wanted, d => filter(walk.filled, f => f == d).length() != 1) {
+    TableCorrectionRefused { cause: "a PCI root's address list was not found exactly once" }
   } else {
-    let start = TableWalk { place: OutsideEveryRoot, lines: [], headings: 0, regions: 0, fields: 0, filled: [] }
-    let walk = fold(split(s: shipped, delimiter: "\n"), init: start, f: (acc, line) => table_step(fix: fix, walk: acc, line: line))
-    let wanted = map(fix.ranges, r => r.device as String)
-    if walk.headings != 1 || walk.regions != 1 || walk.fields != 1 {
-      TableCorrectionRefused { cause: "the firmware's data region was not found exactly once" }
-    } else if walk.filled.length() != wanted.length() || any(wanted, d => filter(walk.filled, f => f == d).length() != 1) {
-      TableCorrectionRefused { cause: "a PCI root's address list was not found exactly once" }
-    } else {
-      TableCorrected { source: join(walk.lines, "\n") }
-    }
+    TableCorrected { source: join(walk.lines, "\n") }
   }
 }

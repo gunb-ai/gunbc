@@ -24,9 +24,16 @@ fn region_at(address: String) -> String { concat("    OperationRegion (BIOS, Sys
 
 fn shipped_at(address: String) -> String { table_with(heading: shipped_heading, region: region_at(address: address), other: [], roots: both_roots) }
 
+fn digest_of(fix: gunbc.host.board_boot_fixes.BoardBootFix, table: String) -> String {
+  match gunbc.host.board_boot_fixes.recognisable_table(fix: fix, shipped: table) {
+    Absent => ""
+    Present { value: t } => gunbc.host.board_boot_fixes.table_digest(table: t)
+  }
+}
+
 fn fix_recognising(table: String) -> gunbc.host.board_boot_fixes.BoardBootFix {
   let fix = h8dg6()
-  gunbc.host.board_boot_fixes.BoardBootFix { board_name: fix.board_name, firmware_version: fix.firmware_version, ranges: fix.ranges, heading: fix.heading, firmware_data: fix.firmware_data, recognised: gunbc.host.board_boot_fixes.recognised_digest(fix: fix, shipped: table) as std.content_hash.Sha256DigestHex, console: fix.console, kernel: fix.kernel }
+  gunbc.host.board_boot_fixes.BoardBootFix { board_name: fix.board_name, firmware_version: fix.firmware_version, ranges: fix.ranges, heading: fix.heading, firmware_data: fix.firmware_data, recognised: digest_of(fix: fix, table: table) as std.content_hash.Sha256DigestHex, console: fix.console, kernel: fix.kernel }
 }
 
 fn corrected(shipped: String) -> gunbc.host.board_boot_fixes.TableCorrection {
@@ -90,10 +97,16 @@ test fn any_table_but_the_recorded_one_is_refused() -> Bool {
   source_of(c: corrected(shipped: recorded)) != "" && all(changed, t => refused_with(c: corrected(shipped: t), part: "not the hardware table"))
 }
 
-test fn what_the_disassembler_writes_above_the_table_does_not_matter() -> Bool {
+test fn nothing_above_the_recorded_table_reaches_the_corrected_one() -> Bool {
   let recorded = shipped_at(address: "CFEB4064")
-  let titled = concat("/*\n * Disassembly of dsdt.dat, Sat Dec 26 22:05:55 2026\n */\n", recorded)
-  source_of(c: corrected(shipped: titled)) == concat("/*\n * Disassembly of dsdt.dat, Sat Dec 26 22:05:55 2026\n */\n", source_of(c: corrected(shipped: recorded)))
+  let alone = source_of(c: corrected(shipped: recorded))
+  let above = [
+    "/*\n * Disassembly of dsdt.dat, Sat Dec 26 22:05:55 2026\n */\n",
+    "DefinitionBlock (\"\", \"SSDT\", 1, \"OTHER\", \"OTHER\", 0x00000001)\n{\n    OperationRegion (MORE, SystemMemory, 0xCFEB5000, 0x10)\n}\n",
+    "#include \"other.asl\"\n",
+  ]
+  starts_with(s: alone, prefix: h8dg6().heading.corrected as String)
+    && all(above, text => source_of(c: corrected(shipped: concat(text, recorded))) == alone)
 }
 
 test fn a_field_position_that_is_not_understood_is_refused_even_in_a_recorded_table() -> Bool {
