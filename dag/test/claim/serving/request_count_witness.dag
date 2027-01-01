@@ -36,9 +36,17 @@ fn answer(context: std.nat.Nat, cells: std.types.List<gunbc.serving.compute_benc
 
 fn at(width: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.CoverageCell { cell(context: 900000, prompt: 100400, width: width, first_token_ms: 5000, together: together) }
 
+fn flat_reading() -> gunbc.serving.reading_cost.ReadingCost {
+  gunbc.serving.reading_cost.ReadingCost {
+    short: std.optional.Present { value: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 40), time: std.measure.microsecond(count: 1000000) } },
+    long: gunbc.serving.reading_cost.ReadPoint { added: std.measure.token_count(count: 2000), time: std.measure.microsecond(count: 10000000) },
+    cold: std.measure.milli_tokens_per_second(count: 1000000),
+  }
+}
+
 fn model(alone: std.nat.Nat, once_ms: std.nat.Nat, each_ms: std.nat.Nat) -> gunbc.serving.request_count.SpeedModel {
   gunbc.serving.request_count.SpeedModel {
-    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: std.measure.microsecond(count: 10000000), cold: std.measure.microsecond(count: 100000000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000), slowest: std.measure.milli_tokens_per_second(count: alone * 1000) }],
+    setup: "fixture" as std.types.NonEmptyStr, prompt: std.measure.token_count(count: 100000), reading: flat_reading(), added: std.measure.token_count(count: 2000), alone: std.measure.milli_tokens_per_second(count: alone * 1000), tested: [gunbc.serving.request_count.Speed { watts: std.optional.Absent, requests: 1, together: std.measure.milli_tokens_per_second(count: alone * 1000), slowest: std.measure.milli_tokens_per_second(count: alone * 1000) }],
     batching: gunbc.serving.request_count.SharesStep { cost: gunbc.serving.request_count.StepCost { once: std.measure.microsecond(count: once_ms * 1000), each: std.measure.microsecond(count: each_ms * 1000) } },
   }
 }
