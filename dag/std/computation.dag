@@ -235,3 +235,37 @@ fn can_inspect_input(properties: ExpressionProperties) -> Bool {
 fn can_skip_or_reorder(properties: ExpressionProperties) -> Bool {
   properties.closed_over_input && properties.effect_free && properties.total
 }
+
+type SequenceYield
+  = MappedValue
+  | MatchingInput
+  | InnerValues
+
+type SequenceDemand
+  = PublishedSequence
+  | ImmediateTraversal
+  | FirstOutput
+  | OutputCount
+
+type SequenceExecution
+  = PublishOutputs
+  | BufferOutputs
+  | StreamOutputs
+  | StopAtFirst
+  | RetainFirst
+  | CountInputs
+  | CountOutputs
+
+fn sequence_execution(yields: SequenceYield, demand: SequenceDemand, properties: ExpressionProperties) -> SequenceExecution {
+  let skippable = can_skip_or_reorder(properties: properties)
+  match demand {
+    PublishedSequence => PublishOutputs
+    ImmediateTraversal => if skippable { StreamOutputs } else { BufferOutputs }
+    FirstOutput => if skippable { StopAtFirst } else { RetainFirst }
+    OutputCount => if yields == MappedValue && skippable { CountInputs } else { CountOutputs }
+  }
+}
+
+fn sequence_can_inspect_input(yields: SequenceYield, execution: SequenceExecution, properties: ExpressionProperties) -> Bool {
+  execution == CountInputs || (can_inspect_input(properties: properties) && (yields != MatchingInput || execution == CountOutputs))
+}

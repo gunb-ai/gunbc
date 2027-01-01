@@ -2702,15 +2702,18 @@ pub fn lookup_unit_variant_phantom_type(
                         v1_rt::int_add(acc, c.count.clone())
                     });
                 if (total.clone() == 1) {
-                    match {
-                        let mut __result = std::option::Option::None;
-                        for c in Rc::new(v1_rt::map_values(&contribs)).iter().cloned() {
+                    match Rc::new(v1_rt::map_values(&contribs))
+                        .iter()
+                        .cloned()
+                        .filter_map(|c| {
                             if (c.count.clone() == 1) {
-                                __result = __result.or(std::option::Option::Some(c));
+                                std::option::Option::Some(c)
+                            } else {
+                                std::option::Option::None
                             }
-                        }
-                        __result
-                    } {
+                        })
+                        .next()
+                    {
                         Some(single) => {
                             Rc::new(UnitVariantPhantomLookup::UnitVariantPhantomPresent {
                                 variant: single.variant.clone(),

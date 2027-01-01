@@ -18432,26 +18432,21 @@ pub fn native_ingress_entry_program(
                 {
                     let si = d.source_indices.clone();
                     let entry_env = {
-                        let mut __result = std::option::Option::None;
-                        for tm in {
-                            let mut __result = std::vec::Vec::new();
-                            for tm in modules.iter().cloned() {
-                                if (crate::v1_std_core::authored_name_at(
-                                    tm.type_env.source_indices.clone(),
-                                    tm.module.clone(),
-                                ) == d.module_name.clone())
-                                {
-                                    __result.push(tm);
-                                }
+                        let mut __result = std::vec::Vec::new();
+                        for tm in modules.iter().cloned() {
+                            if (crate::v1_std_core::authored_name_at(
+                                tm.type_env.source_indices.clone(),
+                                tm.module.clone(),
+                            ) == d.module_name.clone())
+                            {
+                                __result.push(tm);
                             }
-                            __result
-                        }
-                        .into_iter()
-                        {
-                            __result = __result.or(std::option::Option::Some(tm.type_env.clone()));
                         }
                         __result
-                    };
+                    }
+                    .into_iter()
+                    .map(|tm| tm.type_env.clone())
+                    .next();
                     let program_ref = match entry_env.clone() {
                         std::option::Option::None => {
                             Rc::new(NativeIngressRefReading::NativeIngressRefUnread {

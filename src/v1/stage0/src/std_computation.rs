@@ -5,6 +5,9 @@ use self::CallPattern::*;
 use self::InputUse::*;
 use self::IterationDimension::*;
 use self::IterationPrimitive::*;
+use self::SequenceDemand::*;
+use self::SequenceExecution::*;
+use self::SequenceYield::*;
 use self::ShrinkFactor::*;
 use self::SizeBound::*;
 pub use crate::std_algebra::AlgebraProfile;
@@ -462,6 +465,88 @@ pub fn can_skip_or_reorder(properties: Rc<ExpressionProperties>) -> bool {
         && properties.total.clone())
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum SequenceYield {
+    MappedValue,
+    MatchingInput,
+    InnerValues,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum SequenceDemand {
+    PublishedSequence,
+    ImmediateTraversal,
+    FirstOutput,
+    OutputCount,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum SequenceExecution {
+    PublishOutputs,
+    BufferOutputs,
+    StreamOutputs,
+    StopAtFirst,
+    RetainFirst,
+    CountInputs,
+    CountOutputs,
+}
+
+pub fn sequence_execution(
+    yields: SequenceYield,
+    demand: SequenceDemand,
+    properties: Rc<ExpressionProperties>,
+) -> SequenceExecution {
+    {
+        let skippable = can_skip_or_reorder(properties);
+        match demand.clone() {
+            crate::std_computation::SequenceDemand::PublishedSequence => {
+                SequenceExecution::PublishOutputs
+            }
+            crate::std_computation::SequenceDemand::ImmediateTraversal => {
+                if skippable.clone() {
+                    SequenceExecution::StreamOutputs
+                } else {
+                    SequenceExecution::BufferOutputs
+                }
+            }
+            crate::std_computation::SequenceDemand::FirstOutput => {
+                if skippable.clone() {
+                    SequenceExecution::StopAtFirst
+                } else {
+                    SequenceExecution::RetainFirst
+                }
+            }
+            crate::std_computation::SequenceDemand::OutputCount => {
+                if ((yields.clone() == SequenceYield::MappedValue) && skippable.clone()) {
+                    SequenceExecution::CountInputs
+                } else {
+                    SequenceExecution::CountOutputs
+                }
+            }
+        }
+    }
+}
+
+pub fn sequence_can_inspect_input(
+    yields: SequenceYield,
+    execution: SequenceExecution,
+    properties: Rc<ExpressionProperties>,
+) -> bool {
+    ((execution.clone() == SequenceExecution::CountInputs)
+        || (can_inspect_input(properties)
+            && ((yields.clone() != SequenceYield::MatchingInput)
+                || (execution.clone() == SequenceExecution::CountOutputs))))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fold;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -480,3 +565,31 @@ pub struct InputUnused;
 pub struct InputProjected;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InputWhole;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MappedValue;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MatchingInput;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InnerValues;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PublishedSequence;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ImmediateTraversal;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FirstOutput;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OutputCount;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PublishOutputs;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BufferOutputs;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StreamOutputs;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StopAtFirst;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RetainFirst;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CountInputs;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CountOutputs;

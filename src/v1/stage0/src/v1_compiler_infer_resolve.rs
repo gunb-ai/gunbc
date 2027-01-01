@@ -3978,43 +3978,38 @@ pub fn fn_type_param_names(
 
 pub fn first_duplicate_type_param_name(names: Rc<Vec<String>>) -> Option<String> {
     {
-        let mut __result = std::option::Option::None;
-        for pair in {
-            let mut __result = std::vec::Vec::new();
-            for pair in names
-                .clone()
+        let mut __result = std::vec::Vec::new();
+        for pair in names
+            .clone()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, v)| (i as i64, v))
+        {
+            if {
+                let mut __found = false;
+                for other in Rc::new(v1_rt::list_skip(
+                    &names.clone(),
+                    v1_rt::int_add(pair.0.clone(), 1),
+                ))
                 .iter()
                 .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-            {
-                if {
-                    let mut __found = false;
-                    for other in Rc::new(v1_rt::list_skip(
-                        &names.clone(),
-                        v1_rt::int_add(pair.0.clone(), 1),
-                    ))
-                    .iter()
-                    .cloned()
-                    {
-                        if (other.clone() == pair.1.clone()) {
-                            __found = true;
-                            break;
-                        }
+                {
+                    if (other.clone() == pair.1.clone()) {
+                        __found = true;
+                        break;
                     }
-                    __found
-                } {
-                    __result.push(pair);
                 }
+                __found
+            } {
+                __result.push(pair);
             }
-            __result
-        }
-        .into_iter()
-        {
-            __result = __result.or(std::option::Option::Some(pair.1.clone()));
         }
         __result
     }
+    .into_iter()
+    .map(|pair| pair.1.clone())
+    .next()
 }
 
 pub fn field_inferred_with_declaration(

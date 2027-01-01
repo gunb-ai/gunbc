@@ -13611,33 +13611,28 @@ pub fn builtin_call_application_plan(
                         for __item in (*{
                             let param = pair.1.clone();
                             let matched = {
-                                let mut __result = std::option::Option::None;
-                                for ap in {
-                                    let mut __result = std::vec::Vec::new();
-                                    for ap in typed_args
-                                        .iter()
-                                        .cloned()
-                                        .enumerate()
-                                        .map(|(i, v)| (i as i64, v))
-                                    {
-                                        if (builtin_argument_bound_name(
-                                            func_name.clone(),
-                                            ap.1.clone(),
-                                            ap.0.clone(),
-                                            scope.clone(),
-                                        ) == param.name.clone())
-                                        {
-                                            __result.push(ap);
-                                        }
-                                    }
-                                    __result
-                                }
-                                .into_iter()
+                                let mut __result = std::vec::Vec::new();
+                                for ap in typed_args
+                                    .iter()
+                                    .cloned()
+                                    .enumerate()
+                                    .map(|(i, v)| (i as i64, v))
                                 {
-                                    __result = __result.or(std::option::Option::Some(ap.0.clone()));
+                                    if (builtin_argument_bound_name(
+                                        func_name.clone(),
+                                        ap.1.clone(),
+                                        ap.0.clone(),
+                                        scope.clone(),
+                                    ) == param.name.clone())
+                                    {
+                                        __result.push(ap);
+                                    }
                                 }
                                 __result
-                            };
+                            }
+                            .into_iter()
+                            .map(|ap| ap.0.clone())
+                            .next();
                             match (*param.ty.clone()).clone() {
                                 crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => {
                                     Rc::new(vec![])
