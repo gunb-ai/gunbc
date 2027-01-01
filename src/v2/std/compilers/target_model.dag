@@ -15320,6 +15320,7 @@ fn target_value_expr_atom_carries_its_own_value(node: v2.std.node.Node) -> Bool 
       (id == ^dag_token_int_literal && v2.std.compilers.target_model.target_value_expr_int_literal_child_magnitude_is_there(node: node))
         || (id == ^dag_token_float_literal && v2.std.compilers.target_model.target_value_expr_float_literal_child_lexeme_is_there(node: node))
         || (id == ^dag_token_string_literal && v2.std.compilers.target_model.target_value_expr_string_literal_child_payload_is_there(node: node))
+        || (id == ^dag_token_caret && v2.std.compilers.target_model.target_value_expr_literal_child_field_is_there(node: node, field: ^symbol_literal_name_field))
     std.optional.Absent => false
   }
 }
@@ -15329,14 +15330,14 @@ fn target_arrow_scope_atom_binding(
   body: v2.std.node.Node,
   atom: v2.std.node.Node,
   binding: v2.std.node.Symbol,
-  target: TargetModel
+  target: v2.std.compilers.target_model.TargetModel
 ) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: atom) {
     v2.std.diagnostic.outcome_rejected(
-      target_value_expr_diagnostic(reason: ^target_value_expr_reason_body_scope_binding_invalid, node: body)
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: ^target_value_expr_reason_body_scope_binding_invalid, node: body)
     )
   } else {
-    target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
+    v2.std.compilers.target_model.target_value_expr_arrow_body_scope_binding(arrow: arrow, body: body, binding: binding, target: target)
   }
 }
 
@@ -16234,7 +16235,21 @@ fn target_project_bind_tail(
     std.optional.Present { value: tail } =>
       match tail.kind {
         v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-          v2.std.diagnostic.outcome_accepted(target_value_expression_binding_ref(binding: id))
+          match v2.std.compilers.target_model.target_value_expr_project_atom_in_arrow_scope(
+            arrow: arrow,
+            node: tail,
+            target: target,
+            source_bool_form: source_bool_form
+          ) {
+            v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
+              v2.std.diagnostic.outcome_accepted(v)
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: tail) {
+                v2.std.diagnostic.Rejected { diagnostics: d }
+              } else {
+                v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: id))
+              }
+          }
         v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
           match tail_return {
             std.optional.Present { value: position } =>

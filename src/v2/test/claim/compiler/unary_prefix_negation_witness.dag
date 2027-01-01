@@ -1098,3 +1098,128 @@ test fn tn_name_operand_twin_a_written_name_is_the_parameter() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
+
+fn tn_bind_tail_node(tail: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
+    children: [
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^sum)),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()),
+      v2.test.claim.compiler.unary_prefix_negation_witness.un_positional(target: tail)
+    ]
+  )
+}
+
+fn tn_bind_tail_answer(
+  param: v2.std.node.Symbol,
+  tail: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_bind_tail(
+    arrow: v2.test.claim.compiler.unary_prefix_negation_witness.tn_arrow_one_param(name: param),
+    bind: v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_node(tail: tail),
+    tail_return: std.optional.optional_absent(),
+    target: v2.test.claim.compiler.unary_prefix_negation_witness.un_rust_target_model(),
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(n, other, t) {
+      v2.std.compilers.target_model.target_value_expr_transform_shape_invalid(node: n)
+    }
+  )
+}
+
+fn tn_symbol_tail_atom() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_symbol_literal_node(
+    name: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^abc),
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 717 } }
+  )
+}
+
+test fn tn_number_after_a_let_is_the_number() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_number_after_a_let_under_a_name_of_the_number_token_is_the_number() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^dag_token_int_literal,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_number_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprIntLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_true_after_a_let_is_the_truth_value() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_kw_true)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_false_after_a_let_is_the_truth_value() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.un_atom(id: ^dag_token_kw_false)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      expr.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_string_after_a_let_is_never_the_token_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_string_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      !v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_string_literal)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+}
+
+test fn tn_symbol_after_a_let_is_never_the_token_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^dag_token_caret,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_symbol_tail_atom()
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      !v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_caret)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+  }
+}
+
+test fn tn_name_after_a_let_twin_the_lets_own_name_stays_a_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.test.claim.compiler.unary_prefix_negation_witness.tn_written_atom(id: ^sum, n: 718)
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^sum)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn tn_name_after_a_let_twin_a_reference_named_like_true_stays_a_name() -> Bool {
+  match v2.test.claim.compiler.unary_prefix_negation_witness.tn_bind_tail_answer(
+    param: ^n,
+    tail: v2.std.qualified_name.lexical_reference_node(
+      label: ^dag_token_kw_true,
+      occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 719 } }
+    )
+  ) {
+    v2.std.diagnostic.Accepted { value: expr, diagnostics: _ } =>
+      v2.test.claim.compiler.unary_prefix_negation_witness.tn_wire_has_binding_to(node: expr.node, name: ^dag_token_kw_true)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
