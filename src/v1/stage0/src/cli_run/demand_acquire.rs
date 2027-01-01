@@ -2184,14 +2184,10 @@ fn custom_root_census_walk(
     Ok(by_module)
 }
 
-/// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
-/// whether it holds `name` -- a governed root through the layout path (`read_governed_layout_module`),
-/// a custom root through the custom census (only a file that lies under that root). The first root
-/// that holds it owns it under `FirstRootWins`; under `Refuse` a second DISTINCT file in another root
-/// is the duplicate refusal, whichever kinds the two roots are. This is the whole-tree builders'
-/// meaning (`try_build_module_index[_primary_precedence]`), which the census-first read had changed:
-/// the custom census skips governed roots, so a governed/custom duplicate was never seen and custom
-/// won silently under either policy and either root order. `gunbc run` (Refuse) shares the rule.
+/// Follow the same source-root order as `try_build_module_index`. Consult
+/// governed roots by layout path and custom roots through their census.
+/// Reading the custom census first would hide governed duplicates from
+/// `Refuse` and give a later custom root precedence under `FirstRootWins`.
 fn read_layout_module(
     source_roots: &[String],
     custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
