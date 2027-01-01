@@ -1,0 +1,84 @@
+module test.claim.roadmap.worker_piece_standing_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data piece_id: std.types.NonEmptyStr = "a-piece-of-the-plan" as std.types.NonEmptyStr
+
+fn subject() -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+  gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+    node_id: "rn_n1",
+    attempt_key: "abc",
+    repository: gunbc.repository.gunbc_repository,
+    branch: "dispatch-rn_n1-aabc" as std.types.NonEmptyStr,
+    expected_base: "main" as std.types.NonEmptyStr,
+    expected_head: "cccccccccccccccccccccccccccccccccccccccc" as std.types.CommitSha,
+  }
+}
+
+fn artifact(schema: String, piece_member: String) -> String {
+  join(["{\"schema\": \"", schema, "\", \"readiness\": \"ready\", ", piece_member, "\"explanation\": \"did it\", \"limitations\": \"none\"}"], "")
+}
+
+fn stated(key: String) -> String {
+  artifact(schema: "roadmap-submission/v2", piece_member: join(["\"piece\": \"", key, "\", "], ""))
+}
+
+fn pull_request_body(text: String) -> String {
+  match gunbc.roadmap.roadmap_submission.submission_decode(text: text) {
+    gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason } => reason
+    gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission } =>
+      match gunbc.roadmap.roadmap_publication_helper.publication_request_decode(request: gunbc.roadmap.roadmap_publication_helper.publication_request_json(subject: subject(), item_name: piece_id, piece: submission.piece)) {
+        gunbc.roadmap.roadmap_publication_helper.RequestUndecodable { reason } => reason
+        gunbc.roadmap.roadmap_publication_helper.RequestDecoded { subject: asked, item_name, piece } => gunbc.roadmap.roadmap_publication_helper.publication_helper_publish_body(subject: asked, item_name: item_name, piece: piece)
+      }
+  }
+}
+
+test fn a_worker_that_says_finished_opens_a_pull_request_that_finishes_the_piece() -> Bool {
+  let body = pull_request_body(text: stated(key: "finished"))
+  gunbc.roadmap.piece_snapshot.finish_names(body: body) == [piece_id as String] && gunbc.roadmap.piece_snapshot.piece_names(body: body) == []
+}
+
+test fn a_worker_that_says_unfinished_opens_a_pull_request_that_only_names_the_piece() -> Bool {
+  let body = pull_request_body(text: stated(key: "unfinished"))
+  gunbc.roadmap.piece_snapshot.piece_names(body: body) == [piece_id as String] && gunbc.roadmap.piece_snapshot.finish_names(body: body) == []
+}
+
+fn asked_again(text: String) -> Bool {
+  let observed = gunbc.harness.harness_turn.harness_submission_gate_read(artifact: Present { value: text })
+  match gunbc.harness.harness_turn.harness_submission_gate_judge(observation: observed, repairs_used: 0) {
+    gunbc.harness.harness_turn.GateRepair { reason } => string_contains(s: reason, pattern: "finished")
+    _ => false
+  }
+}
+
+test fn a_hand_in_that_does_not_answer_is_asked_again() -> Bool {
+  asked_again(text: artifact(schema: "roadmap-submission/v2", piece_member: ""))
+    && asked_again(text: artifact(schema: "roadmap-submission/v1", piece_member: ""))
+    && asked_again(text: stated(key: "mostly"))
+    && asked_again(text: stated(key: "unstated"))
+    && !asked_again(text: stated(key: "finished"))
+    && !asked_again(text: stated(key: "unfinished"))
+}
+
+fn stored_capture(submission: String) -> String {
+  join(["{\"schema\": \"roadmap-submission-capture/v3\", \"head_sha\": \"aaaa\", \"scm_repository\": \"/r.json\", \"scm_commit_ordinal\": 3, \"scm_root_locator\": \"loc\", \"digest\": \"d\", \"submission\": ", submission, "}"], "")
+}
+
+test fn a_record_stored_before_the_question_still_loads_and_claims_nothing() -> Bool {
+  let before = artifact(schema: "roadmap-submission/v1", piece_member: "")
+  match gunbc.roadmap.roadmap_submission.submission_capture_decode(text: stored_capture(submission: before)) {
+    gunbc.roadmap.roadmap_submission.CaptureNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.CaptureDecoded { capture } =>
+      gunbc.roadmap.roadmap_submission.submitted_piece_standing_key(s: capture.submission.piece) == "unstated"
+        && gunbc.roadmap.roadmap_submission.submission_text(submission: capture.submission) == before
+        && gunbc.roadmap.roadmap_publication_helper.publication_helper_piece_line(item_name: piece_id, piece: capture.submission.piece) == "Piece: a-piece-of-the-plan"
+  }
+}
+
+test fn the_worker_is_told_both_answers() -> Bool {
+  let asked = gunbc.harness.harness_guidance.harness_completion_term_text(term: (gunbc.harness.harness_guidance.SubmissionDeclared { artifact: gunbc.roadmap.roadmap_submission.submission_artifact_name as String }))
+  string_contains(s: asked, pattern: "piece answers whether the whole piece is finished: finished when")
+    && string_contains(s: asked, pattern: "unfinished when part of it is still owed")
+}

@@ -42,18 +42,19 @@ fn publication_answer_path_for(instance_root: String, key: String) -> String {
   ], "")
 }
 
-data publication_request_schema: std.types.NonEmptyStr = "roadmap-publication-request/v4"
+data publication_request_schema: std.types.NonEmptyStr = "roadmap-publication-request/v5"
 
-fn publication_request_json(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr) -> String {
+fn publication_request_json(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding) -> String {
   extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
     extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: publication_request_schema as String)),
     extdeps.languages.json.emit.json_kv(key: "subject", value: gunbc.roadmap.roadmap_publish.publication_subject_json(subject: subject)),
     extdeps.languages.json.emit.json_kv(key: "item_name", value: extdeps.languages.json.emit.json_string(s: item_name as String)),
+    extdeps.languages.json.emit.json_kv(key: "piece", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_submission.submitted_piece_standing_key(s: piece))),
   ]))
 }
 
 type PublicationRequestDecode
-  = RequestDecoded { subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr }
+  = RequestDecoded { subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding }
   | RequestUndecodable { reason: String }
 
 fn publication_request_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> PublicationRequestDecode {
@@ -79,7 +80,14 @@ fn publication_request_decode_document(doc: extdeps.languages.json.emit.JsonValu
                     if std.algebra.trim(name) == "" {
                       RequestUndecodable { reason: "publication request item_name is empty" }
                     } else {
-                      RequestDecoded { subject: subject, item_name: name as std.types.NonEmptyStr }
+                      match gunbc.roadmap.roadmap_publish.publication_receipt_member(doc: doc, key: "piece") {
+                        gunbc.roadmap.roadmap_publish.ReceiptMemberUnreadable { reason: r } => RequestUndecodable { reason: join(["publication request piece: ", r], "") }
+                        gunbc.roadmap.roadmap_publish.ReceiptMemberRead { value: key } =>
+                          match gunbc.roadmap.roadmap_submission.submitted_piece_standing_from_key(key: key) {
+                            std.optional.Present { value: piece } => RequestDecoded { subject: subject, item_name: name as std.types.NonEmptyStr, piece: piece }
+                            std.optional.Absent => RequestUndecodable { reason: join(["publication request piece is ", key, ", which is not a standing of a piece"], "") }
+                          }
+                      }
                     }
                 }
             }
@@ -213,13 +221,14 @@ fn publication_request_enqueue(
   key: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
 ) -> PublicationRequestEnqueue {
   match publication_request_path_for(instance_root: instance_root, key: key) {
     std.optional.Absent => RequestNotEnqueued { detail: "the publication spool declares no pending directory" }
     std.optional.Present { value: path } =>
       let write = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
         path: path,
-        content: publication_request_json(subject: subject, item_name: item_name),
+        content: publication_request_json(subject: subject, item_name: item_name, piece: piece),
       )
       publication_request_from_create(
         created: extdeps.filesystem.filesystem_io.filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind),
@@ -236,6 +245,7 @@ fn publication_answer_standing(
   instance_root: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
 ) -> PublicationAnswerStanding {
   let key = publication_spool_key(subject: subject)
   let found = publication_answer_read(
@@ -248,6 +258,7 @@ fn publication_answer_standing(
     key: key,
     subject: subject,
     item_name: item_name,
+    piece: piece,
   )
   match asked {
     RequestNotEnqueued { detail } => AnswerSpoolRefused { reason: detail }
@@ -366,8 +377,18 @@ fn publication_helper_publish_title(subject: gunbc.roadmap.roadmap_publish.Roadm
   join(["dispatch: ", item_name as String, " a", subject.attempt_key], "") as std.types.NonEmptyStr
 }
 
-fn publication_helper_publish_body(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr) -> String {
+fn publication_helper_piece_line(item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding) -> String {
+  let label = match piece {
+    gunbc.roadmap.roadmap_submission.PieceFinished => "Finishes: "
+    gunbc.roadmap.roadmap_submission.PieceUnfinished => "Piece: "
+    gunbc.roadmap.roadmap_submission.PieceStandingUnstated => "Piece: "
+  }
+  concat(label, item_name as String)
+}
+
+fn publication_helper_publish_body(subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding) -> String {
   join([
+    publication_helper_piece_line(item_name: item_name, piece: piece), "\n\n",
     "Opened by the gunbc roadmap belt for item ", item_name as String, " (", subject.node_id as String, "), attempt ", subject.attempt_key,
     ", after verification passed for head ", subject.expected_head as String, ".",
   ], "")
@@ -377,6 +398,7 @@ fn publication_helper_publish_if_unpublished(
   credential: gunbc.roadmap.roadmap_publish_observe.PublicationCredentialSource,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
   mirror: std.types.FilePath,
   observed: gunbc.roadmap.roadmap_publish.PublicationOutcome,
 ) -> gunbc.roadmap.roadmap_publish.PublicationOutcome {
@@ -406,7 +428,7 @@ fn publication_helper_publish_if_unpublished(
           owner: subject.repository.owner,
           repo_name: subject.repository.name,
           title: publication_helper_publish_title(subject: subject, item_name: item_name),
-          body: publication_helper_publish_body(subject: subject, item_name: item_name),
+          body: publication_helper_publish_body(subject: subject, item_name: item_name, piece: piece),
           token: token,
         ) {
           gunbc.roadmap.roadmap_publish_actuate.PushRefused { exit_code, stderr } =>
@@ -423,7 +445,7 @@ fn publication_helper_publish_if_unpublished(
 }
 
 type RequestAdmission
-  = RequestAdmitted { subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr }
+  = RequestAdmitted { subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding }
   | RequestUndecodableDocument { reason: String }
   | RequestOutsideCapability { detail: String }
   | RequestMisaddressed { detail: String }
@@ -431,7 +453,7 @@ type RequestAdmission
 fn publication_request_admission(entry: String, request_text: String) -> RequestAdmission {
   match publication_request_decode(request: request_text) {
     RequestUndecodable { reason } => RequestUndecodableDocument { reason: reason }
-    RequestDecoded { subject, item_name } =>
+    RequestDecoded { subject, item_name, piece } =>
       match publication_helper_capability_admits(subject: subject) {
         SubjectOutsideCapability { detail } => RequestOutsideCapability { detail: detail }
         SubjectWithinCapability =>
@@ -444,7 +466,7 @@ fn publication_request_admission(entry: String, request_text: String) -> Request
               ], ""),
             }
           } else {
-            RequestAdmitted { subject: subject, item_name: item_name }
+            RequestAdmitted { subject: subject, item_name: item_name, piece: piece }
           }
       }
   }
@@ -532,6 +554,7 @@ fn publication_helper_answer_admitted(
   entry: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
 ) -> PublicationHelperOutcome {
   publication_helper_record_subject_outcome(
     instance_root: instance_root,
@@ -541,6 +564,7 @@ fn publication_helper_answer_admitted(
       credential: credential,
       subject: subject,
       item_name: item_name,
+      piece: piece,
       mirror: gunbc.host.host_layout.publication_bare_mirror_path(instance_root: instance_root),
       observed: gunbc.roadmap.roadmap_publish_observe.observe_publication_for_subject(
         credential: credential,
@@ -552,11 +576,11 @@ fn publication_helper_answer_admitted(
 
 type PublicationHelperPrepared
   = PreparedOutcome { outcome: PublicationHelperOutcome }
-  | PreparedAdmitted { entry: String, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr }
+  | PreparedAdmitted { entry: String, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding }
 
 fn any_prepared_admitted(prepared: std.types.List<PublicationHelperPrepared>) -> Bool {
   any(prepared, p => match p {
-    PreparedAdmitted { entry: _, subject: _, item_name: _ } => true
+    PreparedAdmitted { entry: _, subject: _, item_name: _, piece: _ } => true
     PreparedOutcome { outcome: _ } => false
   })
 }
@@ -564,7 +588,7 @@ fn any_prepared_admitted(prepared: std.types.List<PublicationHelperPrepared>) ->
 fn publication_helper_outcome_without_mint(prepared: PublicationHelperPrepared) -> PublicationHelperOutcome {
   match prepared {
     PreparedOutcome { outcome } => outcome
-    PreparedAdmitted { entry: _, subject: _, item_name: _ } =>
+    PreparedAdmitted { entry: _, subject: _, item_name: _, piece: _ } =>
       HelperSpoolRefused { detail: "an admitted request reached the no-mint arm, which is a helper defect" }
   }
 }
@@ -636,11 +660,12 @@ fn publication_helper_record_start(
   order: gunbc.roadmap.roadmap_operator_order.OperatorOrderRow,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
 ) -> PublicationHoldCause? {
   let path = publication_started_path_for(instance_root: instance_root, order_id: order.order_id)
   let write = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
     path: path,
-    content: publication_request_json(subject: subject, item_name: item_name),
+    content: publication_request_json(subject: subject, item_name: item_name, piece: piece),
   )
   match extdeps.filesystem.filesystem_io.filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind) {
     extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => none
@@ -652,7 +677,7 @@ fn publication_helper_record_start(
 
 type PublicationHelperAdmitted
   = AdmittedOutcome { outcome: PublicationHelperOutcome }
-  | AdmittedToStage { entry: String, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr }
+  | AdmittedToStage { entry: String, subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject, item_name: std.types.NonEmptyStr, piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding }
 
 fn publication_helper_withhold(instance_root: String, entry: String, cause: PublicationHoldCause) -> PublicationHelperAdmitted {
   AdmittedOutcome {
@@ -670,15 +695,16 @@ fn publication_helper_admit_held(
   entry: String,
   subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject,
   item_name: std.types.NonEmptyStr,
+  piece: gunbc.roadmap.roadmap_submission.SubmittedPieceStanding,
 ) -> PublicationHelperAdmitted {
   let instance_root = instance.instance_root as String
   match publication_hold_for(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_spawn_mode(instance: instance), instance_id: instance.instance_id, orders: orders, subject: subject) {
-    PublicationNotHeld => AdmittedToStage { entry: entry, subject: subject, item_name: item_name }
+    PublicationNotHeld => AdmittedToStage { entry: entry, subject: subject, item_name: item_name, piece: piece }
     PublicationWithheld { cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
     PublicationOrdersAttempt { order } =>
-      match publication_helper_record_start(instance_root: instance_root, order: order, subject: subject, item_name: item_name) {
+      match publication_helper_record_start(instance_root: instance_root, order: order, subject: subject, item_name: item_name, piece: piece) {
         std.optional.Present { value: cause } => publication_helper_withhold(instance_root: instance_root, entry: entry, cause: cause)
-        std.optional.Absent => AdmittedToStage { entry: entry, subject: subject, item_name: item_name }
+        std.optional.Absent => AdmittedToStage { entry: entry, subject: subject, item_name: item_name, piece: piece }
       }
   }
 }
@@ -715,8 +741,8 @@ fn publication_helper_admit_decoded(
           refused: HelperRequestRefused { entry: entry, detail: detail },
         ),
       }
-    RequestAdmitted { subject, item_name } =>
-      publication_helper_admit_held(instance: instance, orders: orders, entry: entry, subject: subject, item_name: item_name)
+    RequestAdmitted { subject, item_name, piece } =>
+      publication_helper_admit_held(instance: instance, orders: orders, entry: entry, subject: subject, item_name: item_name, piece: piece)
   }
 }
 
@@ -759,13 +785,13 @@ fn publication_helper_stage_admitted(
   let instance_root = instance.instance_root as String
   match admitted {
     AdmittedOutcome { outcome } => PreparedOutcome { outcome: outcome }
-    AdmittedToStage { entry, subject, item_name } =>
+    AdmittedToStage { entry, subject, item_name, piece } =>
       match gunbc.roadmap.roadmap_publish_actuate.stage_captured_candidate_sha(
         source_git_dir: publication_helper_source_git_dir(instance: instance),
         mirror: gunbc.host.host_layout.publication_bare_mirror_path(instance_root: instance_root),
         expected_head: subject.expected_head,
       ) {
-        gunbc.roadmap.roadmap_publish_actuate.CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject, item_name: item_name }
+        gunbc.roadmap.roadmap_publish_actuate.CapturedShaStaged => PreparedAdmitted { entry: entry, subject: subject, item_name: item_name, piece: piece }
         gunbc.roadmap.roadmap_publish_actuate.CapturedShaStageRefused { exit_code, stderr } =>
           PreparedOutcome {
             outcome: publication_helper_record_subject_outcome(
@@ -799,13 +825,14 @@ fn publication_helper_finish_prepared(
 ) -> PublicationHelperOutcome {
   match prepared {
     PreparedOutcome { outcome } => outcome
-    PreparedAdmitted { entry, subject, item_name } =>
+    PreparedAdmitted { entry, subject, item_name, piece } =>
       publication_helper_answer_admitted(
         instance_root: instance_root,
         credential: credential,
         entry: entry,
         subject: subject,
         item_name: item_name,
+        piece: piece,
       )
   }
 }

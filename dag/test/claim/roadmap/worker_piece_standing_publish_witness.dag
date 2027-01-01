@@ -1,0 +1,26 @@
+module test.claim.roadmap.worker_piece_standing_publish_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data node: gunbc.planning.piece.MintedIdentity = "rn_n1" as gunbc.planning.piece.MintedIdentity
+
+fn outcome_word(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltPublishOutcome?) -> String {
+  match outcome {
+    Absent => "goes on"
+    Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishDeferred { node_id: _, reason } } => concat("deferred: ", reason)
+    Present { value: gunbc.roadmap.roadmap_belt_actuate.PublishEvidenceUnreadable { node_id: _, detail } } => concat("unreadable: ", detail)
+    Present { value: _ } => "another outcome"
+  }
+}
+
+fn stop(step: gunbc.roadmap.roadmap_belt_actuate.BeltIntegrationCoreStep) -> String {
+  outcome_word(outcome: gunbc.roadmap.roadmap_belt_actuate.belt_publish_integration_stop(node_id: node, step: step))
+}
+
+test fn only_an_integrated_step_goes_on_to_publish() -> Bool {
+  stop(step: (gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreDeferred { reason: "r" })) == "deferred: r"
+    && stop(step: (gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreUnreadable { detail: "d" })) == "unreadable: d"
+    && stop(step: (gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreBlocked { detail: "d" })) == "deferred: blocked on integration: d"
+    && stop(step: (gunbc.roadmap.roadmap_belt_actuate.IntegrationCoreIntegrated { project_key: "p" })) == "goes on"
+}
