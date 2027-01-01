@@ -4297,7 +4297,8 @@ fn site_pxe_edge_build(
   let servable = site_pxe_edge_servable_chains(standings: standings)
   let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
-  let collisions = match site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: readings.lan) {
+  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: readings.lan)
+  let collisions = match inputs {
     Absent => []
     Present { value: i } => gunbc.site_pxe_edge.site_edge_served_path_collisions(roster: i.roster)
   }
@@ -4305,8 +4306,9 @@ fn site_pxe_edge_build(
   let causes = edge_causes
     + site_pxe_edge_request_gate_causes(admissions: admissions)
     + site_pxe_edge_live_gate_causes(admissions: readings.live_admissions)
-  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: readings.lan)
   let edge = site_pxe_edge_lan_address(lan: readings.lan)
+  let request_macs = site_pxe_edge_request_macs(admissions: admissions)
+  let live_macs = site_pxe_edge_live_macs(admissions: readings.live_admissions)
   let decisions = map(bindings, b => {
     let install = site_pxe_edge_install_chain(architecture: b.architecture, chains: servable)
     let image = match install {
@@ -4325,13 +4327,16 @@ fn site_pxe_edge_build(
       standing: site_pxe_edge_mac_conflict_standing(standing: match inputs {
         Absent => InstallWithheld { mac: site_pxe_edge_binding_mac(binding: b), refusals: std.algebra.FreeSemigroup { head: InstallChainNotServable, tail: [] } }
         Present { value: i } => site_pxe_edge_install_standing(binding: b, roster: i.roster, install: install, image: image, edge: edge)
-      }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: readings.live_admissions)),
+      }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: request_macs, other_kind: live_macs),
     }
   })
+  let serves = site_pxe_edge_install_serves(decisions: decisions)
+  let admitted = map(serves, sv => sv.binding)
+  let live_serves = site_pxe_edge_live_serves(admissions: readings.live_admissions, request_macs: request_macs, edge: edge)
   let files = match inputs {
     Absent => [site_pxe_edge_unit_file()]
-    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match site_pxe_edge_lan_address(lan: readings.lan) {
-      Present { value: bind } => site_pxe_edge_rendered_boot_files(serves: site_pxe_edge_install_serves(decisions: decisions), live_serves: site_pxe_edge_live_serves(admissions: readings.live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions), edge: edge), bind: bind)
+    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match edge {
+      Present { value: bind } => site_pxe_edge_rendered_boot_files(serves: serves, live_serves: live_serves, bind: bind)
       Absent => []
     }
   }
@@ -4344,13 +4349,13 @@ fn site_pxe_edge_build(
     inputs: inputs,
     gate_causes: causes,
     decisions: decisions,
-    installs: site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: readings.live_admissions)) + site_pxe_edge_live_standings(admissions: readings.live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions), edge: edge) + map(decisions, d => d.standing),
-    serves: site_pxe_edge_install_serves(decisions: decisions),
-    admitted: map(site_pxe_edge_install_serves(decisions: decisions), sv => sv.binding),
-    live_serves: site_pxe_edge_live_serves(admissions: readings.live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions), edge: edge),
+    installs: site_pxe_edge_withheld_with_conflicts(standings: site_pxe_edge_request_withheld(admissions: admissions), same_kind: request_macs, other_kind: live_macs) + site_pxe_edge_live_standings(admissions: readings.live_admissions, request_macs: request_macs, edge: edge) + map(decisions, d => d.standing),
+    serves: serves,
+    admitted: admitted,
+    live_serves: live_serves,
     files: files,
     desired_set: site_pxe_edge_desired_set(inputs: inputs, files: files, gate_causes: edge_causes),
-    remover: site_pxe_edge_remover_of(purpose: purpose, admitted: map(map(site_pxe_edge_install_serves(decisions: decisions), sv => sv.binding), b => site_pxe_edge_binding_mac(binding: b)), gate_causes: causes),
+    remover: site_pxe_edge_remover_of(purpose: purpose, admitted: map(admitted, b => site_pxe_edge_binding_mac(binding: b)), gate_causes: causes),
   }
 }
 
