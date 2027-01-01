@@ -329,3 +329,31 @@ data computed_expression_endpoint_source: String = test.claim.service_endpoint_s
   "  }",
   "}"
 ])
+
+data computed_endpoint_written_source: String = test.claim.service_endpoint_supply_fixtures.fixture_lines(lines: [
+  "module sepa_computed_endpoint",
+  "",
+  "import extdeps.transports.rest { RestResult }",
+  "",
+  "fn base_from_fn() -> String {",
+  "  \"https://api.example.com\"",
+  "}",
+  "",
+  "service test.Svc {",
+  "  config {",
+  "    endpoint: \"https://api.example.com\"",
+  "  }",
+  "  operation GetItems {",
+  "    output {",
+  "      items: List<String>",
+  "    }",
+  "    transport rest { method: GET, path: \"/items\" }",
+  "    response {",
+  "      200 => List<String>",
+  "    }",
+  "    mock_response {",
+  "      200 => [\"a\"] \"items\"",
+  "    }",
+  "  }",
+  "}"
+])
