@@ -635,6 +635,13 @@ fn change_fold_file(
 ) -> RustChangeFoldState {
   if state.refused {
     state
+  } else if !file_change.present_at_head && any(xs: file_change.new_ranges, predicate: fn(r) { r.count > 0 }) {
+    change_state_refuse(
+      state: state,
+      refusal: RustItemChangeHostRefused {
+        detail: concat("new Rust lines have no head source at ", file_change.repo_path)
+      }
+    )
   } else if any(xs: generated_repo_paths, predicate: fn(p) { p == file_change.repo_path }) {
     change_state_with_generated(state: state, path: file_change.repo_path)
   } else {
@@ -656,6 +663,7 @@ fn change_fold_file(
 }
 
 fn observe_rust_item_change(
+  base_generated_repo_paths: std.types.List<String>,
   generated_repo_paths: std.types.List<String>,
   inputs: std.types.List<RustFileChangeInput>
 ) -> RustItemChangeObservation {
@@ -670,7 +678,12 @@ fn observe_rust_item_change(
       refused: false
     },
     cons: fn(acc, file_change) {
-      change_fold_file(state: acc, generated_repo_paths: generated_repo_paths, file_change: file_change)
+      let paths = if file_change.present_at_base && !file_change.present_at_head {
+        base_generated_repo_paths
+      } else {
+        generated_repo_paths
+      }
+      change_fold_file(state: acc, generated_repo_paths: paths, file_change: file_change)
     }
   )
   if final.refused {
@@ -844,40 +857,53 @@ fn observe_rust_item_change_against(base_ref: String) -> RustItemChangeObservati
               )
             }
           GeneratedPopulationObserved { repo_paths: generated_repo_paths } =>
-        match rust_changed_ranges(diff_text: diff.diff) {
-          RustDiffRangesRefused { header: header, detail: detail } =>
-            RustItemChangeHostRefused {
-              detail: concat(detail, concat(" -- header: ", header))
-            }
-          RustDiffRangesObserved { files: files } =>
-            observe_rust_item_change(
-              generated_repo_paths: generated_repo_paths,
-              inputs: std.algebra.list_map(
-                xs: files,
-                f: fn(entry) {
-                  let base_show = extdeps.git.git.Core.Show(
-                    ref: baseline.sha as std.types.GitRef,
-                    path: entry.repo_path,
-                    expect: gunbc.output_policy.ExpectSuccess
-                  )
-                  let head_show = extdeps.git.git.Core.Show(
-                    ref: revision as std.types.GitRef,
-                    path: entry.repo_path,
-                    expect: gunbc.output_policy.ExpectSuccess
-                  )
-                  RustFileChangeInput {
-                    repo_path: entry.repo_path,
-                    base_content: base_show.content,
-                    head_content: head_show.content,
-                    present_at_base: base_show.success,
-                    present_at_head: head_show.success,
-                    old_ranges: entry.old_ranges,
-                    new_ranges: entry.new_ranges
-                  }
+            match rust_changed_ranges(diff_text: diff.diff) {
+              RustDiffRangesRefused { header: header, detail: detail } =>
+                RustItemChangeHostRefused {
+                  detail: concat(detail, concat(" -- header: ", header))
                 }
-              )
-            )
-        }
+              RustDiffRangesObserved { files: files } => {
+                let inputs = std.algebra.list_map(
+                  xs: files,
+                  f: fn(entry) {
+                    let base_show = extdeps.git.git.Core.Show(
+                      ref: baseline.sha as std.types.GitRef,
+                      path: entry.repo_path,
+                      expect: gunbc.output_policy.ExpectSuccess
+                    )
+                    let head_show = extdeps.git.git.Core.Show(
+                      ref: revision as std.types.GitRef,
+                      path: entry.repo_path,
+                      expect: gunbc.output_policy.ExpectSuccess
+                    )
+                    RustFileChangeInput {
+                      repo_path: entry.repo_path,
+                      base_content: base_show.content,
+                      head_content: head_show.content,
+                      present_at_base: base_show.success,
+                      present_at_head: head_show.success,
+                      old_ranges: entry.old_ranges,
+                      new_ranges: entry.new_ranges
+                    }
+                  }
+                )
+                let prior = if any(xs: inputs, predicate: fn(file) { file.present_at_base && !file.present_at_head }) {
+                  generated_population_at(revision: baseline.sha as String)
+                } else {
+                  GeneratedPopulationObserved { repo_paths: [] }
+                }
+                match prior {
+                  GeneratedPopulationUnobserved { detail: d } =>
+                    RustItemChangeHostRefused { detail: concat("cannot classify deleted Rust at the merge base: ", d) }
+                  GeneratedPopulationObserved { repo_paths: paths } =>
+                    observe_rust_item_change(
+                      base_generated_repo_paths: paths,
+                      generated_repo_paths: generated_repo_paths,
+                      inputs: inputs
+                    )
+                }
+              }
+            }
         }
       }
     }

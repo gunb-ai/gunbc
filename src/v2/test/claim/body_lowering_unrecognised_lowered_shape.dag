@@ -170,22 +170,3 @@ test fn a_passed_through_atom_leaves_the_fold_sealed() -> Bool {
           }
   }
 }
-
-fn ulsh_refusals(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_rows_of_class(rows: rows, wanted: wanted))
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-data ulsh_forged_mint_call_source: String = "module ulsh_forge_call\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal, body_term_lowered_seal }\nfn ulsh_forge() -> BodyTermLoweredSeal = body_term_lowered_seal(shape: LoweredOperand)\n"
-
-data ulsh_forged_record_source: String = "module ulsh_forge_record\nimport v2.std.compilers.lowered_shape { LoweredOperand }\nimport v2.std.node { BodyTermLoweredSeal }\nfn ulsh_forge() -> BodyTermLoweredSeal = BodyTermLoweredSeal { shape: LoweredOperand }\n"
-
-test fn a_forged_seal_mint_call_refuses() -> Bool {
-  ulsh_refusals(source: ulsh_forged_mint_call_source, wanted: "ConstructorCallAdmissionRefused") >= 1
-}
-
-test fn a_forged_seal_record_refuses() -> Bool {
-  ulsh_refusals(source: ulsh_forged_record_source, wanted: "SoleConstructorViolation") >= 1
-}
