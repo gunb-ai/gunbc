@@ -1,0 +1,33 @@
+module test.claim.temporary_folder
+
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn temporary_folder_of(prefix: String, success: Bool, path: String) -> std.optional.Optional<String> {
+  if success {
+    gunbc.host_command_binding.admitted_scratch_path(prefix: prefix, stdout: path)
+  } else {
+    std.optional.Absent
+  }
+}
+
+fn temporary_folder(prefix: String) -> std.optional.Optional<String> {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(prefix, "XXXXXX"))
+  test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: made.success, path: made.path as String)
+}
+
+test fn a_folder_request_answers_a_folder_only_when_it_succeeded_and_names_one_under_its_prefix() -> Bool {
+  let prefix = "/tmp/gunbc_tempfolder."
+  let named = concat(prefix, "abc123")
+  test.claim.temporary_folder.claim("a failed request answers no folder even when its words name a fitting path", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: false, path: named)))
+    && test.claim.temporary_folder.claim("a failed request with empty words answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: false, path: "")))
+    && test.claim.temporary_folder.claim("a made request with empty words answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "")))
+    && test.claim.temporary_folder.claim("a made request naming a path outside its prefix answers no folder", std.optional.optional_is_absent(opt: test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: "/home/someone/else/dir")))
+    && test.claim.temporary_folder.claim("a made request naming a path under its prefix answers exactly that path", test.claim.temporary_folder.answers_folder(test.claim.temporary_folder.temporary_folder_of(prefix: prefix, success: true, path: named), named))
+}
+
+fn answers_folder(answer: std.optional.Optional<String>, wanted: String) -> Bool {
+  match answer {
+    std.optional.Absent => false,
+    std.optional.Present { value } => value == wanted
+  }
+}

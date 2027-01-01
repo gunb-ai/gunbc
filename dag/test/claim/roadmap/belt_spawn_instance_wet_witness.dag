@@ -51,8 +51,7 @@ fn admission_detail(o: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> S
 }
 
 test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
-  let parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_belt_spawn_parent.XXXXXX").path
-  if parent == "" { return false }
+  let parent = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_belt_spawn_parent.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let child_root = join([parent, "/belt-spawn-instance-control"], "")
   let instance = test.claim.roadmap.belt_spawn_instance_wet_witness.control_instance_under(root: child_root)
   let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_spawn_decided(
@@ -67,13 +66,12 @@ test fn the_timer_route_spawn_probes_the_instance_it_was_handed() -> Bool {
   let details = outcomes |> map(o => admission_detail(o: o))
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: parent)
   removed.success && count(details) == 1
-    && all(details, d => string_contains(s: d, pattern: child_root))
-    && all(details, d => !string_contains(s: d, pattern: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().repo_root as String))
+    && all(details, d => std.algebra.string_contains(s: d, pattern: child_root))
+    && all(details, d => !std.algebra.string_contains(s: d, pattern: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().repo_root as String))
 }
 
 test fn the_timer_route_spawns_through_the_one_preparation() -> Bool {
-  let parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_belt_spawn_parent.XXXXXX").path
-  if parent == "" { return false }
+  let parent = match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_belt_spawn_parent.") { std.optional.Present { value } => value, std.optional.Absent => return false }
   let child_root = join([parent, "/belt-spawn-instance-control"], "")
   let instance = test.claim.roadmap.belt_spawn_instance_wet_witness.control_instance_under(root: child_root)
   let outcomes = gunbc.roadmap.roadmap_belt_actuate.belt_tick_spawn_decided(

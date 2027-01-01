@@ -82,10 +82,9 @@ fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> Roadma
     RoadmapEventCarrierMintRefused { detail: concat("the template ", template as String, " is outside the admitted scratch shape; nothing was created"), arm: MintArm_before_create }
   } else {
     let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: template as std.types.FilePath)
-    let path: String = made.path as String
-    if !made.success || path == "" {
-      RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: MintArm_by_mktemp }
-    } else if !roadmap_carrier_root_is_minted_scratch(root: path) {
+    match test.claim.temporary_folder.temporary_folder_of(prefix: "/tmp/", success: made.success, path: made.path as String) {
+      std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMintRefused { detail: concat("mktemp could not mint a scratch from template ", template as String), arm: test.claim.roadmap.roadmap_event_carrier_fixture.MintArm_by_mktemp }
+      std.optional.Present { value: path } => if !test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_carrier_root_is_minted_scratch(root: path) {
       let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
       let words = concat("the directory minted at ", path, " is not a readable scratch directory owned by this caller; reclamation")
       RoadmapEventCarrierMintRefused { detail: concat(words, roadmap_carrier_mint_cleanup_words(cleaned: cleaned)), arm: MintArm_after_shape }
@@ -93,7 +92,8 @@ fn roadmap_event_carrier_mint_scratch(template: std.types.NonEmptyStr) -> Roadma
       let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: path as std.types.FilePath).success
       RoadmapEventCarrierMintRefused { detail: concat(concat("the fixture could not plant its ownership seal inside ", path), roadmap_carrier_mint_cleanup_words(cleaned: cleaned)), arm: MintArm_after_seal }
     } else {
-      RoadmapEventCarrierMinted { scratch: RoadmapEventCarrierScratch { path: path, template: template as String } }
+        test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierMinted { scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch { path: path, template: template as String } }
+      }
     }
   }
 }
@@ -280,11 +280,9 @@ fn roadmap_event_carrier_provision(instance: gunbc.roadmap.roadmap_dashboard_ins
 }
 
 test fn the_wet_carrier_refuses_to_call_an_unstat_able_scratch_swept() -> Bool {
-  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as std.types.FilePath)
-  if !made.success || (made.path as String) == "" {
-    claim("the harness could not mint its own parent directory under /tmp/", false)
-  } else {
-    let parent: String = made.path as String
+  match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_carrier_statcheck.") {
+    std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.claim("the harness could not mint its own parent directory under /tmp/", false)
+    std.optional.Present { value: parent } => {
     let root: String = concat(concat(parent, "/"), "scenario")
     let scratch = RoadmapEventCarrierScratch { path: root, template: "/tmp/gunbc_carrier_statcheck.XXXXXX" as String }
     if !(extdeps.shell.shell.Mkdir.NewOwnerOnly(path: root as std.types.FilePath).success
@@ -301,6 +299,7 @@ test fn the_wet_carrier_refuses_to_call_an_unstat_able_scratch_swept() -> Bool {
       roadmap_carrier_statcheck_teardown(parent: parent, scratch: scratch) && false
     } else {
       roadmap_carrier_statcheck_teardown(parent: parent, scratch: scratch)
+    }
     }
   }
 }
@@ -328,11 +327,9 @@ fn roadmap_carrier_statcheck_teardown(parent: String, scratch: RoadmapEventCarri
 }
 
 test fn the_wet_carrier_reclaims_its_own_root_when_the_sweep_refuses() -> Bool {
-  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_carrier_salvage.XXXXXX" as std.types.FilePath)
-  if !made.success || (made.path as String) == "" {
-    claim("the harness could not mint its own parent directory under /tmp/", false)
-  } else {
-    let parent: String = made.path as String
+  match test.claim.temporary_folder.temporary_folder(prefix: "/tmp/gunbc_carrier_salvage.") {
+    std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.claim("the harness could not mint its own parent directory under /tmp/", false)
+    std.optional.Present { value: parent } => {
     let root: String = concat(concat(parent, "/"), "scenario")
     let scratch = RoadmapEventCarrierScratch { path: root, template: "/tmp/gunbc_carrier_salvage.XXXXXX" as String }
     if !(extdeps.shell.shell.Mkdir.NewOwnerOnly(path: root as std.types.FilePath).success
@@ -350,6 +347,7 @@ test fn the_wet_carrier_reclaims_its_own_root_when_the_sweep_refuses() -> Bool {
         roadmap_carrier_statcheck_salvage(parent: parent)
           && claim("the teardown helper reported a refused sweep as a completed teardown, which is a leak with better manners", false)
       }
+    }
     }
   }
 }
@@ -429,13 +427,11 @@ fn leak_control_entry_words(entries: List<String>) -> String {
 }
 
 test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behind() -> Bool {
-  let parent = extdeps.shell.shell.Mktemp.DirWithTemplate(template: leak_control_parent_template as std.types.FilePath)
-  let root: String = parent.path as String
+  match test.claim.temporary_folder.temporary_folder(prefix: "/var/tmp/gunbc_carrier_leak_parent.") {
+    std.optional.Absent => test.claim.roadmap.roadmap_event_carrier_fixture.claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", test.claim.roadmap.roadmap_event_carrier_fixture.leak_control_parent_template], ""), false)
+    std.optional.Present { value: root } => {
   let calibration_path = join([root, "/", leak_control_calibration_name], "")
   let leak_template = join([root, "/", leak_control_stem, "XXXXXX"], "")
-  if !parent.success || root == "" {
-    claim(join(["the control could not create its own private parent under /var/tmp, so it can observe nothing at all; it created no child path either: mktemp -d ", leak_control_parent_template], ""), false)
-  } else {
   let made_calibration = claim(join(["the calibration directory could not be created at ", calibration_path, "; the scan is therefore untested"], ""), extdeps.shell.shell.Mkdir.NewOwnerOnly(path: calibration_path as std.types.FilePath).success)
   let saw_present = match roadmap_carrier_entries_of(directory: root) {
     EntryScanUnreadable { diagnostic: d } => claim(join(["the calibration listing was unreadable, so absence could not be certified later either: ", d], ""), false)
@@ -489,5 +485,6 @@ test fn a_template_outside_the_admitted_shape_is_refused_and_leaves_nothing_behi
   } else {
     claim(join(["the control refused to reclaim its own private parent at ", root, " -- a control that certifies nothing-was-left must leave nothing of its own either"], ""), settlement.success)
   }
+    }
   }
 }

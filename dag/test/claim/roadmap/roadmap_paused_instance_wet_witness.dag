@@ -8,7 +8,10 @@ data paused_attempt: String = "paused-wet-node-k1"
 data paused_request_node: String = "rn_paused_wet_node"
 
 fn instance_in_mode(tag: String, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
-  test.claim.roadmap.roadmap_paused_instance_wet_witness.instance_in_mode_at(tag: tag, mode: mode, dir: extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_paused_wet_", tag, ".XXXXXX"], "")).path)
+  match test.claim.temporary_folder.temporary_folder(prefix: join(["/tmp/gunbc_paused_wet_", tag, "."], "")) {
+    std.optional.Present { value } => test.claim.roadmap.roadmap_paused_instance_wet_witness.instance_in_mode_at(tag: tag, mode: mode, dir: value)
+    std.optional.Absent => std.optional.Absent
+  }
 }
 
 fn instance_in_mode_at(tag: String, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode, dir: String) -> std.optional.Optional<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
