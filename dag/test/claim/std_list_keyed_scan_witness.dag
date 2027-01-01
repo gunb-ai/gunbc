@@ -37,13 +37,17 @@ data count_one_argument_source: String =
   "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nfn probe() -> Int { count([1, 2, 3]) }\n"
 
 test data w_count_refuses_a_surplus_predicate_actual: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_surplus_predicate_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["CallPositionalSurplus"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_surplus_predicate_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.std_list_keyed_scan_witness.count_surplus_predicate_source)),
+    rendered_path: "src/test_claim_tmp_count_arity_probe.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalSurplus", subject: "count")],
+  )
 
 test data w_one_argument_count_still_resolves_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_one_argument_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.std_list_keyed_scan_witness.count_one_argument_source)),
+    paths: ["src/test_claim_tmp_count_arity_probe.rs"],
+  )
 
 test fn w_count_where_consults_its_predicate() -> Bool {
   std.algebra.count_where(xs: [1, 2, 3], predicate: fn(x) { false }) == 0 &&
