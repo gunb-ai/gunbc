@@ -1,0 +1,23 @@
+module gunbc.recurring_failure_mode.a_hand_step_is_asked_for_before_the_controller_is_read
+
+
+data a_hand_step_is_asked_for_before_the_controller_is_read: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_hand_step_is_asked_for_before_the_controller_is_read" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "the capability of refusing a request for hand work on any board while a reading its controller can serve for the missed step is still unread; gunbc.machine_intake.supermicro_h8dg6_start_gap h8dg6_next_checks decides it for the startup codes of one board" } },
+
+  receipts: [
+    "INVALID STATE: a person is asked to open a machine, reseat or swap parts while the machine's own controller can still answer the question remotely and has not been asked. HARM: hand time is spent on a guess, and the hand step changes the state the unread diagnostic would have described.",
+
+    "SPECIMEN (2026-12-26, Supermicro H8DG6-F, artifacts/bmc/h8dg6-start-2026-12-26): five of six starts with sixteen modules were silent. Four silent starts had passed on serial text, video and power state alone before the startup codes were read; the controller served them the whole time. The first read took 30 seconds (post-stuck-2.txt) and showed in both passes the code that says memory sizing is the next step; where the start failed is not known. The operator's ruling on the module swap that followed: remote reads come first and hand steps are the last resort.",
+
+    "DISTINGUISHING FACT: the controller held the answer and nobody asked. NOT ad_hoc_hardware_probe_produces_no_receipt, where the probe ran and its answer was lost. NOT absent_reads_identically_to_never_looked, where an empty value hides whether a read happened; here it is known that no read happened, and the hand step is asked for anyway. RECOGNITION RULE: before asking for a hand step, name each reading the controller can serve for the missed step and the capture that holds it.",
+
+    "CEILING: structurally guaranteed for a board whose controller readings are modeled, because the next check is then derived from the recorded start. It cannot cover a person acting beside the modeled route, or a controller reading nobody has modeled.",
+  ],
+
+  evidence: [
+    std.decl_ref.DeclarationRef { module_path: "gunbc.machine_intake.supermicro_h8dg6_start_gap", decl_name: "h8dg6_next_checks", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.machine_intake.supermicro_h8dg6_start_gap_witness", decl_name: "w_a_silent_start_without_its_codes_asks_for_them_before_any_hand_check", field: std.decl_ref.WholeDeclaration },
+  ],
+}

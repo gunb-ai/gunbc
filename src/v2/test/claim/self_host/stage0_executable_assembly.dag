@@ -287,7 +287,7 @@ test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -
     && any(xs: census.owners, predicate: fn(owner) {
       match owner {
         v2.compiler.self_host.stage0_executable_assembly.EmittedPartitionOwner { module_basename: m, package_name: p } =>
-          (m == module_basename) && (p == "v1-stage0-v1-infer")
+          (m == module_basename) && (p == "v1-stage0-v1-emit-support")
         v2.compiler.self_host.stage0_executable_assembly.HostShellEmittedOwner { module_basename: _, host_package: _ } => false
         v2.compiler.self_host.stage0_executable_assembly.RetainedHostOwner { module_basename: _, host_package: _, retention_row: _ } => false
         v2.compiler.self_host.stage0_executable_assembly.BinaryEntrypointOwner { target: _, package_name: _ } => false
@@ -317,7 +317,7 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
     && any(xs: census.owners, predicate: fn(owner) {
       match owner {
         v2.compiler.self_host.stage0_executable_assembly.EmittedPartitionOwner { module_basename: m, package_name: p } =>
-          (m == module_basename) && (p == "v1-stage0-v1-infer")
+          (m == module_basename) && (p == "v1-stage0-v1-semantics")
         v2.compiler.self_host.stage0_executable_assembly.HostShellEmittedOwner { module_basename: _, host_package: _ } => false
         v2.compiler.self_host.stage0_executable_assembly.RetainedHostOwner { module_basename: _, host_package: _, retention_row: _ } => false
         v2.compiler.self_host.stage0_executable_assembly.BinaryEntrypointOwner { target: _, package_name: _ } => false
@@ -336,8 +336,52 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
 }
 
 test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
-  (std.algebra.length(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_partition_dependencies) == 1)
-    && any(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_partition_dependencies, predicate: fn(p) { p == "v1-stage0-v1-infer" })
+  let deps = v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_partition_dependencies
+  let rows = v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
+  let parser = "v1-stage0-v1-parse"
+  let inference = "v1-stage0-v1-infer"
+  let emitter = "v1-stage0-v1-emit-rust"
+  let emitter_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [emitter], rows: rows)
+  let parser_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [parser], rows: rows)
+  let inference_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [inference], rows: rows)
+  let analysis = "v1-stage0-v1-analysis"
+  let semantics = "v1-stage0-v1-semantics"
+  let execution = "v1-stage0-v1-execution"
+  let common = "v1-stage0-v1-emit"
+  let declarations = "v1-stage0-v1-emit-decls"
+  let declaration_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [declarations], rows: rows)
+  let execution_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [execution], rows: rows)
+  let languages_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: ["v1-stage0-extdeps-languages"], rows: rows)
+  let analysis_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [analysis], rows: rows)
+  (std.algebra.length(xs: deps) == 3)
+    && any(xs: deps, predicate: fn(p) { p == inference })
+    && any(xs: deps, predicate: fn(p) { p == execution })
+    && any(xs: execution_closure, predicate: fn(p) { p == analysis })
+    && !any(xs: execution_closure, predicate: fn(p) { p == emitter || p == inference || p == common || p == declarations })
+    && any(xs: emitter_closure, predicate: fn(p) { p == declarations })
+    && any(xs: emitter_closure, predicate: fn(p) { p == common })
+    && !any(xs: declaration_closure, predicate: fn(p) { p == common })
+    && !any(xs: languages_closure, predicate: fn(p) { p == "v1-stage0-std-nodes" })
+    && any(xs: rows, predicate: fn(row) {
+      row.package_name == execution && any(xs: row.modules, predicate: fn(m) { m == "v1_interpreter" })
+    })
+    && any(xs: analysis_closure, predicate: fn(p) { p == parser })
+    && any(xs: analysis_closure, predicate: fn(p) { p == semantics })
+    && !any(xs: analysis_closure, predicate: fn(p) { p == inference || p == emitter })
+    && any(xs: inference_closure, predicate: fn(p) { p == semantics })
+    && !any(xs: inference_closure, predicate: fn(p) { p == emitter || p == analysis })
+    && any(xs: emitter_closure, predicate: fn(p) { p == semantics })
+    && any(xs: deps, predicate: fn(p) { p == emitter })
+    && !any(xs: emitter_closure, predicate: fn(p) { p == inference || p == analysis })
+    && !any(xs: emitter_closure, predicate: fn(p) { p == parser })
+    && any(xs: rows, predicate: fn(row) {
+      row.package_name == emitter && any(xs: row.modules, predicate: fn(m) { m == "v1_compiler_emit_rust" })
+    })
+    && any(xs: rows, predicate: fn(row) {
+      row.package_name == parser && any(xs: row.modules, predicate: fn(m) { m == "v1_compiler_parse" })
+    })
+    && !any(xs: parser_closure, predicate: fn(p) { p == inference })
+    && !any(xs: inference_closure, predicate: fn(p) { p == parser })
 }
 
 test fn w_wet_generated_module_needs_no_retention_row() -> Bool {

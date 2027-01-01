@@ -775,10 +775,7 @@ pub fn bare_set_node() -> Option<Rc<Node>> {
 
 pub fn kernel_container_profile_miss_diagnostic(kind_name: String) -> Rc<ErrorNode> {
     {
-        let msg = v1_rt::concat(
-            "missing kernel container profile: ".to_string(),
-            kind_name.clone(),
-        );
+        let msg = ["missing kernel container profile: ", (kind_name).as_str()].concat();
         crate::v1_std_core::make_error_node(
             Rc::new(CompilerDiagnostic::InternalError {
                 message: msg.clone(),
@@ -791,10 +788,7 @@ pub fn kernel_container_profile_miss_diagnostic(kind_name: String) -> Rc<ErrorNo
 
 pub fn missing_kernel_container_profile_type(kind_name: String) -> Rc<Node> {
     {
-        let msg = v1_rt::concat(
-            "missing kernel container profile: ".to_string(),
-            kind_name.clone(),
-        );
+        let msg = ["missing kernel container profile: ", (kind_name).as_str()].concat();
         Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -1329,37 +1323,11 @@ pub fn algebra_child_or_placeholder(
         } else {
             Rc::new(vec![])
         };
-        match Rc::new({
-            let mut __result = Vec::new();
-            for pair in Rc::new({
-                let mut __result = Vec::new();
-                for pair in Rc::new(
-                    base.children
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    if (pair.0.clone() == child_index.clone()) {
-                        __result.push(pair);
-                    }
-                }
-                __result
-            })
-            .iter()
+        match base
+            .children
+            .clone()
+            .get((child_index.clone()) as usize)
             .cloned()
-            {
-                __result.push(pair.1.clone());
-            }
-            __result
-        })
-        .first()
-        .cloned()
         {
             Some(child) => Rc::new(KernelTypeBuild {
                 ty: child_type_node(child.clone()),
@@ -1478,14 +1446,16 @@ pub fn instantiate_algebra_type(
                 });
                 let param_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
-                        __result.extend((*b.diagnostics.clone()).iter().cloned());
+                    for b in param_bs.iter() {
+                        for __item in (*b.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
                 let param_nodes = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
@@ -1535,15 +1505,17 @@ pub fn instantiate_algebra_field(
         });
         let param_types = Rc::new({
             let mut __result = Vec::new();
-            for b in param_bs.iter().cloned() {
+            for b in param_bs.iter() {
                 __result.push(b.ty.clone());
             }
             __result
         });
         let param_diags = Rc::new({
             let mut __result = Vec::new();
-            for b in param_bs.iter().cloned() {
-                __result.extend((*b.diagnostics.clone()).iter().cloned());
+            for b in param_bs.iter() {
+                for __item in (*b.diagnostics.clone()).iter().cloned() {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -1593,15 +1565,17 @@ pub fn enrich_kernel_type(
                 });
                 let fields = Rc::new({
                     let mut __result = Vec::new();
-                    for b in field_bs.iter().cloned() {
+                    for b in field_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
                 });
                 let field_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in field_bs.iter().cloned() {
-                        __result.extend((*b.diagnostics.clone()).iter().cloned());
+                    for b in field_bs.iter() {
+                        for __item in (*b.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -1843,17 +1817,11 @@ pub fn build_type_substitution(
         };
         let pairs = Rc::new({
             let mut __result = Vec::new();
-            for pair in Rc::new(
-                non_receiver_templates
-                    .clone()
-                    .iter()
-                    .cloned()
-                    .enumerate()
-                    .map(|(i, v)| (i as i64, v))
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for pair in non_receiver_templates
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
             {
                 if (pair.0.clone() < (arg_types.clone().len() as i64)) {
                     __result.push(pair);
@@ -1864,38 +1832,7 @@ pub fn build_type_substitution(
         pairs.iter().cloned().fold(
             base_subst.clone(),
             |subst: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<AlgebraTypeTemplate>)| {
-                let arg_type = match Rc::new({
-                    let mut __result = Vec::new();
-                    for ap in Rc::new({
-                        let mut __result = Vec::new();
-                        for ap in Rc::new(
-                            arg_types
-                                .clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                                .collect::<Vec<_>>(),
-                        )
-                        .iter()
-                        .cloned()
-                        {
-                            if (ap.0.clone() == pair.0.clone()) {
-                                __result.push(ap);
-                            }
-                        }
-                        __result
-                    })
-                    .iter()
-                    .cloned()
-                    {
-                        __result.push(ap.1.clone());
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
+                let arg_type = match arg_types.clone().get((pair.0.clone()) as usize).cloned() {
                     Some(a) => a.clone(),
                     std::option::Option::None => crate::v1_std_core::error_type(),
                 };
@@ -2220,15 +2157,17 @@ pub fn apply_type_substitution(
                 });
                 let param_nodes = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
+                    for b in param_bs.iter() {
                         __result.push(b.ty.clone());
                     }
                     __result
                 });
                 let param_diags = Rc::new({
                     let mut __result = Vec::new();
-                    for b in param_bs.iter().cloned() {
-                        __result.extend((*b.diagnostics.clone()).iter().cloned());
+                    for b in param_bs.iter() {
+                        for __item in (*b.diagnostics.clone()).iter().cloned() {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 });
@@ -2405,13 +2344,17 @@ pub fn node_type_shape_argument_list(
                 if ((rest.clone().len() as i64) == 0) {
                     head.clone()
                 } else {
-                    v1_rt::concat(
-                        head.clone(),
-                        v1_rt::concat(
-                            ",".to_string(),
-                            node_type_shape_argument_list(rest.clone(), source_indices.clone()),
-                        ),
-                    )
+                    [
+                        (head).as_str(),
+                        ([
+                            ",",
+                            (node_type_shape_argument_list(rest.clone(), source_indices.clone()))
+                                .as_str(),
+                        ]
+                        .concat())
+                        .as_str(),
+                    ]
+                    .concat()
                 }
             }
             std::option::Option::None => "".to_string(),
@@ -2449,15 +2392,9 @@ pub fn node_type_shape(
                     _ => false,
                 };
                 if __is_named_ref.clone() {
-                    v1_rt::concat(
-                        v1_rt::concat("Named(".to_string(), n_name.clone()),
-                        ")".to_string(),
-                    )
+                    ["Named(", (n_name).as_str(), ")"].concat()
                 } else {
-                    v1_rt::concat(
-                        v1_rt::concat("Primitive(".to_string(), n_name.clone()),
-                        ")".to_string(),
-                    )
+                    ["Primitive(", (n_name).as_str(), ")"].concat()
                 }
             }
         } else {
@@ -2479,16 +2416,14 @@ pub fn node_type_shape(
                         }),
                         source_indices.clone(),
                     );
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat("Callable(".to_string(), param_shapes.clone()),
-                                "->".to_string(),
-                            ),
-                            codomain_shape.clone(),
-                        ),
-                        ")".to_string(),
-                    )
+                    [
+                        "Callable(",
+                        (param_shapes).as_str(),
+                        "->",
+                        (codomain_shape).as_str(),
+                        ")",
+                    ]
+                    .concat()
                 }
             } else {
                 {
@@ -2498,20 +2433,14 @@ pub fn node_type_shape(
                         if (n.ident_span.clone() == std::option::Option::None) {
                             "Product(<anon>)".to_string()
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat("Product(".to_string(), n_name.clone()),
-                                ")".to_string(),
-                            )
+                            ["Product(", (n_name).as_str(), ")"].concat()
                         }
                     } else {
                         if is_coproduct.clone() {
                             if (n.ident_span.clone() == std::option::Option::None) {
                                 "Coproduct(<anon>)".to_string()
                             } else {
-                                v1_rt::concat(
-                                    v1_rt::concat("Coproduct(".to_string(), n_name.clone()),
-                                    ")".to_string(),
-                                )
+                                ["Coproduct(", (n_name).as_str(), ")"].concat()
                             }
                         } else {
                             {
@@ -2530,19 +2459,14 @@ pub fn node_type_shape(
                                             ),
                                             std::option::Option::None => "?".to_string(),
                                         };
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        "Container(".to_string(),
-                                                        n_name.clone(),
-                                                    ),
-                                                    ",".to_string(),
-                                                ),
-                                                elem_shape.clone(),
-                                            ),
-                                            ")".to_string(),
-                                        )
+                                        [
+                                            "Container(",
+                                            (n_name).as_str(),
+                                            ",",
+                                            (elem_shape).as_str(),
+                                            ")",
+                                        ]
+                                        .concat()
                                     }
                                 } else {
                                     if is_optional.clone() {
@@ -2553,43 +2477,27 @@ pub fn node_type_shape(
                                                 ),
                                                 source_indices.clone(),
                                             );
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "Optional(".to_string(),
-                                                    inner_shape.clone(),
-                                                ),
-                                                ")".to_string(),
-                                            )
+                                            ["Optional(", (inner_shape).as_str(), ")"].concat()
                                         }
                                     } else {
                                         if is_map.clone() {
                                             "Map(...)".to_string()
                                         } else {
                                             if ((n.children.clone().len() as i64) > 0) {
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            v1_rt::concat(
-                                                                "Node(".to_string(),
-                                                                n_name.clone(),
-                                                            ),
-                                                            "<".to_string(),
-                                                        ),
-                                                        node_type_shape_argument_list(
-                                                            n.children.clone(),
-                                                            source_indices.clone(),
-                                                        ),
-                                                    ),
-                                                    ">)".to_string(),
-                                                )
+                                                [
+                                                    "Node(",
+                                                    (n_name).as_str(),
+                                                    "<",
+                                                    (node_type_shape_argument_list(
+                                                        n.children.clone(),
+                                                        source_indices.clone(),
+                                                    ))
+                                                    .as_str(),
+                                                    ">)",
+                                                ]
+                                                .concat()
                                             } else {
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        "Node(".to_string(),
-                                                        n_name.clone(),
-                                                    ),
-                                                    ")".to_string(),
-                                                )
+                                                ["Node(", (n_name).as_str(), ")"].concat()
                                             }
                                         }
                                     }
@@ -3441,17 +3349,7 @@ pub fn callable_parameters_agree(
 ) -> bool {
     (((left.clone().len() as i64) == (right.clone().len() as i64)) && {
         let mut __all = true;
-        for pair in Rc::new(
-            left.clone()
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
-        {
+        for pair in left.iter().cloned().enumerate().map(|(i, v)| (i as i64, v)) {
             if !(match v1_rt::list_get_optional(&right, pair.0.clone()) {
                 Some(other) => agree(pair.1.clone(), other.clone()),
                 std::option::Option::None => false,
@@ -3599,17 +3497,13 @@ pub fn node_type_equals_core(
                                 } else {
                                     {
                                         let mut __all = true;
-                                        for pair in Rc::new(
-                                            left.children
-                                                .clone()
-                                                .iter()
-                                                .cloned()
-                                                .enumerate()
-                                                .map(|(i, v)| (i as i64, v))
-                                                .collect::<Vec<_>>(),
-                                        )
-                                        .iter()
-                                        .cloned()
+                                        for pair in left
+                                            .children
+                                            .clone()
+                                            .iter()
+                                            .cloned()
+                                            .enumerate()
+                                            .map(|(i, v)| (i as i64, v))
                                         {
                                             if !(match right
                                                 .children
@@ -3745,19 +3639,13 @@ pub fn node_type_equals_core(
                                                                     as i64))
                                                                 && {
                                                                     let mut __all = true;
-                                                                    for pair in Rc::new(
-                                                                        left.children
-                                                                            .clone()
-                                                                            .iter()
-                                                                            .cloned()
-                                                                            .enumerate()
-                                                                            .map(|(i, v)| {
-                                                                                (i as i64, v)
-                                                                            })
-                                                                            .collect::<Vec<_>>(),
-                                                                    )
-                                                                    .iter()
-                                                                    .cloned()
+                                                                    for pair in left
+                                                                        .children
+                                                                        .clone()
+                                                                        .iter()
+                                                                        .cloned()
+                                                                        .enumerate()
+                                                                        .map(|(i, v)| (i as i64, v))
                                                                     {
                                                                         if !(match right.children.clone().get((pair.0.clone()) as usize).cloned() {
     Some(right_child) => node_type_equals(child_type_node(pair.1.clone()), child_type_node(right_child.clone()), source_indices.clone(), text.clone()),
@@ -3836,23 +3724,23 @@ pub fn node_type_deps(
                 Rc::new({
                     let mut __result = Vec::new();
                     for child in n.children.clone().iter().cloned() {
-                        __result.extend(
-                            (*match child.inferred.clone().as_deref().cloned() {
-                                Some(crate::v1_std_core::InferredNode::Resolved {
-                                    node: rt,
-                                    ..
-                                }) => node_type_deps(rt.clone(), source_indices.clone()),
-                                _ => {
-                                    if (child.inferred.clone() == std::option::Option::None) {
-                                        node_type_deps(child.clone(), source_indices.clone())
-                                    } else {
-                                        Rc::new(vec![])
-                                    }
+                        for __item in (*match child.inferred.clone().as_deref().cloned() {
+                            Some(crate::v1_std_core::InferredNode::Resolved {
+                                node: rt, ..
+                            }) => node_type_deps(rt.clone(), source_indices.clone()),
+                            _ => {
+                                if (child.inferred.clone() == std::option::Option::None) {
+                                    node_type_deps(child.clone(), source_indices.clone())
+                                } else {
+                                    Rc::new(vec![])
                                 }
-                            })
-                            .iter()
-                            .cloned(),
-                        );
+                            }
+                        })
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 })
@@ -3870,11 +3758,13 @@ pub fn node_type_deps(
                             let child_deps = Rc::new({
                                 let mut __result = Vec::new();
                                 for child in n.children.clone().iter().cloned() {
-                                    __result.extend(
+                                    for __item in
                                         (*node_type_deps(child.clone(), source_indices.clone()))
                                             .iter()
-                                            .cloned(),
-                                    );
+                                            .cloned()
+                                    {
+                                        __result.push(__item);
+                                    }
                                 }
                                 __result
                             });
@@ -4291,15 +4181,27 @@ continue;
                             if (kernel.clone() != "Int".to_string()) {
                                 break Rc::new(OperandCarrierReading::OperandCarrierUnnamed);
                             } else {
-                                match Rc::new({ let mut __result = Vec::new(); for g in crate::gunbc_structural_realization_bindings::kernel_grounding_rows().iter().cloned() { if match (*g.extent.clone()).clone() {
+                                match {
+                                    let mut __result = std::option::Option::None;
+                                    for g in crate::gunbc_structural_realization_bindings::kernel_grounding_rows().iter().cloned() { if match (*g.extent.clone()).clone() {
     crate::std_integer_interval::IntegerExtent::UnboundedIntegers => true,
     _ => false,
-} { __result.push(g); } } __result }).first().cloned() {
-    Some(g) => { break Rc::new(OperandCarrierReading::OperandCarrierNamed {
-    carrier: g.carrier.clone(),
-}); },
-    std::option::Option::None => { break Rc::new(OperandCarrierReading::OperandCarrierUnnamed); },
-}
+} { __result = __result.or(std::option::Option::Some(g)); } }
+                                    __result
+                                } {
+                                    Some(g) => {
+                                        break Rc::new(
+                                            OperandCarrierReading::OperandCarrierNamed {
+                                                carrier: g.carrier.clone(),
+                                            },
+                                        );
+                                    }
+                                    std::option::Option::None => {
+                                        break Rc::new(
+                                            OperandCarrierReading::OperandCarrierUnnamed,
+                                        );
+                                    }
+                                }
                             }
                         }
                         std::option::Option::None => {
@@ -4508,15 +4410,16 @@ pub fn arithmetic_carrier_selection(
                                 Rc::new({
                                     let mut __result = Vec::new();
                                     for d in named.iter().cloned() {
-                                        __result.extend(
-                                            (*crate::std_coercion::injection_targets(
-                                                rows.clone(),
-                                                d.clone(),
-                                                requirement.preserved.clone(),
-                                            ))
-                                            .iter()
-                                            .cloned(),
-                                        );
+                                        for __item in (*crate::std_coercion::injection_targets(
+                                            rows.clone(),
+                                            d.clone(),
+                                            requirement.preserved.clone(),
+                                        ))
+                                        .iter()
+                                        .cloned()
+                                        {
+                                            __result.push(__item);
+                                        }
                                     }
                                     __result
                                 }),
@@ -4928,19 +4831,17 @@ pub fn wire_module_node(
     module_path: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for m in modules.iter().cloned() {
             if (crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone())
                 == module_path.clone())
             {
-                __result.push(m);
+                __result = __result.or(std::option::Option::Some(m));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn wire_type_item(
@@ -4948,20 +4849,18 @@ pub fn wire_type_item(
     decl_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for item in crate::v1_std_core::module_items(module).iter().cloned() {
             if ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
                 && (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
                     == decl_name.clone()))
             {
-                __result.push(item);
+                __result = __result.or(std::option::Option::Some(item));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn wire_coproduct_arm_names(
@@ -5029,57 +4928,54 @@ pub fn wire_coproduct_parents_with_arm(
     Rc::new({
         let mut __result = Vec::new();
         for m in modules.iter().cloned() {
-            __result.extend(
-                (*{
-                    let module_path =
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for item in Rc::new({
-                            let mut __result = Vec::new();
-                            for item in crate::v1_std_core::module_items(m.clone()).iter().cloned()
-                            {
-                                if ((item.module_item_kind.clone()
-                                    == ParsedModuleItemKind::ModuleItemTypeDeclaration)
-                                    && {
-                                        let mut __found = false;
-                                        for name in wire_arm_names_of_item(
-                                            item.clone(),
-                                            source_indices.clone(),
-                                        )
-                                        .iter()
-                                        .cloned()
-                                        {
-                                            if (name.clone() == arm.clone()) {
-                                                __found = true;
-                                                break;
-                                            }
+            for __item in (*{
+                let module_path =
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), m.clone());
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for item in {
+                        let mut __result = std::vec::Vec::new();
+                        for item in crate::v1_std_core::module_items(m.clone()).iter().cloned() {
+                            if ((item.module_item_kind.clone()
+                                == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+                                && {
+                                    let mut __found = false;
+                                    for name in
+                                        wire_arm_names_of_item(item.clone(), source_indices.clone())
+                                            .iter()
+                                            .cloned()
+                                    {
+                                        if (name.clone() == arm.clone()) {
+                                            __found = true;
+                                            break;
                                         }
-                                        __found
-                                    })
-                                {
-                                    __result.push(item);
-                                }
+                                    }
+                                    __found
+                                })
+                            {
+                                __result.push(item);
                             }
-                            __result
-                        })
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(Rc::new(WireArmParent {
-                                module_path: module_path.clone(),
-                                decl_name: crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    item.clone(),
-                                ),
-                            }));
                         }
                         __result
-                    })
+                    }
+                    .into_iter()
+                    {
+                        __result.push(Rc::new(WireArmParent {
+                            module_path: module_path.clone(),
+                            decl_name: crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                item.clone(),
+                            ),
+                        }));
+                    }
+                    __result
                 })
-                .iter()
-                .cloned(),
-            );
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     })
@@ -5242,13 +5138,13 @@ pub fn wire_declared_arm_name(
                                         "".to_string(),
                                         |acc: String, p: Rc<WireArmParent>| {
                                             if (acc.clone() == "".to_string()) {
-                                                v1_rt::concat(
-                                                    p.module_path.clone(),
-                                                    v1_rt::concat(
-                                                        "::".to_string(),
-                                                        p.decl_name.clone(),
-                                                    ),
-                                                )
+                                                [
+                                                    (p.module_path.clone()).as_str(),
+                                                    (["::", (p.decl_name.clone()).as_str()]
+                                                        .concat())
+                                                    .as_str(),
+                                                ]
+                                                .concat()
                                             } else {
                                                 acc.clone()
                                             }
@@ -5256,13 +5152,13 @@ pub fn wire_declared_arm_name(
                                     );
                                     if (((parents.clone().len() as i64) == 1)
                                         && (only_parent.clone()
-                                            == v1_rt::concat(
-                                                anchor_module.clone(),
-                                                v1_rt::concat(
-                                                    "::".to_string(),
-                                                    anchor.decl_name.clone(),
-                                                ),
-                                            )))
+                                            == [
+                                                (anchor_module).as_str(),
+                                                (["::", (anchor.decl_name.clone()).as_str()]
+                                                    .concat())
+                                                .as_str(),
+                                            ]
+                                            .concat()))
                                     {
                                         Some(arm.clone())
                                     } else {
@@ -5283,20 +5179,18 @@ pub fn wire_data_item_in_module(
     name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for item in crate::v1_std_core::module_items(module).iter().cloned() {
             if ((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemDataValue)
                 && (crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
                     == name.clone()))
             {
-                __result.push(item);
+                __result = __result.or(std::option::Option::Some(item));
             }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -5381,11 +5275,11 @@ pub fn resolve_declared_wire_naming(
                     prefix: prefix.clone(),
                 }),
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripPrefixAndSnakeCase names no prefix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripPrefixAndSnakeCase names no prefix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             "StripSuffixAndSnakeCase" => match wire_record_string_field(
@@ -5397,11 +5291,11 @@ pub fn resolve_declared_wire_naming(
                     suffix: suffix.clone(),
                 }),
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripSuffixAndSnakeCase names no suffix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripSuffixAndSnakeCase names no suffix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             "StripPrefixSuffixAndSnakeCase" => match wire_record_string_field(
@@ -5421,26 +5315,27 @@ pub fn resolve_declared_wire_naming(
                         })
                     }
                     std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                        message: v1_rt::concat(
-                            "VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: "
-                                .to_string(),
-                            arm.clone(),
-                        ),
+                        message: [
+                            "VariantNaming.StripPrefixSuffixAndSnakeCase names no suffix literal: ",
+                            (arm).as_str(),
+                        ]
+                        .concat(),
                     }),
                 },
                 std::option::Option::None => Rc::new(WireNamingDecision::NamingRefused {
-                    message: v1_rt::concat(
-                        "VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: "
-                            .to_string(),
-                        arm.clone(),
-                    ),
+                    message: [
+                        "VariantNaming.StripPrefixSuffixAndSnakeCase names no prefix literal: ",
+                        (arm).as_str(),
+                    ]
+                    .concat(),
                 }),
             },
             _ => Rc::new(WireNamingDecision::NamingRefused {
-                message: v1_rt::concat(
-                    "declared VariantNaming arm has no behaviour in this compiler: ".to_string(),
-                    arm.clone(),
-                ),
+                message: [
+                    "declared VariantNaming arm has no behaviour in this compiler: ",
+                    (arm).as_str(),
+                ]
+                .concat(),
             }),
         },
     }
@@ -5591,7 +5486,7 @@ pub fn resolve_declared_wire_encoding(
                             }
                             _ => {
                                 break Rc::new(WireEncodingDecision::EncodingRefused {
-    message: v1_rt::concat("declared VariantEncoding arm has no behaviour in this compiler: ".to_string(), arm.clone()),
+    message: ["declared VariantEncoding arm has no behaviour in this compiler: ", (arm).as_str()].concat(),
 });
                             }
                         }
@@ -5643,21 +5538,26 @@ pub fn declared_wire_contract_row(
                     crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone());
                 match wire_row_target(item.clone(), source_indices.clone()) {
                     std::option::Option::None => {
-                        let where__ = v1_rt::concat(
-                            "data ".to_string(),
-                            v1_rt::concat(
-                                row_name.clone(),
-                                v1_rt::concat(" in module ".to_string(), declared_in.clone()),
-                            ),
-                        );
-                        let why = v1_rt::concat(
-                            "the CoproductWireContract row ".to_string(),
-                            v1_rt::concat(
-                                where__.clone(),
-                                " does not name its coproduct with a literal DeclarationRef"
-                                    .to_string(),
-                            ),
-                        );
+                        let where__ = [
+                            "data ",
+                            ([
+                                (row_name).as_str(),
+                                ([" in module ", (declared_in).as_str()].concat()).as_str(),
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
+                        let why = [
+                            "the CoproductWireContract row ",
+                            ([
+                                (where__).as_str(),
+                                " does not name its coproduct with a literal DeclarationRef",
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
                         Some(Rc::new(DeclaredWireContractRow {
                             target: Rc::new(DeclaredCoproductIdentity {
                                 module_path: declared_in.clone(),
@@ -5738,25 +5638,36 @@ pub fn wire_row_with_target_checked(
                     == 0)
                 {
                     {
-                        let why = v1_rt::concat(
-                            "the CoproductWireContract row in module ".to_string(),
-                            v1_rt::concat(
-                                row.declared_in.clone(),
-                                v1_rt::concat(
-                                    " names ".to_string(),
-                                    v1_rt::concat(
-                                        row.target.module_path.clone(),
-                                        v1_rt::concat(
-                                            "::".to_string(),
-                                            v1_rt::concat(
-                                                row.target.decl_name.clone(),
-                                                ", which declares no coproduct".to_string(),
-                                            ),
-                                        ),
-                                    ),
-                                ),
-                            ),
-                        );
+                        let why = [
+                            "the CoproductWireContract row in module ",
+                            ([
+                                (row.declared_in.clone()).as_str(),
+                                ([
+                                    " names ",
+                                    ([
+                                        (row.target.module_path.clone()).as_str(),
+                                        ([
+                                            "::",
+                                            ([
+                                                (row.target.decl_name.clone()).as_str(),
+                                                ", which declares no coproduct",
+                                            ]
+                                            .concat())
+                                            .as_str(),
+                                        ]
+                                        .concat())
+                                        .as_str(),
+                                    ]
+                                    .concat())
+                                    .as_str(),
+                                ]
+                                .concat())
+                                .as_str(),
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat();
                         Rc::new(DeclaredWireContractRow {
                             problem: Some(why.clone()),
                             encoding: Rc::new(WireEncodingDecision::EncodingRefused {
@@ -5826,27 +5737,26 @@ pub fn declared_module_wire_encoding_in_items(
     modules: Rc<Vec<Rc<Node>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<WireEncodingDecision>> {
-    Rc::new({
-        let mut __result = Vec::new();
+    {
+        let mut __result = std::option::Option::None;
         for item in items.iter().cloned() {
-            __result.extend(
-                (*match declared_module_wire_encoding(
-                    item.clone(),
-                    module.clone(),
-                    modules.clone(),
-                    source_indices.clone(),
-                ) {
-                    std::option::Option::None => Rc::new(vec![]),
-                    Some(encoding) => Rc::new(vec![encoding.clone()]),
-                })
-                .iter()
-                .cloned(),
-            );
+            for __item in (*match declared_module_wire_encoding(
+                item.clone(),
+                module.clone(),
+                modules.clone(),
+                source_indices.clone(),
+            ) {
+                std::option::Option::None => Rc::new(vec![]),
+                Some(encoding) => Rc::new(vec![encoding.clone()]),
+            })
+            .iter()
+            .cloned()
+            {
+                __result = __result.or(std::option::Option::Some(__item));
+            }
         }
         __result
-    })
-    .first()
-    .cloned()
+    }
 }
 
 pub fn one_module_wire_encoding(
@@ -5859,7 +5769,7 @@ pub fn one_module_wire_encoding(
     Some(_) => match sidecar.clone() {
     std::option::Option::None => own.clone(),
     Some(_) => Some(Rc::new(WireEncodingDecision::EncodingRefused {
-    message: v1_rt::concat("the module ".to_string(), v1_rt::concat(module_path.clone(), v1_rt::concat(" and its sidecar ".to_string(), v1_rt::concat(module_path.clone(), "_contracts both declare a module-wide wire_contract; the type cannot pick one".to_string())))),
+    message: ["the module ", ([(module_path).as_str(), ([" and its sidecar ", ([(module_path).as_str(), "_contracts both declare a module-wide wire_contract; the type cannot pick one"].concat()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
 })),
 },
 }
@@ -5880,10 +5790,11 @@ pub enum WireRowReading {
 }
 
 pub fn declared_anchor_name(anchor: Rc<DeclarationRef>) -> String {
-    v1_rt::concat(
-        anchor.module_path.clone(),
-        v1_rt::concat(".".to_string(), anchor.decl_name.clone()),
-    )
+    [
+        (anchor.module_path.clone()).as_str(),
+        ([".", (anchor.decl_name.clone()).as_str()].concat()).as_str(),
+    ]
+    .concat()
 }
 
 pub fn wire_row_target(
@@ -5934,10 +5845,11 @@ pub fn wire_row_reading_by_declaration_identity(
         })
     } else {
         Rc::new(WireRowReading::WireRowRejected {
-            reason: v1_rt::concat(
-                "the annotation resolves to a declaration in ".to_string(),
-                node_declaration_file(found.clone()),
-            ),
+            reason: [
+                "the annotation resolves to a declaration in ",
+                (node_declaration_file(found.clone())).as_str(),
+            ]
+            .concat(),
         })
     }
 }
@@ -5995,7 +5907,7 @@ pub fn declared_wire_row_reading(
 })
         } else {
             Rc::new(WireRowReading::WireRowRejected {
-    reason: v1_rt::concat("the annotation names ".to_string(), v1_rt::concat(d.module_path.clone(), v1_rt::concat("::".to_string(), d.decl_name.clone()))),
+    reason: ["the annotation names ", ([(d.module_path.clone()).as_str(), (["::", (d.decl_name.clone()).as_str()].concat()).as_str()].concat()).as_str()].concat(),
 })
         },
     std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(census.clone(), declared_anchor_name(anchor.clone())) {

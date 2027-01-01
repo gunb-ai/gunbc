@@ -18,8 +18,7 @@ fn shipped_build_command_reaches_the_generated_dispatcher() {
 #[test]
 fn bootstrap_bindings_require_receipt_readback_after_a_successful_evaluation() {
     let fixture =
-        std::env::temp_dir().join(format!("gunbc-bootstrap-receipts-{}", std::process::id()));
-    std::fs::create_dir(&fixture).expect("fresh checkout fixture");
+        v1_compiler::cli_run::local_emit_compile_probe_root().expect("fresh checkout fixture");
     for directory in [".git", "dag/gunbc/devboot", "dag/gunbc/fleet", "src/v2"] {
         std::fs::create_dir_all(fixture.join(directory)).unwrap();
     }
@@ -36,7 +35,7 @@ fn bootstrap_bindings_require_receipt_readback_after_a_successful_evaluation() {
     ).unwrap();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_gunbc"))
-            .current_dir(&fixture)
+            .current_dir(fixture.path())
             .env_remove("GUNBC_WORKSPACE_ROOT")
             .args(args)
             .output()
@@ -59,7 +58,6 @@ fn bootstrap_bindings_require_receipt_readback_after_a_successful_evaluation() {
     ]);
     let build = run(&["build", "fixture"]);
     let converge = run(&["converge", "--host", "fixture", "--mode", "plan"]);
-    std::fs::remove_dir_all(fixture).unwrap();
 
     assert!(direct.status.success(), "{direct:?}");
     for (verb, output) in [("build", build), ("converge", converge)] {

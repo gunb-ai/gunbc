@@ -21,14 +21,11 @@ fn nos_fixture_with_side() -> gunbc.instruments.multi_module_compile_fixture.Run
 }
 
 test fn a_new_order_single_without_a_side_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_missing_side(), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["MissingField"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_missing_side(), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_missing_side(), rendered_path: "src/probe_nos_missing_side.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "side")])
 }
 
 test fn the_same_new_order_single_with_a_side_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_with_side(), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.extdeps.fix_messages_witness.nos_fixture_with_side(), emitted_file: "src/probe_nos_with_side.rs", includes: ["Rc::new(crate::extdeps_fix_fix_messages::NewOrderSingle {", "side: Side::Buy,"], excludes: [])
 }
 
 test fn the_new_order_single_scope_names_its_record_at_the_pinned_commit() -> Bool {

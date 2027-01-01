@@ -1,0 +1,381 @@
+module test.claim.machine_intake.supermicro_h8dg6_start_gap_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn shown(code: Int) -> gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep { gunbc.machine_intake.supermicro_h8dg6_start_gap.CheckpointShown { code: code } }
+
+fn all_memory_parts() -> std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep> {
+  [
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryPartWorks { part: gunbc.machine_intake.supermicro_h8dg6_start_gap.FittedModules },
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryPartWorks { part: gunbc.machine_intake.supermicro_h8dg6_start_gap.MemorySlots },
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryPartWorks { part: gunbc.machine_intake.supermicro_h8dg6_start_gap.ProcessorMemoryControllers },
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryPartWorks { part: gunbc.machine_intake.supermicro_h8dg6_start_gap.MemorySupply },
+  ]
+}
+
+fn stopped_at(gap: gunbc.machine_intake.recorded_start_gap.StartGap<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>, last: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>, between: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>, missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep) -> Bool {
+  match gap {
+    gunbc.machine_intake.recorded_start_gap.StartStoppedBetween { last_proven: l, unread_between: u, first_missed: m } => (l == last) && (u == between) && (m == [missed])
+    _ => false
+  }
+}
+
+fn unread_from(gap: gunbc.machine_intake.recorded_start_gap.StartGap<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>, last: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>, unread: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>) -> Bool {
+  match gap {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == last) && (u == unread)
+    _ => false
+  }
+}
+
+fn last_code_is_memory_sizing(gap: gunbc.machine_intake.recorded_start_gap.StartGap<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>) -> Bool {
+  stopped_at(
+    gap: gap,
+    last: [shown(code: 211)],
+    between: concat(all_memory_parts(), [gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryFound, shown(code: 212), shown(code: 213), shown(code: 214), gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted]),
+    missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived,
+  )
+}
+
+fn designed_start(codes: std.types.List<Int>, beeps: extdeps.boards.supermicro_h8dg6.H8dg6BeepPattern?, power_led: extdeps.boards.supermicro_h8dg6.H8dg6LedState?, throughout: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>>, at_the_end: std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep>>) -> gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start {
+  gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start {
+    unit: gunbc.machine_intake.supermicro_h8dg6_unit.h8dg6_unit,
+    began: "designed",
+    captures: [],
+    fitted_slots: gunbc.machine_intake.supermicro_h8dg6_start_observation.a_slots,
+    startup_codes: std.optional.Present { value: codes },
+    beeps: beeps,
+    power_led: power_led,
+    throughout: throughout,
+    at_the_end: at_the_end,
+  }
+}
+
+fn silent_start(codes: std.types.List<Int>) -> gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start {
+  designed_start(codes: codes, beeps: none, power_led: none, throughout: [gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived)], at_the_end: [])
+}
+
+fn readings_of(report: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6AttemptReport>) -> std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6AttemptReading> {
+  flat_map(report, r => match r {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.AttemptRead { reading: taken } => [taken]
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.AttemptCodesContradict { codes: _, contradictions: _ } => []
+  })
+}
+
+fn only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, holds: fn(gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6AttemptReading) -> Bool) -> Bool {
+  let report = gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_report(start: start)
+  let readings = readings_of(report: report)
+  (count(report) == 1) && (count(readings) == 1) && all(readings, r => holds(r))
+}
+
+fn contradicted_by(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, pairs: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict>) -> Bool {
+  let report = gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_report(start: start)
+  (count(report) == 1) && all(report, r => match r {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.AttemptRead { reading: _ } => false
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.AttemptCodesContradict { codes: codes, contradictions: found } => (found == pairs) && (gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_shown(start: start) == [codes])
+  }) && (match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.StartRecordUnusable => true
+    _ => false
+  })
+}
+
+test fn w_a_runtime_code_before_a_later_initialization_code_is_a_contradiction_and_proves_nothing() -> Bool {
+  contradicted_by(start: silent_start(codes: [208, 3, 209, 211]), pairs: [gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict { shown: 3, then_shown: 209 }, gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict { shown: 3, then_shown: 211 }])
+    && contradicted_by(start: silent_start(codes: [208, 224, 209]), pairs: [gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict { shown: 224, then_shown: 209 }])
+}
+
+test fn w_runtime_and_recovery_in_one_attempt_are_a_contradiction_that_names_both_codes() -> Bool {
+  contradicted_by(start: silent_start(codes: [208, 209, 211, 3, 224]), pairs: [gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict { shown: 3, then_shown: 224 }])
+}
+
+test fn w_runtime_and_recovery_after_the_whole_initialization_are_a_contradiction_too() -> Bool {
+  contradicted_by(start: silent_start(codes: [208, 209, 211, 212, 213, 214, 224, 3]), pairs: [gunbc.machine_intake.supermicro_h8dg6_start_gap.CodesContradict { shown: 224, then_shown: 3 }])
+}
+
+test fn w_a_runtime_code_after_a_gap_in_the_initialization_codes_stays_shown_and_proves_nothing() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 209, 211, 3]), holds: r => last_code_is_memory_sizing(gap: r.gap) && (r.unexplained == [3]))
+    && only_attempt(start: silent_start(codes: [208, 209, 211, 224, 239]), holds: r => last_code_is_memory_sizing(gap: r.gap) && (r.unexplained == [224, 239]) && (count(r.faults) == 0))
+}
+
+test fn w_the_first_runtime_code_after_every_initialization_code_proves_the_runtime() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 209, 211, 212, 213, 214, 3]), holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived) && (count(r.unexplained) == 0))
+}
+
+test fn w_both_passes_of_the_sixteen_module_start_stop_with_every_memory_part_unread() -> Bool {
+  let report = readings_of(report: gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_report(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_with_codes))
+  (count(report) == 2)
+    && all(report, r => last_code_is_memory_sizing(gap: r.gap) && (count(r.faults) == 0))
+    && (flat_map(report, r => r.unexplained) == [210, 1, 63, 210, 1, 63])
+}
+
+test fn w_codes_listed_from_the_first_move_the_stop_past_memory() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 209, 211, 212, 213, 214, 3, 5]), holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived) && (count(r.unexplained) == 0))
+}
+
+test fn w_a_later_code_without_the_lists_first_code_leaves_the_stop_at_memory() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 209, 211, 10, 63]), holds: r => last_code_is_memory_sizing(gap: r.gap) && (r.unexplained == [10, 63]))
+}
+
+test fn w_the_host_off_control_stops_at_host_power_and_proves_no_checkpoint() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.host_off_control, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.StandbyPowerPresent], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowered) && (count(r.explained) == 0))
+}
+
+test fn w_the_first_eight_module_start_reaches_setup_and_leaves_the_rest_unread() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start, holds: r =>
+    unread_from(
+      gap: r.gap,
+      last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.SetupEntered],
+      unread: [gunbc.machine_intake.supermicro_h8dg6_start_gap.VideoAdapterFound, gunbc.machine_intake.supermicro_h8dg6_start_gap.BmcSensorsRead, gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted, gunbc.machine_intake.supermicro_h8dg6_start_gap.LiveSystemAnswered, gunbc.machine_intake.supermicro_h8dg6_start_gap.GraphicsCardsMapped],
+    ))
+}
+
+test fn w_the_second_eight_module_start_answers_and_misses_only_the_graphics_windows() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_second_start, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BmcSensorsRead, gunbc.machine_intake.supermicro_h8dg6_start_gap.LiveSystemAnswered], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.GraphicsCardsMapped))
+}
+
+test fn w_the_sixteen_module_start_that_sent_text_names_no_stop_after_network_boot() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_that_sent_text, holds: r =>
+    unread_from(
+      gap: r.gap,
+      last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.VideoAdapterFound, gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted],
+      unread: [gunbc.machine_intake.supermicro_h8dg6_start_gap.SetupEntered, gunbc.machine_intake.supermicro_h8dg6_start_gap.BmcSensorsRead, gunbc.machine_intake.supermicro_h8dg6_start_gap.LiveSystemAnswered, gunbc.machine_intake.supermicro_h8dg6_start_gap.GraphicsCardsMapped],
+    ))
+}
+
+test fn w_the_starts_that_sent_text_are_one_with_sixteen_modules_and_every_one_with_eight() -> Bool {
+  (map(filter(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_sixteen_module_starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s)), s => s.began) == [gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_that_sent_text.began])
+    && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s))
+}
+
+test fn w_a_good_starts_codes_after_memory_sizing_stay_unexplained() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start, holds: r =>
+    (map(r.explained, x => x.first) == [208, 209, 211])
+      && (r.unexplained == [210, 1, 10, 70, 198, 3, 2, 62, 63, 62, 63, 62, 63, 0, 56, 52, 57, 58, 120]))
+}
+
+fn codes_through_memory_setup(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start) -> std.types.List<std.types.List<Int>> {
+  match start.startup_codes {
+    std.optional.Present { value: codes } => map(gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_in(codes: codes), a => filter(a, c => c != 1).take(n: 9))
+    std.optional.Absent => []
+  }
+}
+
+test fn w_all_six_eight_module_starts_show_the_same_codes_through_memory_setup() -> Bool {
+  (count(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts) == 6)
+    && all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts, s => codes_through_memory_setup(start: s) == [[208, 209, 210, 211, 10, 70, 198, 3, 2]])
+}
+
+fn attempts_of(codes: std.types.List<Int>) -> std.types.List<std.types.List<Int>> {
+  gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_shown(start: silent_start(codes: codes))
+}
+
+test fn w_a_code_read_twice_in_a_row_is_one_reading_and_an_earlier_code_after_it_is_a_new_attempt() -> Bool {
+  (attempts_of(codes: [208, 209, 211, 211]) == [[208, 209, 211]])
+    && (attempts_of(codes: [208, 209, 211, 209, 211]) == [[208, 209, 211], [209, 211]])
+}
+
+test fn w_repeated_readings_change_nothing_a_start_proves() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 208, 209, 211, 211, 212, 213, 213, 214, 214, 3, 3]), holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived) && (count(r.unexplained) == 0))
+}
+
+test fn w_text_after_a_restart_proves_nothing_about_the_pass_before_it() -> Bool {
+  let report = readings_of(report: gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_report(start: designed_start(codes: [208, 209, 211, 208, 209, 211], beeps: none, power_led: none, throughout: [], at_the_end: [gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived)])))
+  let last = map(report, r => match r.gap {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: _ } => l
+    _ => []
+  })
+  last == [[shown(code: 211)], [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived]]
+}
+
+test fn w_a_recovery_code_names_its_fault_and_a_lone_ff_does_not() -> Bool {
+  only_attempt(start: silent_start(codes: [208, 209, 211, 212, 213, 214, 224, 225, 239]), holds: r =>
+    stopped_at(gap: r.gap, last: [shown(code: 214)], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted) && (map(r.faults, x => x.first) == [239]))
+    && only_attempt(start: silent_start(codes: [208, 209, 211, 255]), holds: r => last_code_is_memory_sizing(gap: r.gap) && (r.unexplained == [255]))
+}
+
+fn start_with_short_beeps(short_beeps: std.nat.Nat) -> gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start {
+  designed_start(codes: [208, 209, 211], beeps: std.optional.Present { value: extdeps.boards.supermicro_h8dg6.ShortThenLong { short_beeps: short_beeps, long_beeps: 1 } }, power_led: none, throughout: [], at_the_end: [])
+}
+
+test fn w_five_short_and_one_long_beep_stop_at_memory_and_an_unlisted_pattern_does_not() -> Bool {
+  only_attempt(start: start_with_short_beeps(short_beeps: 5), holds: r => stopped_at(gap: r.gap, last: [shown(code: 211)], between: all_memory_parts(), missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryFound))
+    && only_attempt(start: start_with_short_beeps(short_beeps: 4), holds: r => !stopped_at(gap: r.gap, last: [shown(code: 211)], between: all_memory_parts(), missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryFound))
+}
+
+test fn w_the_lit_board_led_proves_standby_power_and_not_a_running_host() -> Bool {
+  only_attempt(start: designed_start(codes: [], beeps: none, power_led: std.optional.Present { value: extdeps.boards.supermicro_h8dg6.LedOn }, throughout: [], at_the_end: []), holds: r => match r.gap {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == [gunbc.machine_intake.supermicro_h8dg6_start_gap.StandbyPowerPresent]) && any(u, s => s == gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowered)
+    _ => false
+  })
+}
+
+test fn w_sensors_without_readings_on_a_powered_host_do_not_say_which_step_was_missed() -> Bool {
+  only_attempt(start: designed_start(codes: [], beeps: none, power_led: none, throughout: [gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowered), gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BmcSensorsRead)], at_the_end: []), holds: r => match r.gap {
+    gunbc.machine_intake.recorded_start_gap.StartStoppedBetween { last_proven: l, unread_between: u, first_missed: m } => (l == [gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowered]) && any(u, s => s == gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived) && any(u, s => s == gunbc.machine_intake.supermicro_h8dg6_start_gap.MemoryFound) && (m == [gunbc.machine_intake.supermicro_h8dg6_start_gap.BmcSensorsRead])
+    _ => false
+  })
+}
+
+fn asks_the_controller_for(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, wanted: std.types.List<gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6ControllerReading>) -> Bool {
+  match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.ReadTheControllerFirst { readings } => readings == wanted
+    _ => false
+  }
+}
+
+test fn w_a_silent_start_without_its_codes_asks_for_them_before_any_hand_check() -> Bool {
+  asks_the_controller_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_first_start, wanted: [gunbc.machine_intake.supermicro_h8dg6_start_gap.StartupCodes])
+    && all([gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_third_start, gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_fourth_start, gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_fifth_start], s => asks_the_controller_for(start: s, wanted: [gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowerState, gunbc.machine_intake.supermicro_h8dg6_start_gap.StartupCodes]))
+}
+
+test fn w_an_empty_code_trace_asks_the_controller_and_names_no_hand_check() -> Bool {
+  asks_the_controller_for(start: silent_start(codes: []), wanted: [gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowerState, gunbc.machine_intake.supermicro_h8dg6_start_gap.StartupCodes])
+}
+
+test fn w_a_trace_with_only_unlisted_codes_asks_the_controller_and_names_no_hand_check() -> Bool {
+  asks_the_controller_for(start: silent_start(codes: [63]), wanted: [gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowerState, gunbc.machine_intake.supermicro_h8dg6_start_gap.StartupCodes])
+    && asks_the_controller_for(start: designed_start(codes: [63], beeps: none, power_led: none, throughout: [gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.HostPowered), gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived)], at_the_end: []), wanted: [gunbc.machine_intake.supermicro_h8dg6_start_gap.StartupCodes])
+}
+
+fn checks_for(symptom: extdeps.boards.supermicro_h8dg6.H8dg6Symptom) -> std.types.List<extdeps.boards.supermicro_h8dg6.H8dg6CheckRow> {
+  filter(extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_troubleshooting_checks, r => r.symptom == symptom)
+}
+
+fn manual_checks_are(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, for_the_missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks, for_the_unread: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks) -> Bool {
+  match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.ManualChecks { for_the_missed: missed, for_the_unread: unread } => (missed == for_the_missed) && (unread == for_the_unread)
+    _ => false
+  }
+}
+
+fn no_step() -> gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { rows: [], steps_without_a_check: [] } }
+
+test fn w_the_memory_checks_after_code_d3_belong_to_unread_steps_and_not_to_the_missed_one() -> Bool {
+  manual_checks_are(
+    start: gunbc.machine_intake.supermicro_h8dg6_start_observation.sixteen_modules_start_with_codes,
+    for_the_missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { rows: [], steps_without_a_check: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived] },
+    for_the_unread: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks {
+      rows: checks_for(symptom: extdeps.boards.supermicro_h8dg6.MemoryErrors),
+      steps_without_a_check: [shown(code: 212), shown(code: 213), shown(code: 214), gunbc.machine_intake.supermicro_h8dg6_start_gap.RuntimeCodesStarted],
+    },
+  )
+}
+
+test fn w_host_power_read_as_absent_gets_the_manuals_power_checks_without_a_listed_code() -> Bool {
+  manual_checks_are(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.host_off_control, for_the_missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { rows: checks_for(symptom: extdeps.boards.supermicro_h8dg6.NoPower), steps_without_a_check: [] }, for_the_unread: no_step())
+    && (match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_first_start) {
+      gunbc.machine_intake.supermicro_h8dg6_start_gap.NoStepMissed => true
+      _ => false
+    })
+}
+
+test fn w_a_dark_board_led_gets_the_manuals_checks_before_power_on() -> Bool {
+  manual_checks_are(
+    start: designed_start(codes: [], beeps: none, power_led: std.optional.Present { value: extdeps.boards.supermicro_h8dg6.LedOff }, throughout: [], at_the_end: []),
+    for_the_missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { rows: checks_for(symptom: extdeps.boards.supermicro_h8dg6.BeforePowerOn), steps_without_a_check: [] },
+    for_the_unread: no_step(),
+  )
+}
+
+fn says_no_check_is_listed_for(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.H8dg6StartStep) -> Bool {
+  match gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_next_checks(start: start) {
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.NoCheckListedFor { missed, unread } => (missed == [step]) && (count(unread) == 0)
+    _ => false
+  }
+}
+
+test fn w_both_starts_that_stayed_at_code_56_say_nobody_has_a_check_for_the_network_boot() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  (count(stopped) == 2) && all(stopped, d => says_no_check_is_listed_for(start: d.start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+test fn w_the_start_that_missed_the_graphics_windows_says_nobody_has_a_check_for_them() -> Bool {
+  says_no_check_is_listed_for(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_second_start, step: gunbc.machine_intake.supermicro_h8dg6_start_gap.GraphicsCardsMapped)
+}
+
+test fn w_a_missed_picture_still_gets_the_manuals_checks_beside_a_missed_network_boot() -> Bool {
+  let start = designed_start(codes: [208, 209, 211, 212, 213, 214, 3, 5], beeps: none, power_led: none, throughout: [], at_the_end: [
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.seen(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived),
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.VideoAdapterFound),
+    gunbc.machine_intake.supermicro_h8dg6_start_gap.watched_and_absent(step: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted),
+  ])
+  manual_checks_are(start: start, for_the_missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.StepChecks { rows: checks_for(symptom: extdeps.boards.supermicro_h8dg6.NoVideo), steps_without_a_check: [gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted] }, for_the_unread: no_step())
+}
+
+fn admitted(slots: std.types.List<std.types.NonEmptyStr>) -> Bool {
+  match extdeps.boards.types.admit_population(candidate: slots, documented: extdeps.boards.supermicro_h8dg6.supermicro_h8dg6_two_processor_populations) {
+    extdeps.boards.types.PopulationSupported => true
+    extdeps.boards.types.PopulationUnsupported { slots: _ } => false
+  }
+}
+
+test fn w_every_recorded_start_used_a_module_layout_the_manual_lists() -> Bool {
+  let read = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_modules_in_a_slots.modules
+  all(concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_sixteen_module_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts), s => admitted(slots: s.fitted_slots))
+    && (map(read, m => m.slot) == gunbc.machine_intake.supermicro_h8dg6_start_observation.eight_modules_second_start.fitted_slots)
+    && all(read, m => count(filter(read, x => x.serial == m.serial)) == 1)
+    && !admitted(slots: gunbc.machine_intake.supermicro_h8dg6_start_observation.a_slots.take(n: 7))
+}
+
+test fn w_every_checkpoint_code_is_listed_once_and_every_fault_code_is_listed() -> Bool {
+  let codes = map(concat(concat(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_initialization_checkpoints, extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_bootblock_recovery_checkpoints), extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_runtime_checkpoints), r => r.first)
+  all(codes, c => count(filter(codes, x => x == c)) == 1)
+    && all(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_fault_checkpoints, f => any(codes, c => c == f))
+    && !any(codes, c => (c == 210) || (c == 1) || (c == 63) || (c == 62) || (c == 198))
+}
+
+test fn w_the_first_stopped_start_with_every_module_passes_memory_and_misses_the_network_boot() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.refitted_first_stopped_start, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+test fn w_the_second_stopped_start_with_every_module_passes_memory_and_misses_the_network_boot() -> Bool {
+  only_attempt(start: gunbc.machine_intake.supermicro_h8dg6_start_observation.refitted_second_stopped_start, holds: r =>
+    stopped_at(gap: r.gap, last: [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived], between: [], missed: gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted))
+}
+
+fn shows_code(start: gunbc.machine_intake.supermicro_h8dg6_start_gap.RecordedH8dg6Start, code: Int) -> Bool {
+  match start.startup_codes {
+    std.optional.Present { value: codes } => any(gunbc.machine_intake.supermicro_h8dg6_start_gap.attempts_in(codes: codes), a => any(a, c => c == code))
+    std.optional.Absent => false
+  }
+}
+
+test fn w_the_code_both_stopped_starts_end_on_is_unlisted_and_in_no_good_start() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  let good = concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts_with_flag_and_key)
+  all(stopped, s => match gunbc.machine_intake.supermicro_h8dg6_start_gap.last_startup_code(start: s.start) { std.optional.Present { value: c } => c == 86  std.optional.Absent => false })
+    && !any(extdeps.firmware.supermicro_h8dg6_amibios_checkpoints.supermicro_h8dg6_runtime_checkpoints, r => r.first == 86)
+    && !any(good, s => shows_code(start: s.start, code: 86))
+}
+
+test fn w_no_single_recorded_condition_explains_the_two_stopped_starts() -> Bool {
+  let stopped = gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts
+  let refitted_only = gunbc.machine_intake.supermicro_h8dg6_start_gap.conditions_only_stopped_starts_share(stopped: stopped, others: gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts)
+  let with_eight = gunbc.machine_intake.supermicro_h8dg6_start_gap.conditions_only_stopped_starts_share(stopped: stopped, others: concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts_with_flag_and_key))
+  (refitted_only == [gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootFlagSet, gunbc.machine_intake.supermicro_h8dg6_start_gap.F12Pressed]) && (count(with_eight) == 0)
+}
+
+test fn w_every_recorded_start_since_the_refit_sent_text_with_all_slots_fitted() -> Bool {
+  let full = concat(map(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts, d => d.start), map(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts, d => d.start))
+  let starts = concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_starts_cut_at_the_memory_count, full)
+  (count(starts) == 7) && all(starts, s => gunbc.machine_intake.supermicro_h8dg6_start_gap.h8dg6_start_sent_text(start: s) && (count(s.fitted_slots) == 16))
+}
+
+test fn w_a_start_cut_at_the_memory_count_names_no_stop() -> Bool {
+  all(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_starts_cut_at_the_memory_count.take(n: 1), s => only_attempt(start: s, holds: r => match r.gap {
+    gunbc.machine_intake.recorded_start_gap.StartHasNoMissedStep { last_proven: l, unread: u } => (l == [gunbc.machine_intake.supermicro_h8dg6_start_gap.BiosTextReceived]) && any(u, x => x == gunbc.machine_intake.supermicro_h8dg6_start_gap.NetworkBootStarted)
+    _ => false
+  }))
+}
+
+test fn w_every_recorded_start_names_the_unit_its_modules_were_read_in() -> Bool {
+  let driven = concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_stopped_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_good_starts)
+  let starts = concat(concat(concat(gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_sixteen_module_starts, gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_eight_module_starts), gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_refitted_starts_cut_at_the_memory_count), concat(map(driven, d => d.start), [gunbc.machine_intake.supermicro_h8dg6_start_observation.host_off_control]))
+  (count(starts) == 20) && all(starts, s => s.unit == gunbc.machine_intake.supermicro_h8dg6_start_observation.h8dg6_modules_in_a_slots.unit)
+}

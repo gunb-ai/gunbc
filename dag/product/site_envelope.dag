@@ -1,0 +1,266 @@
+module product.site_envelope
+
+
+type SiteHazard
+  = GroundWater
+  | RainAndSnow
+  | FrostHeave
+  | OutdoorHeat
+  | Condensation
+  | Wind
+  | OutsideFire
+  | InsideFire
+  | WildfireSmoke
+  | Rodents
+  | Birds
+  | Insects
+  | Pollen
+  | Dust
+  | Intruders
+  | MainsSurge
+  | AntennaSurge
+  | ReturningWarmAir
+
+fn site_hazard_label(hazard: SiteHazard) -> std.types.NonEmptyStr {
+  match hazard {
+    GroundWater => "ground water"
+    RainAndSnow => "rain and snow"
+    FrostHeave => "frost heave"
+    OutdoorHeat => "sun and outdoor heat"
+    Condensation => "condensation"
+    Wind => "wind"
+    OutsideFire => "fire from outside"
+    InsideFire => "fire inside"
+    WildfireSmoke => "wildfire smoke"
+    Rodents => "rodents"
+    Birds => "birds"
+    Insects => "insects"
+    Pollen => "pollen"
+    Dust => "dust"
+    Intruders => "intruders"
+    MainsSurge => "surge on the power line"
+    AntennaSurge => "surge on the antenna line"
+    ReturningWarmAir => "returning warm air"
+  }
+}
+
+type SiteFace
+  = FloorFace
+  | WallFace
+  | JointFace
+  | RoofFace
+  | DoorFace
+  | IntakeFace
+  | ExhaustFace
+  | CableFace
+  | ServerWallFace
+
+data site_faces: std.types.List<SiteFace> = [FloorFace, WallFace, JointFace, RoofFace, DoorFace, IntakeFace, ExhaustFace, CableFace, ServerWallFace]
+
+fn site_face_label(face: SiteFace) -> std.types.NonEmptyStr {
+  match face {
+    FloorFace => "floor"
+    WallFace => "walls"
+    JointFace => "joints"
+    RoofFace => "roof"
+    DoorFace => "door"
+    IntakeFace => "air intake"
+    ExhaustFace => "air exhaust"
+    CableFace => "cable entries"
+    ServerWallFace => "server wall"
+  }
+}
+
+type HazardReach { hazard: SiteHazard, faces: std.types.List<SiteFace> }
+
+type HazardPath { hazard: SiteHazard, face: SiteFace }
+
+data hazard_reach_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the parcel's flood, frost, snow, wind and wildfire maps, and a walk of the site for animals and dust",
+}
+
+data site_hazards: std.types.List<HazardReach> = [
+  HazardReach { hazard: GroundWater, faces: [FloorFace, CableFace] },
+  HazardReach { hazard: RainAndSnow, faces: [WallFace, JointFace, RoofFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
+  HazardReach { hazard: FrostHeave, faces: [FloorFace] },
+  HazardReach { hazard: OutdoorHeat, faces: [WallFace, RoofFace, DoorFace] },
+  HazardReach { hazard: Condensation, faces: [FloorFace, WallFace, JointFace, RoofFace, IntakeFace] },
+  HazardReach { hazard: Wind, faces: [FloorFace, WallFace, RoofFace, ExhaustFace] },
+  HazardReach { hazard: OutsideFire, faces: [WallFace, RoofFace, IntakeFace, ExhaustFace] },
+  HazardReach { hazard: InsideFire, faces: [ServerWallFace] },
+  HazardReach { hazard: WildfireSmoke, faces: [IntakeFace] },
+  HazardReach { hazard: Rodents, faces: [FloorFace, WallFace, JointFace, RoofFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
+  HazardReach { hazard: Birds, faces: [IntakeFace, ExhaustFace] },
+  HazardReach { hazard: Insects, faces: [JointFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
+  HazardReach { hazard: Pollen, faces: [JointFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
+  HazardReach { hazard: Dust, faces: [JointFace, DoorFace, IntakeFace, ExhaustFace, CableFace] },
+  HazardReach { hazard: Intruders, faces: [WallFace, RoofFace, DoorFace, IntakeFace, ExhaustFace] },
+  HazardReach { hazard: MainsSurge, faces: [CableFace] },
+  HazardReach { hazard: AntennaSurge, faces: [CableFace] },
+  HazardReach { hazard: ReturningWarmAir, faces: [ServerWallFace] },
+]
+
+fn hazard_paths(reaches: std.types.List<HazardReach>) -> std.types.List<HazardPath> {
+  flat_map(reaches, r => map(r.faces, f => HazardPath { hazard: r.hazard, face: f }))
+}
+
+type Guard { face: SiteFace, stops: std.types.List<SiteHazard> }
+
+type GuardedPart { label: std.types.NonEmptyStr, guards: std.types.List<Guard> }
+
+fn guards_path(part: GuardedPart, path: HazardPath) -> Bool {
+  any(part.guards, g => g.face == path.face && any(g.stops, h => h == path.hazard))
+}
+
+fn path_guards(parts: std.types.List<GuardedPart>, path: HazardPath) -> std.types.List<GuardedPart> {
+  filter(parts, p => guards_path(part: p, path: path))
+}
+
+fn open_paths(parts: std.types.List<GuardedPart>, reaches: std.types.List<HazardReach>) -> std.types.List<HazardPath> {
+  filter(hazard_paths(reaches: reaches), p => !any(parts, g => guards_path(part: g, path: p)))
+}
+
+type NeedlessGuard { part: std.types.NonEmptyStr, path: HazardPath }
+
+fn needless_guards(parts: std.types.List<GuardedPart>, reaches: std.types.List<HazardReach>) -> std.types.List<NeedlessGuard> {
+  let paths = hazard_paths(reaches: reaches)
+  flat_map(parts, p => flat_map(p.guards, g => map(
+    filter(g.stops, h => !any(paths, x => x.hazard == h && x.face == g.face)),
+    h => NeedlessGuard { part: p.label, path: HazardPath { hazard: h, face: g.face } },
+  )))
+}
+
+type FilterBank {
+  face: std.measure.SquareMillimeter
+  holds_per_square_metre: std.measure.Gram
+}
+
+type FilterAir {
+  flow: std.measure.MillilitrePerSecond
+  dust: std.measure.Measure<std.measure.Density, std.measure.Nano, std.nat.Nat>
+}
+
+type FilterLife
+  = FilterLasts { months: std.nat.Nat }
+  | FilterNeverLoads
+
+data seconds_per_month: std.nat.Nat = std.measure.billing_month_as_hour_count() * std.measure.minutes_per_hour() * std.measure.seconds_per_minute()
+
+fn filter_life(bank: FilterBank, air: FilterAir) -> FilterLife {
+  let caught = std.measure.measure_count(air.dust) * std.measure.millilitre_per_second_count(f: air.flow) * seconds_per_month / std.measure.mega_factor()
+  let held = std.measure.gram_count(g: bank.holds_per_square_metre) * std.measure.square_millimeter_count(m: bank.face)
+  if caught == 0 { FilterNeverLoads } else { FilterLasts { months: held / caught } }
+}
+
+fn filter_face_speed(bank: FilterBank, flow: std.measure.MillilitrePerSecond) -> std.measure.MicrometrePerSecond? {
+  let area = std.measure.square_millimeter_count(m: bank.face)
+  if area == 0 { none } else {
+    std.optional.Present { value: std.measure.micrometre_per_second(count: std.measure.millilitre_per_second_count(f: flow) * std.measure.mega_factor() / area) }
+  }
+}
+
+type UpkeepTiming
+  = EveryMonths { months: std.nat.Nat }
+  | WhenFilterLoads { longest: std.nat.Nat }
+
+type UpkeepScope
+  = OnceASite
+  | InEachBay
+
+type Upkeep {
+  task: std.types.NonEmptyStr
+  timing: UpkeepTiming
+  scope: UpkeepScope
+  minutes: std.nat.Nat
+  supplies: std.measure.UsdWholeDollars
+}
+
+type PartUpkeep
+  = Tended { tasks: std.types.List<Upkeep> }
+  | NeedsNoUpkeep { because: std.types.NonEmptyStr }
+
+fn upkeep_tasks(upkeep: PartUpkeep) -> std.types.List<Upkeep> {
+  match upkeep {
+    Tended { tasks: ts } => ts
+    NeedsNoUpkeep { because: _ } => []
+  }
+}
+
+data no_visits: std.nat.Nat = 0
+
+fn visits_before(months: std.nat.Nat, visit_months: std.nat.Nat) -> std.nat.Nat {
+  if visit_months == 0 { no_visits } else { months / visit_months }
+}
+
+type TaskInterval
+  = DueEvery { months: std.nat.Nat }
+  | DueBetweenVisits { months: std.nat.Nat }
+
+fn task_interval(task: Upkeep, filter: FilterLife, visit_months: std.nat.Nat) -> TaskInterval {
+  let wanted = match task.timing {
+    EveryMonths { months: m } => m
+    WhenFilterLoads { longest: l } => match filter {
+      FilterNeverLoads => l
+      FilterLasts { months: m } => if m < l { m } else { l }
+    }
+  }
+  let visits = visits_before(months: wanted, visit_months: visit_months)
+  if visits == 0 { DueBetweenVisits { months: wanted } } else { DueEvery { months: visits * visit_months } }
+}
+
+fn upkeep_places(scope: UpkeepScope, bays: std.nat.Nat) -> std.nat.Nat {
+  match scope {
+    OnceASite => 1
+    InEachBay => bays
+  }
+}
+
+type UpkeepYear {
+  visits: std.nat.Nat
+  minutes: std.nat.Nat
+  supplies: std.measure.UsdWholeDollars
+}
+
+type UpkeepPlan
+  = UpkeepPlanned { year: UpkeepYear }
+  | UpkeepTooOften { tasks: std.types.List<std.types.NonEmptyStr> }
+
+data months_per_year: std.nat.Nat = 12
+
+fn ceil_div(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat {
+  std.nat.nat_ceil_div_by_succ(a: a, divisor_prev: std.nat.nat_saturating_sub(a: b, b: 1))
+}
+
+fn upkeep_plan(tasks: std.types.List<Upkeep>, filter: FilterLife, visit_months: std.nat.Nat, bays: std.nat.Nat) -> UpkeepPlan {
+  let late = flat_map(tasks, t => match task_interval(task: t, filter: filter, visit_months: visit_months) {
+    DueBetweenVisits { months: _ } => [t.task]
+    DueEvery { months: _ } => []
+  })
+  if std.algebra.length(late) > 0 {
+    UpkeepTooOften { tasks: late }
+  } else {
+    let intervals = flat_map(tasks, t => match task_interval(task: t, filter: filter, visit_months: visit_months) {
+      DueBetweenVisits { months: _ } => []
+      DueEvery { months: m } => [m]
+    })
+    let marks = visits_in_a_year(intervals: intervals, visit_months: visit_months)
+    UpkeepPlanned { year: fold(tasks, init: UpkeepYear { visits: marks, minutes: 0, supplies: std.measure.usd_whole_dollars(count: 0) }, f: (acc, t) =>
+      match task_interval(task: t, filter: filter, visit_months: visit_months) {
+        DueBetweenVisits { months: _ } => acc
+        DueEvery { months: m } => UpkeepYear {
+          visits: acc.visits,
+          minutes: acc.minutes + ceil_div(a: t.minutes * upkeep_places(scope: t.scope, bays: bays) * months_per_year, b: m),
+          supplies: std.measure.measure_add(acc.supplies, std.measure.usd_whole_dollars(count: ceil_div(a: std.measure.usd_whole_dollars_count(m: t.supplies) * upkeep_places(scope: t.scope, bays: bays) * months_per_year, b: m))),
+        }
+      }) }
+  }
+}
+
+fn visits_in_a_year(intervals: std.types.List<std.nat.Nat>, visit_months: std.nat.Nat) -> std.nat.Nat {
+  if visit_months == 0 { 0 } else {
+    std.algebra.length(filter(
+      map(std.nat.nat_range_inclusive(lo: 1, hi: months_per_year / visit_months), k => k * visit_months),
+      month => any(intervals, i => i > 0 && month % i == 0),
+    ))
+  }
+}

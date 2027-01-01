@@ -4561,9 +4561,26 @@ fn dag_node_is_kw_false_atom(node: v2.std.node.Node) -> Bool {
   }
 }
 
+fn dag_int_literal_child_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => v2.extdeps.languages.dag.dag_int_literal_magnitude_edge_target_optional(edge: edge)
+    }
+  })
+}
+
+fn dag_int_literal_child_magnitude_is_there(node: v2.std.node.Node) -> Bool {
+  match v2.extdeps.languages.dag.dag_int_literal_child_magnitude_node_optional(node: node) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
 fn dag_node_is_int_literal_atom(node: v2.std.node.Node) -> Bool {
   match v2.std.grammar.node_atom_identity_optional(node: node) {
-    std.optional.Present { value: id } => id == ^dag_token_int_literal
+    std.optional.Present { value: id } =>
+      (id == ^dag_token_int_literal) && v2.extdeps.languages.dag.dag_int_literal_child_magnitude_is_there(node: node)
     std.optional.Absent => false
   }
 }
@@ -4605,8 +4622,8 @@ fn dag_symbol_literal_name_optional(node: v2.std.node.Node) -> std.optional.Opti
 }
 
 fn dag_node_is_float_literal_atom(node: v2.std.node.Node) -> Bool {
-  match v2.std.grammar.node_atom_identity_optional(node: node) {
-    std.optional.Present { value: id } => id == ^dag_token_float_literal
+  match v2.extdeps.languages.dag.dag_float_literal_lexeme_optional(node: node) {
+    std.optional.Present { value: _ } => true
     std.optional.Absent => false
   }
 }
@@ -5255,13 +5272,8 @@ fn dag_int_literal_magnitude_edge_target_optional(edge: v2.std.node.Edge) -> std
 }
 
 fn dag_int_literal_magnitude_node_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  if dag_node_is_int_literal_atom(node: node) {
-    fold(node.children, init: std.optional.optional_absent(), f: fn(acc, edge) {
-      match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent => dag_int_literal_magnitude_edge_target_optional(edge: edge)
-      }
-    })
+  if v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: node) {
+    v2.extdeps.languages.dag.dag_int_literal_child_magnitude_node_optional(node: node)
   } else {
     std.optional.optional_absent()
   }

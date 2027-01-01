@@ -453,7 +453,7 @@ pub fn render_line_comment_delimiter(line: String) -> String {
     if (crate::std_integer::nat_to_int(v1_rt::string_length(&line)) == 0) {
         "//".to_string()
     } else {
-        v1_rt::concat("// ".to_string(), line.clone())
+        ["// ", (line).as_str()].concat()
     }
 }
 

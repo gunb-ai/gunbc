@@ -608,7 +608,9 @@ data host_6ce85c_layout: ServingLayoutResult = serving_layout_with_qualification
 type ServingCardClass {
   name: std.types.NonEmptyStr
   board: std.decl_ref.DeclarationRef
-  launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch
+  cuda_arch: String
+  packing: extdeps.strata.q4_lite.StrataQ4LitePacking
+  usable_vram: gunbc.serving.serving_host_memory.ServingMemoryReading
   profile: ServingBackendProfile
   memory_high: gunbc.serving.serving_host_memory.ServingMemoryReading
 }
@@ -648,100 +650,234 @@ data qwen4_compact_q4_lite_upstream_commit: std.types.NonEmptyStr = "3c18849d1ec
 
 data qwen4_compact_q4_lite_deploy_patch_sha256: std.types.NonEmptyStr = "1b162df031bcd888f43c8b58a9c072c79678fb930a0f1f221ba8a43f6160459c" as std.types.NonEmptyStr
 
-fn qwen4_compact_per_card_launch(cuda_arch: String, packing: extdeps.strata.q4_lite.StrataQ4LitePacking) -> extdeps.strata.q4_lite.StrataQ4LiteLaunch {
+fn q4_lite_launch(served_as: std.types.NonEmptyStr, cuda_arch: String, packing: extdeps.strata.q4_lite.StrataQ4LitePacking, kv_format: extdeps.strata.serve_flags.StrataKvFormat, requests: std.nat.Nat) -> extdeps.strata.q4_lite.StrataQ4LiteLaunch {
   extdeps.strata.q4_lite.StrataQ4LiteLaunch {
     build: extdeps.strata.q4_lite.StrataQ4LiteBuild {
       upstream_commit: qwen4_compact_q4_lite_upstream_commit,
       cuda_arch: cuda_arch as std.types.NonEmptyStr,
       deploy_patch_sha256: qwen4_compact_q4_lite_deploy_patch_sha256,
     },
-    served_model_name: "qwen4-35b-a3b-compact" as std.types.NonEmptyStr,
-    kv_format: extdeps.strata.serve_flags.StrataKvInt8,
+    served_model_name: served_as,
+    kv_format: kv_format,
     max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
-    parallel: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)),
+    parallel: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: std.nat.nat_saturating_sub(a: requests, b: 1))),
     packing: packing,
     drafter: extdeps.strata.q4_lite.StrataQ4LiteMtpDrafter { speculative_tokens: 2 },
   }
 }
 
-data qwen4_compact_one_slot_in_device: ServingRetention = RetainedInDeviceSlots {
-  slots: 1,
-  reason: "strata-q4-lite keeps no host conversation cache: the one retained conversation is the slot's own KV on the card, kept between that conversation's turns by the deploy patch's lone-turn-in-slot (STRATA_Q4_SOLO=0), and a second conversation replaces it" as std.types.NonEmptyStr,
+fn qwen4_compact_in_device(slots: std.nat.Nat) -> ServingRetention {
+  RetainedInDeviceSlots {
+    slots: slots,
+    reason: "strata-q4-lite keeps no host conversation cache: each slot retains one conversation as its own KV on the card, kept between that conversation's turns by the deploy patch's lone-turn-in-slot (STRATA_Q4_SOLO=0), and another conversation replaces it" as std.types.NonEmptyStr,
+  }
 }
 
-fn qwen4_compact_sm89_profile(fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryReading, packing: String) -> ServingBackendProfile {
+fn laid_out_requests(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.nat.Nat { std.nat.nat_max(a: 1, b: gunbc.serving.request_count.deployed(setup: setup)) }
+
+fn qwen4_compact_sm89_profile(slots: std.nat.Nat, fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryReading, packing: String) -> ServingBackendProfile {
   ServingBackendProfile {
-    backend: concat("strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_89, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, ", packing) as std.types.NonEmptyStr,
+    backend: concat("strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_89, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, ", packing) as std.types.NonEmptyStr,
     device_fixed_vram: fixed_vram,
-    device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2325)), provenance: "the one slot's int8 KV at 229,376 cells: the engine log's 'kv: 0.12 of 2.27 GiB mapped under 40 pools' (srv3 and srv4, 2026-12-19/20). Below it the elastic KV takes 2 MiB chunks from the experts, which are then read over PCIe from pinned host memory each token; the engine also keeps 1 GiB free for the driver, which this term does not count. Measured at the NoPack launch: 0 chunks taken through 221,696 cells and 4 (8 MiB) at 225,792; the last 3,584 cells to the cap were not reached" as std.types.NonEmptyStr },
+    device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2325)), provenance: "the int8 KV at 229,376 cells, shared by every slot: the engine log's 'kv: 0.12 of 2.27 GiB mapped under 40 pools' (srv3 and srv4, 2026-12-19/20). Below it the elastic KV takes 2 MiB chunks from the experts, which are then read over PCIe from pinned host memory each token; the engine also keeps 1 GiB free for the driver, which this term does not count. Measured at the NoPack launch: 0 chunks taken through 221,696 cells and 4 (8 MiB) at 225,792; the last 3,584 cells to the cap were not reached" as std.types.NonEmptyStr },
     replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 10)), provenance: "the per-card unit's MemoryMax=10G under MemoryHigh=6G, the bound both cards ran under on srv3 and one card on srv4 (2026-12-19/20) with no memory.events max or oom_kill through load and a 211,447-token decode: steady memory.current 5.6-5.86 GB = anon 0.64-0.66 GiB + CUDA pinned host memory 2.70 GiB (cgroup shmem) + up to 2.1 GiB of the PLE table's clean page cache, which MemoryHigh reclaims. The 10.7 GiB PLE table is not locked (RLIMIT_MEMLOCK), so the engine reads its rows from the drive, and the load leaves up to 11.5 GB of clean page cache charged to the unit -- an 18 GiB cap without MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
-    active_slots: 1,
+    active_slots: slots,
     active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "the slot's KV is on the card: memory.current moved within 0.7 MiB across a decode window at 211,447 prompt tokens, with 0 major faults and PCIe RX averaging 2.3 MB/s (srv3 GPU0, 2026-12-19); both cards decoding at ~211K together moved within 0.5 MiB" as std.types.NonEmptyStr },
-    retention: qwen4_compact_one_slot_in_device,
+    retention: qwen4_compact_in_device(slots: slots),
     park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as std.types.NonEmptyStr },
     max_devices_with_retention: 1,
     max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
   }
 }
 
-data qwen4_compact_sm89_no_pack_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
+fn qwen4_compact_sm89_no_pack_profile(slots: std.nat.Nat) -> ServingBackendProfile { qwen4_compact_sm89_profile(
+  slots: slots,
   fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 12527)), provenance: "nvidia-smi memory.used 12650 MiB at load with STRATA_Q4_NO_PACK=1 (srv3 GPU0 2026-12-19 and srv4 GPU0 2026-12-20, the same figure), less the 0.12 GiB of KV mapped at load: trunk 2.11 GiB, experts 8.00 GiB (all 10,240 on the card), MTP 0.45 GiB, packed S8 copies 0.00 GiB, plus CUDA context and scratch" as std.types.NonEmptyStr },
   packing: "STRATA_Q4_NO_PACK=1",
-)
+) }
 
-data qwen4_compact_sm89_packed_profile: ServingBackendProfile = qwen4_compact_sm89_profile(
+fn qwen4_compact_sm89_packed_profile(slots: std.nat.Nat) -> ServingBackendProfile { qwen4_compact_sm89_profile(
+  slots: slots,
   fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 14435)), provenance: "nvidia-smi memory.used 14558 MiB at load with the packed S8 copies on (1.44 GiB; the launch dan runs), srv3 GPU0 2026-12-19, less the 0.12 GiB of KV mapped at load. Measured consequence: 1,393 MiB stayed free, so by 211K tokens the KV had taken ~2.2 GiB of experts and decode read ~770 MB/s over PCIe from pinned host memory" as std.types.NonEmptyStr },
   packing: "packed S8 copies",
-)
+) }
 
-data rtx_2000_ada_sm89_card_class: ServingCardClass = ServingCardClass {
+data qwen4_compact_file: String = "Qwen4-35B-A3B-Compact.strata"
+
+data rtx_2000_ada_board: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog")
+
+data tesla_t10_board: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog")
+
+data rtx_2000_ada_class: ServingCardClass = ServingCardClass {
   name: "rtx2000ada" as std.types.NonEmptyStr,
-  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_2000_ada_board_catalog"),
-  launch: qwen4_compact_per_card_launch(cuda_arch: "89", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack),
-  profile: qwen4_compact_sm89_no_pack_profile,
+  board: rtx_2000_ada_board,
+  cuda_arch: "89",
+  packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack,
+  usable_vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15951)), provenance: "nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), read 2026-12-19 and 2026-12-20" as std.types.NonEmptyStr },
+  profile: qwen4_compact_sm89_no_pack_profile(slots: 1),
   memory_high: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)), provenance: "MemoryHigh=6G on both srv3 per-card units and srv4's card 0 (2026-12-19/20): at it the kernel reclaimed the PLE table's clean page cache the load leaves charged to the unit, holding memory.current at 5.6-5.86 GB with no memory.events max; an 18 GiB MemoryMax with no MemoryHigh was crossed at load (19.33 GB peak)" as std.types.NonEmptyStr },
 }
 
-data tesla_t10_sm75_card_class: ServingCardClass = ServingCardClass {
-  name: "t10" as std.types.NonEmptyStr,
-  board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_catalog"),
-  launch: qwen4_compact_per_card_launch(cuda_arch: "75", packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack),
+fn unread_memory(figure: String, class: String) -> gunbc.serving.serving_host_memory.ServingMemoryReading {
+  gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: join(["read ", figure, " for ", class, ": a figure read on another card, weights file or conversation memory format does not stand in for it"], "") as std.types.NonEmptyStr }
+}
+
+fn unread_card_class(name: String, board: std.decl_ref.DeclarationRef, cuda_arch: String, requests: std.nat.Nat) -> ServingCardClass { ServingCardClass {
+  name: name as std.types.NonEmptyStr,
+  board: board,
+  cuda_arch: cuda_arch,
+  packing: extdeps.strata.q4_lite.StrataQ4LiteNoPack,
+  usable_vram: unread_memory(figure: "nvidia-smi memory.used + memory.free at load", class: name),
   profile: ServingBackendProfile {
-    backend: "strata-q4-lite 3c18849d1 + deploy patch 1b162df0, sm_75, Qwen4-35B-A3B Compact, int8 KV, MTP drafter, one slot, STRATA_Q4_NO_PACK=1" as std.types.NonEmptyStr,
-    device_fixed_vram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "no sm_75 build of this launch has run: build strata-q4-lite with -DQ4LITE_CUDA_ARCH=75 and read nvidia-smi memory.used at load on a T10 with STRATA_Q4_NO_PACK=1, one slot, 229,376 context. The T10 launch running on dan (two slots, packed S8 copies) cannot stand in for it: on the 16 GB sm_89 card that packed launch left 1,393 MiB free against a 2,325 MiB KV" as std.types.NonEmptyStr },
-    device_min_elastic_vram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the slot's int8 KV at 229,376 cells on the sm_75 build: read the engine log's 'kv: ... GiB mapped' line on a T10" as std.types.NonEmptyStr },
-    replica_base_ram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the sm_75 replica's host memory under MemoryHigh=6G/MemoryMax=10G: read memory.stat through load and a long-context decode on a T10 host" as std.types.NonEmptyStr },
-    active_slots: 1,
-    active_slot_ram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "whether host memory stays flat through decode on the sm_75 build: read memory.current across a long-context decode window on a T10" as std.types.NonEmptyStr },
-    retention: qwen4_compact_one_slot_in_device,
+    backend: join(["strata-q4-lite, sm_", cuda_arch, ", ", name], "") as std.types.NonEmptyStr,
+    device_fixed_vram: unread_memory(figure: "nvidia-smi memory.used at load", class: name),
+    device_min_elastic_vram: unread_memory(figure: "the engine log's mapped conversation memory", class: name),
+    replica_base_ram: unread_memory(figure: "memory.stat through load and a long-context decode", class: name),
+    active_slots: requests,
+    active_slot_ram: unread_memory(figure: "a slot's host memory", class: name),
+    retention: qwen4_compact_in_device(slots: requests),
     park_free_floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "strata-q4-lite parks no conversation in host RAM, so no free-RAM floor is held for parking" as std.types.NonEmptyStr },
     max_devices_with_retention: 1,
     max_context: gunbc.serving.serving_context_cap.serving_fleet_context_cap,
   },
-  memory_high: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the sm_75 replica's reclaim bound: read memory.current and memory.events through load and a long-context decode on a T10 under a MemoryHigh, as the sm_89 class was read" as std.types.NonEmptyStr },
+  memory_high: unread_memory(figure: "memory.current and memory.events under a MemoryHigh", class: name),
+} }
+
+type CardFigures {
+  model: String
+  kv_cache: String
+  class: ServingCardClass
 }
 
-fn rtx_2000_ada_card_row(bus: String, card: std.nat.Nat, board: product.placement_supply.PhysicalAssetIdentity, port: std.nat.Nat, host: String, read_on: String) -> ServingCardRow {
-  ServingCardRow {
-    bus: bus,
-    card: card,
-    board: board,
-    port: port,
-    vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15951)), provenance: concat("nvidia-smi memory.used + memory.free at load, 12650 + 3301 MiB (memory.total 16380 MiB; the rest is the driver's), ", host, " ", read_on) as std.types.NonEmptyStr },
+type FleetFacts {
+  memory: std.types.List<CardHostMemory>
+  boards: std.types.List<gunbc.fleet.gpu_device_observation.GpuDeviceObservation>
+  caps: std.types.List<gunbc.serving.gpu_power_state_policy.InstalledGpuCapIntent>
+  assets: std.types.List<product.placement_supply.PhysicalAsset>
+  figures: std.types.List<CardFigures>
+}
+
+data fleet_facts: FleetFacts = FleetFacts {
+  memory: card_host_memory,
+  boards: gunbc.fleet.gpu_device_observation.current_gpu_device_observations,
+  caps: gunbc.serving.gpu_power_state_policy.installed_gpu_cap_intents,
+  assets: gunbc.fleet.fleet_physical_inventory.gpu_board_assets,
+  figures: [CardFigures { model: qwen4_compact_file, kv_cache: "int8", class: rtx_2000_ada_class }],
+}
+
+fn with_slots(class: ServingCardClass, slots: std.nat.Nat) -> ServingCardClass {
+  let p = class.profile
+  ServingCardClass {
+    name: class.name, board: class.board, cuda_arch: class.cuda_arch, packing: class.packing, usable_vram: class.usable_vram, memory_high: class.memory_high,
+    profile: ServingBackendProfile {
+      backend: p.backend, device_fixed_vram: p.device_fixed_vram, device_min_elastic_vram: p.device_min_elastic_vram, replica_base_ram: p.replica_base_ram, active_slots: slots, active_slot_ram: p.active_slot_ram,
+      retention: qwen4_compact_in_device(slots: slots), park_free_floor: p.park_free_floor, max_devices_with_retention: p.max_devices_with_retention, max_context: p.max_context,
+    },
   }
 }
 
-data srv3_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_17, port: 18080, host: "srv3", read_on: "2026-12-19")
+fn card_class(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, board: std.decl_ref.DeclarationRef, figures: std.types.List<CardFigures>) -> ServingCardClass {
+  let requests = laid_out_requests(setup: setup)
+  match first(filter(figures, f => f.class.board == board && f.model == (setup.configuration.model as String) && f.kv_cache == (setup.configuration.kv_cache as String))) {
+    std.optional.Present { value: f } => with_slots(class: f.class, slots: requests)
+    std.optional.Absent => unread_card_class(name: join([board.decl_name as String, " with ", setup.configuration.model as String, " at ", setup.configuration.kv_cache as String], ""), board: board,
+      cuda_arch: if board == rtx_2000_ada_board { "89" } else if board == tesla_t10_board { "75" } else { "unread" }, requests: requests)
+  }
+}
 
-data srv3_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_18, port: 18081, host: "srv3", read_on: "2026-12-19")
+fn card_launch(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, class: ServingCardClass) -> extdeps.strata.q4_lite.StrataQ4LiteLaunch? {
+  first(map(
+    filter([extdeps.strata.serve_flags.StrataKvInt8, extdeps.strata.serve_flags.StrataKvQ4_0, extdeps.strata.serve_flags.StrataKvK8v4], f => extdeps.strata.serve_flags.strata_kv_format_word(f: f) == (setup.configuration.kv_cache as String)),
+    f => q4_lite_launch(served_as: setup.serves.name, cuda_arch: class.cuda_arch, packing: class.packing, kv_format: f, requests: laid_out_requests(setup: setup)),
+  ))
+}
 
-data srv3_card_rows: std.types.List<ServingCardRow> = [srv3_card_0, srv3_card_1]
+type CardHostMemory {
+  host: product.host_identity.HostIdentity
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
+}
 
-data srv4_card_0: ServingCardRow = rtx_2000_ada_card_row(bus: "0000-01", card: 0, board: gunbc.fleet.fleet_asset_identity.gpu_board_05, port: 18080, host: "srv4", read_on: "2026-12-20")
+fn card_host_ram(host: product.host_identity.HostIdentity, kibibytes: std.nat.Nat) -> CardHostMemory {
+  CardHostMemory { host: host, usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: kibibytes)), provenance: "/proc/meminfo MemTotal, read 2026-12-20" as std.types.NonEmptyStr } }
+}
 
-data srv4_card_1: ServingCardRow = rtx_2000_ada_card_row(bus: "0004-01", card: 1, board: gunbc.fleet.fleet_asset_identity.gpu_board_06, port: 18081, host: "srv4", read_on: "2026-12-20 (memory.used 2 MiB + memory.free 15949 MiB idle; card 0 read 12650 + 3301 MiB at load)")
+data card_host_memory: std.types.List<CardHostMemory> = [
+  card_host_ram(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, kibibytes: 526643036),
+  card_host_ram(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, kibibytes: 526643028),
+]
 
-data srv4_card_rows: std.types.List<ServingCardRow> = [srv4_card_0, srv4_card_1]
+type CardPlan {
+  machine: gunbc.serving.serving_deployment.ServingMachine
+  setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
+  class: ServingCardClass
+  launch: extdeps.strata.q4_lite.StrataQ4LiteLaunch?
+  deployments: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>
+  cards: std.types.List<ServingCardRow>
+  grant: ServingResourceGrant
+  layout: ServingLayoutResult
+  facts: FleetFacts
+}
+
+fn same_plan(a: gunbc.serving.serving_deployment.ServingDeployment, b: gunbc.serving.serving_deployment.ServingDeployment, facts: FleetFacts) -> Bool {
+  product.host_identity.host_identity_eq(a: gunbc.serving.serving_deployment.host_of(d: a), b: gunbc.serving.serving_deployment.host_of(d: b)) && a.setup == b.setup && plan_board(d: a, facts: facts) == plan_board(d: b, facts: facts)
+}
+
+fn laid_out(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  filter(roster, d => match d.install { gunbc.serving.serving_deployment.UnitFromLayout { install: _ } => true, gunbc.serving.serving_deployment.UnitByHand { installed: _ } => false })
+}
+
+fn card_bus(d: gunbc.serving.serving_deployment.ServingDeployment, board: product.placement_supply.PhysicalAssetIdentity, facts: FleetFacts) -> String {
+  match first(gunbc.serving.serving_deployment.found_boards(host: gunbc.serving.serving_deployment.host_of(d: d), boards: [board], seen: facts.boards)) {
+    std.optional.Present { value: found } => join(split(s: found.address, delimiter: ":").take(n: 2), "-")
+    std.optional.Absent => board as String
+  }
+}
+
+fn card_rows_of(d: gunbc.serving.serving_deployment.ServingDeployment, class: ServingCardClass, facts: FleetFacts) -> std.types.List<ServingCardRow> {
+  map(d.boards, b => ServingCardRow { bus: card_bus(d: d, board: b, facts: facts), card: d.card, board: b, port: d.port, vram: class.usable_vram })
+}
+
+fn plan_board(d: gunbc.serving.serving_deployment.ServingDeployment, facts: FleetFacts) -> std.decl_ref.DeclarationRef {
+  match first(flat_map(d.boards, b => match gunbc.serving.serving_deployment.board_catalog(board: b, assets: facts.assets) { std.optional.Present { value: c } => [c], std.optional.Absent => [] })) {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_physical_inventory", decl_name: "gpu_board_assets")
+  }
+}
+
+fn card_plan(d: gunbc.serving.serving_deployment.ServingDeployment, roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: FleetFacts) -> CardPlan {
+  let members = filter(laid_out(roster: roster), other => same_plan(a: other, b: d, facts: facts))
+  let class = card_class(setup: d.setup, board: plan_board(d: d, facts: facts), figures: facts.figures)
+  let cards = flat_map(members, m => card_rows_of(d: m, class: class, facts: facts))
+  let host = gunbc.serving.serving_deployment.host_of(d: d)
+  let grant = ServingResourceGrant {
+    host: host,
+    usable_ram: match first(filter(facts.memory, m => product.host_identity.host_identity_eq(a: m.host, b: host))) {
+      std.optional.Present { value: m } => m.usable_ram
+      std.optional.Absent => gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: concat("read /proc/meminfo MemTotal on ", host as String) as std.types.NonEmptyStr }
+    },
+    overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant charges only the per-card units; the CI runners and the OS are outside them and are not reserved inside this grant" as std.types.NonEmptyStr },
+    shared: [],
+    swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on every per-card unit" as std.types.NonEmptyStr },
+    charging: per_card_charging(host: host as String),
+    devices: serving_card_devices(class: class, cards: cards),
+  }
+  CardPlan {
+    facts: facts,
+    machine: d.machine, setup: d.setup, class: class, launch: card_launch(setup: d.setup, class: class), deployments: members, cards: cards, grant: grant,
+    layout: serving_layout_with_qualification(
+      result: serving_per_card_layout(g: grant, names: gunbc.serving.serving_deployment.machine_names(m: d.machine), class: class, cards: cards, r: serving_context_ceiling_requirement),
+      q: ServingLiveUnqualified { obligation: "render each card's unit from this layout, read memory.peak through real turns at the ceiling on every card, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
+    ),
+  }
+}
+
+fn card_plans_of(roster: std.types.List<gunbc.serving.serving_deployment.ServingDeployment>, facts: FleetFacts) -> std.types.List<CardPlan> {
+  let members = laid_out(roster: roster)
+  let leads = filter(members, d => first(filter(members, other => same_plan(a: other, b: d, facts: facts))) == std.optional.Present { value: d })
+  map(leads, d => card_plan(d: d, roster: roster, facts: facts))
+}
+
+data card_plans: std.types.List<CardPlan> = card_plans_of(roster: gunbc.serving.serving_deployment.serving_deployments, facts: fleet_facts)
 
 fn per_card_charging(host: String) -> std.types.List<std.types.NonEmptyStr> {
   [
@@ -749,36 +885,6 @@ fn per_card_charging(host: String) -> std.types.List<std.types.NonEmptyStr> {
     "the CI runners, sshd and the OS live outside the per-card units; the serving reservation (gunbc.serving.serving_reservation serving_host_reservations) takes the units' memory_max from the runner slots" as std.types.NonEmptyStr,
   ]
 }
-
-data srv4_grant: ServingResourceGrant = ServingResourceGrant {
-  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
-  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526643028)), provenance: "srv4 /proc/meminfo MemTotal 526643028 kB, read 2026-12-20" as std.types.NonEmptyStr },
-  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant charges only the per-card units; the runners and the OS are outside them and are not reserved inside this grant" as std.types.NonEmptyStr },
-  shared: [],
-  swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on the per-card unit srv4 ran, 2026-12-20" as std.types.NonEmptyStr },
-  charging: per_card_charging(host: "srv4"),
-  devices: serving_card_devices(class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows),
-}
-
-data srv4_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_per_card_layout(g: srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv4 ran card 0 of this configuration by hand under a transient unit (2026-12-20: load and short decodes, then one 211,420-token turn at its 30 W cap -- host memory flat, PCIe RX ~1.6 MB/s, no expert taken by the KV), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling on both cards, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
-)
-
-data srv3_grant: ServingResourceGrant = ServingResourceGrant {
-  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
-  usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 526643036)), provenance: "srv3 /proc/meminfo MemTotal 526643036 kB, read 2026-12-20" as std.types.NonEmptyStr },
-  overhead: gunbc.host.host_memory_carrier.HostFixedOverheadAllowance { bytes: std.measure.byte_size(count: 0), reason: "the grant charges only the per-card units; the CI runners, the compile door and the OS are outside them and are not reserved inside this grant" as std.types.NonEmptyStr },
-  shared: [],
-  swap_bound: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "MemorySwapMax=0 on both per-card units srv3 ran, 2026-12-19/20" as std.types.NonEmptyStr },
-  charging: per_card_charging(host: "srv3"),
-  devices: serving_card_devices(class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows),
-}
-
-data srv3_layout: ServingLayoutResult = serving_layout_with_qualification(
-  result: serving_per_card_layout(g: srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, r: serving_context_ceiling_requirement),
-  q: ServingLiveUnqualified { obligation: "srv3 ran both cards of this configuration by hand under transient units (2026-12-19/20: both decoding at ~211K tokens together, host memory flat, PCIe RX ~3 MB/s), not from this derived configuration: render each card's unit from this layout, read memory.peak through real turns at the ceiling, and bind the receipt to this configuration's identity" as std.types.NonEmptyStr },
-)
 
 data serving_admission_protocol_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "Delete when the router's admission is one transaction per request: find or acquire the conversation's retention reservation (keyed by authenticated namespace and explicit conversation identity, never a content hash), then its active-turn grant through gunbc.serving.turn_admission, so that retries, concurrency, storage pressure and client disconnects can neither mint capacity nor erase a reservation; and serving_replica_admit's count is read from those reservations." as std.types.NonEmptyStr

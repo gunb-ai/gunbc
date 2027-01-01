@@ -12,8 +12,8 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
 | `AcceptorDecidesVerdicts` | the acceptor | people |
 | `AcceptorDecidesVerdictsAndStarts` | the acceptor | the acceptor |
 
-- Turning it on takes two steps: merge the mode change, then update the lab with `instance_release_move`. Its confirm step installs the timer. An update does not wait for a running pass.
-- Turning it off takes one: merge the mode change. Each new pass reads it from main and stops. The next lab update removes the timer.
+- Turning it on takes three steps: merge the mode change, update every other instance that writes the event log (production), then update the lab with `instance_release_move`. The lab comes last: its confirm step installs the timer, and until an instance is updated it still records verdicts people give it. An update does not wait for a running pass.
+- Turning it off takes one: merge the mode change. Each new pass reads it from main and stops. That stops the judge only: people can give verdicts again on an instance once it has been updated. The next lab update removes the timer.
 - A pass that is already running finishes. To stop it at once, stop the acceptor's timer and service on the lab.
 
 ## Before turning it on
@@ -28,6 +28,11 @@ The lab judges finished pieces itself. A timer runs one pass at a time from curr
    `since` covers every merge still to be judged. `exempt` holds PR numbers with exact heads that are not judged. `backlog` holds piece lines the operator confirmed for older PRs, with number and head.
 3. The recording trial below has passed.
 4. The operator has approved turning it on.
+5. Before the lab is updated: every other instance that writes the event log runs a release with this mode. Its `/healthz` must name the intended revision; `/readyz` describes the snapshot it serves.
+
+## What reaches the operator
+
+A piece ends as "cannot tell" when it names an approval or its evidence leaves the question open. Its page then offers the operator, and nobody else, three answers: accept it with a note, send it back with a reason, or have it checked again. Each answer holds for what the page showed: if the piece changed since, reload it and decide again. `gunbc.roadmap.piece_switch.notes_admitted` turns the first answer on; an instance offers it once it runs a release that has it on.
 
 ## Recording trial
 
@@ -40,14 +45,15 @@ git clone https://github.com/OWNER/REPLICA /ABSOLUTE/source
 git init --bare /ABSOLUTE/state/probes.git
 ```
 
-Before every pass, update `source` to that repository's main. Claim each trial piece before its finishing pull request merges; otherwise its requirements were not fixed in time and it goes to the operator.
+Before every pass, update `source` to that repository's main. Trial pieces need no claim.
 
 1. Run a pass with an empty queue. Nothing may change.
-2. Let it judge one good piece. The pass keeps the verdict in `held.json`, and the next pass records it.
+2. Let it judge one good piece that nobody claimed. It must be accepted. The pass keeps the verdict in `held.json`, and the next pass records it.
 3. Give it a piece whose test fails on main. It must be rejected, and a fix must be judged afresh.
 4. Give it a piece whose test also passes without the work. It must go to the operator, not be accepted.
-5. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must go to the back of the queue, with nothing recorded twice.
-6. Move main between judging and recording. A verdict on changed requirements must be dropped.
+5. Give it a good piece that also names an operator approval. It must go to the operator, not be accepted.
+6. Stop a pass halfway. Its piece stays claimed for up to four hours, and no other piece is judged meanwhile. After that it must wait behind every piece returned less often, with nothing recorded twice.
+7. Move main between judging and recording. A verdict on changed requirements must be dropped.
 
 After each step, read the replica's event log.
 

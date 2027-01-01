@@ -1,0 +1,73 @@
+module gunbc.land_use.district_uses
+
+type Approval = ByRight | SpecialException | ConditionalUse
+
+type UseRole = MainUse | AccessoryUse | MainOrAccessory | RoleNotStated
+
+type UseRoute {
+  approval: Approval
+  role: UseRole
+  wording: std.types.NonEmptyStr?
+  limit: std.types.NonEmptyStr?
+}
+
+type UseStanding
+  = UseAllowed { routes: std.types.List<UseRoute> }
+  | UseFollowsBase
+  | UseNotListed
+  | UseProhibited
+  | UseUnread { reported: std.types.NonEmptyStr? }
+
+type DistrictUse {
+  district: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  section: std.types.NonEmptyStr
+  office: UseStanding
+  home_office: UseStanding
+  computing: UseStanding
+  note: std.types.NonEmptyStr?
+}
+
+type TownDistricts {
+  county: gunbc.land_use.types.County
+  town: std.types.NonEmptyStr
+  districts: std.types.List<DistrictUse>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+type PendingUse {
+  name: std.types.NonEmptyStr
+  covers: std.types.NonEmptyStr
+  by_right: std.types.List<std.types.NonEmptyStr>
+  by_special_exception: std.types.List<std.types.NonEmptyStr>
+}
+
+type PendingAmendment {
+  county: gunbc.land_use.types.County
+  town: std.types.NonEmptyStr
+  council_hearing: std.types.NonEmptyStr
+  uses: std.types.List<PendingUse>
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+fn needs_hearing(approval: Approval) -> Bool {
+  match approval {
+    ByRight => false
+    SpecialException => true
+    ConditionalUse => true
+  }
+}
+
+fn routes_of(use: UseStanding) -> std.types.List<UseRoute> {
+  match use {
+    UseAllowed { routes: rs } => rs
+    UseFollowsBase => []
+    UseNotListed => []
+    UseProhibited => []
+    UseUnread { reported: _ } => []
+  }
+}
+
+fn is_unread(use: UseStanding) -> Bool {
+  match use { UseUnread { reported: _ } => true, _ => false }
+}

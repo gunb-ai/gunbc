@@ -1,0 +1,97 @@
+module gunbc.fleet.power_rule_figures
+
+
+type RuleFigure<T> {
+  figure: T
+  taken_from: std.types.NonEmptyStr
+}
+
+data card_flat_share: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: std.measure.percent(count: 55),
+  taken_from: "fitted to 67 readings of cards at work (artifacts/host-observations/part-heat-2026-12-28/curve-points.csv): the smallest share, in steps of 5 %, at which no mean lies more than 4 % of rated watts above the line. It is also what a card is counted at while it rests, if nobody read that: an upper bound, not a reading. It says nothing about short peaks, which product.peak_power compares by their length" as std.types.NonEmptyStr,
+}
+
+data processor_flat_share: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: product.node_power_envelope.cpu_clock_law_static_share_bound,
+  taken_from: "an estimate: product.node_power_envelope cpu_clock_law_static_share_bound. srv1 alone was read with every thread busy, at 2000 MHz (artifacts/bmc/altrad8ud-thermal-load-srv1-2026-12-09): its core and SoC rails gave at most 81 W, where this line counts 127 W. One machine under one load is a sign that the line lies high and proves nothing for another, so no figure is lowered for it" as std.types.NonEmptyStr,
+}
+
+data air_at_the_parts: RuleFigure<std.measure.Celsius> = RuleFigure {
+  figure: std.measure.celsius(count: 30),
+  taken_from: "an estimate, used both for degrees per watt and for the watts a part can shed, so an error in it cancels only while the air is as warm as it was during the recording" as std.types.NonEmptyStr,
+}
+
+data degrees_kept_free: RuleFigure<std.nat.Nat> = RuleFigure {
+  figure: 5,
+  taken_from: "a choice: the distance the thermal plan keeps from a part's temperature limit (gunbc.plans.host_thermal_operating_point)" as std.types.NonEmptyStr,
+}
+
+data share_of_a_borrowed_figure: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: std.measure.percent(count: 80),
+  taken_from: "a choice: a part nobody read is given four fifths of the figure it borrows, which is what its cooler's maker rates it for, or else what the worst read part cooled the same way sheds in proportion to rated watts. Cooled the same way are cards of one model, and without fans of their own only in the same machine. A cooler with an estimated resistance is counted at that estimate, which already assumes cooler air than the plan does (gunbc.fleet.fleet_cpu_cooling_subject)" as std.types.NonEmptyStr,
+}
+
+data change_worth_making: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: std.measure.percent(count: 10),
+  taken_from: "a choice: the curve cannot tell smaller differences apart" as std.types.NonEmptyStr,
+}
+
+data fan_at_full_speed: RuleFigure<product.part_power_rule.FanLaw> = RuleFigure {
+  figure: product.part_power_rule.ShedsWithTheRootOfTheSpeed,
+  taken_from: "an estimate for a card whose own fan was read below full speed while the card stayed under its target: at full speed it sheds more by the root of the speed. That is the lower of the two textbook laws for air along a plate, the root while the flow is smooth and the power 0.8 once it is turbulent, and it is taken because the way from the chip to the fins does not improve with the fan. No card of ours was read at two fan speeds under the same work" as std.types.NonEmptyStr,
+}
+
+data peak_lengths: RuleFigure<std.types.List<std.measure.Millisecond>> = RuleFigure {
+  figure: [std.measure.millisecond(count: 10), std.measure.millisecond(count: 100), std.measure.millisecond(count: 1000)],
+  taken_from: "a choice: 10 and 100 ms are the lengths up to which Intel's design guide asks a supply for more than its rating (extdeps.power.atx_power_excursion), so what it gives just after them is compared as well, and which a card's sensor was seen to show, and over 1 s the rating itself holds. Peaks shorter than 3 ms were not seen on any card" as std.types.NonEmptyStr,
+}
+
+data short_peak_recordings: RuleFigure<std.types.NonEmptyStr> = RuleFigure {
+  figure: "artifacts/host-observations/r9700-clock-2026-12-28/highest-by-averaging-time.csv" as std.types.NonEmptyStr,
+  taken_from: "estimate: a card whose short peaks nobody read is counted at its power limit times the worst ratio of peak to limit read on any card for the same averaging time. Only two AMD cards were read that way, both Radeon R9700, and no NVIDIA card" as std.types.NonEmptyStr,
+}
+
+data column_of_a_supply_without_a_claim: RuleFigure<extdeps.power.atx_power_excursion.SupplyColumn> = RuleFigure {
+  figure: extdeps.power.atx_power_excursion.UpTo450WattsOrWithoutTheConnector,
+  taken_from: "an estimate: the lower of the two columns in Intel's guide, for a supply that is not on file as built to it" as std.types.NonEmptyStr,
+}
+
+data board_memory_drives_and_fans: RuleFigure<std.measure.Milliwatt> = RuleFigure {
+  figure: std.measure.milliwatt(count: 80000),
+  taken_from: "an estimate, the same fixed 80 W for the memory, board, drives and fans of every machine: the 200 W the operator set aside for everything but the cards of one machine, less what its processor draws. It can be too low: the memory rails of srv1 alone gave up to 58 W under a memory test (artifacts/bmc/altrad8ud-thermal-load-srv1-2026-12-09)" as std.types.NonEmptyStr,
+}
+
+data untested_supply_efficiency: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: std.measure.percent(count: 90),
+  taken_from: "an estimate for a supply without a test report, final unless a report turns up" as std.types.NonEmptyStr,
+}
+
+data untested_supply_power_factor: RuleFigure<std.measure.Percent> = RuleFigure {
+  figure: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor.factor,
+  taken_from: "an estimate for a supply without a test report (gunbc.fleet.fleet_power_circuit assumed_load_power_factor)" as std.types.NonEmptyStr,
+}
+
+type ProvisionalSupplyEstimate {
+  watts: std.measure.Watt
+  hosts: std.types.List<product.host_identity.HostIdentity>
+  ruled_by: std.decl_ref.DeclarationRef
+}
+
+data unnamed_supply_output: ProvisionalSupplyEstimate = ProvisionalSupplyEstimate {
+  watts: std.measure.watt(count: 500),
+  hosts: [
+    gunbc.fleet.fleet_host_identity.operator_host_021171,
+    gunbc.fleet.fleet_host_identity.operator_host_c7692b,
+    gunbc.fleet.fleet_host_identity.operator_host_33d28b,
+    gunbc.fleet.fleet_host_identity.operator_host_3598aa,
+  ],
+  ruled_by: gunbc.design_ruling.unread_supplies_estimated_at_500_watts_2026_12_27.unread_supplies_estimated_at_500_watts_2026_12_27.reference,
+}
+
+data part_rule: product.part_power_rule.RuleFigures = product.part_power_rule.RuleFigures {
+  air: air_at_the_parts.figure,
+  margin: degrees_kept_free.figure,
+  share_of_a_borrowed_figure: share_of_a_borrowed_figure.figure,
+  worth_changing: change_worth_making.figure,
+  fan_law: fan_at_full_speed.figure,
+}

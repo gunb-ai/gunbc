@@ -1223,7 +1223,8 @@ fn tailscale_join_place_and_join(
     std.optional.Absent =>
       match make_key(token, host) {
         gunbc.tailscale_join_key.JoinKeyNotMade { cause: cause } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
-        gunbc.tailscale_join_key.JoinKeyMade { material: material } =>
+        gunbc.tailscale_join_key.JoinKeyMakingUnknown { cause: cause } => gunbc.tailscale_join_converge.JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }
+        gunbc.tailscale_join_key.JoinKeyMade { key_id: _, material: material } =>
           match tailscale_join_place_key_through(legs: legs, subject: subject, material: material as String) {
             std.optional.Absent => JoinRefused { host: host, cause: "the custody placement returned no verdict", device: gunbc.tailscale_join_converge.DeviceWasNotRead }
             std.optional.Present { value: PlacementRefused { cause: cause } } => JoinRefused { host: host, cause: cause, device: gunbc.tailscale_join_converge.DeviceWasNotRead }

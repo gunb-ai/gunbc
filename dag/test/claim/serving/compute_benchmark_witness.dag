@@ -1,0 +1,137 @@
+module test.claim.serving.compute_benchmark_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn seconds(n: std.nat.Nat) -> std.decimal.ExactDecimal { std.decimal.ExactDecimal { units: 1000 + n, fraction_digits: 0 } }
+
+fn request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhase, round: std.nat.Nat, active: std.nat.Nat, session: std.nat.Nat, start: std.nat.Nat, first: std.nat.Nat, end: std.nat.Nat, prompt: std.nat.Nat, cached: std.nat.Nat, generated: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+    run: "fixture", phase: phase, round: round, n_active: active, retained: 2, session: session,
+    max_tokens: std.measure.token_count(count: 1024), delta_tokens: std.measure.token_count(count: 2000), delta_words: 1800, tokens_per_word_milli: none, delta_sha256: none,
+    messages_sha256: std.content_hash.Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" },
+    t_start: seconds(n: start), t_first: std.optional.Present { value: seconds(n: first) }, t_end: seconds(n: end),
+    prompt_tokens: std.optional.Present { value: std.measure.token_count(count: prompt) },
+    completion_tokens: std.optional.Present { value: std.measure.token_count(count: generated) },
+    cached_tokens: std.optional.Present { value: std.measure.token_count(count: cached) },
+    status: extdeps.gpu_bench.request_v2.GpuBenchRequestOk,
+    engine: extdeps.gpu_bench.request_v4.V4EngineCounters { cpu_usage_start: none, cpu_usage_end: none, memory_current_start: none, memory_current_end: none, memory_peak: none },
+  }
+}
+
+fn prime(cached: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhasePrime, round: 0, active: 1, session: 0, start: 0, first: 100, end: 100, prompt: 100000, cached: cached, generated: 1)
+}
+
+fn warm(round: std.nat.Nat, active: std.nat.Nat, session: std.nat.Nat, start: std.nat.Nat, cached: std.nat.Nat) -> extdeps.gpu_bench.request_v4.GpuBenchRequestV4 {
+  request(phase: extdeps.gpu_bench.request_v2.GpuBenchPhaseWarm, round: round, active: active, session: session, start: start, first: start + 5, end: start + 15, prompt: 102000, cached: cached, generated: 501)
+}
+
+data fx_gpu: gunbc.serving.serving_benchmark_run_receipt.ObservedGpu = gunbc.serving.serving_benchmark_run_receipt.ObservedGpu {
+  name: "Tesla V100-SXM2-16GB" as std.types.NonEmptyStr,
+  uuid: "GPU-fixture" as std.types.NonEmptyStr,
+  vbios: "88.00.4F.00.09" as std.types.NonEmptyStr,
+  driver: "580.178.04" as std.types.NonEmptyStr,
+  memory: std.measure.mebibyte(count: 16384),
+  power_limit: std.measure.milliwatt(count: 150000),
+  link_max: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen3, lane_count: 16 },
+}
+
+fn fx_cell(gpus: std.types.List<gunbc.serving.serving_benchmark_run_receipt.ObservedGpu>) -> gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
+  gunbc.serving.serving_benchmark_run_receipt.ServingCellIdentity {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    cpu: gunbc.serving.serving_benchmark_run_receipt.ObservedCpu { model: extdeps.linux.proc_cpuinfo.CpuArmMidr { implementer: 65, variant: 3, part: 3340, revision: 1 }, logical_cpus: std.measure.hardware_thread_count(count: 128) },
+    memory: std.measure.byte_size(count: 549755813888),
+    gpus: gpus,
+    engine: gunbc.serving.serving_benchmark_run_receipt.StrataQ4LiteEngineCell {
+      build: gunbc.serving.serving_benchmark_run_receipt.ServingEngineBuild {
+        upstream: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/Niko1221/Strata" as std.types.NonEmptyStr },
+        base_commit: "8183c6b67162340c09b67360860177c577a65f2e" as std.types.NonEmptyStr,
+        patches: [],
+        binary: std.content_hash.Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" },
+      },
+      launch: test.claim.serving.card_fixtures.t10_launch,
+    },
+    artifact: gunbc.serving.serving_benchmark_run_receipt.ServingArtifact { name: "fixture-weights" as std.types.NonEmptyStr, quantization: "Q4_Lite" as std.types.NonEmptyStr, files: [] },
+    topology: gunbc.serving.serving_benchmark_run_receipt.ServingTopology { engines: 1, gpus_per_engine: 1 },
+  }
+}
+
+fn admit(requests: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4>) -> gunbc.serving.compute_benchmark.ComputeRunAdmission {
+  gunbc.serving.compute_benchmark.admit_compute_run(cell: fx_cell(gpus: [fx_gpu]), requests: requests)
+}
+
+data fx_pair: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> = [warm(round: 2, active: 2, session: 0, start: 200, cached: 100000), warm(round: 2, active: 2, session: 1, start: 200, cached: 100000)]
+
+data fx_full: std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> = concat([prime(cached: 0), warm(round: 1, active: 1, session: 0, start: 120, cached: 100000)], fx_pair)
+
+fn refused_with(a: gunbc.serving.compute_benchmark.ComputeRunAdmission, wanted: fn(gunbc.serving.compute_benchmark.ComputeGap) -> Bool) -> Bool {
+  match a {
+    gunbc.serving.compute_benchmark.ComputeRunRefused { gaps: gs } => any(gs, g => wanted(g))
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: _, levels: _ } => false
+  }
+}
+
+test fn a_cold_prompt_is_read_at_its_tokens_over_the_first_token_wait() -> Bool {
+  match admit(requests: fx_full) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: n, prompt_median: p, rate: r, first_token_median: w, first_token_p95: _ }, levels: _ } =>
+      n == 1 && std.measure.token_count_value(t: p) == 100000 && std.measure.milli_tokens_per_second_count(r: r) == 1000000 && std.measure.microsecond_count(m: w) == 100000000
+    _ => false
+  }
+}
+
+test fn each_width_keeps_its_own_decode_and_resumed_figures() -> Bool {
+  match admit(requests: fx_full) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: _, levels: ls } =>
+      map(ls, l => l.active) == [1, 2]
+        && map(ls, l => std.measure.milli_tokens_per_second_count(r: l.decode.per_request_median)) == [50000, 50000]
+        && map(ls, l => std.measure.milli_tokens_per_second_count(r: l.decode.aggregate)) == [50000, 100000]
+        && all(ls, l => match l.resumed {
+          gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: u, new_median: n, first_token_median: w, first_token_p95: _ } =>
+            std.measure.token_count_value(t: u) == 100000 && std.measure.token_count_value(t: n) == 2000 && std.measure.microsecond_count(m: w) == 5000000
+          gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: _, missed: _ } => false
+        })
+    gunbc.serving.compute_benchmark.ComputeRunRefused { gaps: _ } => false
+  }
+}
+
+test fn a_resumed_turn_that_reused_nothing_reports_a_missed_cache() -> Bool {
+  match admit(requests: [prime(cached: 0), warm(round: 1, active: 1, session: 0, start: 120, cached: 0)]) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: _, levels: ls } => count(ls) == 1 && all(ls, l => match l.resumed {
+      gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: n, missed: m } => n == 1 && m == 1
+      gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: _, first_token_p95: _ } => false
+    })
+    gunbc.serving.compute_benchmark.ComputeRunRefused { gaps: _ } => false
+  }
+}
+
+test fn a_cold_prompt_that_reused_a_hundredth_is_not_a_cold_read() -> Bool {
+  match admit(requests: concat([prime(cached: 1000)], fx_pair)) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: t }, levels: _ } => std.measure.token_count_value(t: t) == 1000
+    _ => false
+  }
+}
+
+test fn a_shared_system_prompt_does_not_make_a_cold_read_warm() -> Bool {
+  match admit(requests: concat([prime(cached: 500)], fx_pair)) {
+    gunbc.serving.compute_benchmark.ComputeRunAdmitted { cell: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, levels: _ } => std.measure.milli_tokens_per_second_count(r: r) == 995000
+    _ => false
+  }
+}
+
+test fn turns_that_never_overlap_do_not_reach_width_two() -> Bool {
+  refused_with(a: admit(requests: [prime(cached: 0), warm(round: 2, active: 2, session: 0, start: 200, cached: 100000), warm(round: 2, active: 2, session: 1, start: 215, cached: 100000)]), wanted: g => match g {
+    gunbc.serving.compute_benchmark.WidthNotReached { round: r, declared: d, observed: o } => r == 2 && d == 2 && o == 1
+    _ => false
+  })
+}
+
+test fn a_run_without_a_cold_prompt_or_without_cards_is_refused() -> Bool {
+  refused_with(a: admit(requests: fx_pair), wanted: g => match g {
+    gunbc.serving.compute_benchmark.PhaseNotObserved { phase: p } => p == extdeps.gpu_bench.request_v2.GpuBenchPhasePrime
+    _ => false
+  }) && refused_with(a: gunbc.serving.compute_benchmark.admit_compute_run(cell: fx_cell(gpus: []), requests: fx_full), wanted: g => match g {
+    gunbc.serving.compute_benchmark.SetupNotIdentified { gap: gunbc.serving.serving_benchmark_run_receipt.GapNoGpu } => true
+    _ => false
+  })
+}

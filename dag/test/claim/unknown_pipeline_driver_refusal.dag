@@ -3,8 +3,23 @@ module test.claim.unknown_pipeline_driver_refusal
 
 data unknown_driver_probe_source: String = "module unknown_driver_probe\n\nimport std.compiler_entry \{ CompilerEntryDriver \}\n\ndata compiler_pipeline_entry: CompilerEntryDriver = std.compiler_entry.SourceRootEvalDriver\n\nfn probe_holds() -> Bool \{\n  true\n\}\n"
 
-test data w_unrecognised_driver_reading_refuses_and_names_the_reading_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", ["compile_error!", "does not recognise", "std.compiler_entry.SourceRootEvalDriver"], [])
+data unmodeled_driver_probe_source: String = "module unmodeled_driver_probe\n\ntype CompilerEntryDriver = UnmodeledEntryDriver | NativeCliDriver\n\ndata compiler_pipeline_entry: CompilerEntryDriver = UnmodeledEntryDriver\n"
 
-test data w_unrecognised_driver_does_not_render_the_direct_ingest_main_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", [], ["compile_dag_source_to_target_text"])
+data source_root_eval_driver_markers: std.types.List<String> = ["NativeRouteEmittedBuild"]
+data wrong_driver_markers: std.types.List<String> = ["compile_error!", "compile_dag_source_to_target_text"]
+
+test data w_a_qualified_driver_reading_selects_the_arm_it_names_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unknown_driver_probe_source)), "src/main.rs", source_root_eval_driver_markers, wrong_driver_markers)
+
+test data w_a_driver_reading_no_arm_renders_refuses_at_emission_and_names_the_reading_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unmodeled_driver_probe_source)), "src/main.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CompilerPipelineEntryDriverUnrecognised", subject: "unmodeled_driver_probe: UnmodeledEntryDriver")])
+
+test data the_fully_qualified_pipeline_declaration_selects_the_named_driver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "fixtures/unknown_pipeline_driver/probe.dag")
+    ),
+    emitted_file: "src/main.rs",
+    includes: source_root_eval_driver_markers,
+    excludes: wrong_driver_markers
+  )

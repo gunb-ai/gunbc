@@ -21,6 +21,7 @@
 pub use v1_stage0_extdeps_languages::*;
 pub use v1_stage0_runtime::*;
 pub use v1_stage0_std_core::*;
+pub use v1_stage0_std_nodes::*;
 pub use v1_stage0_std_surface::*;
 
 #[rustfmt::skip]
@@ -29,3 +30,9 @@ pub mod v1_compiler_artifact;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_languages.rs"]
 pub mod v1_compiler_languages;
+#[rustfmt::skip]
+#[path = "../../stage0/src/v1_compiler_coercion.rs"]
+pub mod v1_compiler_coercion;
+#[rustfmt::skip]
+#[path = "../../stage0/src/gunbc_rust_source_type_bindings.rs"]
+pub mod gunbc_rust_source_type_bindings;

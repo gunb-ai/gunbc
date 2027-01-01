@@ -1,8 +1,13 @@
 module gunbc.fleet.site_router_site
 
 
+type FactoryPasswordStanding
+  = FactoryPasswordStored
+  | FactoryPasswordNotStored
+
 type SiteRouterSite {
   router: product.placement_supply.PhysicalAssetIdentity
+  factory_password: gunbc.fleet.site_router_site.FactoryPasswordStanding
   lan: extdeps.network.ipv4.Ipv4InterfaceAddress
 }
 
@@ -30,10 +35,64 @@ fn site_router_lan_rest_base(site: SiteRouterSite) -> String {
 
 data site_router_01: SiteRouterSite = SiteRouterSite {
   router: gunbc.fleet.fleet_asset_identity.router_01,
+  factory_password: gunbc.fleet.site_router_site.FactoryPasswordNotStored,
   lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 57, octet3: 165, octet4: 1), prefix: 24 },
 }
 
-data site_routers: std.types.List<SiteRouterSite> = [site_router_01]
+data site_router_stanley: gunbc.fleet.site_router_site.SiteRouterSite = gunbc.fleet.site_router_site.SiteRouterSite {
+  router: gunbc.fleet.fleet_asset_identity.router_stanley,
+  factory_password: gunbc.fleet.site_router_site.FactoryPasswordStored,
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 206, octet3: 133, octet4: 1), prefix: 24 },
+}
+
+data site_router_brad: gunbc.fleet.site_router_site.SiteRouterSite = gunbc.fleet.site_router_site.SiteRouterSite {
+  router: gunbc.fleet.fleet_asset_identity.router_brad,
+  factory_password: gunbc.fleet.site_router_site.FactoryPasswordStored,
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 212, octet3: 168, octet4: 1), prefix: 24 },
+}
+
+data site_router_rows: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite> = [gunbc.fleet.site_router_site.site_router_01, gunbc.fleet.site_router_site.site_router_stanley, gunbc.fleet.site_router_site.site_router_brad]
+
+fn admit_site_routers(rows: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>) -> std.allocation_roster.AllocationAdmission<gunbc.fleet.site_router_site.SiteRouterSite> {
+  std.allocation_roster.build_allocation_roster(
+    rows: rows,
+    primary: r => r.router as String,
+    secondary: r => gunbc.fleet.site_router_site.site_router_lan_prefix(site: r) as String,
+    value: r => r,
+  )
+}
+
+fn admitted_site_router_rows(rows: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>) -> std.types.List<gunbc.fleet.site_router_site.SiteRouterSite> {
+  match gunbc.fleet.site_router_site.admit_site_routers(rows: rows) {
+    std.allocation_roster.AllocationAdmitted { roster: _ } => rows
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => []
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => []
+  }
+}
+
+data site_routers: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite> = gunbc.fleet.site_router_site.admitted_site_router_rows(rows: gunbc.fleet.site_router_site.site_router_rows)
+
+data site_routers_with_a_factory_password: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite> = filter(gunbc.fleet.site_router_site.site_routers, s => s.factory_password == gunbc.fleet.site_router_site.FactoryPasswordStored)
+
+type SiteRouterSelection
+  = SiteRouterSelected { site: gunbc.fleet.site_router_site.SiteRouterSite }
+  | SiteRouterNotNamed { router: String }
+  | SiteRouterRosterRefused { repeated: String }
+
+fn select_site_router(rows: std.types.List<gunbc.fleet.site_router_site.SiteRouterSite>, router: String) -> gunbc.fleet.site_router_site.SiteRouterSelection {
+  match gunbc.fleet.site_router_site.admit_site_routers(rows: rows) {
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: k } => gunbc.fleet.site_router_site.SiteRouterRosterRefused { repeated: k }
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: k } => gunbc.fleet.site_router_site.SiteRouterRosterRefused { repeated: k }
+    std.allocation_roster.AllocationAdmitted { roster: roster } => match std.allocation_roster.allocation_lookup(roster: roster, wanted: router) {
+      std.optional.Present { value: site } => gunbc.fleet.site_router_site.SiteRouterSelected { site: site }
+      std.optional.Absent => gunbc.fleet.site_router_site.SiteRouterNotNamed { router: router }
+    }
+  }
+}
+
+fn site_router_named(router: String) -> gunbc.fleet.site_router_site.SiteRouterSelection {
+  gunbc.fleet.site_router_site.select_site_router(rows: gunbc.fleet.site_router_site.site_router_rows, router: router)
+}
 
 fn site_router_lans_overlap(a: SiteRouterSite, b: SiteRouterSite) -> Bool {
   extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: a.lan, b: b.lan)

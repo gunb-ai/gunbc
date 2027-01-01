@@ -165,6 +165,43 @@ fn find_children_named_command(root: String, name_glob: String) -> extdeps.exec.
   extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-maxdepth", "1", "-name", name_glob, "-printf", "%f\\n"])
 }
 
+fn find_parent_walked_to_itself(parent: std.types.NonEmptyStr) -> String {
+  if ends_with(s: parent as String, suffix: "/") {
+    join([parent as String, "."], "")
+  } else {
+    join([parent as String, "/."], "")
+  }
+}
+
+data find_name_glob_characters: std.types.List<String> = ["*", "?", "[", "\\"]
+
+fn find_name_holds_a_glob_character(name: String) -> Bool {
+  any(find_name_glob_characters, c => std.algebra.string_contains(s: name, pattern: c))
+}
+
+fn find_child_entry_kind_argv(root: std.types.NonEmptyStr, name: std.types.NonEmptyStr) -> std.types.List<String> {
+  [
+    find_program().invocation as String,
+    find_parent_walked_to_itself(parent: root),
+    "-maxdepth",
+    "1",
+    "-name",
+    name as String,
+    "-printf",
+    "%y\\n",
+  ]
+}
+
+data find_path_kind_printf: String = "%y|%p|\\n"
+
+fn find_typed_tree_entries_argv(root: std.types.NonEmptyStr) -> std.types.List<String> {
+  [find_program().invocation as String, root as String, "-depth", "-printf", find_path_kind_printf]
+}
+
+fn find_direct_children_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-mindepth", "1", "-maxdepth", "1", "-print"])
+}
+
 fn find_entry_at_path_command(root: String, path: String, max_depth: Int) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-maxdepth", to_string(max_depth), "-path", path, "-print"])
 }
@@ -400,4 +437,8 @@ fn xargs_traced_line_records_unless_empty_arguments(items_file: String, command:
 
 fn xargs_trace_line(command: std.types.List<String>, words: std.types.List<String>) -> String {
   join(concat(command, words), " ")
+}
+
+fn find_followed_tree_paths_nul_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: ["-L", root, "-print0"])
 }

@@ -148,7 +148,7 @@ fn platform_with_lan(current: String, available: String, container: String, tail
     free_hdd_space: "800000000",
     total_hdd_space: "1073741824",
     packages: [extdeps.mikrotik.routeros.RouterOsPackageWire { name: "routeros", version: "7.20.8", disabled: "false" }],
-    device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: container },
+    device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: container, attempt_count: std.optional.Absent },
     routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: current, upgrade_firmware: available },
     tailnet: tailnet,
     citizenship: citizenship,
@@ -287,7 +287,7 @@ test fn witness_an_unmodelled_device_mode_refuses_the_observation() -> Bool {
     identity: "router-01", board_name: "probe-board", version: "7.20.8 (long-term)", ethernet: ports(n: "nine"),
     platform: gunbc.fleet.site_router.SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1", packages: [],
-      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "yes" },
+      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "yes", attempt_count: std.optional.Absent },
       routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
       citizenship: citizenship_converged(),
@@ -321,6 +321,51 @@ test fn witness_a_release_prefix_is_not_the_pin() -> Bool {
   }
 }
 
+fn ordered_names(changes: std.types.List<gunbc.fleet.site_router.SiteRouterChange>) -> std.types.List<String> {
+  map(gunbc.fleet.site_router.site_router_pass(changes: changes), c => gunbc.fleet.site_router.site_router_change_name(c: c) as String)
+}
+
+test fn nothing_is_sent_after_a_restart_in_the_same_pass() -> Bool {
+  let rename = gunbc.fleet.site_router.SetRouterIdentity { name: "stanley" as std.types.NonEmptyStr }
+  let firmware = gunbc.fleet.site_router.UpgradeRouterBootFirmware
+  let newer_os = gunbc.fleet.site_router.UpgradeRouterOs { channel: "long-term" as std.types.NonEmptyStr, target_release: "7.24.8" as std.types.NonEmptyStr }
+  test.claim.fleet.site_router_witness.ordered_names(changes: [firmware, rename]) == ["SetRouterIdentity(stanley)", "UpgradeRouterBootFirmware"]
+    && test.claim.fleet.site_router_witness.ordered_names(changes: [newer_os, rename, firmware]) == ["SetRouterIdentity(stanley)", "UpgradeRouterOS(long-term, 7.24.8)"]
+    && test.claim.fleet.site_router_witness.ordered_names(changes: [rename]) == ["SetRouterIdentity(stanley)"]
+    && test.claim.fleet.site_router_witness.ordered_names(changes: [gunbc.fleet.site_router.EnableRouterContainerMode, rename]) == ["SetRouterIdentity(stanley)"]
+    && test.claim.fleet.site_router_witness.ordered_names(changes: [gunbc.fleet.site_router.EnableRouterContainerMode, firmware]) == ["UpgradeRouterBootFirmware"]
+    && test.claim.fleet.site_router_witness.ordered_names(changes: [gunbc.fleet.site_router.EnableRouterContainerMode]) == ["EnableRouterContainerMode"]
+}
+
+test fn a_router_behind_on_firmware_gets_its_name_before_the_restart() -> Bool {
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with_firmware(current: "7.20.8", available: "7.24.8") }
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: changes } => map(changes, c => gunbc.fleet.site_router.site_router_change_name(c: c) as String) == ["SetRouterIdentity(router-01)", "UpgradeRouterBootFirmware"]
+    _ => false
+  }
+}
+
+fn decided_with_container_mode_off(identity: String) -> String {
+  let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: identity, board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: changes } => join(map(changes, c => gunbc.fleet.site_router.site_router_change_name(c: c) as String), ",")
+    std.upsert_decision.Refuse { reason: why } => concat("refused: ", why as String)
+    std.upsert_decision.Noop => "noop"
+  }
+}
+
+test fn setup_waits_only_for_the_change_that_needs_a_person() -> Bool {
+  gunbc.fleet.site_router.plan_waits_for_a_person(changes: [gunbc.fleet.site_router.EnableRouterContainerMode])
+    && !gunbc.fleet.site_router.plan_waits_for_a_person(changes: [gunbc.fleet.site_router.UpgradeRouterBootFirmware])
+    && gunbc.fleet.site_router.only_container_mode_is_next(decision: std.upsert_decision.Apply { plan: [gunbc.fleet.site_router.EnableRouterContainerMode] })
+    && !gunbc.fleet.site_router.only_container_mode_is_next(decision: std.upsert_decision.Apply { plan: [gunbc.fleet.site_router.UpgradeRouterBootFirmware] })
+}
+
+test fn settings_are_sent_while_container_mode_waits_for_a_person() -> Bool {
+  test.claim.fleet.site_router_witness.decided_with_container_mode_off(identity: "MikroTik") == "SetRouterIdentity(router-01)"
+    && test.claim.fleet.site_router_witness.decided_with_container_mode_off(identity: "router-01") == "EnableRouterContainerMode"
+}
+
 test fn witness_firmware_behind_on_the_pin_is_upgraded() -> Bool {
   let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with_firmware(current: "7.20.8", available: "7.24.8") }
   let deviation = match only_deviation(r: r) {
@@ -342,17 +387,19 @@ test fn witness_firmware_waits_for_the_pinned_release() -> Bool {
   }
 }
 
-test fn witness_container_mode_off_is_refused_by_the_automatic_plan() -> Bool {
+test fn witness_container_mode_off_waits_for_a_person() -> Bool {
   let r = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "router-01", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: ports(n: "nine"), platform: platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
   let deviation = match only_deviation(r: r) {
     std.optional.Present { value: gunbc.fleet.site_router.ContainerModeOff } => true
     _ => false
   }
-  let refused = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
-    std.upsert_decision.Refuse { reason: x } => contains(x as String, "container mode is off")
+  let waits = match gunbc.fleet.site_router.decide_site_router(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r)) {
+    std.upsert_decision.Apply { plan: changes } => gunbc.fleet.site_router.plan_waits_for_a_person(changes: changes)
     _ => false
   }
-  deviation && refused
+  let done = gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: r))
+  let unnamed = gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: "false") }
+  deviation && waits && done && !gunbc.fleet.site_router.inspection_waits_for_a_person(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: unnamed))
 }
 
 test fn witness_container_mode_waits_for_the_pinned_release() -> Bool {
@@ -417,12 +464,13 @@ test fn witness_the_auth_key_value_is_never_observed() -> Bool {
 
 test fn witness_the_tailnet_policy_auto_approves_the_router_subnet_for_its_tag() -> Bool {
   let policy = gunbc.tailscale_operator_acl.expected_tailscale_acl_json()
-  contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"]}}")
-    && contains(policy, "\"tag:site-router\": [\"autogroup:admin\"]")
+  contains(policy, "\"autoApprovers\": {\"routes\": {\"10.57.165.0/24\": [\"tag:site-router\"], \"10.206.133.0/24\": [\"tag:site-router\"], \"10.212.168.0/24\": [\"tag:site-router\"]}}")
+    && contains(policy, "\"tag:site-router\": [\"autogroup:admin\", \"tag:ci\"]")
 }
 
 fn site_at(router: String, octet2: Int, octet3: Int, prefix: Int) -> gunbc.fleet.site_router_site.SiteRouterSite {
   gunbc.fleet.site_router_site.SiteRouterSite {
+    factory_password: gunbc.fleet.site_router_site.FactoryPasswordNotStored,
     router: router as product.placement_supply.PhysicalAssetIdentity,
     lan: extdeps.network.ipv4.Ipv4InterfaceAddress { address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: octet2, octet3: octet3, octet4: 1), prefix: prefix },
   }
@@ -1019,7 +1067,7 @@ test fn witness_platform_refusal_uses_our_own_word_for_a_package() -> Bool {
     platform: gunbc.fleet.site_router.SiteRouterPlatformWire {
       free_hdd_space: "1", total_hdd_space: "1",
       packages: [extdeps.mikrotik.routeros.RouterOsPackageWire { name: "ZQXV61pkg", version: "7.20.8", disabled: "ZQXV62maybe" }],
-      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "true" },
+      device_mode: extdeps.mikrotik.routeros.RouterOsDeviceModeWire { mode: "advanced", container: "true", attempt_count: std.optional.Absent },
       routerboard: extdeps.mikrotik.routeros.RouterOsRouterboardWire { current_firmware: "7.24.8", upgrade_firmware: "7.24.8" },
       tailnet: tailnet_converged(),
       citizenship: citizenship_converged(),
@@ -1097,8 +1145,6 @@ test fn witness_auth_key_refusal_line_composes_the_cause() -> Bool {
 
 test fn witness_container_mode_lines_are_fixed() -> Bool {
   gunbc.fleet.site_router_text.site_router_container_mode_not_only_line(inspection: "router router-01 DIVERGED (container mode is off)") == "container mode not requested (it must be the only deviation): router router-01 DIVERGED (container mode is off)"
-    && gunbc.fleet.site_router_text.site_router_container_mode_confirmed_line(inspection: "router router-01 CONVERGED") == "container mode confirmed; readback: router router-01 CONVERGED"
-    && gunbc.fleet.site_router_text.site_router_container_mode_requested_line(requested: "answered", inspection: "router router-01 DIVERGED (container mode is off)") == "container mode requested (answered); readback: router router-01 DIVERGED (container mode is off)"
 }
 
 test fn witness_changes_text_says_nothing_for_none() -> Bool {
@@ -1224,12 +1270,12 @@ test fn witness_an_overlapping_present_network_is_refused_and_not_a_leftover() -
   }
   let i = gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan))
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: i)
-  let leftover_ranges = map(gunbc.fleet.site_router_lan.site_router_lan_leftovers(goal: lan_goal(), addresses: map(["10.57.165.1/24"], a => laddr(s: a)), observed: lan), l => l.range)
+  let leftovers = leftover_ranges(addrs: ["10.57.165.1/24"], lan: lan)
   let refused = match gunbc.fleet.site_router.decide_site_router(i: i) {
     std.upsert_decision.Refuse { reason: x } => contains(x as String, "collides with the dhcp-network 10.57.165.128/25")
     _ => false
   }
-  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)") && !contains(leftover_ranges, "10.57.165.128/25")
+  refused && contains(line, "DIVERGED") && !contains(line, "leftover(s)") && !contains(leftovers, "10.57.165.128/25")
 }
 
 test fn witness_a_pool_range_with_a_trailing_dash_is_unread() -> Bool {
@@ -1317,4 +1363,21 @@ test fn witness_an_unread_wire_entry_shows_its_id_in_the_plan_text() -> Bool {
   }
   let line = gunbc.fleet.site_router.site_router_inspection_line(i: gunbc.fleet.site_router.inspect_site_router(site: gunbc.fleet.site_router_site.site_router_01, read: read_lan(addresses: ["10.57.165.1/24"], lan: lan)))
   contains(line, "a pool value at entry *1A cannot be read") && !contains(line, "not-a-range")
+}
+
+fn container_mode_seen(container: String) -> Bool {
+  gunbc.fleet.site_router.container_mode_is_read_as_on(i: gunbc.fleet.site_router.inspect_site_router(
+    site: gunbc.fleet.site_router_site.site_router_01,
+    read: gunbc.fleet.site_router.SiteRouterReadTaken { identity: "MikroTik", board_name: "probe-board", version: "7.24.8 (long-term)", ethernet: test.claim.fleet.site_router_witness.ports(n: "nine"), platform: test.claim.fleet.site_router_witness.platform_with(current: "7.24.8", available: "7.24.8", container: container) },
+  ))
+}
+
+test fn container_mode_counts_as_on_while_other_settings_are_still_to_do() -> Bool {
+  test.claim.fleet.site_router_witness.container_mode_seen(container: "true") && !test.claim.fleet.site_router_witness.container_mode_seen(container: "false")
+}
+
+test fn a_firmware_upgrade_ends_a_pass_only_because_a_reboot_follows_it() -> Bool {
+  let staged = extdeps.mikrotik.routeros.routeros_restart_of_steps(steps: [extdeps.mikrotik.routeros.routeros_boot_firmware_upgrade_restart])
+  let composed = gunbc.fleet.site_router.site_router_change_restart(change: gunbc.fleet.site_router.UpgradeRouterBootFirmware)
+  staged == extdeps.mikrotik.routeros.RouterOsTakesEffectAtTheNextRestart && composed == extdeps.mikrotik.routeros.RouterOsRestartsItself
 }

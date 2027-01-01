@@ -38,7 +38,7 @@ pub fn generated_next_pass_bin_name() -> String {
 pub fn generated_host_shell_partition_dependencies() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
-            Rc::new(vec!["v1-stage0-v1-infer".to_string()])
+            Rc::new(vec!["v1-stage0-v1-infer".to_string(), "v1-stage0-v1-emit-rust".to_string(), "v1-stage0-v1-execution".to_string()])
         };
     }
     CACHED.with(|c: &Rc<Vec<String>>| c.clone())

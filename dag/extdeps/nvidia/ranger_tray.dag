@@ -184,20 +184,21 @@ fn ranger_watts_at_most(state: RangerPowerState) -> std.nat.Nat {
   fold(filter(ranger_power_readings, r => power_state_index(s: r.state) == power_state_index(s: state)), init: 0, f: (acc, r) => acc + watts_at_most(f: r.figure))
 }
 
+data ranger_hot_swap_channels_report_power_only: Bool = true
+
 type RangerSourceGap
   = ManagementModulePartNumber
   | BaseboardContactMap
   | SignallingVoltage
   | WholeTrayInputCurrent
-  | HscVoltageAndCurrent
-  | I2cRegistersAndBytes
+  | PadPullSettings
   | WhetherBusWorkIsNeeded
   | PowerOffAndResetScriptFiles
   | Photographs
 
 data ranger_source_gaps: std.types.List<RangerSourceGap> = [
-  ManagementModulePartNumber, BaseboardContactMap, SignallingVoltage, WholeTrayInputCurrent, HscVoltageAndCurrent,
-  I2cRegistersAndBytes, WhetherBusWorkIsNeeded, PowerOffAndResetScriptFiles, Photographs,
+  ManagementModulePartNumber, BaseboardContactMap, SignallingVoltage, WholeTrayInputCurrent,
+  PadPullSettings, WhetherBusWorkIsNeeded, PowerOffAndResetScriptFiles, Photographs,
 ]
 
 fn is_gap(g: RangerSourceGap, want: RangerSourceGap) -> Bool {
@@ -206,8 +207,7 @@ fn is_gap(g: RangerSourceGap, want: RangerSourceGap) -> Bool {
     BaseboardContactMap => match want { BaseboardContactMap => true, _ => false }
     SignallingVoltage => match want { SignallingVoltage => true, _ => false }
     WholeTrayInputCurrent => match want { WholeTrayInputCurrent => true, _ => false }
-    HscVoltageAndCurrent => match want { HscVoltageAndCurrent => true, _ => false }
-    I2cRegistersAndBytes => match want { I2cRegistersAndBytes => true, _ => false }
+    PadPullSettings => match want { PadPullSettings => true, _ => false }
     WhetherBusWorkIsNeeded => match want { WhetherBusWorkIsNeeded => true, _ => false }
     PowerOffAndResetScriptFiles => match want { PowerOffAndResetScriptFiles => true, _ => false }
     Photographs => match want { Photographs => true, _ => false }
@@ -216,4 +216,108 @@ fn is_gap(g: RangerSourceGap, want: RangerSourceGap) -> Bool {
 
 fn ranger_gap_is_recorded(want: RangerSourceGap) -> Bool {
   any(ranger_source_gaps, g => is_gap(g: g, want: want))
+}
+
+type ModuleConsole {
+  controller_uart: std.nat.Nat
+  baud: std.nat.Nat
+  service: std.types.NonEmptyStr
+  logged: Bool
+  served_over_ssh: Bool
+  via_management_cable: Bool
+  identified_cable: extdeps.nvidia.ranger_tray.RangerCable?
+  contact: extdeps.snia.sff_ta_1016.Contact?
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data module_console: extdeps.nvidia.ranger_tray.ModuleConsole = extdeps.nvidia.ranger_tray.ModuleConsole {
+  controller_uart: 3,
+  baud: 115200,
+  service: "obmc-console",
+  logged: true,
+  served_over_ssh: true,
+  via_management_cable: true,
+  identified_cable: std.optional.Absent,
+  contact: std.optional.Absent,
+  standing: extdeps.nvidia.ranger_tray.ranger_cited,
+}
+
+type WorkingE1Boot {
+  module_part: std.types.NonEmptyStr
+  observed_via: extdeps.nvidia.ranger_tray.ModuleConsole
+  earlier_output_seen: Bool
+  banner_mb1_ms: std.nat.Nat
+  version: std.types.NonEmptyStr
+  silicon: std.types.NonEmptyStr
+  boot_mode: std.types.NonEmptyStr
+  mask_mb1_ms: std.nat.Nat
+  socket_mask: std.nat.Nat
+  socket_id: std.nat.Nat
+  uphy_init_mb1_ms: std.nat.Nat
+  uphy0_configuration: std.nat.Nat
+  login_after_power_min_seconds: std.nat.Nat
+  login_after_power_max_seconds: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data working_e1_boot: extdeps.nvidia.ranger_tray.WorkingE1Boot = extdeps.nvidia.ranger_tray.WorkingE1Boot {
+  module_part: extdeps.nvidia.ranger_tray.ranger_telemetry_conditions.module_part_number,
+  observed_via: extdeps.nvidia.ranger_tray.module_console,
+  earlier_output_seen: false,
+  banner_mb1_ms: 154,
+  version: "1.3.1.5-th500-66838280-928fb25f",
+  silicon: "th500-A02-0-Silicon (0x22417) Prod",
+  boot_mode: "Coldboot-BSS",
+  mask_mb1_ms: 184,
+  socket_mask: 1,
+  socket_id: 0,
+  uphy_init_mb1_ms: 343,
+  uphy0_configuration: 1,
+  login_after_power_min_seconds: 150,
+  login_after_power_max_seconds: 180,
+  standing: extdeps.nvidia.ranger_tray.ranger_cited,
+}
+
+type TraySourcingReport {
+  trays_without_baseboards: Bool
+  front_io_and_power_boards_included: Bool
+  baseboard_cables_included: std.nat.Nat
+  missing_controller_supplied_later: Bool
+  separate_offerings_seen: Bool
+  original_reseller_reported_more_stock: Bool
+  search_date: std.types.NonEmptyStr
+  found_outside_ebay: Bool
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data tray_sourcing_report: extdeps.nvidia.ranger_tray.TraySourcingReport = extdeps.nvidia.ranger_tray.TraySourcingReport {
+  trays_without_baseboards: true,
+  front_io_and_power_boards_included: true,
+  baseboard_cables_included: 4,
+  missing_controller_supplied_later: true,
+  separate_offerings_seen: false,
+  original_reseller_reported_more_stock: false,
+  search_date: "2026-12-24",
+  found_outside_ebay: false,
+  standing: extdeps.nvidia.ranger_tray.ranger_cited,
+}
+
+type SeparateP4261BootReport {
+  module_part: std.types.NonEmptyStr
+  modules_installed: std.nat.Nat
+  socket_mask: std.nat.Nat
+  nvlink_lane_groups_attempted: std.nat.Nat
+  clock_locked: Bool
+  first_stage_observation_path: extdeps.nvidia.ranger_tray.ModuleConsole
+  standing: extdeps.external_authority.CitedFigureStanding
+}
+
+data separate_dv2_report: extdeps.nvidia.ranger_tray.SeparateP4261BootReport = extdeps.nvidia.ranger_tray.SeparateP4261BootReport {
+  module_part: "699-2G530-0204-DV2",
+  modules_installed: 1,
+  socket_mask: 15,
+  nvlink_lane_groups_attempted: 1,
+  clock_locked: false,
+  first_stage_observation_path: extdeps.nvidia.ranger_tray.module_console,
+  standing: extdeps.nvidia.ranger_tray.ranger_cited,
 }

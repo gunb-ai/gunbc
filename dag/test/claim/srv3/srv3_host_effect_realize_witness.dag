@@ -66,3 +66,131 @@ test fn posix_command_v_check_argv_is_not_portable() -> Bool {
     std.optional.Absent => true
   }
 }
+
+data remaster_published_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-srv3-seeded.iso"
+
+data remaster_digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+fn remaster_intent() -> gunbc.host.host_effect.HostEffectIntent {
+  gunbc.host.host_effect.HostEffectIntent {
+    target: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host },
+    effect: gunbc.host.host_effect.Srv3SeededInstallMediaRemaster,
+    evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+    transport: gunbc.host.host_effect.LocalShell,
+    privilege_denial: none,
+  }
+}
+
+fn remaster_built() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt? {
+  match gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media {
+    gunbc.srv3.srv3_seeded_install_media_artifact.Srv3SeededInstallMediaRefused { reason: _ } => std.optional.Absent
+    gunbc.srv3.srv3_seeded_install_media_artifact.Srv3SeededInstallMediaDerived { input: i } =>
+      std.optional.Present {
+        value: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(
+          input: i,
+          output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: remaster_digest, path: remaster_published_path),
+        ),
+      }
+  }
+}
+
+fn remaster_already_published(answer: String, measured_at: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match remaster_built() {
+    std.optional.Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the srv3 image has no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished {
+        built: b,
+        path: remaster_published_path,
+        size: gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: answer, path: measured_at),
+      }
+  }
+}
+
+fn remaster_published(answer: String, measured_at: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match remaster_built() {
+    std.optional.Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the srv3 image has no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+        built: b,
+        path: remaster_published_path,
+        work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/srv3" as std.types.NonEmptyStr },
+        staging_residue: std.optional.Absent,
+        size: gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: answer, path: measured_at),
+      }
+  }
+}
+
+fn remaster_record_not_written(answer: String, measured_at: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  match remaster_built() {
+    std.optional.Absent => gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: "the srv3 image has no derivation", work: gunbc.host_command_binding.CreationNotRequested }
+    std.optional.Present { value: b } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten {
+        built: b,
+        path: remaster_published_path,
+        work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/srv3" as std.types.NonEmptyStr },
+        staging_residue: std.optional.Absent,
+        record: gunbc.host_command_binding.HostFileWriteNotConverged { reason: "no answer to the write" },
+        size: gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: answer, path: measured_at),
+      }
+  }
+}
+
+test fn a_byte_count_measured_at_another_file_does_not_converge_the_remaster() -> Bool {
+  let elsewhere = "/srv/bmc/other.iso" as std.types.NonEmptyStr
+  let answer = "2000000000 /srv/bmc/other.iso\n"
+  let already = remaster_already_published(answer: answer, measured_at: elsewhere)
+  let fresh = remaster_published(answer: answer, measured_at: elsewhere)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: already) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "measured at /srv/bmc/other.iso where /srv/bmc/gunbc-srv3-seeded.iso was asked")
+        && match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: fresh) {
+             std.realization_reconcile.NotConverged { reason: r2, applied: _ } =>
+               std.algebra.string_contains(s: r2, pattern: "measured at /srv/bmc/other.iso where /srv/bmc/gunbc-srv3-seeded.iso was asked")
+             std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+           }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}
+
+test fn an_unwritten_derivation_record_names_the_byte_count_as_well() -> Bool {
+  let unread = remaster_record_not_written(answer: "", measured_at: remaster_published_path)
+  let measured = remaster_record_not_written(answer: "2000000000 /srv/bmc/gunbc-srv3-seeded.iso\n", measured_at: remaster_published_path)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: unread) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "size_unreadable=")
+        && std.algebra.string_contains(s: r, pattern: "derivation record")
+        && match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: measured) {
+             std.realization_reconcile.NotConverged { reason: r2, applied: _ } => std.algebra.string_contains(s: r2, pattern: "bytes=2000000000")
+             std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+           }
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}
+
+test fn an_already_published_image_with_an_unread_byte_count_does_not_converge_the_remaster() -> Bool {
+  let unread = remaster_already_published(answer: "", measured_at: remaster_published_path)
+  let measured = remaster_already_published(answer: "2000000000 /srv/bmc/gunbc-srv3-seeded.iso\n", measured_at: remaster_published_path)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: unread) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "install-media-remaster:")
+        && std.algebra.string_contains(s: r, pattern: "size_unreadable=")
+        && std.realization_reconcile.reconciliation_converged(
+          r: gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: measured),
+        )
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}
+
+test fn a_newly_published_image_with_an_unread_byte_count_does_not_converge_the_remaster() -> Bool {
+  let unread = remaster_published(answer: "", measured_at: remaster_published_path)
+  let measured = remaster_published(answer: "2000000000 /srv/bmc/gunbc-srv3-seeded.iso\n", measured_at: remaster_published_path)
+  match gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: unread) {
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
+      std.algebra.string_contains(s: r, pattern: "install-media-remaster:")
+        && std.algebra.string_contains(s: r, pattern: "size_unreadable=")
+        && std.realization_reconcile.reconciliation_converged(
+          r: gunbc.host.host_effect_realize.install_media_remaster_reconciliation(intent: remaster_intent(), publication: measured),
+        )
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
+  }
+}

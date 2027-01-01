@@ -141,18 +141,17 @@ test fn the_stated_horizon_is_the_value_belt_cadence_declares() -> Bool {
 }
 
 
-test fn a_stale_by_event_409_names_the_event_it_losts_to() -> Bool {
+test fn a_stale_by_event_409_names_both_heads() -> Bool {
   let read = fixture_read()
-  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
+  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: fixture_acceptance_log_head, log_head: "b2" }
   let fields = gunbc.roadmap.roadmap_served_observation.served_provenance_fields(read: read, surface: "projection_json", verdict: stale, now: fixture_clock_at(fixture_observed_at_secs))
   stated(fields: fields, name: gunbc.roadmap.roadmap_served_observation.served_provenance_verdict_field) == "stale"
-    && string_contains(s: stated(fields: fields, name: gunbc.roadmap.roadmap_served_observation.served_provenance_verdict_cause_field), pattern: "a newer event is recorded")
-    && string_contains(s: stated(fields: fields, name: gunbc.roadmap.roadmap_served_observation.served_provenance_verdict_cause_field), pattern: "2026-12-01T12:05:00Z")
+    && string_contains(s: stated(fields: fields, name: gunbc.roadmap.roadmap_served_observation.served_provenance_verdict_cause_field), pattern: join(["the event log has moved: made from ", fixture_acceptance_log_head, ", now at b2"], ""))
 }
 
 test fn an_unparseable_observed_at_is_named_apart_from_a_newer_event() -> Bool {
   let read = fixture_read()
-  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: fixture_observed_at, newest_event_at: "2026-12-01T12:05:00Z" }
+  let stale = gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: fixture_acceptance_log_head, log_head: "b2" }
   let broken = gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at: "yesterday" }
   let stale_fields = gunbc.roadmap.roadmap_served_observation.served_provenance_fields(read: read, surface: "projection_json", verdict: stale, now: fixture_clock_at(fixture_observed_at_secs))
   let broken_fields = gunbc.roadmap.roadmap_served_observation.served_provenance_fields(read: read, surface: "projection_json", verdict: broken, now: fixture_clock_at(fixture_observed_at_secs))

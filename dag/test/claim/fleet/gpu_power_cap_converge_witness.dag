@@ -16,7 +16,28 @@ fn ports_reading(before: gunbc.fleet.gpu_power_cap_converge.GpuCapReading, after
     observe: fn(p) { if p.round == 0 { before } else { after } },
     set_persistence: fn(u) { persistence_error },
     set_limit: fn(t) { limit_error },
+    against_a_raise: fn() { ["the breaker is over its goal"] },
   }
+}
+
+fn a_raise(objections: std.types.List<String>) -> gunbc.fleet.gpu_power_cap_converge.GpuCapRun {
+  let p = ports_reading(before: held(w: 250), after: held(w: 300), persistence_error: none, limit_error: none)
+  gunbc.fleet.gpu_power_cap_converge.converge_gpu_cap_over(uuid: uuid, cap: std.measure.watt(count: 300), ports: gunbc.fleet.gpu_power_cap_converge.GpuCapPorts {
+    observe: p.observe, set_persistence: p.set_persistence, set_limit: p.set_limit, against_a_raise: fn() { objections },
+  })
+}
+
+test fn a_higher_card_limit_is_written_only_when_no_circuit_speaks_against_it() -> Bool {
+  let refused = a_raise(objections: ["the breaker is over its goal"])
+  let raised = a_raise(objections: [])
+  refused.writes.length() == 0 && match refused.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapNotConverged { cause: c } => contains(c, "250000 mW") && contains(c, "the breaker is over its goal") _ => false }
+    && raised.writes == ["persistence", "limit"] && match raised.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapConvergedAfterApply => true _ => false }
+}
+
+test fn the_real_ports_ask_the_power_plan_about_a_raise() -> Bool {
+  let ask = gunbc.fleet.gpu_power_cap_converge.host_gpu_cap_ports(host: test.fixture.power_machine.host_a()).against_a_raise
+  let said = ask()
+  said.length() == 1 && all(said, t => starts_with(s: t, prefix: "there is no plan for this machine"))
 }
 
 test fn the_readback_parser_reads_the_limit_and_persistence_of_the_one_device() -> Bool {
@@ -93,4 +114,11 @@ test fn a_different_desired_cap_demands_a_different_readback() -> Bool {
   let r250_ok = gunbc.fleet.gpu_power_cap_converge.converge_gpu_cap_over(uuid: uuid, cap: std.measure.watt(count: 250), ports: ports_reading(before: held(w: 300), after: held(w: 250), persistence_error: none, limit_error: none))
   (match r250.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapNotConverged { cause: _ } => true _ => false })
     && (match r250_ok.outcome { gunbc.fleet.gpu_power_cap_converge.GpuCapConvergedAfterApply => true _ => false })
+}
+
+test fn the_entry_srv1s_boot_unit_runs_compiles_and_refuses_a_machine_it_does_not_know() -> Bool {
+  match gunbc.fleet.gpu_power_cap_converge.gpu_power_cap_converge_cli(host: "no-such-machine" as std.types.NonEmptyStr) {
+    gunbc.cli_wire.CliWirePrintable { bytes: b, exit: std.process.ExitFailure { code: _, reason: r } } => b == "" && starts_with(s: r, prefix: "gpu power-cap converge: ")
+    _ => false
+  }
 }

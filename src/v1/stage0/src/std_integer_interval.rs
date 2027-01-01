@@ -1395,7 +1395,7 @@ pub fn integer_bound_decimal_spelling(bound: Rc<IntegerIntervalBound>) -> Option
             .join(&"".to_string());
             Some(match sign.clone() {
                 crate::std_integer_interval::IntegerBoundSign::IntegerBoundNegative => {
-                    v1_rt::concat("-".to_string(), magnitude.clone())
+                    ["-", (magnitude).as_str()].concat()
                 }
                 crate::std_integer_interval::IntegerBoundSign::IntegerBoundNonNegative => {
                     magnitude.clone()

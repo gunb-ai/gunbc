@@ -1,0 +1,213 @@
+module gunbc.roadmap.session_attestation
+
+
+data session_principal_namespace: std.types.NonEmptyStr = "sessions" as std.types.NonEmptyStr
+
+fn session_name_holds(session: String) -> Bool {
+  let parts = split(s: session, delimiter: "-")
+  count(parts) == 3 && all(parts, p => p != "") && all(session |> chars, c => (c >= 48 && c <= 57) || (c >= 97 && c <= 122) || c == 45)
+    && all(parts.skip(n: 2), p => all(p |> chars, c => c >= 48 && c <= 57))
+}
+
+fn session_principal(session: String) -> gunbc.principal_projection.PrincipalRef? {
+  if !session_name_holds(session: session) { none }
+  else { Present { value: gunbc.principal_projection.PrincipalRef {
+    authority: gunbc.principal_projection.gunbc_principal_authority, namespace: session_principal_namespace, subject: session as std.types.NonEmptyStr } } }
+}
+
+fn session_of(p: gunbc.principal_projection.PrincipalRef) -> String {
+  if p.authority == gunbc.principal_projection.gunbc_principal_authority && p.namespace == session_principal_namespace { p.subject as String } else { "" }
+}
+
+fn session_of_label(label: String) -> String {
+  match gunbc.principal_projection.principal_ref_parse_label(s: label) {
+    Present { value: p } => session_of(p: p)
+    Absent => ""
+  }
+}
+
+data session_branch_prefix: String = "session/"
+
+fn branch_session(branch: String) -> String {
+  if !starts_with(s: branch, prefix: session_branch_prefix) { "" }
+  else {
+    let name = substring(s: branch, start: string_length(s: session_branch_prefix), end: string_length(s: branch))
+    let session = join(take(split(s: name, delimiter: "-"), 3), "-")
+    if session_name_holds(session: session) { session } else { "" }
+  }
+}
+
+type Delegation {
+  delegate: String
+  pieces: std.types.List<String>
+}
+
+data delegations: std.types.List<Delegation> = [
+  Delegation {
+    delegate: "deep-ant-617",
+    pieces: [
+      "served-cards-are-named-for-their-machine",
+      "operations-are-declarations",
+      "the-live-router-rules-and-rows-are-rendered",
+      "boot-nic-from-observation",
+      "install-subject-owns-secured-controller",
+      "install-refusal-through-generated-workflow",
+      "claims-run-on-the-remote-compile-route",
+      "replan-criterion-and-decision-modeled",
+      "an-observe-only-instance-refuses-a-launch-before-any-read",
+      "a-referred-piece-is-sent-back-or-checked-again",
+      "the-live-router-is-the-generated-one-by-tailnet-name",
+      "roadmap-operator-attested-acceptance",
+      "merged-work-nobody-claimed-is-judged",
+      "every-board-carries-its-physical-map",
+      "v2-bootstrap-runs-only-by-hand",
+      "a-bringup-phase-never-needs-a-later-one",
+      "each-bringup-phase-declares-what-it-reaches",
+      "a-fleet-job-states-its-needs-and-its-machine-is-derived",
+      "ssh-work-runs-where-the-tailnet-policy-lets-it",
+      "a-withdrawal-is-recorded-on-the-withdrawn-machine",
+      "every-tailnet-device-reaches-every-other",
+      "demand-closure-acquires-the-ancestor-chain",
+      "claim-route-resolves-on-the-demand-path",
+      "declaration-scope-does-not-change-an-answer",
+      "boot-once-one-judgment",
+      "host-image-built-from-declared-manifest",
+      "served-roadmap-surfaces-say-what-they-read",
+      "each-card-takes-the-number-of-requests-its-benchmark-supports",
+    ],
+  },
+]
+
+fn delegated(rows: std.types.List<Delegation>, session: String, piece: String) -> Bool {
+  any(rows, d => d.delegate == session && any(d.pieces, p => p == piece))
+}
+
+type RecordedBuilders {
+  piece: String
+  sessions: std.types.List<String>
+  stated_by: String
+  pulls: std.types.List<Int>
+}
+
+data recorded_builders: std.types.List<RecordedBuilders> = [
+  RecordedBuilders { piece: "replan-criterion-and-decision-modeled", sessions: ["quiet-crab-872", "royal-badger-535", "gentle-crane-854"], stated_by: "royal-badger-535", pulls: [17772, 19024] },
+  RecordedBuilders { piece: "served-roadmap-surfaces-say-what-they-read", sessions: ["gentle-wolf-614", "snappy-ferret-335"], stated_by: "snappy-ferret-335", pulls: [17910, 17953, 18588, 19169] },
+  RecordedBuilders { piece: "host-image-built-from-declared-manifest", sessions: ["swift-boar-452", "stern-swift-483"], stated_by: "stern-swift-483", pulls: [18897, 19167, 19238] },
+]
+
+fn pull_address(number: Int) -> String { concat("https://github.com/gunb-ai/gunbc/pull/", to_string(value: number)) }
+
+fn covers(pulls: std.types.List<Int>, deliveries: std.types.List<String>) -> Bool {
+  count(deliveries) > 0 && all(deliveries, d => any(pulls, n => pull_address(number: n) == d))
+}
+
+fn builders_on_record(rows: std.types.List<RecordedBuilders>, piece: String, deliveries: std.types.List<String>) -> std.types.List<String> {
+  let row = filter(rows, r => r.piece == piece)
+  let stated = all(row, r => count(r.sessions) > 0 && all(r.sessions, s => session_name_holds(session: s)) && session_name_holds(session: r.stated_by) && covers(pulls: r.pulls, deliveries: deliveries))
+  if count(row) == 1 && stated { flat_map(row, r => r.sessions) } else { [] }
+}
+
+type UnknownBuilderPermission {
+  piece: String
+  session: String
+  known: std.types.List<String>
+  given: String
+  pulls: std.types.List<Int>
+}
+
+fn builders_named_anywhere(piece: String, claimed: std.types.List<String>, branches: std.types.List<String>, recorded: std.types.List<RecordedBuilders>, permissions: std.types.List<UnknownBuilderPermission>) -> std.types.List<String> {
+  let stated = flat_map(filter(recorded, r => r.piece == piece), r => r.sessions)
+  let known = flat_map(filter(permissions, p => p.piece == piece), p => p.known)
+  concat(concat(claimed, map(branches, b => branch_session(branch: b))), concat(stated, known))
+}
+
+data unknown_builder_permissions: std.types.List<UnknownBuilderPermission> = [
+  UnknownBuilderPermission { piece: "claims-run-on-the-remote-compile-route", session: "deep-ant-617", known: ["keen-otter-775", "bold-dove-139"], given: "2026-12-31", pulls: [18160] },
+  UnknownBuilderPermission { piece: "boot-once-one-judgment", session: "deep-ant-617", known: ["sleek-moth-112", "cool-koi-909", "gentle-dove-159", "still-bat-301", "stern-swift-483"], given: "2026-12-31", pulls: [19023, 19044, 19184, 19195] },
+  UnknownBuilderPermission { piece: "every-board-carries-its-physical-map", session: "deep-ant-617", known: [], given: "2026-12-31", pulls: [19065] },
+]
+
+data unknown_builder: String = "unknown"
+
+type NoteAuthority
+  = NoteAuthorityRefused { reason: String }
+  | NoteAuthorityHeld { words: String }
+
+type NoteClaim {
+  session: String
+  worker: String
+  manager: String
+  piece: String
+}
+
+fn claimant(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> String? {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.Claimed { assignee, return_to: _, grain: _ } => match assignee {
+      gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => Present { value: ref.subject as String }
+      gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => Present { value: "" }
+    }
+    _ => none
+  }
+}
+
+fn start_was_canceled(kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind) -> Bool {
+  match kind {
+    gunbc.roadmap.roadmap_event_log.PieceTransition { action, payload: _ } => (action as String) == "piece_spawn_failed"
+    _ => false
+  }
+}
+
+fn claiming_sessions(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  let chain = match gunbc.roadmap.roadmap_event_log.roadmap_event_causal_chain(envs: events) { Present { value } => value  Absent => [] }
+  let claimed = fold(chain, init: [], f: (acc, e) => match claimant(kind: e.event.kind) {
+    Present { value: who } => concat(acc, [who])
+    Absent => if start_was_canceled(kind: e.event.kind) { take(acc, count(acc) - 1) } else { acc }
+  })
+  filter(claimed, c => session_name_holds(session: c))
+}
+
+fn worker_refusal(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, recorded: std.types.List<String>) -> String? {
+  let named = map(branches, b => branch_session(branch: b))
+  if !session_name_holds(session: claim.worker) { Present { value: "the note names no worker session" } }
+  else if claim.worker == claim.session { Present { value: join(["session ", claim.session, " did this work, so it can't accept it"], "") } }
+  else if count(claimed) > 0 {
+    if all(claimed, c => c == claim.worker) { none } else { Present { value: join(["the piece's record names another worker than ", claim.worker, "; the operator decides it"], "") } }
+  }
+  else if (count(named) == 0 || any(named, n => n == "")) && count(recorded) > 0 {
+    if any(named, n => n != "" && !any(recorded, s => s == n)) { Present { value: "a delivering pull request came from a session the recorded builders leave out; the operator decides it" } }
+    else if any(recorded, s => s == claim.worker) { none }
+    else { Present { value: join(["the recorded builders don't name ", claim.worker, "; the operator decides it"], "") } }
+  }
+  else if count(named) == 0 || any(named, n => n == "") { Present { value: "neither the piece's record nor the branch of every delivering pull request says who did this work; the operator decides it" } }
+  else if any(named, n => n != claim.worker) { Present { value: join(["a delivering pull request came from another session than ", claim.worker, "; the operator decides it"], "") } }
+  else { none }
+}
+
+fn unknown_builder_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, deliveries: std.types.List<String>, recorded: std.types.List<String>, rows: std.types.List<UnknownBuilderPermission>) -> NoteAuthority {
+  let row = filter(rows, p => p.piece == claim.piece && p.session == claim.session && std.algebra.trim(s: p.given) != "" && covers(pulls: p.pulls, deliveries: deliveries))
+  let named = map(branches, b => branch_session(branch: b))
+  if count(row) != 1 { NoteAuthorityRefused { reason: "the operator has not permitted this session to accept these pull requests of the piece without a known builder; the operator decides it" } }
+  else if count(claimed) > 0 || count(recorded) > 0 || count(named) > 0 && all(named, n => n != "") { NoteAuthorityRefused { reason: "it is on record who did this work; name that session" } }
+  else { NoteAuthorityHeld { words: join(map(row, p => concat("with the operator's permission of ", concat(p.given, ", builder not known"))), "") } }
+}
+
+fn note_authority(claim: NoteClaim, claimed: std.types.List<String>, branches: std.types.List<String>, deliveries: std.types.List<String>, rows: std.types.List<Delegation>, recorded: std.types.List<RecordedBuilders> = recorded_builders, permissions: std.types.List<UnknownBuilderPermission> = unknown_builder_permissions) -> NoteAuthority {
+  if !session_name_holds(session: claim.session) { NoteAuthorityRefused { reason: "the request names no session" } }
+  else if any(builders_named_anywhere(piece: claim.piece, claimed: claimed, branches: branches, recorded: recorded, permissions: permissions), b => b == claim.session) {
+    NoteAuthorityRefused { reason: join(["session ", claim.session, " did this work, so it can't accept it"], "") }
+  }
+  else if claim.worker == unknown_builder {
+    unknown_builder_authority(claim: claim, claimed: claimed, branches: branches, deliveries: deliveries, recorded: builders_on_record(rows: recorded, piece: claim.piece, deliveries: deliveries), rows: permissions)
+  }
+  else { match worker_refusal(claim: claim, claimed: claimed, branches: branches, recorded: builders_on_record(rows: recorded, piece: claim.piece, deliveries: deliveries)) {
+    Present { value: why } => NoteAuthorityRefused { reason: why }
+    Absent =>
+      if claim.manager == claim.session { NoteAuthorityHeld { words: join(["as manager of ", claim.worker], "") } }
+      else if delegated(rows: rows, session: claim.session, piece: claim.piece) { NoteAuthorityHeld { words: join(["as delegate, for the work of ", claim.worker], "") } }
+      else { NoteAuthorityRefused { reason: join(["session ", claim.session, " is neither the manager of ", claim.worker, " nor a delegate for this piece"], "") } }
+  } }
+}
+
+fn signed_note(words: String, note: String) -> String {
+  if std.algebra.trim(s: note) == "" { "" } else { join(["[", words, "] ", std.algebra.trim(s: note)], "") }
+}

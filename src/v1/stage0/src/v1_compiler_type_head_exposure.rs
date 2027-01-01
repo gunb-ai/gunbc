@@ -41,10 +41,7 @@ pub enum TypeHeadExposure {
 }
 
 pub fn type_declaration_identity_key(decl_file: String, declared_name: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(decl_file.clone(), "::".to_string()),
-        declared_name.clone(),
-    )
+    [(decl_file).as_str(), "::", (declared_name).as_str()].concat()
 }
 
 pub fn type_head_exposure_is_kernel_scalar(exposure: Rc<TypeHeadExposure>) -> bool {

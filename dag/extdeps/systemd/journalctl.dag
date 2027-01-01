@@ -83,6 +83,10 @@ fn journalctl_unit_window_argv(unit: std.types.NonEmptyStr, since_epoch_seconds:
   ["journalctl", "-u", unit as String, "--since", concat("@", to_string(since_epoch_seconds)), "--until", concat("@", to_string(until_epoch_seconds)), "--no-pager", "-o", "short-unix"]
 }
 
+fn journalctl_unit_matches_argv(unit: std.types.NonEmptyStr, since_epoch_seconds: Int, pattern: std.types.NonEmptyStr) -> std.types.List<String> {
+  ["journalctl", "-u", unit as String, "--since", concat("@", to_string(since_epoch_seconds)), "--grep", pattern as String, "--no-pager", "-o", "cat"]
+}
+
 fn journalctl_user_unit_tail_argv(unit: std.types.NonEmptyStr, uid: Int, lines: Int) -> std.types.List<String> {
   ["journalctl", concat("--user-unit=", unit as String), concat("_UID=", to_string(uid)), "-n", to_string(lines), "--no-pager", "-o", "short-unix"]
 }

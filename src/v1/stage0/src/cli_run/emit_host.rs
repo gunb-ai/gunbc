@@ -1,48 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 2 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::unneeded_struct_pattern,  // 1
-    dead_code,  // 1
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::disallowed_macros,
-    clippy::doc_lazy_continuation,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::redundant_closure,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::unnecessary_to_owned,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 
 pub fn compile_dag_multi_module_fixture(
@@ -185,7 +140,7 @@ fn project_resolved_rust_fn_signatures(
     resolved: &v1_compiler_compile::ResolvedPipelineResult,
 ) -> ResolvedRustFunctions {
     use crate::v1_compiler_artifact::RenderTarget;
-    use crate::v1_compiler_emit::emit_ident;
+    use crate::v1_compiler_emit_core_support::emit_ident;
     use crate::v1_compiler_infer_items::ItemKind;
     use crate::v1_std_core::param_node_name_at;
     use std::collections::HashMap;
@@ -306,11 +261,8 @@ pub fn compile_fixture_check_readout(
     entry_path: &str,
     read_path: Option<&str>,
 ) -> Result<FixtureCheckReadout, FixtureRenderRefusal> {
-    let module_index = fixture_acquisition()
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let sources = resolve_virtual_source_with_imports(entry_path, source, &module_index)
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let result = compile_fixture_rendering_only_what_is_read(sources, read_path, &module_index)?;
+    let resolved = settle_single_source_fixture(entry_path, source)?;
+    let result = compile_fixture_rendering_only_what_is_read(resolved, read_path)?;
     let rows = fixture_blocking_rows(&result.diagnostics);
     if !rows.is_empty() {
         return Ok(FixtureCheckReadout::Refused { rows });
@@ -326,202 +278,95 @@ pub fn compile_fixture_check_readout(
 
 pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 
-/// Lookup of a named corpus source and closure of supplied fixture imports.
-/// A virtual entry owns its module throughout that closure.
-pub(super) trait FixtureSources {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String>;
-}
-
-fn fixture_acquisition() -> Result<DemandAcquisition, String> {
-    let pool = DemandAcquisition::for_entry(
-        &default_source_roots(),
-        demand_acquire::CustomRootDuplicate::FirstRootWins,
-    )?;
-    super::pre_entry_phase::mark_demand_acquired_path();
-    Ok(pool)
-}
-
-impl FixtureSources for DemandAcquisition {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-        self.read(module)
-    }
-
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        self.seeded_closure_with(seeds, &|module| {
-            if module == virtual_module {
-                return Ok(None);
-            }
-            fixture_source(self, module)
-        })
-    }
-}
-
-// The provider controls can supply an indexed path whose bytes have disappeared.
-#[cfg(test)]
-impl FixtureSources for HashMap<String, String> {
-    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let Some(path) = self.get(module) else {
-            return Ok(None);
-        };
-        let ws = process_workspace_root();
-        if let Some(source) =
-            demand_acquire::read_derived_roster_module_under(&ws, module, |_| true)?
-        {
-            return Ok(Some(source));
-        }
-        let content = std::fs::read_to_string(ws.join(path)).map_err(|e| {
-            format!("fixture closure: module {module} at {path} could not be read: {e}")
-        })?;
-        Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-            path: path.clone(),
-            content,
-        })))
-    }
-
-    fn close(
-        &self,
-        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
-        virtual_module: &str,
-    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-        let session = fixture_acquisition()?;
-        session.seeded_closure_with(seeds, &|module| {
-            if module == virtual_module {
-                return Ok(None);
-            }
-            match fixture_source(self, module)? {
-                Some(source) => Ok(Some(source)),
-                None => session.read(module),
-            }
-        })
-    }
-}
-
-fn fixture_source(
-    pool: &impl FixtureSources,
-    module: &str,
-) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-    if let Some(source) = pool.lookup(module)? {
-        return Ok(Some(source));
-    }
-    let Some(stem) = module.strip_prefix("fixture.closure.rustc_") else {
-        return Ok(None);
-    };
-    let path = format!("fixtures/fixture_closure_rustc/{stem}.dag");
-    demand_acquire::read_source_snapshot(&process_workspace_root().join(&path), &path)
-        .map(|bytes| {
-            bytes.map(|content| {
-                Rc::new(v1_compiler_compile::SourceFile {
-                    path: path.clone(),
-                    content,
-                })
-            })
-        })
-        .map_err(|e| format!("fixture closure: module {module} at {path} could not be read: {e}"))
-}
-
-/// Close the fixture's explicitly imported or qualified corpus modules. The virtual entry
-/// keeps its authored import manifest and its own parse diagnostics for the fixture compiler.
-pub(super) fn resolve_virtual_source_with_imports(
+/// THE ONE ROUTE THAT ACQUIRES A SINGLE-SOURCE FIXTURE for the readout arm.
+///
+/// A fixture is a named request: the claim names one module, so it owes the dependencies that
+/// module's declarations reach and nothing else (`gunbc.design_ruling.a_named_run_checks_only_its_dependencies_2026_12_26`).
+/// It therefore settles through the run route's DECLARATION-GRAIN acquisition
+/// ([`DemandAcquisition::settle`], `gunbc.design_ruling.v1_runs_load_by_declaration_2026_12_23`),
+/// rooted at every declaration the fixture authors -- not through a second, module-grain closure of
+/// its imports. Only the scope is the fixture's demand; the compile options are the defaults.
+///
+/// Roots: every module-scope declaration of the fixture, possibly none. Selecting the fixture's
+/// module visits it (`gunbc.design_ruling.selecting_a_module_visits_its_import_lines_2026_12_28`),
+/// so a fixture that declares nothing still has its import lines checked: a whole import demands
+/// the imported module at header grain, a named import demands that name, and nothing else is
+/// fetched.
+///
+/// A fixture that does not parse needs no closure to report its parse diagnostics: it compiles
+/// alone, with no acquisition, and the compile reports them. That is the same compile the parse
+/// error would have produced inside any closure; it is not a second acquisition route.
+fn settle_single_source_fixture(
     entry_path: &str,
     content: &str,
-    pool: &impl FixtureSources,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let virtual_module = extract_module_path(content).unwrap_or_default();
-    let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
-    let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
-    if let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) {
-        if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
-            &virtual_module,
-            &mut |module| owns(module),
-            &tree,
-            &lines,
-        ) {
-            names.extend(refs.imports.iter().cloned());
-            names.extend(qualified_reference_module_paths(&refs, owns));
-        }
-    }
-    let mut seeds = Vec::new();
-    names.remove(&virtual_module);
-    for name in names {
-        if let Some(source) = fixture_source(pool, &name)? {
-            seeds.push(source);
-        }
-    }
-    let mut sources = pool.close(seeds, &virtual_module)?;
-    sources.sort_by(|a, b| a.path.cmp(&b.path));
-    sources.dedup_by(|a, b| a.path == b.path);
-    sources.push(Rc::new(v1_compiler_compile::SourceFile {
+) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
+    settle_single_source_fixture_over(&default_source_roots(), entry_path, content)
+        .map(|(_, resolved)| resolved)
+}
+
+/// [`settle_single_source_fixture`] over named source roots, returning the settled source list
+/// beside the result. Production passes the default roots; a test whose fixture imports modules
+/// held under another directory (the rustc fixture closures under `fixtures/`) names that root.
+pub(crate) fn settle_single_source_fixture_over(
+    source_roots: &[String],
+    entry_path: &str,
+    content: &str,
+) -> Result<
+    (
+        Vec<Rc<v1_compiler_compile::SourceFile>>,
+        Rc<v1_compiler_compile::ResolvedPipelineResult>,
+    ),
+    FixtureRenderRefusal,
+> {
+    // The fixture's own parse below is closure work: mark the demand path before it, not only
+    // once the settle starts.
+    super::pre_entry_phase::mark_demand_acquired_path();
+    let source = Rc::new(v1_compiler_compile::SourceFile {
         path: entry_path.to_owned(),
         content: content.to_owned(),
-    }));
-    Ok(sources)
-}
-
-// Generated providers on this surface must have authored bytes. An in-memory roster
-// is a valid fixture import, but has no physical provider source.
-fn fixture_provider_source(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
-    let source = pool.lookup(module)?;
-    if let Some(file) = &source {
-        if super::derived_row_roster::is_derived_roster_path(&file.path) {
-            let path = process_workspace_root().join(&file.path);
-            let content = std::fs::read_to_string(&path)
-                .map_err(|e| format!("read {}: {e}", path.display()))?;
-            return Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
-                path: file.path.clone(),
-                content,
-            })));
-        }
-    }
-    Ok(source)
-}
-
-pub(super) fn fixture_pool_answer(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> super::provider_acquire::PoolAnswer {
-    use super::provider_acquire::PoolAnswer;
-    match fixture_provider_source(module, pool) {
-        Ok(None) => PoolAnswer::Lacks,
-        Ok(Some(_)) => PoolAnswer::Holds,
-        Err(_) => PoolAnswer::Unreadable,
-    }
-}
-
-pub(super) fn fixture_pool_closure_of(
-    module: &str,
-    pool: &impl FixtureSources,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, super::provider_acquire::ClosureOfError> {
-    use super::provider_acquire::ClosureOfError;
-    let source = fixture_provider_source(module, pool)
-        .ok()
-        .flatten()
-        .ok_or(ClosureOfError::Unreadable)?;
-    resolve_virtual_source_with_imports(
-        &workspace_relative_repo_path(&source.path),
-        &source.content,
-        pool,
+    });
+    let alone = |source: Rc<v1_compiler_compile::SourceFile>| {
+        let resolved =
+            v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![source.clone()]));
+        Ok((vec![source], resolved))
+    };
+    let Ok((tree, lines)) = entry_resolve::parse_module_node_located(entry_path, content) else {
+        return alone(source);
+    };
+    let si = Rc::new(im::hashmap! {lines.file.clone() => lines.clone()});
+    let module = extract_module_path(content).unwrap_or_default();
+    let roots: im::Vector<Rc<crate::std_decl_ref::DeclarationRef>> = tree
+        .children
+        .iter()
+        .map(|item| {
+            crate::std_decl_ref::decl_ref(
+                module.clone(),
+                crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()),
+            )
+        })
+        .collect();
+    let acquisition = DemandAcquisition::for_entry(
+        source_roots,
+        demand_acquire::CustomRootDuplicate::FirstRootWins,
     )
-    .map_err(ClosureOfError::Closure)
+    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
+    let options = Rc::new(v1_compiler_compile::CompilePipelineOptions {
+        declaration_scope: Rc::new(v1_compiler_infer::DeclarationScope::ReachableFrom {
+            requested: Rc::new(roots),
+        }),
+        ..(*v1_compiler_compile::default_compile_pipeline_options()).clone()
+    });
+    acquisition
+        .settle(&module, &source, options, None)
+        .map_err(|failure| FixtureRenderRefusal::ClosureUnresolvable {
+            cause: failure.into_message(),
+        })
 }
 
 fn compile_fixture_rendering_only_what_is_read(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
+    resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
     read_path: Option<&str>,
-    pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
-    let resolved = fixture_fixed_point(sources, pool)?;
     let selection = if resolved
         .diagnostics
         .iter()
@@ -536,18 +381,6 @@ fn compile_fixture_rendering_only_what_is_read(
         fixture_render_selection(&resolved, read_path)?
     };
     Ok(emit_fixture(resolved, selection))
-}
-
-fn fixture_fixed_point(
-    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pool: &impl FixtureSources,
-) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
-    super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })
 }
 
 /// THE HARD BLOCKING ROWS OF ONE COMPILE'S DIAGNOSTICS, in the same two halves a located
@@ -597,7 +430,7 @@ pub enum FixtureRenderRefusal {
         closure_modules: usize,
     },
     /// The closure authority refused to close the fixture's imported modules
-    /// (`resolve_virtual_source_with_imports`), so there is no program to compile.
+    /// (`settle_single_source_fixture`), so there is no program to compile.
     ClosureUnresolvable { cause: String },
 }
 
@@ -639,12 +472,12 @@ pub(crate) fn fixture_render_selection(
     let Some(graph) = resolved.graph.as_ref() else {
         return Ok(selected(Vec::new()));
     };
-    let root = crate::v1_compiler_emit_rust::rust_source_root();
+    let root = crate::v1_compiler_rust_render::rust_source_root();
     let mut fixture: Vec<String> = Vec::new();
     let mut read: Vec<String> = Vec::new();
     for tm in graph.modules.iter() {
         let name = authored_name_at(tm.type_env.source_indices.clone(), tm.module.clone());
-        let path = crate::v1_compiler_emit_rust::rust_module_emit_path(name);
+        let path = crate::v1_compiler_rust_render::rust_module_emit_path(name);
         let basename = path
             .strip_prefix(root.as_str())
             .unwrap_or(&path)
@@ -701,33 +534,23 @@ mod fixture_closure_union_tests {
     /// The gunbc-reaching closure with a non-tail effectful self-call the rust emitter still refuses.
     const FIXTURE_CLOSURE_GUNBC_AND_REAL_EMIT_ERROR: &str = "module efr_member\nimport extdeps.gunbc { CrateRole }\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n";
 
-    // Resolve each control independently so its diagnostics cannot come from a previous fixture.
+    // Settle each control independently so its diagnostics cannot come from a previous fixture.
+    // The closure is the single-source fixture route's own (`settle_single_source_fixture`), so
+    // these controls render exactly what that route compiles.
     fn emit_fixture_closure(content: &str) -> Result<(), String> {
-        let module_index = fixture_acquisition()?;
-        let sources = resolve_virtual_source_with_imports(
+        let (_, resolved) = settle_single_source_fixture_over(
+            &default_source_roots(),
             FIXTURE_CLOSURE_UNION_CONTROL_PATH,
             content,
-            &module_index,
-        )?;
-        emit_members(sources)
+        )
+        .map_err(|refusal| refusal.to_string())?;
+        emit_settled(resolved)
     }
 
-    fn emit_members(mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>) -> Result<(), String> {
-        if sources.is_empty() {
-            return Err("cause=FixtureClosureUnionEmpty".into());
-        }
-        sources.sort_by(|a, b| a.path.cmp(&b.path));
-        for pair in sources.windows(2) {
-            if pair[0].path == pair[1].path && pair[0].content != pair[1].content {
-                return Err(format!(
-                    "cause=FixtureClosureUnionConflict path={}",
-                    pair[0].path
-                ));
-            }
-        }
-        sources.dedup_by(|a, b| a.path == b.path);
+    fn emit_settled(
+        resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
+    ) -> Result<(), String> {
         let refuse = |cause: &str, what: String| format!("cause={cause} -- {what}");
-        let resolved = v1_compiler_compile::compile_to_resolved(Rc::new(sources.into()));
         let located = |d: &Rc<ErrorNode>| {
             format!(
                 "module={} reason=`{}`",
@@ -815,28 +638,6 @@ mod fixture_closure_union_tests {
         }
     }
 
-    #[test]
-    fn an_empty_union_refuses() {
-        assert_eq!(
-            emit_members(vec![]).unwrap_err(),
-            "cause=FixtureClosureUnionEmpty"
-        );
-    }
-
-    #[test]
-    fn a_path_recorded_with_two_contents_refuses() {
-        let sources = ["module a", "module b"].map(|content| {
-            Rc::new(v1_compiler_compile::SourceFile {
-                path: "dag/x.dag".into(),
-                content: content.into(),
-            })
-        });
-        assert_eq!(
-            emit_members(sources.into()).unwrap_err(),
-            "cause=FixtureClosureUnionConflict path=dag/x.dag"
-        );
-    }
-
     const STDERR_CAPTURE_MEMBER: &str = "module efr_member\nimport std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }\nimport std.measure { byte_size }\nservice Bin {\n  operation Run {\n    input {\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16) }\n    }\n    output {\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n}\n";
 
     const STDERR_CAPTURE_UNMODELED_SIBLING: &str = "module efr_member\nimport std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }\nimport std.measure { byte_size }\nservice Bin {\n  operation Run {\n    input {\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail { bytes: byte_size(count: 16) }\n    }\n    output {\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n  operation Weird {\n    input { bin_path: String }\n    output { digest: String from \"stderr_digest_hex\" }\n    transport shell { argv: [\"{bin_path}\"] }\n  }\n}\n";
@@ -867,17 +668,18 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-        let sources = crate::cli_run::resolve_virtual_source_with_imports(
+        let (sources, _) = settle_single_source_fixture_over(
+            &default_source_roots(),
             FIXTURE_SOURCE_PATH,
             FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER,
-            &module_index,
         )
         .unwrap_or_else(|e| panic!("fixture closure must still close: {e}"));
         assert!(
-            sources.len() > 1,
-            "the syllogism specimen must pull its provider, got {}",
-            sources.len()
+            sources
+                .iter()
+                .any(|s| s.path.ends_with("dag/std/graph.dag")),
+            "the syllogism specimen must pull its reference provider std.graph, got {:?}",
+            sources.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
         );
         let reads_after = shared.parsed_references.borrow().len();
         let edges_after = shared
@@ -910,12 +712,14 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
         let imports = extract_import_paths(FIXTURE_CLOSURE_REFERENCE_REACH_MEMBER);
         assert_eq!(imports, ["std.syllogism"]);
-        let seed = fixture_source(&module_index, &imports[0])
-            .expect("syllogism import reads")
-            .expect("syllogism import has a provider");
+        let seed = super::demand_acquire::read_governed_layout_module(
+            &crate::cli_run::default_source_roots(),
+            &imports[0],
+        )
+        .expect("syllogism import reads")
+        .expect("syllogism import has a provider");
         let sources = crate::cli_run::extend_sources_to_both_closure_fixpoint(vec![seed], &shared)
             .unwrap_or_else(|e| panic!("pre-fix shared-index extension must still close: {e}"));
         assert!(
@@ -1064,7 +868,6 @@ mod fixture_closure_union_tests {
     /// these tests red. That host-budget route is uncovered (review 78366,
     /// review 78373).
     fn rustc_and_run_emitted_capture(
-        stem: &str,
         complete_limit: Option<usize>,
         tail_bytes: usize,
         stderr_payload: &str,
@@ -1106,9 +909,9 @@ mod fixture_closure_union_tests {
         };
         let drain = format!(
             "{}{}{}",
-            crate::v1_compiler_emit_rust::shell_capture_drain_start(),
+            crate::v1_compiler_rust_render::shell_capture_drain_start(),
             stdin_prelude,
-            crate::v1_compiler_emit_rust::shell_capture_join_project()
+            crate::v1_compiler_rust_render::shell_capture_join_project()
         );
         let program = format!(
             "fn main() -> Result<(), Box<dyn std::error::Error>> {{\n\
@@ -1135,16 +938,7 @@ mod fixture_closure_union_tests {
             tail = tail_bytes,
             drain = drain,
         );
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-emitted-capture-{}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos(),
-            stem
-        ));
-        std::fs::create_dir_all(&root).expect("scratch dir");
+        let root = crate::cli_run::test_directory();
         let src = root.join("main.rs");
         let exe = root.join("specimen");
         std::fs::write(&src, program).expect("write emitted capture harness");
@@ -1159,22 +953,15 @@ mod fixture_closure_union_tests {
             "emitted capture body refused to compile: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        let run = std::process::Command::new(&exe)
+        std::process::Command::new(&exe)
             .output()
-            .expect("run emitted capture specimen");
-        let _ = std::fs::remove_dir_all(&root);
-        run
+            .expect("run emitted capture specimen")
     }
 
     #[test]
     fn emitted_bounded_tail_truncates_and_keeps_the_tail() {
-        let run = rustc_and_run_emitted_capture(
-            "over-tail",
-            None,
-            16,
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-            None,
-        );
+        let run =
+            rustc_and_run_emitted_capture(None, 16, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", None);
         assert!(
             run.status.success(),
             "over-tail specimen failed: {}",
@@ -1188,7 +975,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_bounded_tail_under_cap_is_complete() {
-        let run = rustc_and_run_emitted_capture("under-cap", None, 16, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(None, 16, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-cap specimen failed: {}",
@@ -1202,8 +989,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_over_budget_refuses() {
-        let run =
-            rustc_and_run_emitted_capture("complete-over", Some(8), 0, "abcdefghijklmnop", None);
+        let run = rustc_and_run_emitted_capture(Some(8), 0, "abcdefghijklmnop", None);
         assert!(
             !run.status.success(),
             "Complete overflow must refuse, got stdout {:?}",
@@ -1220,7 +1006,7 @@ mod fixture_closure_union_tests {
 
     #[test]
     fn emitted_complete_under_budget_retains_all() {
-        let run = rustc_and_run_emitted_capture("complete-under", Some(64), 0, "abcdefghij", None);
+        let run = rustc_and_run_emitted_capture(Some(64), 0, "abcdefghij", None);
         assert!(
             run.status.success(),
             "under-budget Complete failed: {}",
@@ -1236,8 +1022,7 @@ mod fixture_closure_union_tests {
     fn emitted_stdin_and_long_stderr_does_not_deadlock() {
         let stderr = "Y".repeat(80_000);
         let stdin = "X".repeat(80_000);
-        let run =
-            rustc_and_run_emitted_capture("stdin-long-stderr", None, 16, &stderr, Some(&stdin));
+        let run = rustc_and_run_emitted_capture(None, 16, &stderr, Some(&stdin));
         assert!(
             run.status.success(),
             "stdin+stderr specimen deadlocked or failed: {}",
@@ -1260,11 +1045,10 @@ mod fixture_closure_union_tests {
 #[cfg(test)]
 mod qualified_type_reference_row_tests {
     use crate::gunbc_namespace_cut_reference_derived_candidate::ReferenceDerivedCandidateDisposition;
-    use crate::v1_compiler_emit_rust::{
-        build_module_index, qualified_type_reference_rows, reference_derived_row_diagnostics,
-    };
+    use crate::v1_compiler_emit_rust::{build_module_index, qualified_type_reference_rows};
     use crate::v1_compiler_infer_emit_info::{empty_emit_graph_info, EmitGraphInfo, ValueRefIndex};
     use crate::v1_compiler_infer_items::{ItemInfo, ItemKind};
+    use crate::v1_compiler_rust_render::reference_derived_row_diagnostics;
     use crate::v1_std_core::{diagnostic_to_message, no_span, LeafOwner};
     use im::{HashMap, Vector};
     use std::rc::Rc;

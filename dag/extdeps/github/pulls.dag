@@ -106,6 +106,29 @@ type PullRequest {
   merge_commit_sha: std.types.CommitSha?
 }
 
+type PullRequestDetail {
+  number: Int
+  title: String
+  body: String?
+  state: extdeps.github.pulls.PullRequestState
+  html_url: std.types.NonEmptyStr
+  user: extdeps.github.github.GitHubUser
+  head: extdeps.github.pulls.PullRequestRef
+  base: extdeps.github.pulls.PullRequestRef
+  created_at: std.types.Timestamp
+  updated_at: std.types.Timestamp
+  merged_at: std.types.Timestamp?
+  draft: std.optional.Optional<Bool>
+  merge_commit_sha: std.types.CommitSha?
+  changed_files: Int
+}
+
+type PullRequestFile {
+  filename: std.types.NonEmptyStr
+  previous_filename: std.types.NonEmptyStr?
+  status: std.types.NonEmptyStr?
+}
+
 type PullTimingObservation {
   pull_number: Int
   opened_at: std.types.EpochMs
@@ -208,7 +231,7 @@ service github.CliPulls {
       argv: [
         "gh", "pr", "view", "{pull_number}",
         "--repo", "{repo}",
-        "--json", "number,state,mergedAt,url,headRefOid",
+        "--json", "number,state,mergedAt,url,headRefOid,headRefName",
       ]
     }
   }
@@ -280,7 +303,7 @@ service github.Pulls {
       pull_number: Int
     }
     output {
-      pr: PullRequest
+      pr: extdeps.github.pulls.PullRequestDetail
     }
     readonly
     transport rest {
@@ -288,9 +311,37 @@ service github.Pulls {
       path: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}"
     }
     response {
-      200 => PullRequest
+      200 => extdeps.github.pulls.PullRequestDetail
       401 => extdeps.github.errors.GitHubErrorShape
       404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
+    }
+  }
+
+  operation ListFiles {
+    requires std.resources.Network
+    input {
+      auth_token: Secret
+      owner: String
+      repo: String
+      pull_number: Int
+      per_page: Int = extdeps.github.github.default_per_page
+      page: Int = 1
+    }
+    output {
+      files: List<extdeps.github.pulls.PullRequestFile>
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/files",
+      query: { per_page: per_page, page: page }
+    }
+    response {
+      200 => List<extdeps.github.pulls.PullRequestFile>
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
       5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
@@ -328,6 +379,8 @@ service github.Pulls {
       owner: String
       repo: String
       pull_number: Int
+      per_page: Int = extdeps.github.github.default_per_page
+      page: Int = 1
     }
     output {
       reviews: List<PullReview>
@@ -335,7 +388,8 @@ service github.Pulls {
     readonly
     transport rest {
       method: GET,
-      path: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews"
+      path: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews",
+      query: { per_page: per_page, page: page }
     }
     response {
       200 => List<PullReview>
@@ -465,22 +519,9 @@ type PullReview {
   state: ReviewState
   commit_id: std.types.CommitSha
   html_url: std.types.NonEmptyStr
+  user: extdeps.github.github.GitHubUser?
+  submitted_at: std.types.Timestamp?
 }
-
-data structural_coverage_gap_github_pull_review_response_residual: List<extdeps.coverage.CoverageClosureEntry> = [
-  {
-    facts: [
-      Subject { path: "PullReview" },
-      JsonPending { field: "node_id" },
-      JsonPending { field: "user" },
-      JsonPending { field: "pull_request_url" },
-      JsonPending { field: "_links" },
-      JsonPending { field: "submitted_at" },
-      JsonPending { field: "author_association" }
-    ],
-    trigger: "GitHub PullReview consumer needs full review response fidelity"
-  }
-]
 
 type ReviewComment {
   id: Int

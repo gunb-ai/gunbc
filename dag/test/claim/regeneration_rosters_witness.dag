@@ -25,3 +25,8 @@ test fn witness_the_design_document_is_in_neither_roster() -> Bool {
 test fn witness_the_two_rosters_share_no_artifact() -> Bool {
   !any(gunbc.seed_build_artifact_emit.seed_build_artifacts(), a => any(gunbc.tier_o_artifact_emit.tier_o_artifacts(), b => gunbc.generated_artifact.artifact_path(a: b) == gunbc.generated_artifact.artifact_path(a: a)))
 }
+
+test fn witness_every_production_names_the_artifact_it_is_selected_for() -> Bool {
+  all(gunbc.generated_artifact_registry.generated_artifact_registry, a =>
+    gunbc.generated_artifact.artifact_eq(a: gunbc.generated_artifact_emit.artifact_production(a: a).artifact, b: a))
+}

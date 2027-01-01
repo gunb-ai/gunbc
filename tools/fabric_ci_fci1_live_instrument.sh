@@ -268,6 +268,12 @@ cleanup() {
   fi
   exit "$original_status"
 }
+if ! fabric_ci_run_assertion fci1_assert_execution_context_is_current; then
+  echo 'InstrumentRefused: the sourced FCI-1 limits are not what this tree generates' >&2
+  rm -f -- "$FABRIC_CI_LOG"
+  rm -rf -- "$FABRIC_CI_VALUE_ROOT"
+  exit 2
+fi
 if ! fabric_ci_run_assertion fci1_assert_checkpoint_token --arg token="$checkpoint"; then
   rm -f -- "$FABRIC_CI_LOG"
   rm -rf -- "$FABRIC_CI_VALUE_ROOT"

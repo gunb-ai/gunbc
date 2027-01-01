@@ -504,10 +504,14 @@ data operator_credential_only_router_reason: std.types.NonEmptyStr = "a site rou
 data operator_credential_only_router_tailscale_reason: std.types.NonEmptyStr = "a site router's one-off Tailscale auth key: placed in host custody on the router's converging host by the operator's own credential, and read there by the fleet automation account to join the router's Tailscale container, so no service account ever reads the store" as std.types.NonEmptyStr
 
 fn operator_credential_only_secrets() -> std.types.List<OperatorCredentialOnlySecret> {
-  [
-    OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: gunbc.fleet.fleet_asset_identity.router_01).secret, reason: operator_credential_only_router_reason },
-    OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: gunbc.fleet.fleet_asset_identity.router_01).secret, reason: operator_credential_only_router_tailscale_reason },
-  ]
+  flat_map(gunbc.fleet.site_router_site.site_routers, s => [
+    gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_admin_password_ref(router: s.router).secret, reason: gunbc.auth.gcp_iam_bootstrap_model.operator_credential_only_router_reason },
+    gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnlySecret { secret: gunbc.fleet.site_router_credential.site_router_tailscale_auth_key_ref(router: s.router).secret, reason: gunbc.auth.gcp_iam_bootstrap_model.operator_credential_only_router_tailscale_reason },
+  ])
+}
+
+fn secret_is_operator_credential_only(secret: std.types.NonEmptyStr) -> Bool {
+  any(gunbc.auth.gcp_iam_bootstrap_model.operator_credential_only_secrets(), o => (o.secret as String) == (secret as String))
 }
 
 fn secret_iam_owner(secret: std.types.NonEmptyStr) -> SecretIamOwner? {

@@ -1,0 +1,14 @@
+A clock limit on one of dan's two Radeon AI PRO R9700, tried for 8 minutes on 2026-12-28 and taken back. The operator had said "yeah we can figure out the clock speed and make sure our calculated policy makes sense - could you do that".
+
+Card c3:00.0, 02:25:22Z to 02:33:22Z, under its normal work. Performance level set to manual and `0 1` written to pp_dpm_sclk. The power limit stayed at 210 W. No kernel parameter, no reboot, no restart of an engine. Afterwards the level was put back to auto and read back as auto. The card at 83:00.0 was left alone.
+
+Highest clock read: 2346 MHz, in 1733 readings; before, up to 3410 MHz. At rest the card still went down to 41 MHz.
+Highest watts read, each an average over a tenth of a second: 200 W with the limit, 260 W in the ten minutes before it. They say nothing about shorter peaks.
+Speed of replies: 8 to 13 % slower, from few replies.
+
+What the driver takes, from the amdgpu sources of Linux 7.0 (smu_v14_0_2_ppt.c)
+  The card has two levels that can be written, 0 and 1: the lowest clock, 500 MHz, and the highest, 2350 MHz, which is its game clock. `0 1` allows everything between them.
+  Writing `1` alone holds the card at 2350 MHz and takes its rest away.
+  The middle line that pp_dpm_sclk prints is the clock of the moment and cannot be chosen.
+  A reset of the card puts the level back to auto.
+  Any other highest clock needs OverDrive, which needs a kernel parameter and a reboot.

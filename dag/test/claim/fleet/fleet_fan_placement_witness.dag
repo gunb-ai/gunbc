@@ -127,7 +127,7 @@ test fn w_no_machines_shape_assumes_a_case_fan_that_its_recorded_speeds_disprove
   let two_and_two = AssumedGroup { assumed: [AssumedFans { fans: 2, full_speed: 1200 }, AssumedFans { fans: 2, full_speed: 2000 }], any_speed: 0 }
   let two_and_unknown = AssumedGroup { assumed: [AssumedFans { fans: 2, full_speed: 1200 }], any_speed: 2 }
   shapes.filter(s => readings_disprove(g: assumed_group(chassis: s.chassis), read: case_fan_speeds(host: s.host))).length() == 0
-    && shapes.filter(s => assumed_group(chassis: s.chassis).assumed.length() > 0 && case_fan_speeds(host: s.host).length() > 0).length() == 3
+    && shapes.filter(s => assumed_group(chassis: s.chassis).assumed.length() > 0 && case_fan_speeds(host: s.host).length() > 0).length() == 7
     && srv1.length() == 4 && butch.length() == 3 && bobo.length() == 3
     && readings_disprove(g: three_slow, read: butch) && readings_disprove(g: three_slow, read: bobo) && readings_disprove(g: two_and_two, read: srv1)
     && !readings_disprove(g: two_and_unknown, read: srv1) && readings_disprove(g: two_and_unknown, read: concat(srv1, [1201]))
@@ -168,10 +168,10 @@ test fn w_bobo_and_dan_blow_opposite_ways_and_no_other_2u_machine_inherits_bobos
     && two_unit_hosts_not_looked_at.all(h => gunbc.fleet.fleet_fan_placement.air_known_on(host: h).length() == 0 && gunbc.fleet.fleet_fan_placement.airflow_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: h)).length() > 0)
 }
 
-test fn w_a_fan_that_went_silent_is_a_question_and_a_header_without_a_fan_is_not() -> Bool {
+test fn w_a_chained_fan_names_its_header_and_a_header_without_a_fan_is_no_question() -> Bool {
   let sam = match entry(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, header: "FAN3") {
     Present { value: e } => match e {
-      gunbc.fleet.fleet_fan_placement.HeaderSilent { header: _, group: _, read_on: _, ask: a } => std.algebra.string_contains(s: a as String, pattern: "1470 rpm on 2026-12-17")
+      gunbc.fleet.fleet_fan_placement.FanChainedToAnotherHeader { header: _, group: _, chained_to: c, evidence: _ } => (c as String) == "FAN2"
       _ => false
     }
     Absent => false
@@ -184,4 +184,15 @@ test fn w_a_fan_that_went_silent_is_a_question_and_a_header_without_a_fan_is_not
     Absent => false
   }
   sam && john_tok && gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7692b)).length() == 0
+}
+
+test fn w_lionels_rows_carry_the_speeds_its_board_gave_at_full_duty() -> Bool {
+  let lionel = gunbc.fleet.fleet_host_identity.operator_host_c33c42
+  let read = flat_map(gunbc.fleet.fleet_fan_placement.fan_headers_on(host: lionel), e => match e {
+    gunbc.fleet.fleet_fan_placement.HeaderWithFan { header: h, group: _, tach: gunbc.fleet.fleet_fan_placement.TachReads { speed: s, duty: gunbc.fleet.fleet_fan_placement.DutyRead { duty: d }, read_on: _ }, place: _, air: _ } => [join([h as String, std.nat.nat_to_decimal_string(value: std.measure.rpm_count(s)), std.nat.nat_to_decimal_string(value: std.measure.percent_count(p: d))], " ")]
+    _ => [] as std.types.List<String>
+  })
+  read == ["FAN1 2304 100", "FAN2 2304 100", "FAN3 2025 100", "FAN4 1681 100", "FAN7 10404 100", "FAN8 9216 100"]
+    && case_fan_speeds(host: lionel) == [2304, 2304, 2025, 1681]
+    && gunbc.fleet.fleet_fan_placement.tach_asks(entries: gunbc.fleet.fleet_fan_placement.fan_headers_on(host: lionel)).length() == 1
 }

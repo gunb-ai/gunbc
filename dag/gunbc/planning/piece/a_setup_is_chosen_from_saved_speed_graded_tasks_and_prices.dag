@@ -1,0 +1,38 @@
+module gunbc.planning.piece.a_setup_is_chosen_from_saved_speed_graded_tasks_and_prices
+
+
+data choice_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.setup_choice")
+
+data tasks_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.task_benchmark")
+
+data prices_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.setup_prices")
+
+data report_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.serving.setup_choice_report")
+
+data command_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.instruments.setup_choice_run")
+
+data witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.serving.setup_choice_witness")
+
+data closing_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.closing.a_requirement_names_its_cheapest_qualifying_setup")
+
+data a_setup_is_chosen_from_saved_speed_graded_tasks_and_prices: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "a-setup-is-chosen-from-saved-speed-graded-tasks-and-prices"),
+  identity: gunbc.planning.piece.minted(s: "rn_5WTPSJ17ZTCVD8X242S4BTWGES"),
+  owner: gunbc.planning.piece.ModelOwner,
+  name: "A setup is chosen from saved speed, graded tasks and prices",
+  produces: [
+    gunbc.planning.piece.creates(module_path: choice_module),
+    gunbc.planning.piece.creates(module_path: tasks_module),
+    gunbc.planning.piece.creates(module_path: prices_module),
+    gunbc.planning.piece.creates(module_path: report_module),
+    gunbc.planning.piece.creates(module_path: command_module),
+    gunbc.planning.piece.creates(module_path: witness_module),
+    gunbc.planning.piece.creates(module_path: closing_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_work_energy_cost", decl_name: "site_electricity_rate"),
+  ],
+  delivers: [gunbc.planning.result.a_requirement_names_its_cheapest_qualifying_setup.a_requirement_names_its_cheapest_qualifying_setup.id],
+  needs: [gunbc.planning.piece.every_candidate_setup_is_measured_or_names_its_gap.every_candidate_setup_is_measured_or_names_its_gap.id],
+  checks: [
+    gunbc.planning.piece.owed_tests(module_path: witness_module),
+  ],
+}

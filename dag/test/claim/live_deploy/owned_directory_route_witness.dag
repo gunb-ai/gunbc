@@ -112,7 +112,7 @@ fn worker_dir_as_host_holds_it(t: gunbc.owned_directory.OwnedDirectoryTarget, ho
   )
 }
 
-fn worker_dirs_converged_desired(m: ConvergedMember) -> MemberIdentity? {
+fn worker_dirs_converged_desired(m: gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberIdentity? {
   std.optional.Present { value: match m { gunbc.live_deploy.member_identity.DirectoryRoot { path } => gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: path, standing: gunbc.live_deploy.member_identity.RootConverged } }  _ => gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: "/" as std.types.NonEmptyStr, standing: gunbc.live_deploy.member_identity.RootConverged } } } }
 }
 
@@ -155,14 +155,14 @@ fn dedicated_git_worker_dirs() -> std.types.List<gunbc.owned_directory.OwnedDire
   gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
 }
 
-fn dedicated_subtree_members() -> std.types.List<ConvergedMember> {
+fn dedicated_subtree_members() -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children, child => gunbc.live_deploy.member_identity.GitWorkerSubtree {
     path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as std.types.NonEmptyStr,
     child: child,
   })
 }
 
-fn dedicated_posture_member() -> std.types.List<ConvergedMember> {
+fn dedicated_posture_member() -> std.types.List<gunbc.live_deploy.member_identity.ConvergedMember> {
   [gunbc.live_deploy.member_identity.RepositorySharedPosture { path: dedicated_probe_row().repo_root as std.types.NonEmptyStr }]
 }
 
@@ -290,10 +290,10 @@ test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_
     && refuses_all(dirs: [out_of_set], host_user: host.user, host_group: intruder_user, expected: 1)
 }
 
-fn source_bytes_text(src: FileSource) -> String {
+fn source_bytes_text(src: gunbc.live_deploy.apply_legs.FileSource) -> String {
   match src {
-    Payload { bytes: p } => p
-    Staged { source: s } => s
+    gunbc.live_deploy.apply_legs.Payload { bytes: p } => p
+    gunbc.live_deploy.apply_legs.Staged { source: s } => s
   }
 }
 

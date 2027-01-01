@@ -1,0 +1,119 @@
+module test.fixture.power_machine
+
+
+fn host_a() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA) }
+fn host_b() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB) }
+
+fn watts(n: std.nat.Nat) -> std.measure.Milliwatt { std.measure.milliwatt(count: n * 1000) }
+fn mhz(n: std.nat.Nat) -> std.measure.Hertz { std.measure.hertz(count: n * 1000000) }
+
+fn part(name: String, rated: std.nat.Nat, limit: std.nat.Nat, clock: std.nat.Nat, reading: product.part_power_rule.PartReading?, cooler: std.measure.Milliwatt?) -> product.part_power_rule.Part {
+  product.part_power_rule.Part {
+    name: name,
+    cooled_as: "a card",
+    curve: product.part_power_rule.PartCurve { rated: watts(n: rated), flat_share: gunbc.fleet.power_rule_figures.card_flat_share.figure },
+    clock: std.optional.Present { value: mhz(n: clock) },
+    hottest: std.measure.celsius(count: 85),
+    reading: reading,
+    cooler: match cooler { std.optional.Present { value: w } => product.part_power_rule.MakerRates { watts: w }  std.optional.Absent => product.part_power_rule.NoCoolerFigure },
+    at_rest: match cooler { std.optional.Present { value: _ } => none  std.optional.Absent => std.optional.Present { value: watts(n: 20) } },
+    lowest_limit: watts(n: limit / 2),
+    highest_limit: watts(n: limit),
+    today: watts(n: limit),
+  }
+}
+
+fn a_card_read(name: String, reading: product.part_power_rule.PartReading?, peaks: std.types.List<product.peak_power.HighestMean>) -> gunbc.fleet.power_rule_parts.CardPart {
+  gunbc.fleet.power_rule_parts.CardPart {
+    model: "a card" as std.types.NonEmptyStr,
+    peaks: peaks,
+    board: name as product.placement_supply.PhysicalAssetIdentity,
+    part: part(name: name, rated: 300, limit: 200, clock: 2000, reading: reading, cooler: std.optional.Absent),
+    off: std.optional.Absent,
+    approved: std.optional.Present { value: std.measure.watt(count: 200) },
+  }
+}
+
+fn a_card_with(name: String, today: std.nat.Nat, hottest: Int) -> gunbc.fleet.power_rule_parts.CardPart {
+  let card = a_card(name: name, reading: cool())
+  gunbc.fleet.power_rule_parts.CardPart {
+    model: card.model, peaks: card.peaks, board: card.board, off: card.off, approved: card.approved,
+    part: product.part_power_rule.Part {
+      name: card.part.name, cooled_as: card.part.cooled_as, curve: card.part.curve, clock: card.part.clock, hottest: std.measure.celsius(count: hottest), reading: card.part.reading,
+      cooler: card.part.cooler, at_rest: card.part.at_rest, lowest_limit: card.part.lowest_limit, highest_limit: card.part.highest_limit, today: watts(n: today),
+    },
+  }
+}
+
+fn a_card(name: String, reading: product.part_power_rule.PartReading?) -> gunbc.fleet.power_rule_parts.CardPart { a_card_read(name: name, reading: reading, peaks: []) }
+
+fn read_at_200_watts(tenths: std.nat.Nat) -> product.part_power_rule.PartReading? {
+  std.optional.Present { value: product.part_power_rule.PartReading { mean_draw: watts(n: 200), mean_tenths_celsius: tenths, fan: product.part_power_rule.FanNotRead, standing: product.part_power_rule.WindowCounts } }
+}
+
+fn cool() -> product.part_power_rule.PartReading? { read_at_200_watts(tenths: 600) }
+
+fn hot() -> product.part_power_rule.PartReading? { read_at_200_watts(tenths: 800) }
+
+fn a_processor(rated: std.nat.Nat, cooler: std.nat.Nat, design_power: extdeps.external_authority.CitedFigureStanding) -> gunbc.fleet.power_rule_parts.ProcessorPart {
+  gunbc.fleet.power_rule_parts.ProcessorPart {
+    cooling_holds_while: std.optional.Absent,
+    part: part(name: "processor", rated: rated, limit: rated, clock: 2000, reading: std.optional.Absent, cooler: std.optional.Present { value: watts(n: cooler) }),
+    design_power: design_power,
+    threads: 32,
+    on_record: std.optional.Present { value: mhz(n: 2000) },
+    boost: gunbc.fleet.power_rule_parts.NoBoostSwitch,
+  }
+}
+
+fn a_cited_design_power() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority }
+}
+
+fn a_supply(output: std.nat.Nat, conditions: std.types.List<std.types.NonEmptyStr>) -> gunbc.fleet.machine_supply.MachineSupply {
+  gunbc.fleet.machine_supply.MachineSupply { basis: gunbc.fleet.machine_supply.untested_supply, output: std.measure.watt(count: output), short_peaks: extdeps.power.atx_power_excursion.Above450WattsWithThe12V2x6Connector, on_file_as_built_to_the_guide: true, excursions: excursions_within_the_guide(output: output), tested: false, conditions: conditions }
+}
+
+fn excursions_within_the_guide(output: std.nat.Nat) -> extdeps.power.atx_power_excursion.ExcursionsRead {
+  extdeps.power.atx_power_excursion.ExcursionsRead { verified_for_cards: 2, share_of_time: std.optional.Present { value: std.measure.permille(count: 20) }, rms: std.optional.Present { value: std.measure.watt(count: output) } }
+}
+
+fn a_machine_with(host: product.host_identity.HostIdentity, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>, supply: gunbc.fleet.machine_supply.MachineSupply?, processor: gunbc.fleet.power_rule_parts.ProcessorPart) -> gunbc.fleet.power_rule_parts.MachineParts {
+  gunbc.fleet.power_rule_parts.MachineParts {
+    host: host,
+    name: "a machine",
+    cards: cards,
+    processor: std.optional.Present { value: processor },
+    memory: [],
+    supply: supply,
+    peaks_of_any_card: flat_map(cards, c => c.peaks),
+    missing: [],
+  }
+}
+
+fn a_machine(host: product.host_identity.HostIdentity, cards: std.types.List<gunbc.fleet.power_rule_parts.CardPart>, supply: std.nat.Nat) -> gunbc.fleet.power_rule_parts.MachineParts {
+  a_machine_with(host: host, cards: cards, supply: std.optional.Present { value: a_supply(output: supply, conditions: []) }, processor: a_processor(rated: 100, cooler: 250, design_power: a_cited_design_power()))
+}
+
+fn a_circuit(name: String, rated: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  a_circuit_of(installation: extdeps.standards.nfpa_70.InstalledCircuit { assembly: extdeps.standards.nfpa_70.StandardListing }, name: name, rated: rated, members: members)
+}
+
+fn a_circuit_of(installation: extdeps.standards.nfpa_70.Installation, name: String, rated: std.nat.Nat, members: std.types.List<product.host_identity.HostIdentity>) -> gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+  gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
+    installation: installation,
+    identity: std.decl_ref.decl_ref(module_path: "test.fixture.power_machine", decl_name: name as std.types.NonEmptyStr),
+    label: name as std.types.NonEmptyStr,
+    members: members,
+    rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: rated), standing: extdeps.external_authority.TranscribedUncited { read_obligation: "none: a made-up circuit" as std.types.NonEmptyStr } },
+    member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: "none: a made-up circuit" as std.types.NonEmptyStr },
+    trips: [],
+  }
+}
+
+fn point_of(parts: gunbc.fleet.power_rule_parts.MachineParts) -> gunbc.fleet.circuit_power_plan.HostPoint {
+  match gunbc.fleet.circuit_power_plan.planned_machine(parts: parts, recorded: [], higher: gunbc.fleet.circuit_power_plan.HigherLimitsAllowed) {
+    gunbc.fleet.circuit_power_plan.MachinePlanned { machine: m } => gunbc.fleet.circuit_power_plan.PointPlanned { machine: m, circuits_against_a_raise: [] }
+    gunbc.fleet.circuit_power_plan.MachineNotPlanned { host: _, name: n, cause: c } => gunbc.fleet.circuit_power_plan.PointRefused { cause: gunbc.fleet.circuit_power_plan.why_text(name: n, cause: c) }
+  }
+}

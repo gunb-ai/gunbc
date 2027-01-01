@@ -27,7 +27,7 @@ type Stage0CratePlan {
 }
 
 fn stage0_crate_allow_block() -> String {
-  let lints = v1.compiler.emit_rust.generated_rust_lint_relaxations
+  let lints = v1.compiler.rust_render.generated_rust_lint_relaxations
     |> map(lint => concat("    ", lint))
     |> join(separator: ",\n")
   [
@@ -414,13 +414,34 @@ fn stage0_list_contains_package(names: List<String>, package_name: String) -> Bo
   })
 }
 
+fn stage0_includes_interpreter(modules: List<String>) -> Bool {
+  any(xs: modules, predicate: fn(m) { m == "v1_interpreter" })
+}
+
+fn interpreter_registry_dependencies() -> List<extdeps.rust.cargo.CargoDependency> {
+  [
+    emitted_crate_registry_dep(name: "ureq", version: "2", features: ["json"]),
+    emitted_crate_registry_dep(name: "hex", version: "0.4", features: []),
+    emitted_crate_registry_dep(name: "hmac", version: "0.12", features: [])
+  ]
+}
+
+fn interpreter_features() -> List<extdeps.rust.cargo.CargoFeature> {
+  [
+    extdeps.rust.cargo.CargoFeature { name: "interp_test_witness", dependencies: [] },
+    extdeps.rust.cargo.CargoFeature { name: "test_hooks", dependencies: [] }
+  ]
+}
+
 fn stage0_partition_row_to_spec_outcome(
   row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow,
   package_idents: List<gunbc.rust_crate_package_ident.PackageIdentBinding>,
   rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
   registry_dependencies: List<extdeps.rust.cargo.CargoDependency>
 ) -> Stage0PartitionRowSpecOutcome {
-  match stage0_partition_row_dependencies_outcome(row: row, rows: rows, registry_dependencies: registry_dependencies) {
+  let execution = stage0_includes_interpreter(modules: row.modules)
+  let registry = if execution { concat(registry_dependencies, interpreter_registry_dependencies()) } else { registry_dependencies }
+  match stage0_partition_row_dependencies_outcome(row: row, rows: rows, registry_dependencies: registry) {
     Stage0PartitionRowDepsRefused { cause: cause } =>
       Stage0PartitionRowSpecRefused { cause: cause }
     Stage0PartitionRowDepsOk { deps: deps } =>
@@ -433,7 +454,7 @@ fn stage0_partition_row_to_spec_outcome(
           modules: row.modules,
           reexport_packages: row.reexport_packages,
           dependencies: deps,
-          features: stage0_partition_row_features(row: row, deps: deps, rows: rows),
+          features: concat(stage0_partition_row_features(row: row, deps: deps, rows: rows), if execution { interpreter_features() } else { [] }),
           carries_non_empty_wrappers: row.carries_non_empty_wrappers,
           package_idents: package_idents,
           partition_rows: rows
@@ -446,9 +467,9 @@ fn render_stage0_crate_dep(dep: extdeps.rust.cargo.CargoDependency) -> String {
   match dep.source {
     extdeps.rust.cargo.RegistryDep { version: version, default_features: default_features, features: features } =>
       if default_features {
-        v1.compiler.emit_rust.emit_cargo_dep(name: dep.name, version: version, features: features)
+        v1.compiler.rust_render.emit_cargo_dep(name: dep.name, version: version, features: features)
       } else {
-        v1.compiler.emit_rust.emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
+        v1.compiler.rust_render.emit_cargo_dep_no_default_features(name: dep.name, version: version, features: features)
       }
     extdeps.rust.cargo.LocalPathDep { path: path } =>
       concat(dep.name, " = { path = \"", path, "\" }\n")
@@ -460,7 +481,7 @@ fn emit_stage0_crate_manifest(spec: Stage0CrateSpec) -> v1.std.core.TextFile {
   let content = concat(
     extdeps.rust.version.render_cargo_package_header_prefix(name: spec.package_name),
     "\nedition = \"2021\"",
-    v1.compiler.emit_rust.emit_cargo_features_section(features: spec.features),
+    v1.compiler.rust_render.emit_cargo_features_section(features: spec.features),
     "\n\n[dependencies]\n",
     deps
   )
@@ -485,7 +506,7 @@ fn render_stage0_foundation_lib(spec: Stage0CrateSpec) -> String {
     includes
   )
   if spec.carries_non_empty_wrappers {
-    concat(head, "\n\n", v1.compiler.emit_rust.emit_non_empty_wrappers(), "\n")
+    concat(head, "\n\n", v1.compiler.rust_render.emit_non_empty_wrappers(), "\n")
   } else {
     concat(head, "\n")
   }
@@ -565,14 +586,22 @@ fn render_stage0_layered_core_lib(spec: Stage0CrateSpec, reexport_idents: List<S
     |> sort_by(ident => ident)
     |> map(ident => concat("pub use ", ident, "::*;"))
     |> join(separator: "\n")
+  let execution = stage0_includes_interpreter(modules: spec.modules)
+  let dispatch = if execution {
+    concat("#[cfg(not(test))]\n#[macro_use]\n", stage0_crate_mod_include(module_basename: "v1_interpreter_dispatch_generated"), "\n",
+      stage0_crate_mod_include(module_basename: "gunbc_file_transport_generated"), "\n")
+  } else { "" }
   let includes = spec.modules
-    |> map(m => stage0_crate_mod_include(module_basename: m))
+    |> map(m => {
+      let retained = any(xs: gunbc.stage0.stage0_crate_layout_generated.generated_interpreter_retained_modules, predicate: fn(r) { r == m })
+      concat(if retained { "#[cfg(not(test))]\n" } else { "" }, stage0_crate_mod_include(module_basename: m))
+    })
     |> join(separator: "\n")
   concat(
     spec.header_doc, "\n\n",
     stage0_crate_allow_block(), "\n\n",
     reexports, "\n\n",
-    includes, "\n"
+    dispatch, includes, "\n"
   )
 }
 

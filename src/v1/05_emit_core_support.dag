@@ -116,29 +116,7 @@ fn unique_strings(items: List<String>) -> List<String> {
 }
 
 fn to_string(value: Int) -> String {
-  if value < 0 {
-    concat("-", to_string(value: 0 - value))
-  } else if value == 0 {
-    "0"
-  } else {
-    let digit_chars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
-    to_string_helper(value: value, acc: []) |> join(separator: "")
-  }
-}
-
-fn to_string_helper(value: Int, acc: List<String>) -> List<String> {
-  if value == 0 {
-    acc
-  } else {
-    let rest = value / 10
-    let digit = value - (rest * 10)
-    let digit_chars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
-    let ch = match digit_chars |> enumerate |> filter(p => p.first == digit) |> first {
-      Present { value: p } => p.second
-      Absent => "?"
-    }
-    to_string_helper(value: rest, acc: concat([ch], acc))
-  }
+  v1.std.core.integer_text(value: value)
 }
 
 fn to_snake(name: String) -> String {
@@ -395,5 +373,148 @@ fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedG
       }
     })
     with_carriers.diagnostics
+  })
+}
+
+fn module_emit_scope(typed_module: v1.compiler.infer_items.TypedModule) -> v1.compiler.infer_queries.InferScope {
+  v1.compiler.infer_queries.InferScope {
+    type_env: typed_module.type_env,
+    func_env: typed_module.func_env,
+    locals: empty_map(),
+    body_locals: empty_map(),
+    match_bound_names: empty_map(),
+    module_name: v1.std.core.authored_name_at(source_indices: typed_module.type_env.source_indices, node: typed_module.module),
+    service_registry: empty_map(),
+    item_registry: typed_module.item_registry,
+    lambda_param_provenance: empty_map(),
+    caller_decl_name: "",
+    in_flight_lambda_param_names: [],
+    enclosing_declared_type_param_names: []
+  }
+}
+
+fn lookup_item_by_identity(registry: Map<String, v1.compiler.infer_items.ItemInfo>, id: v1.std.core.DeclaredCallableIdentity) -> v1.compiler.infer_items.ItemInfo? {
+  map_get(registry, v1.std.core.callable_identity(id: id))
+}
+
+fn to_camel(name: String) -> String {
+  let parts = name |> split(delimiter: "_")
+  if parts |> count == 0 { name }
+  else {
+    let first_part = match parts |> first {
+      Present { value: p } => std.unicode.scalar.ascii_lowercase(s: p)
+      Absent => ""
+    }
+    let rest_parts = parts |> enumerate
+      |> filter(pair => pair.first > 0)
+      |> map(pair => capitalize_first(s: pair.second))
+    concat(first_part, rest_parts |> join(separator: ""))
+  }
+}
+
+fn emit_string_literal(s: String, suffix: String) -> String {
+  concat("\"", escape_string_literal_body(s: s), "\"", suffix)
+}
+
+fn suffix_escape_collides_with_reserved_chain(name: String, suffix: String, keywords: List<String>) -> Bool {
+  let suffix_len = string_length(s: suffix)
+  let name_len = string_length(s: name)
+  if suffix_len == 0 || name_len < suffix_len {
+    false
+  } else if substring(s: name, start: name_len - suffix_len, end: name_len) != suffix {
+    false
+  } else {
+    let base = substring(s: name, start: 0, end: name_len - suffix_len)
+    if keywords |> any(r => r == base) {
+      true
+    } else {
+      suffix_escape_collides_with_reserved_chain(name: base, suffix: suffix, keywords: keywords)
+    }
+  }
+}
+
+fn emit_suffix_escape_ident(converted: String, suffix: String, keywords: List<String>) -> String {
+  let is_reserved = keywords |> any(r => r == converted)
+  if is_reserved || suffix_escape_collides_with_reserved_chain(name: converted, suffix: suffix, keywords: keywords) {
+    concat(converted, suffix)
+  } else {
+    converted
+  }
+}
+
+fn hex_digit_char(d: Int) -> String {
+  substring(s: "0123456789ABCDEF", start: d, end: d + 1)
+}
+
+fn int_to_upper_hex_inner(n: Int, acc: String) -> String {
+  if n == 0 { acc }
+  else { int_to_upper_hex_inner(n: n / 16, acc: concat(hex_digit_char(d: n % 16), acc)) }
+}
+
+fn int_to_upper_hex(n: Int) -> String {
+  if n == 0 { "0" }
+  else { int_to_upper_hex_inner(n: n, acc: "") }
+}
+
+fn escape_emoji_codepoints_inner(s: String, pos: Int, n: Int, acc: String, prefix: String, suffix: String) -> String {
+  if pos >= n { acc }
+  else {
+    let ch_str = char_at(s: s, pos: pos)
+    let cp = code_point(c: ch_str)
+    let next_acc = if is_emoji_ident(cp: cp) {
+      concat(acc, prefix, int_to_upper_hex(n: cp), suffix)
+    } else {
+      concat(acc, ch_str)
+    }
+    escape_emoji_codepoints_inner(s: s, pos: pos + 1, n: n, acc: next_acc, prefix: prefix, suffix: suffix)
+  }
+}
+
+fn escape_emoji_codepoints(name: String, prefix: String, suffix: String) -> String {
+  escape_emoji_codepoints_inner(s: name, pos: 0, n: string_length(s: name), acc: "", prefix: prefix, suffix: suffix)
+}
+
+fn apply_char_sanitization(name: String, rule: v1.compiler.languages.CharSanitization) -> String {
+  let esc = v1.compiler.languages.canonical_emoji_char_escape()
+  match rule {
+    v1.compiler.languages.NoCharSanitization => name
+    v1.compiler.languages.EmojiEscape => escape_emoji_codepoints(name: name, prefix: esc.prefix, suffix: esc.suffix)
+  }
+}
+
+fn emit_ident(name: String, target: v1.compiler.artifact.RenderTarget) -> String {
+  let spec = language_spec(target: target)
+  let converted = match spec.naming_case {
+    v1.compiler.languages.SnakeCase => to_snake(name: name)
+    v1.compiler.languages.CamelCase => to_camel(name: name)
+    v1.compiler.languages.PascalCase => capitalize_first(s: to_camel(name: name))
+    v1.compiler.languages.AsAuthored => name
+  }
+  let sanitized = apply_char_sanitization(name: converted, rule: spec.char_sanitization)
+  let is_reserved = spec.reserved_words.keywords |> any(r => r == sanitized)
+  if is_reserved {
+    match spec.reserved_words.strategy {
+      v1.compiler.languages.PrefixEscape { prefix: p } => concat(p, sanitized)
+      v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: sanitized, suffix: s, keywords: spec.reserved_words.keywords)
+      v1.compiler.languages.NoEscape => sanitized
+    }
+  } else {
+    match spec.reserved_words.strategy {
+      v1.compiler.languages.SuffixEscape { suffix: s } => emit_suffix_escape_ident(converted: sanitized, suffix: s, keywords: spec.reserved_words.keywords)
+      _ => sanitized
+    }
+  }
+}
+
+fn emit_error_expr(message: String, target: v1.compiler.artifact.RenderTarget) -> String {
+  let msg = emit_string_literal(s: message, suffix: "")
+  let spec = language_spec(target: target)
+  apply_type_template1(template: spec.error_expr_template, arg0: msg)
+}
+
+fn extract_string_interp_parts(expr: v1.std.core.Node) -> List<v1.std.core.StringPart> {
+  expr.children |> map(child => match child.expr_data {
+    v1.std.core.ExprLiteral { value: LitStr { value: text } } => v1.std.core.Text { value: text }
+    _ => v1.std.core.Interpolation { expr: v1.std.core.arg_value(n: child) }
   })
 }

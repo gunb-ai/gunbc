@@ -179,12 +179,15 @@ fn test_declaration_names(content: String) -> std.types.List<String> {
   }).names
 }
 
-data every_mark: std.types.List<String> = ["\t", "\r", "\n", "\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "/", "%", "'", "`", "#", "@", "$", "^", "~"]
+data blank_marks: std.types.List<String> = ["\t", "\r", "\n", "/"]
+
+data separating_marks: std.types.List<String> = ["\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "%", "'", "`", "#", "@", "$", "^", "~"]
 
 type MarkedFile { path: String, names: std.types.List<String> }
 
 fn names_in_text(content: String) -> std.types.List<String> {
-  marked_names(words: code_words(code: content, marks: every_mark))
+  let spaced = fold(separating_marks, init: content, f: (acc, mark) => join(acc.split(sep: mark), join([" ", mark, " "], "")))
+  marked_names(words: code_words(code: spaced, marks: blank_marks))
 }
 
 fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
@@ -329,6 +332,24 @@ fn selection_unfound(s: TestSelection) -> String? {
   }
 }
 
+fn standing_function(s: WitnessStanding) -> String {
+  match s { WitnessPlanned { function } => function  WitnessDeclined { function, policy: _ } => function }
+}
+
+fn merge_module_match(into: std.types.List<ClaimModuleMatch>, m: ClaimModuleMatch) -> std.types.List<ClaimModuleMatch> {
+  if any(into, x => x.path == m.path) {
+    map(into, x => if x.path == m.path {
+      ClaimModuleMatch {
+        path: x.path, module_path: x.module_path,
+        planned: concat(x.planned, filter(m.planned, f => !any(x.planned, g => g == f))),
+        declined: concat(x.declined, filter(m.declined, d => !any(x.declined, e => standing_function(s: e) == standing_function(s: d)))),
+      }
+    } else { x })
+  } else {
+    append(into, items: [m])
+  }
+}
+
 fn join_selections(selections: std.types.List<TestSelection>) -> TestSelections {
   let unfound = flat_map(selections, s => match selection_unfound(s: s) { std.optional.Present { value } => [value]  std.optional.Absent => [] })
   let found = filter(selections, s => selection_unfound(s: s) == std.optional.Absent)
@@ -337,7 +358,7 @@ fn join_selections(selections: std.types.List<TestSelection>) -> TestSelections 
     TestSelectionRefused { cause: _ } => acc
     TestSelectionMade { modules: before } => match s {
       TestSelectionRefused { cause: _ } => s
-      TestSelectionMade { modules } => TestSelectionMade { modules: concat(before, modules) }
+      TestSelectionMade { modules } => TestSelectionMade { modules: fold(modules, init: before, f: (into, m) => merge_module_match(into: into, m: m)) }
     }
   })
   TestSelections { unfound: unfound, selection: if count(found) > 0 { joined } else { match selections.first() { std.optional.Present { value } => value  std.optional.Absent => joined } } }

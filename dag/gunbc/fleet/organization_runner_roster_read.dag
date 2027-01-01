@@ -280,7 +280,7 @@ fn gh_runner_transport(org: std.types.NonEmptyStr, runner_id: Int) -> RosterTran
 }
 
 type OrganizationRunnerRosterWalk {
-  state: std.page_fold.PageFoldState<extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration>
+  state: std.page_fold.PageFoldState<gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterPage>
   pages: std.types.List<OrganizationRunnerRosterPage>
   failure: std.types.NonEmptyStr?
 }
@@ -311,18 +311,26 @@ fn roster_walk_pump_by(
 ) -> OrganizationRunnerRosterWalk {
   match walk.failure {
     Present { value: _ } => walk
-    Absent => match std.page_fold.page_fold_demand(state: walk.state) {
-      std.page_fold.DemandNone => walk
-      std.page_fold.DemandPage { cursor: c } => match fetch(c) {
-        RosterPageFailed { cause } =>
-          OrganizationRunnerRosterWalk { state: walk.state, pages: walk.pages, failure: Present { value: cause } }
-        RosterPageDelivered { page, continuation } =>
-          roster_walk_pump_by(walk: OrganizationRunnerRosterWalk {
-            state: std.page_fold.page_fold_observe(state: walk.state, page: std.page_fold.PageObservation { items: page.registrations, continuation: continuation }),
-            pages: list_push(walk.pages, page),
-            failure: none
-          }, fetch: fetch)
+    Absent => match std.page_fold.page_fold_walk(
+      state: walk.state,
+      fetch: fn(c) {
+        match fetch(c) {
+          gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause } =>
+            std.page_fold.PageReadFailed { cause: cause }
+          gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page, continuation } =>
+            std.page_fold.PageDelivered {
+              observation: std.page_fold.PageObservation {
+                items: [page],
+                continuation: continuation
+              }
+            }
+        }
       }
+    ) {
+      std.page_fold.PageWalked { outcome: _, state: walked } =>
+        gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk { state: walked, pages: walked.items, failure: none }
+      std.page_fold.PageWalkFailed { cursor: _, cause: cause, state: failed } =>
+        gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterWalk { state: failed, pages: failed.items, failure: std.optional.Present { value: cause } }
     }
   }
 }

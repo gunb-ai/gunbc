@@ -19,24 +19,25 @@ pub fn v1_rc_match_scrutinee_clone_bound_param_names(
         Rc::new({
             let mut __result = Vec::new();
             for arg_name in scrutinee_type_arg_names.iter().cloned() {
-                __result.extend(
-                    (*if {
-                        let mut __found = false;
-                        for g in generic_param_names.iter().cloned() {
-                            if (g.clone() == arg_name.clone()) {
-                                __found = true;
-                                break;
-                            }
+                for __item in (*if {
+                    let mut __found = false;
+                    for g in generic_param_names.iter().cloned() {
+                        if (g.clone() == arg_name.clone()) {
+                            __found = true;
+                            break;
                         }
-                        __found
-                    } {
-                        Rc::new(vec![arg_name.clone()])
-                    } else {
-                        Rc::new(vec![])
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                    }
+                    __found
+                } {
+                    Rc::new(vec![arg_name.clone()])
+                } else {
+                    Rc::new(vec![])
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -63,7 +64,7 @@ pub fn v1_union_bound_param_names(
             } {
                 acc.clone()
             } else {
-                v1_rt::concat(acc.clone(), Rc::new(vec![x.clone()]))
+                v1_rt::rc_list_push(acc.clone(), x.clone())
             }
         })
 }
@@ -118,63 +119,58 @@ pub fn v1_call_forwarding_bound_wrapper_param_names(
         } else {
             Rc::new({
                 let mut __result = Vec::new();
-                for pair in Rc::new(
-                    callee_param_type_arg_names
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
+                for pair in callee_param_type_arg_names
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
                 {
-                    __result.extend(
-                        (*match arg_type_arg_names
-                            .clone()
-                            .get((pair.0.clone()) as usize)
-                            .cloned()
-                        {
-                            Some(wrapper_arg) => {
-                                if (({
-                                    let mut __found = false;
-                                    for g in callee_generic_param_names.iter().cloned() {
-                                        if (g.clone() == pair.1.clone()) {
-                                            __found = true;
-                                            break;
-                                        }
+                    for __item in (*match arg_type_arg_names
+                        .clone()
+                        .get((pair.0.clone()) as usize)
+                        .cloned()
+                    {
+                        Some(wrapper_arg) => {
+                            if (({
+                                let mut __found = false;
+                                for g in callee_generic_param_names.iter().cloned() {
+                                    if (g.clone() == pair.1.clone()) {
+                                        __found = true;
+                                        break;
                                     }
-                                    __found
-                                } && {
-                                    let mut __found = false;
-                                    for g in callee_bound_param_names.iter().cloned() {
-                                        if (g.clone() == pair.1.clone()) {
-                                            __found = true;
-                                            break;
-                                        }
-                                    }
-                                    __found
-                                }) && {
-                                    let mut __found = false;
-                                    for g in wrapper_generic_param_names.iter().cloned() {
-                                        if (g.clone() == wrapper_arg.clone()) {
-                                            __found = true;
-                                            break;
-                                        }
-                                    }
-                                    __found
-                                }) {
-                                    Rc::new(vec![wrapper_arg.clone()])
-                                } else {
-                                    Rc::new(vec![])
                                 }
+                                __found
+                            } && {
+                                let mut __found = false;
+                                for g in callee_bound_param_names.iter().cloned() {
+                                    if (g.clone() == pair.1.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            }) && {
+                                let mut __found = false;
+                                for g in wrapper_generic_param_names.iter().cloned() {
+                                    if (g.clone() == wrapper_arg.clone()) {
+                                        __found = true;
+                                        break;
+                                    }
+                                }
+                                __found
+                            }) {
+                                Rc::new(vec![wrapper_arg.clone()])
+                            } else {
+                                Rc::new(vec![])
                             }
-                            std::option::Option::None => Rc::new(vec![]),
-                        })
-                        .iter()
-                        .cloned(),
-                    );
+                        }
+                        std::option::Option::None => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             })

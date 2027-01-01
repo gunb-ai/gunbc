@@ -13,7 +13,7 @@ use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
 use std::rc::Rc;
 
 pub fn table_present_name_renders_from_the_table() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Int".to_string(),
@@ -27,7 +27,7 @@ pub fn table_present_name_renders_from_the_table() -> bool {
 }
 
 pub fn table_absent_name_realizes_natively_for_the_std_declaration() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Nat".to_string(),
@@ -41,7 +41,7 @@ pub fn table_absent_name_realizes_natively_for_the_std_declaration() -> bool {
 }
 
 pub fn same_spelling_different_declaration_does_not_realize_natively() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Nat".to_string(),
@@ -53,7 +53,7 @@ pub fn same_spelling_different_declaration_does_not_realize_natively() -> bool {
 }
 
 pub fn unknown_declaration_identity_refuses_rather_than_guessing() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Nat".to_string(),
@@ -63,7 +63,7 @@ pub fn unknown_declaration_identity_refuses_rather_than_guessing() -> bool {
 }
 
 pub fn residue_table_present_int_bypasses_identity() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Int".to_string(),
@@ -77,7 +77,7 @@ pub fn residue_table_present_int_bypasses_identity() -> bool {
 }
 
 pub fn table_present_hash_refuses_under_structural_declaration() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Hash".to_string(),
@@ -89,7 +89,7 @@ pub fn table_present_hash_refuses_under_structural_declaration() -> bool {
 }
 
 pub fn table_present_string_refuses_under_structural_declaration_text() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "String".to_string(),
@@ -101,7 +101,7 @@ pub fn table_present_string_refuses_under_structural_declaration_text() -> bool 
 }
 
 pub fn table_present_bool_renders_natively_for_the_corpus_prelude() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Bool".to_string(),
@@ -151,7 +151,7 @@ pub fn literal_suffix_production_call_site_never_threads_declaration_identity() 
 }
 
 pub fn reference_position_renders_the_bare_spelling() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_reference_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_reference_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "String".to_string(),
@@ -165,7 +165,7 @@ pub fn reference_position_renders_the_bare_spelling() -> bool {
 }
 
 pub fn declaration_position_renders_the_grounding_spelling() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_grounding_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_grounding_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "String".to_string(),
@@ -179,7 +179,7 @@ pub fn declaration_position_renders_the_grounding_spelling() -> bool {
 }
 
 pub fn numeric_name_grounds_in_its_own_reference_spelling() -> bool {
-    (crate::v1_compiler_emit_rust::rust_scalar_checkpoint_grounding_base(
+    (crate::v1_compiler_rust_render::rust_scalar_checkpoint_grounding_base(
         crate::v1_compiler_coercion::type_realization_decision(
             RenderTarget::Rust,
             "Int".to_string(),

@@ -2,7 +2,7 @@ module examples.blackjack.hand
 
 
 type Hand {
-    cards: List<examples.blackjack.cards.Card>
+    cards: std.types.List<examples.blackjack.cards.Card>
     }
 
 type HandValue {
@@ -24,7 +24,7 @@ fn hard_total(hand: Hand) -> Int {
 
 fn hand_value(hand: Hand) -> HandValue {
     let raw_total = hard_total(hand: hand)
-    let ace_count = length(hand.cards |> filter(c => examples.blackjack.cards.is_ace(c: c)))
+    let ace_count = std.algebra.length(xs: hand.cards |> filter(c => examples.blackjack.cards.is_ace(c: c)))
     let total = soften(total: raw_total, aces: ace_count)
     let all_aces_low_total = raw_total - ace_count * 10
 
@@ -39,7 +39,7 @@ fn is_bust(v: HandValue) -> Bool {
 }
 
 fn is_blackjack(hand: Hand) -> Bool {
-    (length(hand.cards) == 2) && (hand_value(hand: hand).total == 21)
+    (std.algebra.length(xs: hand.cards) == 2) && (hand_value(hand: hand).total == 21)
 }
 
 fn add_card(hand: Hand, card: examples.blackjack.cards.Card) -> Hand {

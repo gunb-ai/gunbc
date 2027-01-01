@@ -294,11 +294,12 @@ pub fn provider_acquisition_step(
         let refusals = Rc::new({
             let mut __result = Vec::new();
             for o in observed.iter().cloned() {
-                __result.extend(
-                    (*observed_unavailable(o.clone(), closure_modules.clone()))
-                        .iter()
-                        .cloned(),
-                );
+                for __item in (*observed_unavailable(o.clone(), closure_modules.clone()))
+                    .iter()
+                    .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         });
@@ -314,11 +315,12 @@ pub fn provider_acquisition_step(
                 let modules = distinct_module_paths(Rc::new({
                     let mut __result = Vec::new();
                     for o in observed.iter().cloned() {
-                        __result.extend(
-                            (*observed_acquire(o.clone(), closure_modules.clone()))
-                                .iter()
-                                .cloned(),
-                        );
+                        for __item in (*observed_acquire(o.clone(), closure_modules.clone()))
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(__item);
+                        }
                     }
                     __result
                 }));
@@ -469,7 +471,7 @@ pub fn generated_provider_unavailable_message(
     declaration: Rc<DeclarationRef>,
     cause: GeneratedProviderUnavailableCause,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("generated provider unavailable: ".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), " -- ".to_string()), generated_provider_unavailable_cause_label(cause)), "; a compiler-generated reference demands this declaration, and no authored import, fallback or inline copy stands in for it".to_string())
+    ["generated provider unavailable: ", (declaration.module_path.clone()).as_str(), ".", (declaration.decl_name.clone()).as_str(), " -- ", (generated_provider_unavailable_cause_label(cause)).as_str(), "; a compiler-generated reference demands this declaration, and no authored import, fallback or inline copy stands in for it"].concat()
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -485,8 +487,8 @@ pub fn stalled_acquisition_step(
     provider_acquisition_step(
         Rc::new({
             let mut __result = Vec::new();
-            for d in Rc::new({
-                let mut __result = Vec::new();
+            for d in {
+                let mut __result = std::vec::Vec::new();
                 for d in demands.iter().cloned() {
                     if {
                         let mut __found = false;
@@ -502,9 +504,8 @@ pub fn stalled_acquisition_step(
                     }
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 __result.push(Rc::new(ObservedProviderDemand {
                     demand: d.clone(),

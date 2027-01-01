@@ -32,3 +32,83 @@ test fn the_srv1_deploy_writes_enables_and_restarts_the_loop() -> Bool {
     && any(steps, s => s.starts_with("flex-aws-loop") && s.contains("restart"))
     && ((gunbc.live_deploy.flex_aws_loop_unit.flex_aws_loop_unit_name as String) == "gunbc-flex-aws-loop.service")
 }
+
+fn loop_command(step: String, argv: std.types.List<String>) -> gunbc.live_deploy.apply_legs.DeployApplyLeg {
+  gunbc.live_deploy.apply_legs.ApplyLegCommand { step: step, command: extdeps.sudo.elevation.sudo_elevate_command(command: argv) }
+}
+
+fn after_the_unit_file(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  filter(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l).starts_with("flex-aws-loop") && gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l) != "flex-aws-loop-unit")
+}
+
+test fn the_whole_srv1_deploy_stops_and_disables_the_loop_and_never_starts_it() -> Bool {
+  after_the_unit_file(legs: test.claim.live_deploy.live_deploy_apply_plan_witness.full_legs(spec: gunbc.live_deploy.desired.deployment_spec_srv1())) == [
+    loop_command(step: "flex-aws-loop-reload", argv: ["systemctl", "daemon-reload"]),
+    loop_command(step: "flex-aws-loop-stop", argv: ["systemctl", "stop", "gunbc-flex-aws-loop.service"]),
+    loop_command(step: "flex-aws-loop-disable", argv: ["systemctl", "disable", "gunbc-flex-aws-loop.service"]),
+  ]
+}
+
+test fn a_loop_declared_running_is_enabled_and_restarted() -> Bool {
+  let unit = "gunbc-flex-aws-loop.service" as std.types.NonEmptyStr
+  match gunbc.live_deploy.apply_legs.deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: revision(), standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => after_the_unit_file(legs: legs) == [
+      loop_command(step: "flex-aws-loop-reload", argv: ["systemctl", "daemon-reload"]),
+      gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "flex-aws-loop-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: unit),
+      gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "flex-aws-loop-restart", action: gunbc.live_deploy.apply_legs.Restart, unit: unit),
+      loop_command(step: "flex-aws-loop-start", argv: ["systemctl", "start", "gunbc-flex-aws-loop.service"]),
+    ]
+    _ => false
+  }
+}
+
+fn read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding, state: String, file: String) -> String {
+  match gunbc.live_deploy.instance_release_move.instance_move_loop_answer_of(standing: standing, state: if state == "" { none } else { Present { value: state } }, file: extdeps.systemd.systemctl.parse_unit_file_state(raw: file)) {
+    gunbc.live_deploy.instance_release_move.UnitAnswers => "yes"
+    gunbc.live_deploy.instance_release_move.UnitPending { text: _ } => "pending"
+    gunbc.live_deploy.instance_release_move.UnitRefused { text: _ } => "no"
+  }
+}
+
+test fn the_loop_counts_as_off_only_when_it_is_stopped_and_disabled() -> Bool {
+  let off = fn(state, file) { read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff, state: state, file: file) }
+  [off("inactive", "disabled"), off("failed", "disabled"), off("deactivating", "disabled"), off("active", "disabled"), off("activating", "disabled"), off("inactive", "enabled"), off("inactive", ""), off("", "disabled")]
+    == ["yes", "yes", "pending", "no", "no", "no", "no", "no"]
+}
+
+test fn a_loop_that_is_still_starting_is_pending_and_not_running() -> Bool {
+  let on = fn(state, file) { read_back(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns, state: state, file: file) }
+  [on("active", "enabled"), on("activating", "enabled"), on("inactive", "enabled"), on("active", "disabled"), on("activating", "disabled"), on("", "enabled")] == ["yes", "pending", "no", "no", "no", "no"]
+}
+
+fn routed(row: gunbc.live_deploy.desired.DesiredDeployment, state: String, serving: gunbc.live_deploy.instance_release_move.MoveUnitAnswer) -> gunbc.live_deploy.instance_release_move.MoveRoute {
+  let answers = gunbc.live_deploy.instance_release_move.instance_move_answers(row: row, release_unit: fn(_) { serving }, state: fn(_) { Present { value: state } }, file: fn(_) { Present { value: extdeps.systemd.systemctl.UnitDisabled } })
+  gunbc.live_deploy.instance_release_move.instance_move_route_of(verification: gunbc.live_deploy.instance_release_move.instance_move_verification_of(answers: answers), confirmed: true, paused: [])
+}
+
+test fn a_loop_that_runs_again_is_no_current_release_on_the_machine_that_hosts_it() -> Bool {
+  let live = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let serves = gunbc.live_deploy.instance_release_move.UnitAnswers
+  let current = gunbc.live_deploy.instance_release_move.MoveAlreadyCurrent
+  routed(live, "active", serves) == gunbc.live_deploy.instance_release_move.MoveFull
+    && routed(live, "inactive", serves) == current
+    && routed(live, "inactive", gunbc.live_deploy.instance_release_move.UnitRefused { text: "down" }) == gunbc.live_deploy.instance_release_move.MoveFull
+    && routed(gunbc.live_deploy.desired.srv1_lab_desired_deployment(), "active", serves) == current
+}
+
+fn unchanged_file(path: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation { extdeps.filesystem.filesystem_io.FilesystemFileRead { path: path, content: unit() } }
+
+fn steps_owed_when_nothing_changed(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStanding) -> std.types.List<String> {
+  match gunbc.live_deploy.apply_legs.deploy_apply_flex_aws_loop_plan(spec: gunbc.live_deploy.desired.deployment_spec_srv1(), revision: revision(), standing: standing) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => match gunbc.live_deploy.apply_legs.deploy_apply_owed_legs(legs: legs, observe: unchanged_file, changed_before: false) {
+      gunbc.live_deploy.apply_legs.ApplyLegsOwed { legs: owed, changed: _ } => map(owed, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l))
+      gunbc.live_deploy.apply_legs.ApplyLegsUnobservable { step, cause: _ } => [step]
+    }
+    _ => ["refused"]
+  }
+}
+
+test fn an_unchanged_installation_still_brings_the_loop_to_its_declared_state() -> Bool {
+  steps_owed_when_nothing_changed(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopRuns) == ["flex-aws-loop-enable", "flex-aws-loop-start"]
+    && steps_owed_when_nothing_changed(standing: gunbc.live_deploy.flex_aws_loop_unit.FlexAwsLoopStaysOff) == ["flex-aws-loop-stop", "flex-aws-loop-disable"]
+}

@@ -1,0 +1,36 @@
+module gunbc.recurring_failure_mode.a_sensor_never_fitted_is_answered_as_a_lost_one
+
+
+data a_sensor_never_fitted_is_answered_as_a_lost_one: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_sensor_never_fitted_is_answered_as_a_lost_one" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the inputs of every controller that answers a missing reading are made from the parts recorded as fitted to that machine, on every board the fleet has, so an input without a part cannot be named in one",
+    },
+  },
+
+  receipts: [
+    "**INVALID STATE: a controller is given an input for a sensor or a fan that was never fitted. The input never answers, the controller takes that for a loss, and its answer to a loss runs from every start on.**",
+
+    "TWO BOARDS, read on 2026-12-30. On the H8DG6-F the fan chip's temperature inputs 3 and 4 have no sensor and held every fan the chip drives at full duty (gunbc.machine_intake.supermicro_h8dg6_fan_control h8dg6_fan_chip_after_a_start). On the ALTRAD8UD the fan program named headers without a fan as inputs, so the zone of one machine never left its failsafe.",
+
+    "THE HARM IS A STATE NOBODY CHOSE: the answer to a loss is meant to be rare and to be looked at. Here it is the resting state, so a real loss changes nothing and nobody sees it.",
+
+    "THE REMEDY: a part counts as lost only after it has answered. product.fan_policy_standing FanControlOccasion keeps the two apart, and gunbc.fleet.fleet_fan_converge_routes board_fan_controls says for each board what the fans do in each case.",
+
+    "WHAT DOES NOT CLOSE IT: a lower failsafe duty. It hides the noise and weakens the answer to a real loss.",
+
+    "REVIEW TELL: a list of inputs that names every connector of a board. Ask which of them has a part on this machine, and what the controller does with the others.",
+  ],
+
+  evidence: [
+    std.decl_ref.decl_ref(module_path: "product.fan_policy_standing", decl_name: "FanControlOccasion"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge_routes", decl_name: "board_fan_controls"),
+    std.decl_ref.decl_ref(module_path: "gunbc.bmc.altrad8ud_fan_program", decl_name: "fan_host_program"),
+  ],
+}

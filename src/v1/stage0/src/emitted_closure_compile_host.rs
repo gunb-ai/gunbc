@@ -27,20 +27,11 @@
 //! `build_with_discriminating_red`, which answers `RestoreFailed` with no green build at all,
 //! because the tree it would compile is not the emitted one.
 //!
-//! TWO ROUTES REACH RUSTC FROM HERE, AND THE SECOND IS WHY THE HEADER ABOVE IS NOT THE WHOLE
-//! FILE. The lane's subject is the self-host entry's own `.dag` FILE, so nothing a fixture can
-//! author is a subject for it. `fixture_closure_rustc_verdict` is the second route: the same
-//! in-memory `.dag` source shape a witness hands the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), emitted
-//! through the same `compile_sources`, written by the same crate writer, handed to the same cargo
-//! invocation. It exists because a substring oracle over emitted TEXT cannot see a meaning-level
-//! emitter defect, and rustc can. The two routes share `write_probe_crate_files`
-//! and `run_cargo` deliberately: a separately authored fixture harness would make a green here and
-//! a green there two facts about two crates.
-//!
-//! THE FIXTURE ROUTE IS `#[cfg(test)]` AND HAS EXACTLY ONE CONSUMER: the generated
-//! `fixture_closure_rustc_discrimination` (authored in `v1.compiler.compiler_tests_rust`), which
-//! is `#[ignore]`d and therefore available on demand rather than executing on push. It reaches no
-//! CLI flag and no required phase, and it is not on the emitted seed's public surface.
+//! The self-host lane compiles the entry on disk. The ignored fixture
+//! tests start with a virtual source and use the same workspace writer and
+//! Cargo invocation. On accepted fixtures they check the injected fault
+//! and the restored build. For a known refusal they require the expected
+//! diagnostic on the fixture's own emitted module.
 //!
 //! WHAT THIS PHASE IS NOT. No baseline, no diagnostic count, no ratchet. Cargo's exit status is
 //! the whole verdict. Pinning a diagnostic population measured on the current tree would be the
@@ -57,26 +48,13 @@
 //! receipt (`v2.workflow.v2_native_route` `NativeRouteEmittedBuild`) and admission compares
 //! the flags against that same row.
 
-// CLIPPY ROSTER -- 7 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 6
-    unused_imports,  // 1
-)]
+#![allow(clippy::disallowed_macros)]
 
 use std::path::{Path, PathBuf};
 
 use sha2::Digest;
 
-use super::{
-    ci_layer_roots_authority_content, compile_entry_emission, process_workspace_root,
-    string_list_data_from_ci_layer_roots_source, CompileDisposition, CompileRun,
-};
+use super::CompileRun;
 use crate::extdeps_rust_cargo::{cargo_environment_variable_name, CargoEnvironmentVariable};
 use crate::gunbc_rust_emitted_edge::rust_module_emit_filename;
 
@@ -380,7 +358,7 @@ pub fn cargo_verdict_stderr_tail(verdict: &CargoVerdict) -> &str {
 /// below and everything else is OUTSIDE it: `MutationSubject { rust_module: ... }` elsewhere in
 /// this file does not compile. Structurally impossible rather than review diligence, in one `mod`
 /// block.
-pub use entry_own_subject::{mutation_subject, subject_rust_module, MutationSubject};
+pub use entry_own_subject::{mutation_subject, MutationSubject};
 
 mod entry_own_subject {
     use super::MutationSubjectRefusal;
@@ -515,6 +493,9 @@ pub enum MutationVerdict {
     Discriminated {
         subject: MutationSubject,
         red_line: String,
+        // Fixture tests also check the diagnostic class of the planted type error.
+        #[cfg(test)]
+        red: Box<CargoVerdict>,
     },
 }
 
@@ -535,7 +516,9 @@ pub fn mutation_verdict_summary(verdict: &MutationVerdict) -> String {
                 mutation_subject_refusal_summary(refusal)
             )
         }
-        MutationVerdict::Discriminated { subject, red_line } => format!(
+        MutationVerdict::Discriminated {
+            subject, red_line, ..
+        } => format!(
             "Discriminated subject={} module={} red={red_line}",
             mutation_subject_name(subject),
             mutation_subject_rust_module(subject)
@@ -628,7 +611,9 @@ impl std::ops::Deref for PrivateProbeRoot {
 /// Distinguishes two roots created by one process within one clock tick.
 static PROBE_ROOT_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-pub(crate) fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot, String> {
+/// Allocate an exclusive directory under a caller-owned base. Workspace-bound
+/// inputs must stay under their checkout even when the system temporary directory is elsewhere.
+pub fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot, String> {
     std::fs::create_dir_all(base).map_err(|e| {
         format!(
             "could not create the probe root's base {} ({e})",
@@ -649,7 +634,7 @@ pub(crate) fn create_private_probe_root(base: &Path) -> Result<PrivateProbeRoot,
 
 /// The kernel's exclusive `mkdir` is the whole ownership claim: a directory that already exists
 /// was created by someone else and is refused, never adopted.
-fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
+pub(crate) fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String> {
     // Socket probes put their listener and lock directly in this directory.
     // Set private permissions at creation, before any path is exposed.
     let mut builder = std::fs::DirBuilder::new();
@@ -678,6 +663,12 @@ fn create_exclusive_probe_root(path: PathBuf) -> Result<PrivateProbeRoot, String
 /// The standalone mode's root: private, under the system temp.
 pub fn local_emit_compile_probe_root() -> Result<PrivateProbeRoot, String> {
     create_private_probe_root(&std::env::temp_dir())
+}
+
+/// A test owns exactly the directory it created, including during unwinding.
+#[cfg(test)]
+pub(crate) fn test_directory() -> PrivateProbeRoot {
+    local_emit_compile_probe_root().expect("private test directory")
 }
 
 /// THE V2-NATIVE LANE'S BASE FOLLOWS THE DECLARED EXECUTION ENVIRONMENT, SELECTED ONCE: the
@@ -978,33 +969,35 @@ fn resolve_probe_compiler() -> Result<PathBuf, String> {
     Err("ProbeCompilerUnresolved: no RUSTC in the environment and no rustc on PATH".to_string())
 }
 
-/// rustc's self-reported identity in its keyed `--version --verbose` form
-/// (`extdeps.rust.rustc` `rustc_version_verbose`): the release line plus every `key: value`
-/// line, joined by `; `. Asked of THE BOUND EXECUTABLE, from THE CRATE'S OWN DIRECTORY — a
-/// rustup proxy selects its toolchain per working directory, and cargo runs the compiler from
-/// the package dir, so a probe from elsewhere could name a different toolchain than the build
-/// used. Unreadable is a refusal, not an empty identity.
-fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, String> {
-    let output = std::process::Command::new(compiler)
-        .arg("--version")
-        .arg("--verbose")
-        .current_dir(crate_dir)
+enum ProbeTool<'a> {
+    Rustc(&'a Path),
+    Cargo(&'a str),
+}
+
+/// Both components of the native product key use the verbose version in
+/// build order, including every nonempty line. Run the bound executable in
+/// the build directory so rustup sees the same local toolchain override.
+fn probe_tool_identity(tool: ProbeTool<'_>, build_location: &Path) -> Result<String, String> {
+    let (program, cause) = match tool {
+        ProbeTool::Rustc(path) => (path, "RustcIdentityUnreadable"),
+        ProbeTool::Cargo(path) => (Path::new(path), "CargoIdentityUnreadable"),
+    };
+    let name = program.display();
+    let output = std::process::Command::new(program)
+        .args(["--version", "--verbose"])
+        .current_dir(build_location)
         .output()
-        .map_err(|e| {
-            format!(
-                "RustcIdentityUnreadable: spawning {}: {e}",
-                compiler.display()
-            )
+        .map_err(|e| match tool {
+            ProbeTool::Rustc(_) => format!("{cause}: spawning {name}: {e}"),
+            ProbeTool::Cargo(_) => format!("{cause}: {name} --version --verbose: {e}"),
         })?;
     if !output.status.success() {
         return Err(format!(
-            "RustcIdentityUnreadable: {} --version --verbose exited {}",
-            compiler.display(),
+            "{cause}: {name} --version --verbose exited {}",
             output.status
         ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let identity = text
+    let identity = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1012,11 +1005,16 @@ fn probe_compiler_identity(compiler: &Path, crate_dir: &Path) -> Result<String, 
         .join("; ");
     if identity.is_empty() {
         return Err(format!(
-            "RustcIdentityUnreadable: {} --version --verbose printed nothing",
-            compiler.display()
+            "{cause}: {name} --version --verbose printed nothing"
         ));
     }
     Ok(identity)
+}
+
+fn probe_compiler_identity(crate_dir: &Path) -> Result<(PathBuf, String), String> {
+    let compiler = resolve_probe_compiler()?;
+    let identity = probe_tool_identity(ProbeTool::Rustc(&compiler), crate_dir)?;
+    Ok((compiler, identity))
 }
 
 /// The variables the `cc` crate builds a dependency's C code with. It reads each of them bare, as
@@ -1161,8 +1159,7 @@ fn probe_cargo_command(
     crate_dir: &Path,
     target_dir: &Path,
 ) -> Result<(std::process::Command, ProbeCargoInvocation), String> {
-    let compiler = resolve_probe_compiler()?;
-    let identity = probe_compiler_identity(&compiler, crate_dir)?;
+    let (compiler, identity) = probe_compiler_identity(crate_dir)?;
     Ok(probe_cargo_command_bound(
         crate_dir, target_dir, &compiler, &identity,
     ))
@@ -1174,8 +1171,7 @@ fn probe_cargo_command(
 /// that judges emitted text must be this host's compiler, resolved the same way a build resolves
 /// it, with its identity taken from `crate_dir` so a toolchain override there still binds.
 pub(crate) fn resolve_local_compiler(crate_dir: &Path) -> Result<(String, String), String> {
-    let compiler = resolve_probe_compiler()?;
-    let identity = probe_compiler_identity(&compiler, crate_dir)?;
+    let (compiler, identity) = probe_compiler_identity(crate_dir)?;
     Ok((compiler.display().to_string(), identity))
 }
 
@@ -1665,12 +1661,14 @@ pub(crate) fn build_with_discriminating_red(
         mutation: MutationVerdict::Discriminated {
             subject,
             red_line: attributed,
+            #[cfg(test)]
+            red: Box::new(red),
         },
     }
 }
 
 fn module_line_emit_filename(text: &str) -> Option<String> {
-    crate::cli_run::extract_module_path_public(text).map(|module| rust_module_emit_filename(module))
+    crate::cli_run::extract_module_path_public(text).map(rust_module_emit_filename)
 }
 
 /// The rust module basename an entry `.dag` file emits under, from its own `module` line.
@@ -1682,828 +1680,102 @@ pub(crate) fn entry_rust_module(entry: &str, workspace: &Path) -> Result<String,
         .ok_or_else(|| format!("the entry {entry} declares no module line"))
 }
 
-/// WHAT A FIXTURE CAN ASK RUSTC, AND WHY NOTHING COULD ASK IT BEFORE.
-///
-/// The fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) compiles an in-memory `.dag` source and lets a fixture assert on
-/// the emitted TEXT — substring includes and excludes. That is a SPELLING oracle: it answers
-/// "does this byte sequence occur", never "does the emitted program MEAN what the source said".
-/// The lane's emitted-build leg does reach rustc, but only over the self-host entry's own emitted
-/// closure, so a fixture cannot pose a subject to it at all.
-///
-/// So the two capabilities sat on opposite sides of a gap: fixture-authorable subjects with no
-/// compiler behind them, and a real compiler with no fixture-authorable subjects. This function
-/// closes it — the SAME in-memory source shape the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) takes, emitted
-/// through the same `compile_sources`, written by the same crate writer the lane's emitted-build
-/// leg uses,
-/// and handed to the same cargo invocation.
-///
-/// WHY THAT MATTERS FOR SAFETY RATHER THAN CONVENIENCE. A meaning-level emitter defect —— a host
-/// representation emitted where a structural carrier was declared, a dropped type argument, a
-/// reference emitted past its resolved binding —— is invisible to a substring oracle whenever the
-/// wrong bytes happen to contain the right substring, and it is exactly what rustc's type checker
-/// refuses. `gunbc.rung_drop` `text_boundary_identity_wall` already CLAIMS that rung ("on the
-/// emitted-Rust self-host path the class is mechanically preventable — ... renders as a Rust type
-/// mismatch and the mandatory emitted-crate cargo check refuses it") for a fixture the emitted-build leg's subject cannot reach. gunbc.design_argument::guarantee_ladder (rung honesty) says a rung is established by evidence executing on
-/// the acceptance path; this is the route that lets such a claim execute over its own fixture
-/// instead of being asserted about one.
-///
-/// GUNBC'S OWN REFUSAL IS A DISTINCT ARM AND NEVER A RUSTC VERDICT. If the fixture does not reach
-/// emission compile-clean, the answer is `SourceRefused` carrying the count and the first hard
-/// diagnostic — not a red. Collapsing the two would let a fixture that gunbc rejected be reported
-/// as "rustc refused the emitted bytes", which is a claim about bytes that were never emitted.
-#[derive(Debug, Clone)]
+// These local compiler tests use the fixture loader so a qualified reference
+// and an import reach the same providers. Rustc judges the actual workspace.
 #[cfg(test)]
-pub(crate) enum FixtureClosureOutcome {
-    /// The v1 compiler refused the fixture itself: emission never happened, so rustc has no
-    /// subject. `first` names one hard diagnostic so the caller can say WHICH refusal.
-    SourceRefused {
-        hard_diagnostics: usize,
-        first: String,
-    },
-    /// Emission completed and the crate could not be written — a filesystem or closure-shape
-    /// fact, again not a rustc verdict.
-    CrateNotWritten { cause: String },
-    /// The emitted closure was written and cargo answered over it.
-    Measured {
-        crate_dir: String,
-        emitted_files: usize,
-        cargo: CargoVerdict,
-    },
-}
-
-/// True only when cargo COMPLETED with status zero over the written closure. Every other arm —
-/// a gunbc refusal, an unwritten crate, a killed toolchain — answers false, because none of them
-/// is evidence the emitted program type-checks.
-#[cfg(test)]
-pub(crate) fn fixture_closure_compiled(outcome: &FixtureClosureOutcome) -> bool {
-    match outcome {
-        FixtureClosureOutcome::Measured { cargo, .. } => cargo_verdict_compiled(cargo),
-        _ => false,
-    }
-}
-
-/// DID THIS ARM REACH A RUSTC VERDICT AT ALL -- which is a different question from whether it
-/// compiled, and the one a caller must ask before reading a red as evidence.
-///
-/// TRUE only for a cargo run that COMPLETED and reported its own exit status. A red (`status`
-/// non-zero) is reached: rustc ran and refused, which is half of what a discriminator is for.
-/// Everything else answered nothing about the emitted bytes and must not be counted as if it had:
-///
-/// - `SourceRefused` -- gunbc refused the fixture, so nothing was emitted and rustc had no subject;
-/// - `CrateNotWritten` -- the closure never reached disk;
-/// - `NotAttempted` -- the toolchain was never invoked;
-/// - `DidNotComplete` -- cargo was killed or failed to spawn, reporting no status of its own.
-///
-/// THIS EXISTS BECAUSE A CALL SITE GOT IT WRONG (review 58120). A caller counted only
-/// `CrateNotWritten` as unanswered and therefore treated a fixture gunbc REJECTED, and a cargo run
-/// that never FINISHED, as successfully measured -- reporting success without reaching rustc,
-/// which is the fail-open §5 forbids and which contradicted this module's own outcome separation.
-/// That caller was a CLI mode since withdrawn, so the specimen no longer exists in the tree; the
-/// predicate stays because the defect was a caller enumerating a SUBSET of the arms that cannot
-/// answer, and the next caller would enumerate a different subset. A predicate beside the carrier
-/// is what makes that unavailable, rather than a `matches!` repeated at each call site.
-#[cfg(test)]
-pub(crate) fn fixture_closure_reached_rustc(outcome: &FixtureClosureOutcome) -> bool {
-    match outcome {
-        FixtureClosureOutcome::Measured { cargo, .. } => {
-            matches!(cargo, CargoVerdict::Completed { .. })
-        }
-        FixtureClosureOutcome::SourceRefused { .. }
-        | FixtureClosureOutcome::CrateNotWritten { .. } => false,
-    }
-}
-
-/// The diagnostic line attributing a red to the fixture's OWN emitted module, if there is one.
-///
-/// A CALLER MUST BE ABLE TO SEPARATE "RUSTC REFUSED THIS FIXTURE" FROM "THE CLOSURE WAS ALREADY
-/// RED". The subject is one module inside a closure of hundreds; a bare non-zero status says the
-/// crate did not build and says nothing about which member broke. So the red direction is only
-/// claimable when a diagnostic line names the fixture's emitted file, which is what this returns.
-#[cfg(test)]
-pub(crate) fn fixture_closure_attributed_line(outcome: &FixtureClosureOutcome) -> Option<&str> {
-    match outcome {
-        FixtureClosureOutcome::Measured { cargo, .. } => cargo_verdict_probe_line(cargo),
-        _ => None,
-    }
-}
-
-/// The rustc diagnostic HEADER governing the attributed line -- WHAT rustc refused in the
-/// fixture's own emitted module, as against `fixture_closure_attributed_line`'s WHERE.
-#[cfg(test)]
-pub(crate) fn fixture_closure_attributed_diagnostic(
-    outcome: &FixtureClosureOutcome,
-) -> Option<&str> {
-    match outcome {
-        FixtureClosureOutcome::Measured { cargo, .. } => cargo_verdict_probe_diagnostic(cargo),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn fixture_closure_summary(outcome: &FixtureClosureOutcome) -> String {
-    match outcome {
-        FixtureClosureOutcome::SourceRefused {
-            hard_diagnostics,
-            first,
-        } => format!("SourceRefused hard={hard_diagnostics} first={first}"),
-        FixtureClosureOutcome::CrateNotWritten { cause } => {
-            format!("CrateNotWritten cause={cause}")
-        }
-        FixtureClosureOutcome::Measured {
-            crate_dir,
-            emitted_files,
-            cargo,
-        } => format!(
-            "Measured files={emitted_files} dir={crate_dir} cargo={}",
-            cargo_verdict_summary(cargo)
-        ),
-    }
-}
-
-/// The emitted Rust module basename for a `.dag` module path — `a.b.c` emits `src/a_b_c.rs`.
-///
-/// It is the ATTRIBUTION SYMBOL for the fixture route, and it is derived from the fixture's own
-/// module line rather than passed in beside it: a caller-supplied symbol could name a module the
-/// fixture does not declare, and every red would then be reported as unattributed while the
-/// fixture's real diagnostics sat in the same stderr.
-#[cfg(test)]
-fn fixture_rust_module(source: &str) -> Result<String, String> {
-    module_line_emit_filename(source)
-        .ok_or_else(|| "the fixture source declares no module line".to_string())
-}
-
-/// Emit one in-memory `.dag` fixture's closure and hand it to rustc.
-///
-/// The fixture's imports are resolved transitively against the live tree by
-/// `resolve_virtual_source_with_imports` — the same resolver the fixture-row compile uses,
-/// so a fixture that compiles under one reaches the same closure under the other.
-#[cfg(test)]
-pub(crate) fn fixture_closure_rustc_verdict(
-    source: &str,
-    probe_root: &PrivateProbeRoot,
-) -> FixtureClosureOutcome {
-    let rust_module = match fixture_rust_module(source) {
-        Ok(module) => module,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
-    };
-    eprintln!("fixture-closure: {rust_module} emitting");
-    let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
-    let sources = match crate::cli_run::resolve_virtual_source_with_imports(
-        "fixture.dag",
-        source,
-        &module_index,
-    ) {
-        Ok(sources) => sources,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
-    };
-    // The fixture's emission is written as a partitioned workspace by `write_probe_crate_files`, so
-    // the request states `WorkspaceFinalFiles` -- a workspace-writing consumer must not receive the
-    // two bodies it discards (a_producer_renders_an_output_its_consumer_discards). This mirrors the
-    // lane's route, which reaches `write_probe_crate_files` through a `WorkspaceFinalFiles` run.
-    let resolved = crate::v1_compiler_compile::compile_to_resolved_with_options(
-        std::rc::Rc::new(sources.into()),
-        crate::v1_compiler_compile::default_compile_pipeline_options(),
-    );
-    let result = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
+fn fixture_workspace(
+    root: &PrivateProbeRoot,
+    stem: &str,
+) -> (String, crate::cli_run::EmittedWorkspace) {
+    let dir = super::process_workspace_root().join("fixtures/fixture_closure_rustc");
+    let path = dir.join(format!("{stem}.dag"));
+    let source = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+    let module =
+        module_line_emit_filename(&source).unwrap_or_else(|| panic!("{stem} declares no module"));
+    let mut roots = super::default_source_roots();
+    roots.push(dir.to_string_lossy().into_owned());
+    let (_, resolved) = super::settle_single_source_fixture_over(&roots, "fixture.dag", &source)
+        .unwrap_or_else(|refusal| panic!("{stem}: {refusal}"));
+    let emitted = crate::v1_compiler_compile::emit_resolved_for_target_in_output_form(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
     );
-    let hard: Vec<String> = result
+    if let Some(hard) = emitted
         .diagnostics
         .iter()
-        .filter(|d| crate::cli_run::compile_clean_diagnostic_is_hard(d))
-        .map(|d| format!("{d:?}"))
-        .collect();
-    if !hard.is_empty() {
-        return FixtureClosureOutcome::SourceRefused {
-            hard_diagnostics: hard.len(),
-            first: hard[0].chars().take(400).collect(),
-        };
+        .find(|d| super::compile_clean_diagnostic_is_hard(d))
+    {
+        panic!("{stem} refused before rustc: {hard:?}");
     }
-    // The crate slug is the fixture's own emitted module, so two fixtures never share a package
-    // name in the shared target directory — the fingerprint-aliasing fail-open `probe_package_name`
-    // records for the entry route applies identically here.
-    let emitted = match write_probe_crate_files(
-        &result.files,
-        &result.emitted_edges,
-        &result.rust_crates,
-        probe_root,
-        &rust_module,
-    ) {
-        Ok(emitted) => emitted,
-        Err(cause) => return FixtureClosureOutcome::CrateNotWritten { cause },
+    let workspace = write_probe_crate_files(
+        &emitted.files,
+        &emitted.emitted_edges,
+        &emitted.rust_crates,
+        root,
+        &module,
+    )
+    .unwrap_or_else(|cause| panic!("writing {stem}: {cause}"));
+    (module, workspace)
+}
+
+#[cfg(test)]
+fn fixture_discrimination_passed(verdict: &CargoVerdict, expected: &str) -> bool {
+    matches!(
+        verdict,
+        CargoVerdict::Completed { status, probe_line: Some(_), probe_diagnostic: Some(header), .. }
+            if *status != 0 && header.contains(expected)
+    )
+}
+
+// A compiler fix can make yesterday's negative fixture compile. Exercise
+// the lane's own fault, restore and build on each positive fixture instead.
+#[cfg(test)]
+pub(crate) fn assert_fixture_compiles(
+    root: &PrivateProbeRoot,
+    stem: &str,
+) -> crate::cli_run::EmittedWorkspace {
+    let (module, workspace) = fixture_workspace(root, stem);
+    let built = build_with_discriminating_red(
+        &workspace,
+        &root.target_dir(),
+        &module,
+        FaultExperiment::Run,
+    );
+    assert!(
+        cargo_verdict_compiled(&built.green),
+        "{stem} after restore: {}",
+        cargo_verdict_summary(&built.green)
+    );
+    let MutationVerdict::Discriminated { subject, red, .. } = &built.mutation else {
+        panic!("{stem}: {}", mutation_verdict_summary(&built.mutation));
     };
-    let crate_dir = emitted.root.clone();
-    let emitted_files = emitted.files.len();
-    eprintln!(
-        "fixture-closure: {rust_module} emitted {emitted_files} file(s) into {} — cargo",
-        crate_dir.display()
+    assert_eq!(mutation_subject_rust_module(subject), module);
+    assert!(
+        fixture_discrimination_passed(red, "error[E0308]"),
+        "{stem} with type fault: {}",
+        cargo_verdict_summary(red)
     );
-    let cargo = run_cargo(
-        &crate_dir,
-        &probe_root.target_dir(),
-        &format!("{rust_module}.rs"),
+    workspace
+}
+
+// For a known refusal, compile the unmodified source. The header must
+// govern the line naming the fixture's own Rust file, even off the log tail.
+#[cfg(test)]
+pub(crate) fn assert_fixture_refused(
+    root: &PrivateProbeRoot,
+    stem: &str,
+    expected: &str,
+) -> String {
+    let (module, workspace) = fixture_workspace(root, stem);
+    let verdict = run_cargo(&workspace.root, &root.target_dir(), &format!("{module}.rs"));
+    let summary = cargo_verdict_summary(&verdict);
+    assert!(
+        fixture_discrimination_passed(&verdict, expected),
+        "{stem} expected {expected}: {summary}"
     );
-    eprintln!(
-        "fixture-closure: {rust_module} {}",
-        cargo_verdict_summary(&cargo)
-    );
-    FixtureClosureOutcome::Measured {
-        crate_dir: crate_dir.display().to_string(),
-        emitted_files,
-        cargo,
-    }
-}
-
-/// THE FIXTURE ROUTE'S OWN DISCRIMINATING PAIR, EXECUTED RATHER THAN DESCRIBED.
-///
-/// A route that reaches rustc proves nothing on its own: a green says only that SOME crate
-/// compiled, and gunbc.design_argument::guarantee_ladder calls a check that cannot go red worse than absent because it is
-/// cited as coverage. So the route ships with the two arms that make its answer information —
-/// run together, in one report, because either alone is satisfiable by an instrument that ignores
-/// its input.
-///
-/// THE POSITIVE CONTROL is a self-contained fixture whose emitted closure must compile. It fails
-/// if the crate writer, the manifest or the emitter regresses, and it is what stops the red arm
-/// below from passing for an unrelated reason.
-///
-/// THE RED IS MEANING-LEVEL, WHICH IS THE WHOLE POINT OF REACHING RUSTC. Its fixture is the one
-/// `gunbc.rung_drop` `text_boundary_identity_wall` names: a NON-LITERAL kernel-String value at an
-/// exact `v2.std.text.String` boundary, which the corpus-wide compatibility relation admits by
-/// leaf-name spelling and which therefore emits a host representation where the structural
-/// carrier was declared. A substring oracle over the emitted text cannot see it — the emitted
-/// bytes contain every substring a spelling assertion would look for. rustc's type checker does,
-/// and that row's temporary rung ("on the emitted-Rust self-host path the class is mechanically
-/// preventable — ... renders as a Rust type mismatch and the mandatory emitted-crate cargo check
-/// refuses it") is a claim about exactly this, made about a fixture the emitted-build leg's
-/// subject cannot reach. This arm is where that claim executes.
-///
-/// ATTRIBUTION IS PART OF THE RED AND NOT A NICETY. The red fixture's closure is hundreds of
-/// modules; a bare non-zero status could come from any of them. So the arm passes only when a
-/// diagnostic line NAMES the fixture's own emitted module — otherwise the report says
-/// `unattributed` and the pair fails, rather than crediting a red the fixture did not cause.
-#[derive(Debug, Clone)]
-#[cfg(test)]
-pub(crate) struct FixtureDiscrimination {
-    pub(crate) green: FixtureClosureOutcome,
-    pub(crate) red: FixtureClosureOutcome,
-}
-
-/// THE TWO ARMS ARE FIXTURE FILES, NOT STRING CONSTANTS IN THIS FILE, and the difference is
-/// gunbc.design_argument::single_authority rather than taste. The same arms are files any caller can hand this route by path; carrying
-/// a second copy of their source here would be one fixture with two authorities
-/// that drift the first time either is edited, and the arm this pair adjudicates would stop being
-/// the arm anyone else runs.
-///
-/// The positive control has no imports, so its closure is its own emitted module plus the runtime.
-#[cfg(test)]
-const FIXTURE_GREEN_PATH: &str = "fixtures/fixture_closure_rustc/green_probe.dag";
-
-/// The meaning-level red: `concat` answers the kernel string, the boundary declares the
-/// structural `v2.std.text.String`, and no homomorphism row stands between them.
-#[cfg(test)]
-const FIXTURE_RED_PATH: &str = "fixtures/fixture_closure_rustc/text_nonliteral_probe.dag";
-
-/// THE ERROR CLASS THE RED ARM CLAIMS, NAMED IN RUSTC'S OWN VOCABULARY: `E0308`, the mismatched
-/// types code of the rustc error index. It is cited rather than coined because the arm's whole
-/// claim is about what THAT compiler does, and `gunbc.rung_drop` `text_boundary_identity_wall`
-/// states the class in the same words — a host representation emitted where the structural
-/// carrier was declared "renders as a Rust type mismatch".
-///
-/// WHAT IT DISCRIMINATES AND WHAT IT DOES NOT, so nobody reads it as more: it separates a TYPE
-/// MISMATCH in the fixture's emitted module from every other way that module could be refused. It
-/// does not pin WHICH two types were mismatched — that pair sits in rustc's `expected`/`found`
-/// notes, whose wording is not part of the error index and would bind this arm to a rustc
-/// release. Every arm's diagnostic lines are reported in full beside the verdict, so a reader who
-/// needs the pair reads it there.
-#[cfg(test)]
-const FIXTURE_RED_EXPECTED_RUSTC_CODE: &str = "E0308";
-
-/// AN UNREADABLE ARM IS `CrateNotWritten`, NAMING THE PATH -- never an empty source quietly
-/// compiled. An empty `.dag` text emits a crate that builds, so substituting one would turn a
-/// missing fixture into a GREEN control and a red arm that stopped discriminating.
-#[cfg(test)]
-fn fixture_arm_verdict(rel_path: &str, probe_root: &PrivateProbeRoot) -> FixtureClosureOutcome {
-    let path = process_workspace_root().join(rel_path);
-    match std::fs::read_to_string(&path) {
-        Ok(source) => fixture_closure_rustc_verdict(&source, probe_root),
-        Err(e) => FixtureClosureOutcome::CrateNotWritten {
-            cause: format!("reading the fixture arm {}: {e}", path.display()),
-        },
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn run_fixture_closure_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-/// THE FUNCTION-VALUE ADAPTER'S OWN PAIR, POSED THROUGH THE ROUTE ABOVE.
-///
-/// THE SUBJECT IS ONE EMITTER TRANSFORM: `v1.compiler.emit_rust`
-/// `rust_call_arg_function_value_adapt`. An arrow type has TWO Rust renderings in this emitter,
-/// and both are correct for what they carry -- a function VALUE is `Rc<dyn Fn(..) -> ..>`
-/// (`callable_type_template`), a function-typed PARAMETER is an opaque
-/// `impl Fn(..) -> .. + Clone` bound (`emit_rust_param_type`, chosen so a literal closure argument
-/// costs no allocation). The gap is at the SEAM between them: `Rc<F>` has no blanket `impl Fn` in
-/// std the way `Box<F>` does, so a value carried in the first rendering does not satisfy the
-/// second bound. The adapter closes that seam at the call position by wrapping the argument in a
-/// forwarding closure.
-///
-/// WHY THIS SUBJECT NEEDS RUSTC AND NOT A SUBSTRING. The adapter's whole claim is about a TRAIT
-/// OBLIGATION, and a trait obligation is not a spelling. A text oracle can assert that
-/// `__adapt_f` appears in the emitted bytes; it cannot assert that the wrapper it appears in
-/// actually satisfies `impl Fn(..) -> .. + Clone`, which is the only thing the transform exists to
-/// do. Both directions of this pair are E0277-shaped facts about the emitted crate's type
-/// checking, so rustc is the oracle and the fixture-closure route above is how a fixture reaches
-/// it.
-///
-/// THE PAIR IS DELIBERATELY MINIMAL-DIFFERENCE, and that is what makes it discriminate. The two
-/// arms declare the same producer, the same consumer and the same call. They differ in ONE
-/// authored spelling: the green arm passes the producer's result AS A CALL EXPRESSION
-/// (`adapter_apply(f: adapter_add(k: 1), x: 41)`), which is the shape the adapter keys on; the red
-/// arm binds that identical result to a `let` first and passes the BINDING, which the adapter
-/// deliberately does not touch. So a green here is not "some crate compiled" and a red there is
-/// not "something in the tree is broken": the only variable between them is whether the adapter
-/// fired.
-#[cfg(test)]
-const FIXTURE_ADAPTER_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/function_value_adapter_probe.dag";
-
-/// THE RED ARM IS A KNOWN HOLE, NOT A DESIRED BEHAVIOUR, and it is named as one so nobody reads
-/// its red as the wall working.
-///
-/// What it measures is `gunbc.recurring_failure_mode` `accepted_source_emits_uncompilable_target`
-/// at a construction that row has not recorded: gunbc accepts this fixture with zero blocking
-/// diagnostics and emits a crate rustc refuses. That row's own instances are coproduct
-/// variant-in-type-position; this one is the function-value seam, and it is committed HERE as a
-/// runnable file, which is the thing that row records it never had.
-///
-/// SO WHEN THE ADAPTER'S COVERAGE CLIMBS -- either the emitter adapts a let-bound arrow value too,
-/// or the front end refuses the construction -- THIS ARM FLIPS AND MUST BE KEPT, per
-/// gunbc.design_argument::guarantee_ladder (dissolution on climb): the probe becomes a permanent regression control on the direction it established, and
-/// what changes is this pair's expectation, not the fixture's existence.
-#[cfg(test)]
-const FIXTURE_ADAPTER_RED_PATH: &str =
-    "fixtures/fixture_closure_rustc/function_value_let_probe.dag";
-
-/// The adapter pair, assembled from the SAME arm runner and adjudicated by the SAME predicate the
-/// route's own pair uses -- a second discrimination, not a second harness.
-#[cfg(test)]
-pub(crate) fn run_function_value_adapter_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_ADAPTER_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_ADAPTER_RED_PATH, probe_root),
-    }
-}
-
-/// THE REPRESENTATION-IDENTICAL CAST CONTROL, POSED TO RUSTC (gunbc#10266).
-///
-/// THE SUBJECT IS `v1.compiler.emit` `cast_representation_identical`: a cast whose source and
-/// target are one host carrier reached through transparent refinement, alias and brand edges has
-/// NO target operation to perform, so the emission must be the operand unchanged. Before that
-/// decision existed the emitter fabricated `panic!("unsupported cast from ..")` into the generated
-/// Rust for every such cast but the flattest one.
-///
-/// WHY A SUBSTRING ORACLE IS NOT ENOUGH FOR THIS SUBJECT, which is why the fixture is here as well
-/// as in `test.claim.emitter_nested_refinement_cast_witness`. That witness can assert the
-/// ABSENCE of the unsupported-cast text, and absence is all it can assert: asserting the presence
-/// of some particular replacement would pin one rendering of "the operand unchanged" and redden on
-/// any faithful change to it. Whether what replaced the panic actually TYPE-CHECKS as the declared
-/// return -- six casts, both directions, across three aliases -- is a question only rustc answers,
-/// and the never type is precisely what let the defective form pass a type check before.
-///
-/// THE RED ARM IS THE ROUTE'S OWN, NOT A SECOND ONE, and that is deliberate. This pair's claim is
-/// about its GREEN arm; the red exists to prove the route can still fail, so reusing
-/// `FIXTURE_RED_PATH` -- adjudicated by the same predicate, with the same expected rustc code --
-/// makes that proof the route's established one rather than a fresh unadjudicated arm. A green
-/// here with that red passing means the closure compiled because these bytes type-check.
-#[cfg(test)]
-const FIXTURE_NESTED_REFINEMENT_CAST_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/nested_refinement_cast_probe.dag";
-
-/// The representation-identical cast pair, assembled from the SAME arm runner and adjudicated by
-/// the SAME predicate the route's own pair uses -- a third discrimination, not a third harness.
-#[cfg(test)]
-pub(crate) fn run_nested_refinement_cast_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_NESTED_REFINEMENT_CAST_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-/// THE ARMS OF A NATIVELY REALIZED COPRODUCT, POSED TO RUSTC. `std.types` `Bool = True | False`
-/// realizes as Rust `bool`, so `True`/`False` in value, pattern and nested-pattern position must be
-/// spelled as that carrier's values, from `gunbc.rust_source_type_bindings`
-/// `rust_source_variant_value_rows` keyed on the declaration. Before those rows the emitter wrote
-/// `Bool::True` against a `bool`: accepted source, rustc E0308
-/// (`gunbc.recurring_failure_mode` `accepted_source_emits_uncompilable_target`).
-#[cfg(test)]
-const FIXTURE_NATIVE_BOOL_VARIANT_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/native_bool_variant_probe.dag";
-
-/// THE IDENTITY CONTROL for the pair above: a module-local coproduct (`Verdict`) whose arms are
-/// spelled `True`/`False` has no row and must keep its own enum. A lowering keyed on the arm
-/// spelling would rewrite them to `true`/`false` against an enum, which rustc refuses.
-#[cfg(test)]
-const FIXTURE_LOCAL_TRUE_FALSE_COPRODUCT_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/local_true_false_coproduct_probe.dag";
-
-/// Both native-variant controls, each against the route's own adjudicated red -- the same arm
-/// runner and predicate as every pair beside them, not a second harness.
-#[cfg(test)]
-pub(crate) fn run_native_bool_variant_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_NATIVE_BOOL_VARIANT_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn run_local_true_false_coproduct_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_LOCAL_TRUE_FALSE_COPRODUCT_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-/// THE PHANTOM-MARKER POSITION PAIR, POSED THROUGH THE ROUTE ABOVE (node adhoc-f044ad97-222).
-///
-/// IT IS NOT THE BROAD-VERSUS-POSITIONAL CLASSIFIER DISCRIMINATOR, AND SAYING SO IS THE POINT.
-/// `test.claim` `phantom_marker_type_argument_identity_witness` carries a ceiling row whose two
-/// arms are two COMPILER behaviours over ONE source. No pair of fixture FILES can be those arms:
-/// files vary the source and hold the compiler fixed, which is the opposite axis. This pair
-/// therefore does not discharge that row, and the row stays at
-/// `MeaningDiscriminatorExecutedNotEnrolled`. What follows is separate coverage of the POSITION
-/// question, cited as that and nothing wider (codex review 60742).
-///
-/// THE SUBJECT IS ONE EMITTER DECISION: `v1.compiler.emit_rust` `rust_type_arg_identity_spelling`,
-/// which decides a type argument's Rust identity from the declaration visible in the module rather
-/// than from the syntactic position that happened to render it. `test.claim`
-/// `phantom_marker_type_argument_identity_witness` already adjudicates the SPELLING half of that
-/// decision, across every outer renderer, and stays enrolled — this pair is the half that witness
-/// declares it cannot reach, because the fixture-row compile stops at emitted TEXT and never
-/// invokes rustc.
-///
-/// WHAT THE TWO ARMS ARE, AND WHAT THEY DO NOT ISOLATE. Both declare the same
-/// coproduct `Marker = Alpha | Beta`. The green arm puts `Alpha` and `Beta` in the RULED
-/// POSITION — arguments of an applied type node — where they become distinct zero-sized markers
-/// and the emitted crate compiles. The red arm puts `Alpha` in a NON-APPLIED position, a record
-/// field, and its emitted crate is refused. (The refusal is at the RETURN, not at the annotation:
-/// the emitted module holds an `Alpha` type AND a `Marker::Alpha` variant, the field binds the
-/// type, and returning it where `Marker` is declared is what rustc rejects. The measured
-/// diagnostic below is the authority for that; an earlier revision of this comment described the
-/// annotation as naming a variant with nothing to bind, which the measurement contradicts.) So a
-/// green here is not "some crate compiled" and the red is not "something in the tree is broken".
-///
-/// THE PAIR DOES NOT ISOLATE POSITION AS THE SOLE CAUSE, and an earlier revision of this docblock
-/// claimed it did (native comment review 5120541804). The arms also differ in their RETURN
-/// CONTRACT: the control returns an `Int` read through a wrapper, the red returns its `Alpha`-typed
-/// field from a function declared to return `Marker`, and the measured `E0308` lands AT that
-/// return. So the return contract is load-bearing for the refusal, not incidental to it. What this
-/// pair characterizes is two CONCRETE CONSTRUCTIONS -- one whose emitted crate compiles, one whose
-/// emitted crate rustc refuses -- and reading it as a single-variable experiment over position
-/// would credit it with an isolation it does not perform.
-///
-/// WHY THE RED IS A KNOWN HOLE AND NOT A WALL WORKING. It is
-/// `gunbc.recurring_failure_mode` `accepted_source_emits_uncompilable_target` at its own filed
-/// first instance: gunbc accepts the source with zero blocking diagnostics and emits a crate rustc
-/// refuses. That row records that its specimen's fixture was never committed to this repository;
-/// this arm commits it as a runnable file. Per gunbc.design_argument::guarantee_ladder (dissolution on climb), when that class climbs the arm flips
-/// to `SourceRefused` and is KEPT as the regression control on the direction it established.
-#[cfg(test)]
-const FIXTURE_PHANTOM_MARKER_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/phantom_marker_applied_probe.dag";
-
-/// The non-applied arm. See `FIXTURE_PHANTOM_MARKER_GREEN_PATH` for what the pair discriminates.
-#[cfg(test)]
-const FIXTURE_PHANTOM_MARKER_RED_PATH: &str =
-    "fixtures/fixture_closure_rustc/phantom_marker_non_applied_probe.dag";
-
-/// THE ERROR CLASS THIS PAIR'S RED CARRIES, MEASURED RATHER THAN PREDICTED, AND THE PREDICTION
-/// THAT MISSED IS RECORDED BESIDE IT BECAUSE IT IS A FINDING.
-///
-/// The witness's ceiling row describes a BROAD classifier that substitutes a marker struct and
-/// earns `E0308` at the parent boundary, against a POSITIONAL classifier that "exposes the
-/// unsupported non-applied projection" and earns `E0573`. This pair was authored expecting
-/// `E0573` on that reading and RAN. What rustc actually said about the shipped emitter's output,
-/// in the red arm's own emitted module, was:
-///
-/// ```text
-/// error[E0308]: mismatched types
-///   --> src/fixture_closure_rustc_phantom_marker_non_applied_probe.rs:25:5
-/// 24 | pub fn non_applied_field_as_marker(subject: Rc<NonApplied>) -> Marker {
-///    |                                                                ------ expected `Marker` because of return type
-/// 25 |     subject.value.clone()
-///    |     ^^^^^^^^^^^^^^^^^^^^^ expected `Marker`, found `Alpha`
-/// ```
-///
-/// So the emitted module carries BOTH an `Alpha` TYPE and a `Marker::Alpha` VARIANT: the field
-/// annotation binds the former, the declared return wants the latter, and the refusal lands at the
-/// parent boundary as `E0308`. `E0573` — the code you get when the spelling names nothing that is
-/// a type at all — was NOT reproduced. That is why the expectation here is the route's own
-/// `FIXTURE_RED_EXPECTED_RUSTC_CODE` rather than a second constant: the class this arm carries is
-/// the one that constant already names, and inventing a parallel spelling of it to match a
-/// prediction the run falsified would be authoring the answer instead of reading it.
-///
-/// WHY IT WAS NEVER GOING TO REPRODUCE, WHICH IS A FACT ABOUT THE FIXTURE AND NOT ABOUT THE
-/// EMITTER. The `E0573` arm belongs to a classifier this source cannot select. Both arms here
-/// declare their markers LOCALLY, so neither exercises the imported-marker construction
-/// `emit_specific_import_block` decides — which is where those two classifiers diverge. The
-/// prediction was mis-scoped from the start; the run is what exposed it.
-///
-/// WHAT IS NOT CLAIMED. This measures ONE construction — a single-module coproduct whose unit
-/// variant stands in a record field, with no import in the path. It does not establish that no
-/// construction in this class earns `E0573`, does not adjudicate the witness's `E0573` sentence,
-/// and — although the `E0308`-with-a-substituted-marker shape it measured resembles the signature
-/// that row attributes to the BROAD arm — is NOT evidence about which classifier ships, because it
-/// is not that row's construction.
-/// The phantom-marker pair, assembled from the SAME arm runner the route's own pair uses — a
-/// fourth discrimination, not a fourth harness.
-#[cfg(test)]
-pub(crate) fn run_phantom_marker_identity_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_PHANTOM_MARKER_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_PHANTOM_MARKER_RED_PATH, probe_root),
-    }
-}
-
-/// THE THREE EMITTER ARMS THE WIDENED 00_compile CLOSURE EXPOSED, EACH POSED TO RUSTC (node
-/// adhoc-7f877994-e3a).
-///
-/// All three were found the same way and none of them is a spelling question, which is why they are
-/// here and not in a substring witness. #11011 widened the emitted closure to carry
-/// `extdeps.rust.cargo_build` and `extdeps.exec.command`, the first execution of that route emitted
-/// a crate rustc refused with 28 errors, and every one of the 28 fell into one of three classes:
-/// an empty-map turbofish naming type formals that do not exist at the point it was written (E0425),
-/// a `List<String>` handed to `Command::arg` as one argument (E0277), and the concat form of `append`
-/// spelled as the snoc bridge (E0308).
-///
-/// EACH ARM IS ITS OWN GREEN SO A REGRESSION IS ATTRIBUTED. One fixture carrying all three shapes
-/// would redden as a single fact and say nothing about which emitter decision broke; three fixtures
-/// name three decisions. Each pair's red is the route's own `FIXTURE_RED_PATH`, adjudicated by the
-/// same predicate with the same expected rustc code -- the established proof that the route can
-/// still fail -- so what each pair adds is its green arm, exactly as the nested-refinement-cast pair
-/// does.
-///
-/// EVERY ONE OF THESE GREENS WAS MEASURED RED FIRST, on the seed as it stood before the repair:
-/// `rc_empty_map::<K, V>()` at the data initializer and the fn body (the fold position was already
-/// correct and is in the fixture as the arm that must not regress), `.arg(extra_args)` at four argv
-/// positions, and `v1_rt::append` at all six append declarations. The fixtures are the REDs, not
-/// descriptions of them.
-#[cfg(test)]
-const FIXTURE_EMPTY_MAP_TURBOFISH_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/empty_map_data_turbofish_probe.dag";
-
-/// See `FIXTURE_EMPTY_MAP_TURBOFISH_GREEN_PATH`.
-#[cfg(test)]
-const FIXTURE_ARGV_WORD_LIST_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/argv_word_list_splice_probe.dag";
-
-/// THE RED FOR THE LOCATED ARGV-TYPE REFUSAL: an Int in a shell argv must emit compile_error!,
-/// never emit_simple_expr leftover. rustc refusing this fixture's emitted module with that
-/// sentence is the class; E0308 is a different subject (the route's text-boundary red).
-///
-/// SEED DELTA (ctrl hand-Rust receipt): test-only items in this existing host
-/// (`FIXTURE_ARGV_NON_STRING_RED_PATH`, `FIXTURE_ARGV_NON_STRING_EXPECTED`,
-/// `fixture_argv_non_string_discrimination_passed`). No new production route; no deleted
-/// scaffold. WHY RUST: the discriminator is rustc-on-emitted-crate; a `.dag` claim cannot be
-/// that verdict. PURPOSE: `gunbc.v1.v1_maintenance_standing` `v1_seed_standing` — the argv
-/// splice has to stay an executed RED for native emit. Lane `v1-hand-queue-drain`. Deferral:
-/// delete these three with the rest of this file's fixture pairs when the native compiler
-/// owns `v1.compiler.emit_rust` `emit_shell_call` argv classification and this pair is a v2
-/// claim on the emitted crate.
-#[cfg(test)]
-const FIXTURE_ARGV_NON_STRING_RED_PATH: &str =
-    "fixtures/fixture_closure_rustc/argv_non_string_element_probe.dag";
-
-#[cfg(test)]
-const FIXTURE_ARGV_NON_STRING_EXPECTED: &str = "argv element is not String or List<String>";
-
-/// See `FIXTURE_EMPTY_MAP_TURBOFISH_GREEN_PATH`.
-#[cfg(test)]
-const FIXTURE_APPEND_CONCAT_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/append_concat_form_probe.dag";
-
-/// The empty-map turbofish pair -- subject `v1.compiler.emit_rust` `rust_empty_map_init_expr`.
-#[cfg(test)]
-pub(crate) fn run_empty_map_turbofish_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_EMPTY_MAP_TURBOFISH_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-/// The argv word-list splice pair -- subject `v1.compiler.emit_rust` `emit_shell_call`.
-/// Green: List<String> splices compile. Red: a non-string argv element is a located compile_error!
-/// in the fixture's own emitted module (not the route's E0308 text-boundary red).
-#[cfg(test)]
-pub(crate) fn run_argv_word_list_splice_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_ARGV_WORD_LIST_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_ARGV_NON_STRING_RED_PATH, probe_root),
-    }
-}
-
-#[cfg(test)]
-fn fixture_dir_rs_contains(dir: &std::path::Path, needle: &str) -> bool {
-    let Ok(walker) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    walker.filter_map(|e| e.ok()).any(|e| {
-        let path = e.path();
-        if path.is_dir() {
-            fixture_dir_rs_contains(&path, needle)
-        } else {
-            path.extension().is_some_and(|x| x == "rs")
-                && std::fs::read_to_string(&path).is_ok_and(|s| s.contains(needle))
-        }
-    })
-}
-
-#[cfg(test)]
-fn fixture_emitted_rs_contains(outcome: &FixtureClosureOutcome, needle: &str) -> bool {
-    match outcome {
-        FixtureClosureOutcome::Measured { crate_dir, .. } => {
-            fixture_dir_rs_contains(std::path::Path::new(crate_dir), needle)
-        }
-        _ => false,
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn fixture_argv_non_string_discrimination_passed(pair: &FixtureDiscrimination) -> bool {
-    fixture_closure_compiled(&pair.green)
-        && !fixture_emitted_rs_contains(&pair.green, "unsupported simple expr")
-        && fixture_emitted_rs_contains(&pair.green, "range_words_named")
-        && fixture_closure_reached_rustc(&pair.red)
-        && !fixture_closure_compiled(&pair.red)
-        && fixture_closure_attributed_line(&pair.red).is_some()
-        && fixture_closure_attributed_diagnostic(&pair.red)
-            .is_some_and(|diagnostic| diagnostic.contains(FIXTURE_ARGV_NON_STRING_EXPECTED))
-}
-
-/// The append concat-form pair -- subject `v1.compiler.emit_rust`
-/// `rust_append_call_is_concat_form`.
-#[cfg(test)]
-pub(crate) fn run_append_concat_form_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_APPEND_CONCAT_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_RED_PATH, probe_root),
-    }
-}
-
-/// THE SHELL PROJECTION'S RETURN CONVENTION, A PERMANENT REGRESSION CONTROL
-/// (`gunbc.recurring_failure_mode` `shell_projection_return_convention_selected_by_arity`).
-///
-/// THE SUBJECT IS ONE EMITTER DECISION: `v1.compiler.emit_rust` `emit_shell_return` used to wrap a
-/// shell operation's value in `Ok(..)` only when the declared output carried MORE THAN ONE field,
-/// while the same declaration signs the method `Result<.., Box<dyn Error>>`, so a single-field
-/// output was refused by rustc `E0308`. The convention is now unconditional and arity decides only
-/// the value's shape. Per gunbc.design_argument::guarantee_ladder (dissolution on climb) the one-field arm FLIPPED to compiling and is KEPT: both
-/// arms must now compile, and a refused one-field arm means the arity fork returned.
-///
-/// THE TWO ARMS DIFFER IN ONE AUTHORED THING — how many fields the output block declares — so the
-/// pair still isolates the arity. (The constant keeps its historical `RED` name: it names the arm
-/// that was the known hole, not an expectation.)
-#[cfg(test)]
-const FIXTURE_SHELL_SINGLE_FIELD_PROJECTION_RED_PATH: &str =
-    "fixtures/fixture_closure_rustc/shell_single_field_projection_probe.dag";
-
-/// The control. See `FIXTURE_SHELL_SINGLE_FIELD_PROJECTION_RED_PATH`.
-#[cfg(test)]
-const FIXTURE_SHELL_MULTI_FIELD_PROJECTION_GREEN_PATH: &str =
-    "fixtures/fixture_closure_rustc/shell_multi_field_projection_probe.dag";
-
-/// The projection-arity pair, assembled from the SAME arm runner and adjudicated by the SAME
-/// predicate the route's own pair uses. Unlike the three emitter-arm pairs above, BOTH arms here are
-/// this pair's own: the claim is about the difference between them, so borrowing the route's red
-/// would measure nothing about the arity.
-#[cfg(test)]
-pub(crate) fn run_shell_projection_arity_discrimination(
-    probe_root: &PrivateProbeRoot,
-) -> FixtureDiscrimination {
-    FixtureDiscrimination {
-        green: fixture_arm_verdict(FIXTURE_SHELL_MULTI_FIELD_PROJECTION_GREEN_PATH, probe_root),
-        red: fixture_arm_verdict(FIXTURE_SHELL_SINGLE_FIELD_PROJECTION_RED_PATH, probe_root),
-    }
-}
-
-/// The pair passes only when BOTH directions hold: the control compiled, and the meaning-level
-/// fixture was refused BY RUSTC, in its own emitted module, WITH THE ERROR CLASS THE ARM CLAIMS.
-///
-/// A `SourceRefused` red does NOT pass. gunbc refusing the fixture is a different and better
-/// outcome — it means the wall climbed — but it is not this pair's subject, and reporting it as
-/// a pass here would let the route's evidence green while nothing reached rustc at all.
-///
-/// THE ERROR CODE IS PART OF THE RED, AND WITHOUT IT THE ARM CLAIMED MORE THAN IT CHECKED. An
-/// earlier revision required only that SOME diagnostic line name the fixture's emitted module, so
-/// any refusal reported in that file passed: a fixture edited into a syntax error, an emitter
-/// regression producing an unresolved path, an arity fault — every one of them reds the arm in
-/// the right file and none of them is the class this pair adjudicates. The arm would have gone on
-/// reporting PASSED while the text-boundary subject it names had stopped being the subject.
-#[cfg(test)]
-pub(crate) fn fixture_discrimination_passed(pair: &FixtureDiscrimination) -> bool {
-    fixture_closure_compiled(&pair.green)
-        && fixture_closure_reached_rustc(&pair.red)
-        && !fixture_closure_compiled(&pair.red)
-        && fixture_closure_attributed_line(&pair.red).is_some()
-        && fixture_closure_attributed_diagnostic(&pair.red)
-            .is_some_and(|diagnostic| diagnostic.contains(FIXTURE_RED_EXPECTED_RUSTC_CODE))
-}
-
-/// EACH ARM REPORTS ITS OWN DIAGNOSTIC, NOT A VERDICT ABOUT ITSELF.
-///
-/// A pass/fail per arm is not enough for the thing this route exists to carry. A two-arm emitter
-/// discriminator separates its arms BY WHAT RUSTC SAID -- one arm `E0308 expected Quantity found
-/// Time`, the other `E0573 expected type found variant` -- and a route reporting only that both
-/// arms were red cannot tell those two apart, so it cannot discriminate the emitter behaviours
-/// that produced them. So every arm's diagnostic lines are reported, red or green, and the
-/// summary sits beside them rather than replacing them.
-#[cfg(test)]
-pub(crate) fn fixture_discrimination_report(pair: &FixtureDiscrimination) -> Vec<String> {
-    let mut lines = vec![format!(
-        "fixture-closure: control {}",
-        fixture_closure_summary(&pair.green)
-    )];
-    lines.extend(
-        fixture_arm_diagnostic_lines("control", &pair.green)
-            .into_iter()
-            .map(|line| format!("fixture-closure: {line}")),
-    );
-    lines.push(format!(
-        "fixture-closure: red     {}",
-        fixture_closure_summary(&pair.red)
-    ));
-    lines.extend(
-        fixture_arm_diagnostic_lines("red", &pair.red)
-            .into_iter()
-            .map(|line| format!("fixture-closure: {line}")),
-    );
-    lines.push(format!(
-        "fixture-closure: red attribution {}",
-        fixture_closure_attributed_line(&pair.red).unwrap_or("unattributed")
-    ));
-    lines.push(format!(
-        "fixture-closure: red diagnostic {} (expected {})",
-        fixture_closure_attributed_diagnostic(&pair.red).unwrap_or("none"),
-        FIXTURE_RED_EXPECTED_RUSTC_CODE
-    ));
-    lines.push(format!(
-        "fixture-closure: pair {}",
-        if fixture_discrimination_passed(pair) {
-            "PASSED"
-        } else {
-            "FAILED"
-        }
-    ));
-    lines
-}
-
-/// One arm's diagnostics, whatever arm the outcome took.
-///
-/// A gunbc refusal reports the diagnostic gunbc produced; a cargo run reports what cargo said.
-/// Neither is silently rendered as the other, because the reader's next move differs: one names
-/// a fixture the compiler rejected, the other names emitted bytes rustc rejected.
-#[cfg(test)]
-pub(crate) fn fixture_arm_diagnostic_lines(
-    label: &str,
-    outcome: &FixtureClosureOutcome,
-) -> Vec<String> {
-    match outcome {
-        FixtureClosureOutcome::SourceRefused { first, .. } => {
-            vec![format!("{label}| gunbc {first}")]
-        }
-        FixtureClosureOutcome::CrateNotWritten { cause } => {
-            vec![format!("{label}| not-written {cause}")]
-        }
-        FixtureClosureOutcome::Measured { cargo, .. } => cargo_verdict_stderr_tail(cargo)
-            .lines()
-            .map(|line| format!("{label}| cargo {line}"))
-            .collect(),
-    }
+    summary
 }
 
 /// THE BUILD'S FLAGS, ONCE: the argv after the cargo binary and before the crate-specific
@@ -2792,24 +2064,24 @@ fn discovered_cargo_config_digest_at(
 ///   (`install.root`, src/cargo/ops/common_for_install_and_uninstall.rs L550-L558);
 /// - `path` and `patch`, `path-bases` (`patch.*.*.path`, `path-bases.*`;
 ///   src/cargo/core/workspace.rs L484-L518, src/cargo/util/toml/mod.rs L2439-L2447).
-/// This is ONE segment more than the conservative 26-count reading: `patch` is kept because
-/// `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
-/// (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
-/// every one of which separates digests for distinct homes - a cache MISS, never a collision,
-/// the safe direction; the collision side is MISSING a key cargo really resolves:
+///   This is ONE segment more than the conservative 26-count reading: `patch` is kept because
+///   `patch.*.*.path` values resolve under the `patch` table. The walk that consults this list
+///   (`cargo_config_key_facts`) is deliberately over-approximate in three stated ways,
+///   every one of which separates digests for distinct homes - a cache MISS, never a collision,
+///   the safe direction; the collision side is MISSING a key cargo really resolves:
 /// - VALUE-BLIND: the name fires whatever its value, including `relative = false`, which cargo
 ///   does not resolve;
 /// - CASE-INSENSITIVE: the match lowercases, where cargo's table lookups are case-sensitive;
 /// - GENERIC NAMES: `target` fires on unrelated `[target.<triple>]` tables, and `index`,
 ///   `root`, `path`, `patch` are common words that fire where cargo reads no path at all.
-/// A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
-/// or a merged-`[env]` participation) contributes its definition root - the directory above
-/// the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
-/// configs whose relative values cargo resolves against different directories cannot share a
-/// key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
-/// identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
-/// (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
-/// cargo's relative-key set.
+///   A folded file that binds (per the rule in `discovered_cargo_config_digest_at`: this list,
+///   or a merged-`[env]` participation) contributes its definition root - the directory above
+///   the file's `.cargo`, cargo's `Definition::root` - to the digest, so two byte-identical
+///   configs whose relative values cargo resolves against different directories cannot share a
+///   key. A file that binds nothing folds as bare bytes, so two worktree roots carrying
+///   identical non-relative config keep ONE key. The product key's pinned `toolchain` axis
+///   (rustc -vV, with the resolved cargo's identity) bounds this enumeration against a future
+///   cargo's relative-key set.
 const CARGO_RELATIVE_SEMANTIC_KEYS: [&str; 27] = [
     "paths",
     "target-dir",
@@ -3332,17 +2604,12 @@ fn cargo_config_top_level_includes(
     Ok(includes)
 }
 
-pub(crate) fn probe_toolchain_identity_at(build_location: &Path) -> Result<String, String> {
-    let compiler = resolve_probe_compiler()?;
-    probe_compiler_identity(&compiler, build_location)
-}
-
 /// The toolchain identity observed where the native lane's build runs: the caller names the
 /// directory the build will run from, so a toolchain routed per working directory (a rustup shim's
 /// directory pin) is described exactly as the build sees it. The directory must exist; the lane
 /// creates it before minting the key.
 pub(crate) fn probe_toolchain_identity_for_key(build_location: &Path) -> Result<String, String> {
-    probe_toolchain_identity_at(build_location)
+    probe_compiler_identity(build_location).map(|(_, identity)| identity)
 }
 
 /// THE TOOLCHAIN AXIS of a native product's key: the compiler that judges the emitted text AND the
@@ -3373,7 +2640,7 @@ pub(crate) fn toolchain_axis_from_cargo(
     build_location: &Path,
     rustc_identity: &str,
 ) -> Result<String, String> {
-    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    let cargo_identity = probe_tool_identity(ProbeTool::Cargo(cargo), build_location)?;
     Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
 }
 
@@ -3384,40 +2651,8 @@ pub(crate) fn toolchain_axis_for_key_with_cargo(
     cargo: &str,
     build_location: &Path,
 ) -> Result<String, String> {
-    let rustc_identity = probe_toolchain_identity_at(build_location)?;
+    let rustc_identity = probe_toolchain_identity_for_key(build_location)?;
     toolchain_axis_from_cargo(cargo, build_location, &rustc_identity)
-}
-
-/// THE RESOLVED CARGO'S OWN IDENTITY: its `--version --verbose`, read from the same binary
-/// `probe_cargo_command_bound` spawns. A different cargo can resolve, lay out and codegen the
-/// same crate differently, so an identity naming only rustc is incomplete. Its failure is a
-/// typed refusal -- the key may not be minted over a cargo this run could not name.
-fn probe_cargo_identity(cargo: &str, build_location: &Path) -> Result<String, String> {
-    let output = std::process::Command::new(cargo)
-        .arg("--version")
-        .arg("--verbose")
-        .current_dir(build_location)
-        .output()
-        .map_err(|e| format!("CargoIdentityUnreadable: {cargo} --version --verbose: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "CargoIdentityUnreadable: {cargo} --version --verbose exited {}",
-            output.status
-        ));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let identity = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("; ");
-    if identity.is_empty() {
-        return Err(format!(
-            "CargoIdentityUnreadable: {cargo} --version --verbose printed nothing"
-        ));
-    }
-    Ok(identity)
 }
 
 /// THE CARGO THE BUILD RUNS, ONCE: the binary `probe_cargo_command_bound` spawns -- `$CARGO` when
@@ -3442,46 +2677,20 @@ mod tests {
     #[ignore = "spawns cargo over an emitted closure (minutes); run with --ignored, as the sibling fixture-closure arms are"]
     fn a_qualified_parameter_default_fills_the_call_from_its_declaration_through_rustc() {
         let probe_root = local_emit_compile_probe_root().expect("probe root");
-        let outcome = fixture_arm_verdict(
-            "fixtures/fixture_closure_rustc/qualified_default_probe.dag",
-            &probe_root,
-        );
-        let emitted = match &outcome {
-            FixtureClosureOutcome::Measured { crate_dir, .. } => {
-                let mut pending = vec![std::path::PathBuf::from(crate_dir)];
-                let mut found = None;
-                while let Some(dir) = pending.pop() {
-                    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                        let path = entry.path();
-                        if path.is_dir() && !path.ends_with("target") {
-                            pending.push(path);
-                        } else if path.file_name().and_then(|n| n.to_str())
-                            == Some("fixture_closure_rustc_qualified_default_probe.rs")
-                        {
-                            found = std::fs::read_to_string(&path).ok();
-                        }
-                    }
-                }
-                found.unwrap_or_default()
-            }
-            _ => String::new(),
-        };
+        let workspace = assert_fixture_compiles(&probe_root, "qualified_default_probe");
+        let emitted = std::fs::read_to_string(
+            workspace
+                .module_dir
+                .join("fixture_closure_rustc_qualified_default_probe.rs"),
+        )
+        .unwrap();
         assert!(
             emitted.contains("read(crate::fixture_closure_rustc_qualified_default_base::base())")
                 && !emitted.contains("compile_error!"),
-            "the omitted argument reads its declaration: {}\n{emitted}",
-            fixture_closure_summary(&outcome)
-        );
-        assert!(
-            fixture_closure_compiled(&outcome),
-            "{}",
-            fixture_closure_summary(&outcome)
+            "the omitted argument reads its declaration: {emitted}"
         );
     }
 
-    /// A NON-ZERO COMPLETED VERDICT MUST NAME WHAT RUSTC SAID. The native lane's refusal
-    /// interpolates only this summary; a status-only render is how a cargo failure reached CI
-    /// as `Completed status=101` with the diagnostic sitting unread in the same verdict.
     fn env_of(command: &std::process::Command, name: &str) -> Option<Option<String>> {
         command
             .get_envs()
@@ -3647,19 +2856,17 @@ mod tests {
         );
         #[cfg(unix)]
         {
-            let root = std::env::temp_dir().join(format!("gunbc-json-join-{}", std::process::id()));
+            let root = test_directory();
             let real = root.join("real");
             std::fs::create_dir_all(&real).unwrap();
             std::fs::write(real.join("Cargo.toml"), "").unwrap();
             let link = root.join("link");
-            let _ = std::fs::remove_file(&link);
             std::os::unix::fs::symlink(&real, &link).unwrap();
             let record = format!(
                 r#"{{"reason":"compiler-message","manifest_path":"{}","message":{{"level":"warning","rendered":"warning: via symlink\n"}}}}"#,
                 real.join("Cargo.toml").display()
             );
             let reading = read_cargo_json(&format!("{record}\n"), "", &link);
-            let _ = std::fs::remove_dir_all(&root);
             assert_eq!(
                 reading.emitted_warning_headers.len(),
                 1,
@@ -3690,15 +2897,7 @@ mod tests {
     // the build directory's physical ancestors), so it must be a location that exists.
     #[test]
     fn the_native_product_key_names_exactly_the_flags_the_build_runs() {
-        let probe_root = std::env::temp_dir().join(format!(
-            "probe_flags_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&probe_root).expect("private probe root");
+        let probe_root = test_directory();
         let (_, invocation) = probe_cargo_command_bound(
             &probe_root,
             &probe_root.join("t"),
@@ -3718,7 +2917,6 @@ mod tests {
         assert!(axis.starts_with(&flags.join(" ")));
         assert!(axis.contains(&invocation.rustflags));
         assert!(axis.contains(WARNING_DENIAL_ENCODED_RUSTFLAGS));
-        let _ = std::fs::remove_dir_all(&probe_root);
     }
 
     // ROUND-3 CONTROL (review P2 scope): cargo reads every CARGO_* variable as a config
@@ -3831,25 +3029,9 @@ mod tests {
         );
     }
 
-    fn build_probe_scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "gunbc-ehc-scratch-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).expect("create probe scratch");
-        dir
-    }
-
-    // ROUND-3 CONTROL (review P1-2, fail-closed): cargo normalizes CARGO_HOME lexically; a
-    // `..` component means the home cargo reads is not the path the digest would fold, so the
-    // key refuses with a typed cause instead of minting over that disagreement.
     #[test]
     fn a_cargo_home_with_parent_components_refuses_the_key() {
-        let probe_root = build_probe_scratch("p32-cargohome");
+        let probe_root = test_directory();
         let cause = probe_build_configuration_for_key_with(
             &probe_root,
             Some(Path::new("/base/missing/../home")),
@@ -3866,8 +3048,8 @@ mod tests {
     // with `"include" = ["profile.toml"]` was folded WITHOUT the included file's bytes - the
     // one silent-mint shape this lane must not survive. These controls plant a real tree and
     // demand that the folded digest MOVE when the included bytes move.
-    fn plant_cargo_config_scratch(name: &str, config: &str, files: &[(&str, &str)]) -> PathBuf {
-        let root = build_probe_scratch(name);
+    fn plant_cargo_config_scratch(config: &str, files: &[(&str, &str)]) -> PrivateProbeRoot {
+        let root = test_directory();
         let cargo_dir = root.join(".cargo");
         std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
         std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
@@ -3882,70 +3064,61 @@ mod tests {
         root
     }
 
+    fn assert_include_changes_key(config: &str, initial: &str, changed: &str) {
+        let root = plant_cargo_config_scratch(config, &[("prof.toml", initial)]);
+        let digest = || {
+            probe_build_configuration_for_key_with_roots(&root, None)
+                .expect("a resolvable include must contribute to the key")
+        };
+        let first = digest();
+        std::fs::write(root.join(".cargo/prof.toml"), changed).expect("change include");
+        assert_ne!(first, digest(), "ignored include in {config}");
+    }
+
+    fn assert_config_refusal(root: &Path, reasons: &[&str]) {
+        let cause = probe_build_configuration_for_key_with_roots(root, None)
+            .expect_err("invalid Cargo configuration must refuse the key");
+        for reason in reasons {
+            assert!(cause.contains(reason), "missing {reason} in {cause}");
+        }
+    }
+
     #[test]
     fn a_quoted_key_array_include_changes_the_folded_digest() {
-        let root = plant_cargo_config_scratch(
-            "r4i-quoted",
+        assert_include_changes_key(
             "\"include\" = [\"prof.toml\"]",
-            &[("prof.toml", "opt-level = 1")],
-        );
-        let first = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("a resolvable include must mint, not refuse");
-        std::fs::write(root.join(".cargo").join("prof.toml"), "opt-level = 9")
-            .expect("move include bytes");
-        let second = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("the moved include must still mint");
-        assert_ne!(
-            first, second,
-            "a quoted-key array include's bytes must be folded: the digest moved never"
+            "opt-level = 1",
+            "opt-level = 9",
         );
     }
 
     #[test]
     fn a_scalar_include_changes_the_folded_digest() {
-        let root = plant_cargo_config_scratch(
-            "r4i-scalar",
+        assert_include_changes_key(
             "include = \"prof.toml\"",
-            &[("prof.toml", "[net]\nretry = 2")],
+            "[net]\nretry = 2",
+            "[net]\nretry = 7",
         );
-        let first = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("a scalar include must mint");
-        std::fs::write(root.join(".cargo").join("prof.toml"), "[net]\nretry = 7")
-            .expect("move bytes");
-        let second = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect("the moved scalar include must still mint");
-        assert_ne!(first, second, "the scalar include's bytes must be folded");
     }
 
     #[test]
     fn a_glob_include_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-glob", "include = [\"*.toml\"]", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a glob include must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeGlobUnsupported"),
-            "the refusal must name the glob decision: {cause}"
-        );
+        let root = plant_cargo_config_scratch("include = [\"*.toml\"]", &[]);
+        assert_config_refusal(&root, &["CargoConfigIncludeGlobUnsupported"]);
     }
 
     #[test]
     fn a_non_toml_include_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r4-ext",
             "include = [\"profiles.conf\"]",
             &[("profiles.conf", "opt-level = 3")],
         );
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a non-.toml include must refuse as unresolvable");
-        assert!(
-            cause.contains("CargoConfigIncludeExtUnsupported"),
-            "the refusal must name the extension rule: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigIncludeExtUnsupported"]);
     }
 
     #[test]
     fn a_local_source_override_refuses_the_key() {
-        for (at, (config, key)) in [
+        for (config, key) in [
             ("paths = [\"vendor/im\"]\n", "`paths`"),
             (
                 "[patch.crates-io]\nim = { path = \"vendor/im\" }\n",
@@ -3959,27 +3132,15 @@ mod tests {
                 "[source.local]\nlocal-registry = \"vendor\"\n",
                 "`source.local.local-registry`",
             ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let direct = plant_cargo_config_scratch(&format!("local-source-{at}"), config, &[]);
-            let included = plant_cargo_config_scratch(
-                &format!("local-source-{at}-included"),
-                "include = [\"b.toml\"]",
-                &[("b.toml", config)],
-            );
+        ] {
+            let direct = plant_cargo_config_scratch(config, &[]);
+            let included =
+                plant_cargo_config_scratch("include = [\"b.toml\"]", &[("b.toml", config)]);
             for root in [direct, included] {
-                let cause = probe_build_configuration_for_key_with_roots(&root, None)
-                    .expect_err("a local source override must refuse");
-                assert!(
-                    cause.contains("CargoConfigLocalSourceUnsupported") && cause.contains(key),
-                    "{key}: {cause}"
-                );
+                assert_config_refusal(&root, &["CargoConfigLocalSourceUnsupported", key]);
             }
         }
         let root = plant_cargo_config_scratch(
-            "local-source-admitted",
             "[patch.crates-io]\nim = { git = \"https://example.com/im\" }\n",
             &[],
         );
@@ -3989,46 +3150,34 @@ mod tests {
 
     #[test]
     fn an_unparseable_cargo_config_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-parse", "this is not toml [[", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("cargo fails the build on an unparseable config; so must the key");
-        assert!(
-            cause.contains("CargoConfigUnparseable"),
-            "the refusal must name the parse failure: {cause}"
-        );
+        let root = plant_cargo_config_scratch("this is not toml [[", &[]);
+        assert_config_refusal(&root, &["CargoConfigUnparseable"]);
     }
 
     #[test]
     fn a_missing_required_include_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r4-missing", "include = [\"gone.toml\"]", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a required include that is absent must refuse");
-        assert!(
-            cause.contains("CargoConfigUnreadable"),
-            "the refusal must name the unreadable include: {cause}"
-        );
+        let root = plant_cargo_config_scratch("include = [\"gone.toml\"]", &[]);
+        assert_config_refusal(&root, &["CargoConfigUnreadable"]);
     }
 
     #[test]
     fn an_absent_optional_include_mints_and_a_chain_repeat_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r4-opt",
             "include = [{ path = \"gone.toml\", optional = true }]",
             &[],
         );
         probe_build_configuration_for_key_with_roots(&root, None)
             .expect("an absent optional include is what cargo skips; the key must mint");
         let cyc = plant_cargo_config_scratch(
-            "r4-cycle",
             "include = [\"b.toml\"]",
             &[("b.toml", "include = [\"config.toml\"]")],
         );
-        let cause = probe_build_configuration_for_key_with_roots(&cyc, None)
-            .expect_err("a chain that re-enters a config file it already read must refuse the key");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the chain repeat: {cause}"
+        assert_config_refusal(
+            &cyc,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -4039,7 +3188,6 @@ mod tests {
     #[test]
     fn a_chain_that_repeats_a_file_through_a_symlink_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r7-r1",
             "include = [\"a.toml\"]",
             &[
                 ("a.toml", "include = [\"b.toml\"]"),
@@ -4051,12 +3199,12 @@ mod tests {
             root.join(".cargo").join("last.toml"),
         )
         .expect("last.toml links back to a.toml");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a chain that re-enters a.toml's bytes through last.toml must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the chain repeat: {cause}"
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -4066,7 +3214,7 @@ mod tests {
     // cleanly and MINTED.
     #[test]
     fn a_relative_include_through_a_symlinked_config_refuses_the_key() {
-        let root = build_probe_scratch("r7-r2");
+        let root = test_directory();
         std::fs::create_dir_all(root.join(".cargo")).expect("cargo dir");
         std::fs::create_dir_all(root.join("dest")).expect("dest");
         std::fs::write(root.join("dest/real.toml"), "include = [\"rel.toml\"]").expect("real");
@@ -4074,12 +3222,7 @@ mod tests {
             .expect("config.toml links to dest/real.toml");
         std::fs::write(root.join("dest/rel.toml"), "opt-level = 2").expect("dest rel");
         std::fs::write(root.join(".cargo/rel.toml"), "opt-level = 5").expect("discovered rel");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a relative include through a symlinked config must refuse");
-        assert!(
-            cause.contains("CargoConfigIncludeSymlinkUnsupported") && cause.contains("symlink"),
-            "the refusal must name the symlinked include: {cause}"
-        );
+        assert_config_refusal(&root, &["CargoConfigIncludeSymlinkUnsupported", "symlink"]);
     }
 
     // C3: cargo selects ONE spelling per directory, the extensionless `config` winning; a
@@ -4087,7 +3230,7 @@ mod tests {
     // build. Pre-change both spellings were folded, so the malformed twin refused the key.
     #[test]
     fn an_extensionless_config_shadows_a_malformed_config_toml() {
-        let root = plant_cargo_config_scratch("r7-sel", "[[ malformed", &[]);
+        let root = plant_cargo_config_scratch("[[ malformed", &[]);
         std::fs::write(
             root.join(".cargo/config"),
             "[profile.release]\nopt-level = 3\n",
@@ -4095,7 +3238,7 @@ mod tests {
         .expect("config");
         let shadowed = probe_build_configuration_for_key_with_roots(&root, None)
             .expect("cargo reads only the extensionless config; the shadowed file is not an input");
-        let twin = plant_cargo_config_scratch("r7-sel-twin", "", &[]);
+        let twin = plant_cargo_config_scratch("", &[]);
         std::fs::write(
             twin.join(".cargo/config"),
             "[profile.release]\nopt-level = 3\n",
@@ -4119,7 +3262,6 @@ mod tests {
     #[test]
     fn a_sibling_include_reached_again_through_an_optional_include_refuses_the_key() {
         let root = plant_cargo_config_scratch(
-            "r8-sib",
             "include = [\"a.toml\", \"b.toml\", { path = \"last.toml\", optional = true }]",
             &[
                 ("a.toml", "[profile.release]\nopt-level = 0\n"),
@@ -4133,12 +3275,12 @@ mod tests {
             root.join(".cargo").join("last.toml"),
         )
         .expect("last.toml links back to a.toml");
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a.toml reappearing later in the same include graph must not be skipped");
-        assert!(
-            cause.contains("CargoConfigIncludeRepeatUnsupported")
-                && cause.contains("occurrence's include graph"),
-            "the refusal must name the whole-graph repeat: {cause}"
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigIncludeRepeatUnsupported",
+                "occurrence's include graph",
+            ],
         );
     }
 
@@ -4149,7 +3291,7 @@ mod tests {
     // cargo really reads. The TOML's digest is pinned: selection equals the toml-alone mint.
     #[test]
     fn a_dangling_extensionless_config_does_not_shadow_the_toml() {
-        let scratch = build_probe_scratch("r8-dangle");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
@@ -4177,7 +3319,7 @@ mod tests {
     #[test]
     fn an_unreadable_config_directory_refuses_selection() {
         use std::os::unix::fs::PermissionsExt;
-        let scratch = build_probe_scratch("r8-eacces");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(home.join("config.toml"), "opt-level = 1").expect("config");
@@ -4198,34 +3340,37 @@ mod tests {
     // directory (base/.cargo, met from base/build) and in a separate CARGO_HOME directory
     // give the build's cargo TWO target files - a relative `build.target` entry resolves against its
     // defining config's directory - while with the met home skipped there is ONE. Pre-change both scenarios folded two entries and minted one digest.
-    #[test]
-    fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
-        let scratch = build_probe_scratch("r9-home");
+    fn ancestor_and_home_keys(home: &str, prepare: impl FnOnce(&Path, &Path)) -> (String, String) {
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
-        let ancestor_cargo = scratch.join(".cargo");
-        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
+        let ancestor = scratch.join(".cargo");
+        std::fs::create_dir_all(&ancestor).expect("ancestor .cargo");
         std::fs::write(
-            ancestor_cargo.join("config"),
+            ancestor.join("config"),
             "[build]\ntarget = [\"vendor/custom.json\"]\n",
         )
         .expect("ancestor config");
-        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
-            .expect("a home the ancestor walk met must mint");
-        let other_home = scratch.join("home");
-        std::fs::create_dir_all(&other_home).expect("home dir");
-        std::fs::write(
-            other_home.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home config");
-        let separate = probe_build_configuration_for_key_with_roots(&build, Some(&other_home))
-            .expect("a separate home must mint");
+        let digest = |dir: &Path| {
+            probe_build_configuration_for_key_with_roots(&build, Some(dir))
+                .expect("home and ancestor must mint a key")
+        };
+        let met = digest(&ancestor);
+        let other = scratch.join(home);
+        prepare(&ancestor, &other);
+        (met, digest(&other))
+    }
+
+    #[test]
+    fn a_home_equal_to_a_met_ancestor_cargo_dir_mints_once() {
+        let (met, separate) = ancestor_and_home_keys("home", |ancestor, other| {
+            std::fs::create_dir_all(other).expect("home dir");
+            std::fs::copy(ancestor.join("config"), other.join("config")).expect("copy home config");
+        });
         assert_ne!(
             met, separate,
-            "one target file and two target files must not share a folded digest"
+            "one target file and two target files must have distinct keys"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the raw-string home comparison): cargo's `seen_dir`
@@ -4241,28 +3386,13 @@ mod tests {
     // kills that, and the pre-change fold (no skip at all) too.
     #[test]
     fn a_symlinked_home_of_a_met_ancestor_cargo_dir_mints_a_different_key() {
-        let scratch = build_probe_scratch("r10-hlink");
-        let build = scratch.join("build");
-        std::fs::create_dir_all(&build).expect("build dir");
-        let ancestor_cargo = scratch.join(".cargo");
-        std::fs::create_dir_all(&ancestor_cargo).expect("ancestor .cargo");
-        std::fs::write(
-            ancestor_cargo.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("ancestor config");
-        let met = probe_build_configuration_for_key_with_roots(&build, Some(&ancestor_cargo))
-            .expect("the plain-equal met home must mint");
-        let link_home = scratch.join("home-link");
-        std::os::unix::fs::symlink(&ancestor_cargo, &link_home).expect("home link");
-        let linked = probe_build_configuration_for_key_with_roots(&build, Some(&link_home))
-            .expect("the symlinked met home must mint");
+        let (met, linked) = ancestor_and_home_keys("home-link", |ancestor, link| {
+            std::os::unix::fs::symlink(ancestor, link).expect("home link");
+        });
         assert_ne!(
             met, linked,
-            "a symlinked home is a second discovery for cargo (two accumulating target \
-             files), so it must not share the skipped-home key"
+            "a symlinked home is a second discovery for cargo"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (side-chat P1, the defining-root binding): two homes in DIFFERENT
@@ -4273,33 +3403,23 @@ mod tests {
     // that folded bare bytes at a fixed label could never tell the runs apart. It must.
     #[test]
     fn a_relative_paths_fold_under_distinct_homes_mint_different_keys() {
-        let scratch = build_probe_scratch("r10-bind");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build dir");
-        let home1 = scratch.join("home1/.cargo");
-        let home2 = scratch.join("home2/.cargo");
-        std::fs::create_dir_all(&home1).expect("home1 .cargo");
-        std::fs::create_dir_all(&home2).expect("home2 .cargo");
-        std::fs::write(
-            home1.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home1 config");
-        std::fs::write(
-            home2.join("config"),
-            "[build]\ntarget = [\"vendor/custom.json\"]\n",
-        )
-        .expect("home2 config");
-        let first = probe_build_configuration_for_key_with_roots(&build, Some(&home1))
-            .expect("home1 mints");
-        let second = probe_build_configuration_for_key_with_roots(&build, Some(&home2))
-            .expect("home2 mints");
+        let [first, second] = ["home1/.cargo", "home2/.cargo"].map(|name| {
+            let home = scratch.join(name);
+            std::fs::create_dir_all(&home).expect("home");
+            std::fs::write(
+                home.join("config"),
+                "[build]\ntarget = [\"vendor/custom.json\"]\n",
+            )
+            .expect("target");
+            probe_build_configuration_for_key_with_roots(&build, Some(&home)).expect("home key")
+        });
         assert_ne!(
             first, second,
-            "byte-identical relative `build.target` under distinct defining roots must not share a \
-             digest"
+            "relative targets depend on the defining directory"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-10 CONTROL (manager over-keying guard): the repo tracks a root `.cargo/config.toml`
@@ -4311,9 +3431,8 @@ mod tests {
     #[test]
     fn two_build_roots_under_distinct_parents_with_identical_non_relative_config_mint_the_same_key()
     {
-        let scratch = build_probe_scratch("r10-parity");
-        let mut roots = Vec::new();
-        for name in ["worktree-a", "worktree-b"] {
+        let scratch = test_directory();
+        let [a, b] = ["worktree-a", "worktree-b"].map(|name| {
             let root = scratch.join(name);
             let build = root.join("build");
             std::fs::create_dir_all(build.join(".cargo")).expect("worktree .cargo");
@@ -4322,16 +3441,12 @@ mod tests {
                 "[build]\njobs = 4\n[env]\nRUST_TEST_THREADS = \"1\"\n",
             )
             .expect("worktree config");
-            std::fs::create_dir_all(&build).ok();
-            roots.push(build);
-        }
-        let a = probe_build_configuration_for_key_with_roots(&roots[0], None).expect("root a");
-        let b = probe_build_configuration_for_key_with_roots(&roots[1], None).expect("root b");
+            probe_build_configuration_for_key_with_roots(&build, None).expect("worktree key")
+        });
         assert_eq!(
             a, b,
             "identical non-relative config under distinct parents must keep one digest"
         );
-        let _ = std::fs::remove_dir_all(scratch);
     }
 
     // ROUND-5 CONTROL (side-chat P1, precedence): cargo merges every DISCOVERED file at its own
@@ -4342,7 +3457,7 @@ mod tests {
     // mints one digest for both trees.
     #[test]
     fn a_symlinked_nearer_config_keeps_its_precedence_in_the_fold() {
-        let scratch = build_probe_scratch("r5-prec");
+        let scratch = test_directory();
         let home = scratch.join("home");
         std::fs::create_dir_all(&home).expect("home");
         std::fs::write(
@@ -4377,43 +3492,31 @@ mod tests {
     // file's value against the NEARER root). Each home sits at scratch/<name>/cargo-home so its
     // bound definition root (the config's grandparent, cargo Definition::root) is
     // scratch/<name> - distinct per home, as a real $CARGO_HOME layout is.
-    fn two_homes_same_bytes(tag: &str, config: &str) -> (String, String) {
-        let scratch = build_probe_scratch(tag);
+    fn two_homes_same_bytes(config: &str) -> [String; 2] {
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build root");
-        let mut digests = Vec::new();
-        for name in ["home-a", "home-b"] {
+        ["home-a", "home-b"].map(|name| {
             let home = scratch.join(name).join("cargo-home");
             std::fs::create_dir_all(&home).expect("home");
             std::fs::write(home.join("config.toml"), config).expect("home config");
-            digests.push(
-                probe_build_configuration_for_key_with_roots(&build, Some(&home))
-                    .expect("identical bytes must mint a digest, not refuse"),
-            );
-        }
-        (digests.remove(0), digests.remove(0))
+            probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                .expect("identical bytes must mint a digest, not refuse")
+        })
     }
 
-    fn two_projects_shared_home(
-        tag: &str,
-        home_config: &str,
-        nearer_config: &str,
-    ) -> (String, String) {
-        let scratch = build_probe_scratch(tag);
+    fn two_projects_shared_home(home_config: &str, nearer_config: &str) -> [String; 2] {
+        let scratch = test_directory();
         let home = scratch.join("shared-home").join("cargo-home");
         std::fs::create_dir_all(&home).expect("shared home");
         std::fs::write(home.join("config.toml"), home_config).expect("home config");
-        let mut digests = Vec::new();
-        for name in ["proj-a", "proj-b"] {
+        ["proj-a", "proj-b"].map(|name| {
             let build = scratch.join(name).join("build");
             std::fs::create_dir_all(build.join(".cargo")).expect("project .cargo");
             std::fs::write(build.join(".cargo/config.toml"), nearer_config).expect("nearer config");
-            digests.push(
-                probe_build_configuration_for_key_with_roots(&build, Some(&home))
-                    .expect("byte-identical pair must mint, not refuse"),
-            );
-        }
-        (digests.remove(0), digests.remove(0))
+            probe_build_configuration_for_key_with_roots(&build, Some(&home))
+                .expect("byte-identical pair must mint, not refuse")
+        })
     }
 
     #[test]
@@ -4447,10 +3550,8 @@ mod tests {
         // (cargo@083ac5135f96 src/cargo/util/context/schema.rs L492-L502), so byte-identical
         // configs under two roots are different effective inputs; the retired line-scan minted
         // them EQUAL (its view never saw `relative`, which sits in the rhs inline table).
-        let (a, b) = two_homes_same_bytes(
-            "r14-envrel",
-            "[env]\nASSET = { value = \"assets\", relative = true }\n",
-        );
+        let [a, b] =
+            two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = true }\n");
         assert_ne!(
             a, b,
             "a relative-resolving inline-table key must bind its file's definition root"
@@ -4459,8 +3560,7 @@ mod tests {
 
     #[test]
     fn an_inline_env_value_only_config_mints_once() {
-        let (a, b) =
-            two_homes_same_bytes("r14-envplain", "[env]\nASSET = { value = \"assets\" }\n");
+        let [a, b] = two_homes_same_bytes("[env]\nASSET = { value = \"assets\" }\n");
         assert_eq!(
             a, b,
             "no semantic key at any depth and no relative declaration: parity holds"
@@ -4472,10 +3572,8 @@ mod tests {
         // Pinned rule (stated over-approximation): the NAME fires whatever the value, so this
         // separates - a cache miss, never a collision. Tightening to value-aware firing must
         // flip this control deliberately, in the open.
-        let (a, b) = two_homes_same_bytes(
-            "r14-envfalse",
-            "[env]\nASSET = { value = \"assets\", relative = false }\n",
-        );
+        let [a, b] =
+            two_homes_same_bytes("[env]\nASSET = { value = \"assets\", relative = false }\n");
         assert_ne!(
             a, b,
             "the pinned rule fires on the key name; see the note on CARGO_RELATIVE_SEMANTIC_KEYS"
@@ -4484,14 +3582,14 @@ mod tests {
 
     #[test]
     fn an_escaped_quoted_paths_key_refuses_the_key() {
-        let root = plant_cargo_config_scratch("r14-escape", "\"pat\\u0068s\" = [\"x\"]\n", &[]);
-        let cause = probe_build_configuration_for_key_with_roots(&root, None)
-            .expect_err("a decoded key segment equal to `paths` must refuse");
-        assert!(
-            cause.contains("CargoConfigLocalSourceUnsupported")
-                && cause.contains("`paths`")
-                && cause.contains("ancestor-0/.cargo/config.toml"),
-            "{cause}"
+        let root = plant_cargo_config_scratch("\"pat\\u0068s\" = [\"x\"]\n", &[]);
+        assert_config_refusal(
+            &root,
+            &[
+                "CargoConfigLocalSourceUnsupported",
+                "`paths`",
+                "ancestor-0/.cargo/config.toml",
+            ],
         );
     }
 
@@ -4500,7 +3598,7 @@ mod tests {
         // The only semantic segment sits in an [[array-of-tables]] header. The retired scanner
         // happened to see these too (strip_prefix('[') + trim_start_matches('[') + split(']')),
         // so this PINS scanner-parity while covering the depth the scan read positionally.
-        let (a, b) = two_homes_same_bytes("r14-aot", "[[build.paths]]\nfoo = 1\n");
+        let [a, b] = two_homes_same_bytes("[[build.paths]]\nfoo = 1\n");
         assert_ne!(
             a, b,
             "depth is no refuge: the walk sees every decoded segment"
@@ -4516,8 +3614,7 @@ mod tests {
         // byte-identical nearer configs sharing that home are different effective inputs;
         // per-file-only binding (and the retired line-scan) bind only the shared home root and
         // collide.
-        let (a, b) = two_projects_shared_home(
-            "r14-merge",
+        let [a, b] = two_projects_shared_home(
             "[env]\nASSET = { value = \"base\", relative = true }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -4529,8 +3626,7 @@ mod tests {
 
     #[test]
     fn an_env_merge_without_relative_keeps_two_projects_on_one_key() {
-        let (a, b) = two_projects_shared_home(
-            "r14-mergeparity",
+        let [a, b] = two_projects_shared_home(
             "[env]\nASSET = { value = \"base\" }\n",
             "[env]\nASSET = { value = \"assets\" }\n",
         );
@@ -4545,7 +3641,7 @@ mod tests {
         // build.target names a custom JSON target FILE, resolved against the definition root
         // (cargo@083ac5135f96 schema.rs L275-L297); the retired ten-segment list had no
         // `target`, so it minted one digest for every root.
-        let (a, b) = two_homes_same_bytes("r14-targetjson", "[build]\ntarget = \"custom.json\"\n");
+        let [a, b] = two_homes_same_bytes("[build]\ntarget = \"custom.json\"\n");
         assert_ne!(
             a, b,
             "a custom JSON target path must bind its file's definition root"
@@ -4595,7 +3691,7 @@ mod tests {
             println!("NONUTF8_ROOT_CONTROL d2 {}", digests[1]);
             return;
         }
-        let scratch = build_probe_scratch("r15-testroot");
+        let scratch = test_directory();
         let anc = scratch.join(std::ffi::OsString::from_vec(b"anc-\xff".to_vec()));
         let build = anc.join("proj").join("build");
         std::fs::create_dir_all(&build).expect("build under bytes-named ancestor");
@@ -4657,7 +3753,7 @@ mod tests {
         // Display rendering can collide two different roots: `home-<invalid>-x` and the
         // replacement-character spelling it would render to are distinct effective inputs.
         use std::os::unix::ffi::OsStringExt;
-        let scratch = build_probe_scratch("r14-lossless");
+        let scratch = test_directory();
         let build = scratch.join("build");
         std::fs::create_dir_all(&build).expect("build root");
         let odd_parent = scratch.join(std::ffi::OsString::from_vec(b"home-\xf0\x9f-x".to_vec()));
@@ -4684,7 +3780,7 @@ mod tests {
     // which the old fallback skipped entirely.
     #[test]
     fn a_home_with_parent_component_from_home_refuses_the_key() {
-        let loc = build_probe_scratch("r4h-home");
+        let loc = test_directory();
         let cause = account_home_fallback(
             None,
             Some(std::ffi::OsStr::new("/base/missing/../home")),
@@ -4700,7 +3796,7 @@ mod tests {
 
     #[test]
     fn an_account_home_with_parent_component_refuses_the_key() {
-        let loc = build_probe_scratch("r4h-acct");
+        let loc = test_directory();
         let cause = account_home_fallback(
             None,
             None,
@@ -4921,14 +4017,8 @@ mod tests {
 
     /// One emitted module directory on disk, authored by the caller, so each test states the
     /// shape it means: the modules the workspace's top package declares, and the files written.
-    fn probe_tree(tag: &str, files: &[&str]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "emit_compile_{tag}_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("module dir");
+    fn probe_tree(files: &[&str]) -> PrivateProbeRoot {
+        let dir = test_directory();
         for file in files {
             std::fs::write(dir.join(format!("{file}.rs")), "// emitted\n").expect("member");
         }
@@ -4947,14 +4037,10 @@ mod tests {
     #[test]
     fn the_subject_is_the_entry_own_module_past_a_leading_shared_member() {
         let decl = declared(&["std_error_primitives", "v2_std_node", "v1_rt"]);
-        let dir = probe_tree(
-            "shared_first",
-            &["std_error_primitives", "v2_std_node", "v1_rt"],
-        );
+        let dir = probe_tree(&["std_error_primitives", "v2_std_node", "v1_rt"]);
         let subject = mutation_subject(&dir, &decl, "v2_std_node").expect("the entry's own module");
         assert_eq!(mutation_subject_rust_module(&subject), "v2_std_node");
         assert_eq!(mutation_subject_name(&subject), "EntryOwnModule");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// AND WHEN IT IS DECLARED FIRST, the other measured shape (2 of 8: `std_abi`, `std_logic`).
@@ -4963,10 +4049,9 @@ mod tests {
     #[test]
     fn the_subject_is_the_entry_own_module_when_it_is_declared_first() {
         let decl = declared(&["std_logic", "v1_rt"]);
-        let dir = probe_tree("entry_first", &["std_logic", "v1_rt"]);
+        let dir = probe_tree(&["std_logic", "v1_rt"]);
         let subject = mutation_subject(&dir, &decl, "std_logic").expect("the entry's own module");
         assert_eq!(mutation_subject_rust_module(&subject), "std_logic");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE ABSENT ENTRY MODULE REFUSES AND NAMES THE ENTRY -- IT DOES NOT FALL BACK.
@@ -4977,7 +4062,7 @@ mod tests {
     #[test]
     fn an_entry_module_missing_from_the_closure_refuses_rather_than_substituting() {
         let decl = declared(&["std_error_primitives", "v1_rt"]);
-        let dir = probe_tree("entry_dropped", &["std_error_primitives", "v1_rt"]);
+        let dir = probe_tree(&["std_error_primitives", "v1_rt"]);
         let refusal = mutation_subject(&dir, &decl, "v2_std_node").expect_err("no substitution");
         match &refusal {
             MutationSubjectRefusal::EntryModuleNotDeclared {
@@ -4994,7 +4079,6 @@ mod tests {
         // The members that WERE available are named: what a fallback would have chosen, and that
         // nothing chose it.
         assert!(summary.contains("std_error_primitives"), "{summary}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// DECLARED AND WRITTEN ARE TWO FACTS. A `pub mod` line with no file behind it is a write
@@ -5002,13 +4086,12 @@ mod tests {
     #[test]
     fn an_entry_module_declared_without_a_file_refuses_as_a_write_defect() {
         let decl = declared(&["v2_std_node", "v1_rt"]);
-        let dir = probe_tree("entry_unwritten", &["v1_rt"]);
+        let dir = probe_tree(&["v1_rt"]);
         let refusal = mutation_subject(&dir, &decl, "v2_std_node").expect_err("no substitution");
         assert!(matches!(
             refusal,
             MutationSubjectRefusal::EntryModuleFileMissing { .. }
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// EVERY NON-`Discriminated` MUTATION ARM FAILS THE PHASE. A test because the tempting
@@ -5240,83 +4323,89 @@ error: could not compile `probe` (lib) due to 1 previous error
         );
     }
 
-    /// THE DISCRIMINATING RED FOR THE ERROR-CLASS CONJUNCT ITSELF.
-    ///
-    /// The conjunct is only worth its line if a red of the WRONG CLASS fails the pair, so this
-    /// builds the exact shape the route reports -- both arms `Measured`, the control compiled,
-    /// the red refused and attributed to the fixture's own module -- and varies ONLY the rustc
-    /// code. `E0308` passes; `E0433` (an unresolved path, the shape an emitter regression or an
-    /// edited fixture produces) fails, which is precisely the case the arm used to report PASSED.
     #[test]
     fn a_red_of_the_wrong_error_class_does_not_pass_the_pair() {
-        let measured = |status: i32, diagnostic: Option<&str>| FixtureClosureOutcome::Measured {
-            crate_dir: "/tmp/x".to_string(),
-            emitted_files: 1,
-            cargo: CargoVerdict::Completed {
-                status,
-                stderr_tail: String::new(),
-                probe_line: Some("--> src/fixture_probe.rs:13:5".to_string()),
-                probe_diagnostic: diagnostic.map(|value| value.to_string()),
-                warning_count: 0,
-                warning_headers: Vec::new(),
-                cargo_network_retries: 0,
-                first_error: None,
+        let measured = |status: i32, diagnostic: Option<&str>| CargoVerdict::Completed {
+            status,
+            stderr_tail: "error[E0308]: unrelated mismatch".to_owned(),
+            probe_line: Some("--> src/fixture_probe.rs:13:5".to_owned()),
+            probe_diagnostic: diagnostic.map(str::to_owned),
+            warning_count: 0,
+            warning_headers: Vec::new(),
+            cargo_network_retries: 0,
+            first_error: None,
+        };
+        let expected = "error[E0308]";
+        let correct = Some("error[E0308]: mismatched types");
+        assert!(fixture_discrimination_passed(
+            &measured(101, correct),
+            expected
+        ));
+        assert!(!fixture_discrimination_passed(
+            &measured(0, correct),
+            expected
+        ));
+        assert!(!fixture_discrimination_passed(
+            &measured(101, None),
+            expected
+        ));
+        assert!(!fixture_discrimination_passed(
+            &measured(101, Some("error[E0433]: failed to resolve")),
+            expected
+        ));
+        let bound = measured(101, Some("error[E0277]: expected a Fn closure"));
+        assert!(fixture_discrimination_passed(&bound, "error[E0277]"));
+        assert!(!fixture_discrimination_passed(&bound, expected));
+        let mut unlocated = measured(101, correct);
+        if let CargoVerdict::Completed { probe_line, .. } = &mut unlocated {
+            *probe_line = None;
+        }
+        assert!(!fixture_discrimination_passed(&unlocated, expected));
+        assert!(!fixture_discrimination_passed(
+            &CargoVerdict::DidNotComplete {
+                detail: expected.into()
             },
-        };
-        let pair_with = |diagnostic: Option<&str>| FixtureDiscrimination {
-            green: measured(0, None),
-            red: measured(101, diagnostic),
-        };
-        assert!(
-            fixture_discrimination_passed(&pair_with(Some("error[E0308]: mismatched types"))),
-            "the class the arm claims passes"
-        );
-        assert!(
-            !fixture_discrimination_passed(&pair_with(Some(
-                "error[E0433]: failed to resolve: use of undeclared crate or module `nope`"
-            ))),
-            "a refusal of another class in the same file is not this arm's subject, and passing \
-             it is the defect this conjunct closes"
-        );
-        assert!(
-            !fixture_discrimination_passed(&pair_with(None)),
-            "an unattributed red establishes nothing at all"
-        );
+            expected
+        ));
     }
 
-    /// A ONE-MODULE CRATE TO PLANT EACH ARM OF THE PRODUCER IN. `lib_rs` decides whether `m` is
-    /// compiled at all; `m_rs` is the entry module's emitted text.
-    fn planted_red_crate(
-        tag: &str,
+    /// Build the fault and restore controls through the production locked Cargo path.
+    fn build_planted_crate(
         lib_rs: &str,
         m_rs: &str,
-    ) -> (crate::cli_run::EmittedWorkspace, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
-            "planted_red_{tag}_{}_{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let src = root.join("src");
-        std::fs::create_dir_all(&src).expect("src");
-        std::fs::write(
-            root.join("Cargo.toml"),
-            "[package]\nname = \"planted_red\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
-        )
-        .expect("manifest");
-        std::fs::write(src.join("lib.rs"), lib_rs).expect("lib.rs");
-        std::fs::write(src.join("m.rs"), m_rs).expect("m.rs");
+        build_rs: Option<&str>,
+        experiment: FaultExperiment,
+    ) -> (PrivateProbeRoot, RedThenGreen) {
+        let probe = local_emit_compile_probe_root().expect("private crate");
+        let package = "name = \"planted_red\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2021\"\n\n[workspace]\n");
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        let mut files = vec![
+            ("Cargo.toml", manifest.as_str()),
+            ("Cargo.lock", lock.as_str()),
+            ("src/lib.rs", lib_rs),
+            ("src/m.rs", m_rs),
+        ];
+        if let Some(script) = build_rs {
+            files.push(("build.rs", script));
+        }
+        std::fs::create_dir(probe.join("src")).expect("src");
+        for (path, text) in &files {
+            std::fs::write(probe.join(path), text).expect(path);
+        }
         let workspace = crate::cli_run::EmittedWorkspace {
-            root: root.clone(),
-            module_dir: src,
+            root: probe.path().to_owned(),
+            module_dir: probe.join("src"),
             modules: vec!["m".to_string()],
             crate_count: 1,
             members: Vec::new(),
-            files: vec!["src/lib.rs".to_string(), "src/m.rs".to_string()],
+            files: files.into_iter().map(|(path, _)| path.to_owned()).collect(),
         };
-        (workspace, root.join("target"))
+        let built = build_with_discriminating_red(&workspace, &probe.target_dir(), "m", experiment);
+        (probe, built)
     }
 
+    const PLANTED_LIB: &str = "pub mod m;\n";
     const PLANTED_M: &str = "pub const M: u8 = 1;\n";
 
     /// THE ORDINARY CASE: the fault goes red naming the probe, the bytes come back, and the one
@@ -5324,8 +4413,8 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_compiling_tree_is_discriminated_by_one_faulted_and_one_green_build() {
-        let (workspace, target) = planted_red_crate("ordinary", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, None, FaultExperiment::Run);
         assert!(
             cargo_verdict_compiled(&built.green),
             "{}",
@@ -5337,10 +4426,9 @@ error: could not compile `probe` (lib) due to 1 previous error
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             PLANTED_M
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A TREE THAT DOES NOT COMPILE IS DECIDED BY THE GREEN BUILD: its red names the probe too, and
@@ -5349,35 +4437,36 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failing_tree_is_classified_by_its_green_build_not_its_red() {
         let broken = "pub const M: u8 = \"not a byte\";\n";
-        let (workspace, target) = planted_red_crate("failing", "pub mod m;\n", broken);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
-        assert!(!cargo_verdict_compiled(&built.green));
+        let (probe, built) = build_planted_crate(PLANTED_LIB, broken, None, FaultExperiment::Run);
+        assert!(
+            cargo_verdict_first_error(&built.green)
+                .is_some_and(|error| error.header.contains("error[E0308]")),
+            "{}",
+            cargo_verdict_summary(&built.green)
+        );
         assert!(
             matches!(built.mutation, MutationVerdict::NotAttempted { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
         assert_eq!(
-            std::fs::read_to_string(workspace.module_dir.join("m.rs")).expect("m.rs"),
+            std::fs::read_to_string(probe.join("src/m.rs")).expect("m.rs"),
             broken
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAULT THAT COMPILES -- here the subject file is not part of the crate -- is not a red.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_fault_that_compiles_is_not_discriminating() {
-        let (workspace, target) =
-            planted_red_crate("compiles", "pub const L: u8 = 1;\n", PLANTED_M);
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let detached = "pub const L: u8 = 1;\n";
+        let (_, built) = build_planted_crate(detached, PLANTED_M, None, FaultExperiment::Run);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(built.mutation, MutationVerdict::NotDiscriminating { .. }),
             "{}",
             mutation_verdict_summary(&built.mutation)
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A FAILED RESTORE ENDS THE RUN, AND NO GREEN BUILD FOLLOWS IT. The planted crate's own build
@@ -5387,21 +4476,20 @@ error: could not compile `probe` (lib) due to 1 previous error
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_failed_restore_is_terminal_and_runs_no_green_build() {
-        let (workspace, target) = planted_red_crate("restore_fails", "pub mod m;\n", PLANTED_M);
-        std::fs::write(
-            workspace.root.join("build.rs"),
-            format!(
-                "fn main() {{\n    \
-                 let m = std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"src/m.rs\");\n    \
-                 println!(\"cargo:rerun-if-changed=src/m.rs\");\n    \
-                 if std::fs::read_to_string(&m).map(|t| t.contains(\"{MUTATION_PROBE_SYMBOL}\")).unwrap_or(false) {{\n        \
-                 std::fs::remove_file(&m).unwrap();\n        \
-                 std::fs::create_dir(&m).unwrap();\n    \
-                 }}\n}}\n"
-            ),
-        )
-        .expect("build.rs");
-        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        let script = format!(
+            r#"
+fn main() {{
+    let m = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/m.rs");
+    println!("cargo:rerun-if-changed=src/m.rs");
+    if std::fs::read_to_string(&m).unwrap().contains("{MUTATION_PROBE_SYMBOL}") {{
+        std::fs::remove_file(&m).unwrap();
+        std::fs::create_dir(&m).unwrap();
+    }}
+}}
+"#
+        );
+        let (probe, built) =
+            build_planted_crate(PLANTED_LIB, PLANTED_M, Some(&script), FaultExperiment::Run);
         assert!(
             matches!(built.mutation, MutationVerdict::RestoreFailed { .. }),
             "{}",
@@ -5413,30 +4501,23 @@ error: could not compile `probe` (lib) due to 1 previous error
             cargo_verdict_summary(&built.green)
         );
         assert!(
-            workspace.module_dir.join("m.rs").is_dir(),
+            probe.join("src/m.rs").is_dir(),
             "the fixture's build script must have run and replaced the file"
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// A SKIPPED EXPERIMENT RUNS THE GREEN BUILD ONLY, and carries why.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
     fn a_skipped_experiment_runs_the_green_build_only() {
-        let (workspace, target) = planted_red_crate("skipped", "pub mod m;\n", PLANTED_M);
-        let built = build_with_discriminating_red(
-            &workspace,
-            &target,
-            "m",
-            FaultExperiment::Skipped {
-                reason: "planted skip".to_string(),
-            },
-        );
+        let skip = FaultExperiment::Skipped {
+            reason: "planted skip".into(),
+        };
+        let (_, built) = build_planted_crate(PLANTED_LIB, PLANTED_M, None, skip);
         assert!(cargo_verdict_compiled(&built.green));
         assert!(
             matches!(&built.mutation, MutationVerdict::NotAttempted { reason } if reason == "planted skip")
         );
-        let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
     /// THE GREEN BUILD FOLLOWS THE RESTORE IN THE PRODUCER, so the artifacts it leaves are those of

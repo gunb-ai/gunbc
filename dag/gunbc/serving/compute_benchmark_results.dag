@@ -1,0 +1,133 @@
+module gunbc.serving.compute_benchmark_results
+
+
+fn saved_cells(results: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload) -> std.types.List<gunbc.serving.compute_benchmark_coverage.SavedCell> {
+  flat_map(filter(results.setups, s => s.setup == setup.key && s.configuration == gunbc.serving.compute_benchmark_records.saved_configuration(setup: setup, workload: workload)), s => s.cells)
+}
+
+fn covered(results: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, runs: std.types.List<gunbc.serving.compute_benchmark_coverage.SpeedRun>) -> std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell> {
+  gunbc.serving.compute_benchmark_coverage.setup_coverage(setup: setup, workload: workload, saved: saved_cells(results: results, setup: setup, workload: workload), runs: runs)
+}
+
+fn cold(requests: std.nat.Nat, prompt: std.nat.Nat, rate: std.nat.Nat, first_token: std.nat.Nat, slowest: std.nat.Nat) -> gunbc.serving.compute_benchmark.ColdRead {
+  gunbc.serving.compute_benchmark.ColdReadMeasured { requests: requests, prompt_median: std.measure.token_count(count: prompt), rate: std.measure.milli_tokens_per_second(count: rate), first_token_median: std.measure.microsecond(count: first_token), first_token_p95: std.measure.microsecond(count: slowest) }
+}
+
+fn cold_warm(reused: std.nat.Nat) -> gunbc.serving.compute_benchmark.ColdRead { gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: std.measure.token_count(count: reused) } }
+
+fn cold_only_at(active: std.nat.Nat) -> gunbc.serving.compute_benchmark.ColdRead { gunbc.serving.compute_benchmark.ColdReadOnlyAt { active: active } }
+
+fn read(requests: std.nat.Nat, reused: std.nat.Nat, new: std.nat.Nat, first_token: std.nat.Nat, slowest: std.nat.Nat) -> gunbc.serving.compute_benchmark.ResumedRead {
+  gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: requests, reused_median: std.measure.token_count(count: reused), new_median: std.measure.token_count(count: new), first_token_median: std.measure.microsecond(count: first_token), first_token_p95: std.measure.microsecond(count: slowest) }
+}
+
+fn missed(requests: std.nat.Nat, missed: std.nat.Nat) -> gunbc.serving.compute_benchmark.ResumedRead { gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: requests, missed: missed } }
+
+fn drafted(written: std.nat.Nat, offered: std.nat.Nat, accepted: std.nat.Nat) -> gunbc.serving.compute_benchmark.DraftReading { gunbc.serving.compute_benchmark.DraftsCounted { written: std.measure.token_count(count: written), offered: std.measure.token_count(count: offered), accepted: std.measure.token_count(count: accepted) } }
+
+data uncounted: gunbc.serving.compute_benchmark.DraftReading = gunbc.serving.compute_benchmark.DraftsNotCounted
+
+fn decode(drafts: gunbc.serving.compute_benchmark.DraftReading, generated: std.nat.Nat, each: std.nat.Nat, slowest: std.nat.Nat, together: std.nat.Nat, every_round: std.nat.Nat, overlap: std.nat.Nat, counted: std.nat.Nat, rounds: std.nat.Nat) -> gunbc.serving.compute_benchmark.DecodeFigure {
+  gunbc.serving.compute_benchmark.DecodeFigure { drafts: drafts, generated: std.measure.token_count(count: generated), per_request_median: std.measure.milli_tokens_per_second(count: each), slowest: std.measure.milli_tokens_per_second(count: slowest), aggregate: std.measure.milli_tokens_per_second(count: together), every_round: std.measure.milli_tokens_per_second(count: every_round), together_percent: overlap, rounds_counted: counted, rounds: rounds }
+}
+
+fn cell(archive: String, prompt: std.nat.Nat, width: std.nat.Nat, reply_limit: std.nat.Nat, evidence: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence, cold: gunbc.serving.compute_benchmark.ColdRead, cached: gunbc.serving.compute_benchmark.ResumedRead, resumed: gunbc.serving.compute_benchmark.ResumedRead, decode: gunbc.serving.compute_benchmark.DecodeFigure, returned: gunbc.serving.compute_benchmark.ResumedRead?, card: gunbc.serving.compute_benchmark_coverage.CardReadings?) -> gunbc.serving.compute_benchmark_coverage.SavedCell {
+  gunbc.serving.compute_benchmark_coverage.SavedCell { prompt: std.measure.token_count(count: prompt), width: width, archive: archive, standing: gunbc.serving.compute_benchmark_coverage.CellMeasured { output: std.measure.token_count(count: reply_limit), evidence: evidence, cold: cold, cached: cached, resumed: resumed, decode: decode, returned: returned, card: card } }
+}
+
+fn quoted(s: String) -> String { join(["\"", replace(s: s, from: "\n", to: "\\n"), "\""], "") }
+
+fn untrailed(s: String) -> String { replace(s: s, from: ", \n", to: ",\n") }
+
+fn call(name: String, arguments: std.types.List<String>) -> String { join(["gunbc.serving.compute_benchmark_results.", name, "(", join(arguments, ", "), ")"], "") }
+
+fn named(name: String, n: std.nat.Nat) -> String { join([name, ": ", to_string(n)], "") }
+
+fn tokens(name: String, t: std.measure.TokenCount) -> String { named(name: name, n: std.measure.token_count_value(t: t)) }
+
+fn micros(name: String, m: std.measure.Microsecond) -> String { named(name: name, n: std.measure.microsecond_count(m: m)) }
+
+fn rate(name: String, r: std.measure.MilliTokensPerSecond) -> String { named(name: name, n: std.measure.milli_tokens_per_second_count(r: r)) }
+
+fn present(text: String) -> String { join(["std.optional.Present \{ value: ", text, " }"], "") }
+
+fn maybe(n: std.nat.Nat?) -> String { match n { std.optional.Present { value: v } => present(text: to_string(v)), std.optional.Absent => "std.optional.Absent" } }
+
+fn cold_source(c: gunbc.serving.compute_benchmark.ColdRead) -> String {
+  match c {
+    gunbc.serving.compute_benchmark.ColdReadMeasured { requests: n, prompt_median: p, rate: r, first_token_median: m, first_token_p95: s } => call(name: "cold", arguments: [named(name: "requests", n: n), tokens(name: "prompt", t: p), rate(name: "rate", r: r), micros(name: "first_token", m: m), micros(name: "slowest", m: s)])
+    gunbc.serving.compute_benchmark.ColdReadFoundWarmCache { reused: t } => call(name: "cold_warm", arguments: [tokens(name: "reused", t: t)])
+    gunbc.serving.compute_benchmark.ColdReadOnlyAt { active: n } => call(name: "cold_only_at", arguments: [named(name: "active", n: n)])
+  }
+}
+
+fn read_source(r: gunbc.serving.compute_benchmark.ResumedRead) -> String {
+  match r {
+    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: n, reused_median: u, new_median: w, first_token_median: m, first_token_p95: s } => call(name: "read", arguments: [named(name: "requests", n: n), tokens(name: "reused", t: u), tokens(name: "new", t: w), micros(name: "first_token", m: m), micros(name: "slowest", m: s)])
+    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: n, missed: k } => call(name: "missed", arguments: [named(name: "requests", n: n), named(name: "missed", n: k)])
+  }
+}
+
+fn drafts_source(d: gunbc.serving.compute_benchmark.DraftReading) -> String {
+  concat("drafts: ", match d {
+    gunbc.serving.compute_benchmark.DraftsNotCounted => "gunbc.serving.compute_benchmark_results.uncounted"
+    gunbc.serving.compute_benchmark.DraftsCounted { written: w, offered: o, accepted: a } => call(name: "drafted", arguments: [tokens(name: "written", t: w), tokens(name: "offered", t: o), tokens(name: "accepted", t: a)])
+  })
+}
+
+fn decode_source(d: gunbc.serving.compute_benchmark.DecodeFigure) -> String {
+  call(name: "decode", arguments: [drafts_source(d: d.drafts), tokens(name: "generated", t: d.generated), rate(name: "each", r: d.per_request_median), rate(name: "slowest", r: d.slowest), rate(name: "together", r: d.aggregate), rate(name: "every_round", r: d.every_round), named(name: "overlap", n: d.together_percent), named(name: "counted", n: d.rounds_counted), named(name: "rounds", n: d.rounds)])
+}
+
+fn card_source(c: gunbc.serving.compute_benchmark_coverage.CardReadings) -> String {
+  join(["gunbc.serving.compute_benchmark_coverage.CardReadings \{ cold_watts: ", maybe(n: c.cold_watts), ", decode_watts: ", maybe(n: c.decode_watts), ", ", named(name: "hottest", n: c.hottest), ", ", named(name: "megahertz", n: c.megahertz), ", ", named(name: "power_limited_percent", n: c.power_limited_percent), ", heat_limited_percent: ", maybe(n: c.heat_limited_percent), " }"], "")
+}
+
+fn evidence_source(e: gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence) -> String {
+  match e {
+    gunbc.serving.compute_benchmark_coverage.WrittenAfterwards => "gunbc.serving.compute_benchmark_coverage.WrittenAfterwards"
+    gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names } => join(["gunbc.serving.compute_benchmark_coverage.ReadLive \{ declared_only: [", join(map(names, n => quoted(s: n)), ", "), "] }"], "")
+  }
+}
+
+fn cell_source(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, added: String) -> std.types.List<String> {
+  match c.standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: o, evidence: e, cold: x, cached: k, resumed: r, decode: d, returned: b, card: g } => [join(["      ", call(name: "cell", arguments: [
+      concat("archive: ", quoted(s: archive_of(c: c, added: added))), tokens(name: "prompt", t: c.prompt), named(name: "width", n: c.width), tokens(name: "reply_limit", t: o), concat("evidence: ", evidence_source(e: e)),
+      concat("\n        cold: ", cold_source(c: x)), concat("\n        cached: ", read_source(r: k)), concat("\n        resumed: ", read_source(r: r)), concat("\n        decode: ", decode_source(d: d)),
+      concat("\n        returned: ", match b { std.optional.Present { value: v } => present(text: read_source(r: v)), std.optional.Absent => "std.optional.Absent" }),
+      concat("\n        card: ", match g { std.optional.Present { value: v } => present(text: card_source(c: v)), std.optional.Absent => "std.optional.Absent" }),
+    ]), ",\n"], "")]
+    _ => []
+  }
+}
+
+fn archive_of(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, added: String) -> String {
+  match c.source {
+    gunbc.serving.compute_benchmark_coverage.InArchive { name: n } => n
+    _ => added
+  }
+}
+
+fn setup_source(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, added: String) -> String {
+  let measured = flat_map(filter(cells, c => c.setup.key == setup.key), c => cell_source(c: c, added: added))
+  if count(measured) == 0 { "" } else {
+    join(["    gunbc.serving.compute_benchmark_coverage.SavedSetup \{ setup: ", quoted(s: setup.key as String), " as std.types.NonEmptyStr, configuration: ", quoted(s: gunbc.serving.compute_benchmark_records.saved_configuration(setup: setup, workload: workload)), ", cells: [\n", join(measured, ""), "    ] },\n"], "")
+  }
+}
+
+fn archive_source(a: gunbc.serving.compute_benchmark_coverage.RawArchive) -> String {
+  join(["    gunbc.serving.compute_benchmark_coverage.RawArchive \{ name: ", quoted(s: a.name), ", sha256: ", quoted(s: a.sha256), " },\n"], "")
+}
+
+fn archives_after(previous: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, added: gunbc.serving.compute_benchmark_coverage.RawArchive) -> std.types.List<gunbc.serving.compute_benchmark_coverage.RawArchive> {
+  let inherited = filter(previous.archives, a => any(cells, c => c.source == gunbc.serving.compute_benchmark_coverage.InArchive { name: a.name }))
+  if any(cells, c => c.source == gunbc.serving.compute_benchmark_coverage.Unpublished) { concat(inherited, [added]) } else { inherited }
+}
+
+fn next_results(previous: gunbc.serving.compute_benchmark_coverage.BenchmarkResults, date: String, setups: std.types.List<gunbc.serving.compute_benchmark_coverage.ServingSetup>, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, cells: std.types.List<gunbc.serving.compute_benchmark_coverage.CoverageCell>, added: gunbc.serving.compute_benchmark_coverage.RawArchive) -> String? {
+  if any(cells, c => c.source == gunbc.serving.compute_benchmark_coverage.Unpublished) && any(previous.archives, a => a.name == added.name || a.sha256 == added.sha256) { std.optional.Absent } else {
+    std.optional.Present { value: untrailed(s: join(["module gunbc.serving.compute_benchmark_", date, "\n\n\ndata results: gunbc.serving.compute_benchmark_coverage.BenchmarkResults = gunbc.serving.compute_benchmark_coverage.BenchmarkResults \{\n  date: ", quoted(s: date), ",\n  archives: [\n",
+      join(map(archives_after(previous: previous, cells: cells, added: added), a => archive_source(a: a)), ""), "  ],\n  setups: [\n", join(map(setups, s => setup_source(setup: s, workload: workload, cells: cells, added: added.name)), ""), "  ],\n}\n"], "")) }
+  }
+}

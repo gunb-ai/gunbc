@@ -112,8 +112,77 @@ test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
  residential && rack && real
 }
 
+fn at_middle(low:Int,high:Int,spread_nm:Int) -> Int {(low+high-spread_nm)/2}
+fn settled_point(q:product.printed_chassis.board_mechanical_reference.MeasuredMountPoint,spread_nm:Int) -> product.printed_chassis.board_mechanical_reference.MeasuredMountPoint {
+ let x=at_middle(low:q.from_left_low_nm,high:q.from_left_high_nm,spread_nm:spread_nm)
+ let y=at_middle(low:q.from_front_low_nm,high:q.from_front_high_nm,spread_nm:spread_nm)
+ product.printed_chassis.board_mechanical_reference.MeasuredMountPoint {label:q.label,kind:q.kind,assignment:q.assignment,from_left_low_nm:x,from_left_high_nm:x+spread_nm,from_front_low_nm:y,from_front_high_nm:y+spread_nm}
+}
+fn settled_lock(k:product.printed_chassis.board_mechanical_reference.MeasuredLockScrew,spread_nm:Int) -> product.printed_chassis.board_mechanical_reference.MeasuredLockScrew {
+ product.printed_chassis.board_mechanical_reference.MeasuredLockScrew {silkscreen:k.silkscreen,thread_diameter_low_nm:k.thread_diameter_low_nm,thread_diameter_high_nm:k.thread_diameter_high_nm,position:match k.position {
+  product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:p,assignment:a,contact:c,from_left_low_nm:xl,from_left_high_nm:xh,from_front_low_nm:yl,from_front_high_nm:yh}=>{
+   let x=at_middle(low:xl,high:xh,spread_nm:spread_nm)
+   let y=at_middle(low:yl,high:yh,spread_nm:spread_nm)
+   product.printed_chassis.board_mechanical_reference.LockScrewPositionFromSurveyedEdges {placement:p,assignment:a,contact:c,from_left_low_nm:x,from_left_high_nm:x+spread_nm,from_front_low_nm:y,from_front_high_nm:y+spread_nm}
+  }
+  product.printed_chassis.board_mechanical_reference.LockScrewTriangleInfeasible {diagonal_high_nm:_,perpendicular_low_nm:_}=>k.position
+  product.printed_chassis.board_mechanical_reference.LockScrewReadingBeyondArithmetic {largest_nm:_}=>k.position
+ }}
+}
+fn collins_settled_profile(pad_spread_nm:Int,lock_spread_nm:Int) -> product.printed_chassis.cassette_profile.CassetteProfile {
+ let v=product.printed_chassis.cassette_profiles.mt_collins_profile
+ match v.mounting {
+  product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:r}=>match r.fastening {
+   product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {board_thickness:f_board_thickness,entry_diameter:f_entry_diameter,locator:f_locator,capture:f_capture,original_stud:f_original_stud,original_stud_frame:f_original_stud_frame,original_stud_precision:f_original_stud_precision,cone_base_diameter:f_cone_base_diameter,cone_slant_height:f_cone_slant_height,underside_protrusion_low_nm:f_underside_protrusion_low_nm,underside_protrusion_high_nm:f_underside_protrusion_high_nm,underside_coverage:f_underside_coverage,evidence:f_evidence,locks:ks}=>product.printed_chassis.cassette_profile.CassetteProfile {
+    id:v.id,requested_hardware:v.requested_hardware,outline:v.outline,bearings:v.bearings,relief:v.relief,power:v.power,retain:v.retain,open:v.open,
+    mounting:product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:product.printed_chassis.board_mechanical_reference.MeasuredMountReading {
+     datum:r.datum,edges:r.edges,envelope_width:r.envelope_width,envelope_depth:r.envelope_depth,published:r.published,centre_readings:r.centre_readings,standard_features:r.standard_features,standard_spacing:r.standard_spacing,photographs:r.photographs,resolution:r.resolution,coverage:r.coverage,provenance:r.provenance,standing:r.standing,
+     points:map(r.points,q=>settled_point(q:q,spread_nm:pad_spread_nm)),
+     fastening:product.printed_chassis.board_mechanical_reference.KeyholeLocatorsWithLockScrews {board_thickness:f_board_thickness,entry_diameter:f_entry_diameter,locator:f_locator,capture:f_capture,original_stud:f_original_stud,original_stud_frame:f_original_stud_frame,original_stud_precision:f_original_stud_precision,cone_base_diameter:f_cone_base_diameter,cone_slant_height:f_cone_slant_height,underside_protrusion_low_nm:f_underside_protrusion_low_nm,underside_protrusion_high_nm:f_underside_protrusion_high_nm,underside_coverage:f_underside_coverage,evidence:f_evidence,locks:map(ks,k=>settled_lock(k:k,spread_nm:lock_spread_nm))}
+    }}
+   }
+  }
+  _=>v
+ }
+}
+fn collins_settled_to(pad_spread_nm:Int,lock_spread_nm:Int) -> product.printed_chassis.board_seat.BoardSeat {
+ product.printed_chassis.board_seat.seat_for(profile:collins_settled_profile(pad_spread_nm:pad_spread_nm,lock_spread_nm:lock_spread_nm))
+}
+fn seat_refusal(seat:product.printed_chassis.board_seat.BoardSeat) -> String {
+ match seat {product.printed_chassis.board_seat.BoardSeatRefused {cause:c}=>c as String product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>""}
+}
+fn lands(x:Int,y:Int) -> Bool {product.printed_chassis.board_seat.post_reaches(xl:10000000-x,xh:10000000+x,yl:20000000-y,yh:20000000+y,allowance_nm:975000)}
+test fn a_post_is_judged_by_its_farthest_corner() -> Bool {
+ lands(x:975000,y:0) && !lands(x:975001,y:0) && lands(x:585000,y:780000) && !lands(x:586000,y:780000) && !lands(x:922000,y:500000)
+}
+test fn a_rounded_post_centre_counts_against_its_allowance() -> Bool {
+ product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:1000) && !product.printed_chassis.board_seat.post_reaches(xl:10000000,xh:10001000,yl:0,yh:0,allowance_nm:999)
+}
+test fn a_loose_pad_is_refused_without_blaming_the_locks() -> Bool {
+ let pads=seat_refusal(seat:collins_settled_to(pad_spread_nm:3000000,lock_spread_nm:282000))
+ string_contains(s:pads,pattern:"MH15") && !string_contains(s:pads,pattern:"N1")
+}
+test fn a_loose_lock_is_refused_without_blaming_the_pads() -> Bool {
+ let locks=seat_refusal(seat:collins_settled_to(pad_spread_nm:0,lock_spread_nm:284000))
+ string_contains(s:locks,pattern:"N1") && !string_contains(s:locks,pattern:"MH15")
+}
+test fn a_survey_as_close_as_its_posts_need_is_seated() -> Bool {
+ match collins_settled_to(pad_spread_nm:1000000,lock_spread_nm:282000) {product.printed_chassis.board_seat.BoardSeatReady {geometry:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
+}
+test fn a_closely_read_collins_tray_has_its_own_print_inventory_and_clear_docks() -> Bool {
+ match product.printed_chassis.tray_review.selection(profile:collins_settled_profile(pad_spread_nm:0,lock_spread_nm:0)) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>{
+   let printed=product.printed_chassis.assembly_inventory.printed_occurrences(parts:a.parts)
+   count(printed)==12 && count(a.required_keepouts)==2 && count(a.interfaces)==17
+   && all(["P2","P3","P5","P6"],id=>count(filter(printed,p=>p.id==id))==1)
+   && product.printed_chassis.assembly_review_checks.review_model_checks(parts:a.parts,interfaces:a.interfaces)
+  }
+ }
+}
+
 test fn measured_keyholes_share_the_panel_pipeline_without_inheriting_the_socket_window() -> Bool {
- let seat=product.printed_chassis.board_seat.seat_for(profile:product.printed_chassis.cassette_profiles.mt_collins_profile)
+ let seat=collins_settled_to(pad_spread_nm:0,lock_spread_nm:0)
  let g=match seat {
   product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>return false
   product.printed_chassis.board_seat.BoardSeatReady {geometry:v}=>v

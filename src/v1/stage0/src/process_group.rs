@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 // was originally gated with its falsifier-only consumer; the production wiring deliberately
 // removes that gate rather than duplicating a weaker session-specific teardown path.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ProcessGroupWait {
+pub enum ProcessGroupWait {
     Exited { code: i32 },
     Signaled { signal: i32 },
     TimedOut,
@@ -39,7 +39,7 @@ pub(crate) enum ProcessGroupWait {
 /// too. `process_group(0)` rather than a `pre_exec` closure: a closure forces a real `fork()` of
 /// this whole process, charging its page-table copy to the caller as system time
 /// (v1_interpreter configure_shell_process_group_for_wall_kill carries the measurement).
-pub(crate) fn spawn_in_new_process_group(cmd: &mut Command) -> std::io::Result<Child> {
+pub fn spawn_in_new_process_group(cmd: &mut Command) -> std::io::Result<Child> {
     use std::os::unix::process::CommandExt;
     cmd.process_group(0);
     cmd.spawn()
@@ -88,7 +88,7 @@ pub(crate) fn signal_process_group(pid: u32, signal: i32) -> Result<(), Unsignal
 /// Poll for termination up to a deadline WITHOUT blocking forever. `try_wait` is used rather than
 /// `wait` precisely so a server that ignores the signal produces `TimedOut` -- an adjudicable
 /// state -- instead of hanging the instrument that was supposed to judge it.
-pub(crate) fn wait_for_exit(child: &mut Child, budget: Duration) -> ProcessGroupWait {
+pub fn wait_for_exit(child: &mut Child, budget: Duration) -> ProcessGroupWait {
     let deadline = Instant::now() + budget;
     loop {
         match child.try_wait() {
@@ -269,7 +269,7 @@ fn parse_proc_stat(pid: i32, stat: &str, pgid: u32) -> Result<Option<ProcEntry>,
 /// and a zombie is the positive observation -- exited, but still owning the pid, so the group
 /// identity stays pinned for the teardown that follows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LeaderObservation {
+pub enum LeaderObservation {
     Running,
     /// Exited and NOT yet reaped, so its pid still pins the group.
     ExitedUnreaped,
@@ -294,7 +294,7 @@ pub(crate) enum LeaderObservation {
 /// So the check moves into the type. This value can only be produced by an observation that found
 /// the process still present and unreaped, and `terminate_process_group` cannot be called without
 /// one. Losing the identity now fails to COMPILE into a signal rather than being a rule to follow.
-pub(crate) struct PinnedProcessGroupIdentity {
+pub struct PinnedProcessGroupIdentity {
     pid: u32,
 }
 
@@ -309,7 +309,7 @@ impl PinnedProcessGroupIdentity {
 /// `Err` carries what was observed instead, so a caller can report WHY it may not signal. It never
 /// returns a proof for a vanished or unobservable process: those are exactly the states in which a
 /// signal would be aimed at a number that may belong to somebody else.
-pub(crate) fn pin_process_group_identity(
+pub fn pin_process_group_identity(
     pid: u32,
 ) -> Result<PinnedProcessGroupIdentity, LeaderObservation> {
     match observe_leader_without_reaping(pid) {
@@ -320,7 +320,7 @@ pub(crate) fn pin_process_group_identity(
     }
 }
 
-pub(crate) fn observe_leader_without_reaping(pid: u32) -> LeaderObservation {
+pub fn observe_leader_without_reaping(pid: u32) -> LeaderObservation {
     let members = match process_group_members(pid) {
         Ok(members) => members,
         Err(detail) => return LeaderObservation::ObservationFailed { detail },
@@ -356,7 +356,7 @@ pub(crate) enum ProcessGroupResidue {
 /// that. `Settled` is now reachable ONLY through `build`, which requires both an adjudicated leader
 /// and a completely observed absence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProcessGroupTermination {
+pub struct ProcessGroupTermination {
     state: ProcessGroupTerminationState,
 }
 
@@ -380,7 +380,7 @@ enum ProcessGroupTerminationState {
 /// The leader outcomes that can appear in a SETTLED teardown. `TimedOut` and `WaitFailed` are
 /// deliberately absent: they are the states in which we do not know what the leader is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SettledLeader {
+pub enum SettledLeader {
     Exited { code: i32 },
     Signaled { signal: i32 },
 }
@@ -391,18 +391,18 @@ impl ProcessGroupTermination {
     /// TIMED OUT -- still running, for all we knew -- could coexist with a "successful" teardown
     /// boolean, and every caller had to REMEMBER that the predicate omitted the leader. Making
     /// `Settled` unconstructible without an adjudicated leader removes the thing to remember.
-    pub(crate) fn is_settled(&self) -> bool {
+    pub fn is_settled(&self) -> bool {
         matches!(self.state, ProcessGroupTerminationState::Settled { .. })
     }
 
     /// What the teardown saw, for a caller that must report it. Read-only: there is no path from
     /// this back to a constructor.
-    pub(crate) fn state_debug(&self) -> String {
+    pub fn state_debug(&self) -> String {
         format!("{:?}", self.state)
     }
 
     /// The adjudicated leader outcome, available only when the sealed terminal settled.
-    pub(crate) fn settled_leader(&self) -> Option<&SettledLeader> {
+    pub fn settled_leader(&self) -> Option<&SettledLeader> {
         match &self.state {
             ProcessGroupTerminationState::Settled { leader, .. } => Some(leader),
             ProcessGroupTerminationState::Unsettled { .. } => None,
@@ -413,7 +413,7 @@ impl ProcessGroupTermination {
     /// an ordinary UNSETTLED verdict: nothing was signalled, nothing was observed, and no caller may
     /// read it as a clean group.
     #[cfg(test)]
-    pub(crate) fn identity_lost() -> ProcessGroupTermination {
+    pub fn identity_lost() -> ProcessGroupTermination {
         ProcessGroupTermination {
             state: ProcessGroupTerminationState::Unsettled {
                 leader: ProcessGroupWait::WaitFailed {
@@ -487,7 +487,7 @@ impl ProcessGroupTermination {
 /// An unreaped leader -- running or zombie -- keeps its pid allocated, and therefore keeps the
 /// group identity pinned. So every signal this function sends happens before the reap, and after
 /// the reap it neither signals nor observes: a surviving group is REFUSED to the caller instead.
-pub(crate) fn terminate_process_group(
+pub fn terminate_process_group(
     child: &mut Child,
     identity: &PinnedProcessGroupIdentity,
     grace: Duration,
@@ -672,16 +672,8 @@ mod termination_terminal {
 mod proc_scan_refusals {
     use super::*;
 
-    fn fixture(entries: &[(&str, &str)]) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "gunbc-proc-fixture-{}-{:?}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or_default()
-        ));
-        std::fs::create_dir_all(&root).expect("fixture root");
+    fn fixture(entries: &[(&str, &str)]) -> crate::cli_run::PrivateProbeRoot {
+        let root = crate::cli_run::test_directory();
         for (pid, stat) in entries {
             let dir = root.join(pid);
             std::fs::create_dir_all(&dir).expect("fixture pid dir");
@@ -707,7 +699,6 @@ mod proc_scan_refusals {
         assert_eq!(found[1].pid, 42);
         // The zombie is what `observe_leader_without_reaping` reads as an unreaped exit.
         assert_eq!(found[1].state, 'Z');
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// THE ITERATOR-ERROR ARM. This is the one the `Err(_) => continue` defect lived on, and it is
@@ -738,7 +729,6 @@ mod proc_scan_refusals {
             found.is_empty(),
             "expected no members of group 7, got {found:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A non-numeric entry never named a process, so ignoring it is not skipping evidence. /proc is
@@ -750,7 +740,6 @@ mod proc_scan_refusals {
         std::fs::create_dir_all(root.join("self")).expect("a nonnumeric directory");
         let found = process_group_members_at(&root, 41).expect("nonnumeric entries are not errors");
         assert_eq!(found.len(), 1);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A stat that fails to read for a reason OTHER than disappearance must refuse. A directory in
@@ -765,7 +754,6 @@ mod proc_scan_refusals {
             scanned.is_err(),
             "an unreadable stat was skipped, so the scan could report absence"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A record whose own pid prefix disagrees with the directory it came from does not describe the
@@ -774,7 +762,6 @@ mod proc_scan_refusals {
     fn a_stat_declaring_a_different_pid_refuses() {
         let root = fixture(&[("41", "999 (name) S 1 41 41 0 -1 0")]);
         assert!(process_group_members_at(&root, 41).is_err());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A process we could not parse MIGHT be in the target group, so every malformed form refuses
@@ -794,7 +781,6 @@ mod proc_scan_refusals {
                 scanned.is_err(),
                 "{label}: an unparsable entry was skipped, so the scan could report absence"
             );
-            let _ = std::fs::remove_dir_all(&root);
         }
     }
 
@@ -807,6 +793,5 @@ mod proc_scan_refusals {
         let found = process_group_members_at(&root, 41).expect("a vanished entry is not an error");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].pid, 41);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

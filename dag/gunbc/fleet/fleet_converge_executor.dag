@@ -67,7 +67,11 @@ fn executor_placement_of(standings: std.types.List<ExecutorNeedStanding>, runner
       } else if count(eligible) == 0 {
         ExecutorPlacementRefused { cause: "no fleet runner machine meets every need" }
       } else if any(standings, s => match s { NamedByTheDispatch => true _ => false }) {
-        DispatchChoosesMachine
+        if count(eligible) == count(runners) {
+          DispatchChoosesMachine
+        } else {
+          ExecutorPlacementRefused { cause: join(["the dispatch may name any machine with runners, and only these meet every need: ", join(map(eligible, e => e as String), ", ")], "") as std.types.NonEmptyStr }
+        }
       } else if count(eligible) == count(runners) {
         AnyFleetRunner
       } else {
@@ -85,11 +89,7 @@ fn executor_placement_of(standings: std.types.List<ExecutorNeedStanding>, runner
 }
 
 fn executor_placement(needs: std.types.List<ExecutorNeed>) -> ExecutorPlacement {
-  executor_placement_of(standings: map(needs, n => executor_need_standing(need: n)), runners: machines_with_runners())
-}
-
-fn machines_with_runners() -> std.types.List<product.host_identity.HostIdentity> {
-  filter(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => !gunbc.runner.runner_slot_allocation.host_ci_width_is_ruled_zero(host: h))
+  executor_placement_of(standings: map(needs, n => executor_need_standing(need: n)), runners: gunbc.fleet.fleet_runner_connectivity.machines_with_runners())
 }
 
 fn need_admits_host(need: ExecutorNeed, host: String) -> Bool {

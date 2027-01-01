@@ -37,14 +37,12 @@ fn refused_unread(s: gunbc.machine_intake.megarac_media_attach.ConvergenceStep, 
   }
 }
 
-fn stop_evidence(readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+fn stop_evidence(readback: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
   gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
     stale_image: census_left as String,
-    media_index: "0",
     share_cycle_start: none,
     command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: "{}", stderr: ""),
-    readback_read: true,
-    readback: readback,
+    readback: gunbc.machine_intake.megarac_media_attach.megarac_detach_readback_of(after_success: true, body: readback, image_name: test.claim.machine_intake.megarac_media_0_45_3_witness.runner_desired, firmware: firmware, replaceable_seeded_stems: stems),
     cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
     general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: true, body: "{}", observed_at: std.optional.Present { value: 1 } },
   }
@@ -232,32 +230,33 @@ test fn the_boot_40070230626_census_session_refuses_on_the_release_not_as_foreig
     name: census_left as String,
     want: unread,
     why: why,
-  ) && std.algebra.string_contains(s: text, pattern: "committed evidence grounds (0.45)")
-    && std.algebra.string_contains(s: text, pattern: "on firmware 0.32")
+  ) && text == "a stop on an unread status is admitted only on the release whose catalogue committed evidence grounds (0.45), and this row was read as the redirection reported a status code that the release's catalogue does not name"
     && std.algebra.string_contains(s: text, pattern: "foreign") == false
 }
 
-test fn on_an_uncatalogued_release_the_text_names_the_firmware_arm() -> Bool {
-  std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 }), pattern: "on firmware 0.99, a release whose status codes are not catalogued")
-    && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 }), pattern: "redirection_status 19 on firmware 0.45, a code")
+test fn an_uncatalogued_release_and_an_uncatalogued_code_have_two_sentences() -> Bool {
+  gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.firmware_0_99, wire: 19 })
+    == "the redirection reported a status under a firmware release that the catalogue does not name"
+    && gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, wire: 19 })
+    == "the redirection reported a status code that the release's catalogue does not name"
 }
 
 test fn at_the_read_build_a_cleared_looking_readback_does_not_establish_the_stop_and_records_the_wire() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
-    gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: why } => std.algebra.string_contains(s: why as String, pattern: "redirection_status 0 on firmware 0.45")
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_0_45_3_witness.stop_evidence(readback: test.claim.machine_intake.megarac_media_0_45_3_witness.rows1(a: test.claim.machine_intake.megarac_media_0_45_3_witness.row(name: "", status: "0")), firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, stems: test.claim.machine_intake.megarac_media_0_45_3_witness.both_stems)) {
+    gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: why } => std.algebra.string_contains(s: why as String, pattern: "the redirection reported a status code that the release's catalogue does not name")
     _ => false
   }
 }
 
 test fn on_0_32_the_same_cleared_readback_establishes_the_stop() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_0_45_3_witness.stop_evidence(readback: test.claim.machine_intake.megarac_media_0_45_3_witness.rows1(a: test.claim.machine_intake.megarac_media_0_45_3_witness.row(name: "", status: "0")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: test.claim.machine_intake.megarac_media_0_45_3_witness.both_stems)) {
     gunbc.machine_intake.megarac_media_attach.DetachEstablished => true
     _ => false
   }
 }
 
 test fn at_the_read_build_our_census_still_listed_after_the_stop_is_not_established() -> Bool {
-  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: census_left as String, status: "19"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: test.claim.machine_intake.megarac_media_0_45_3_witness.stop_evidence(readback: test.claim.machine_intake.megarac_media_0_45_3_witness.rows1(a: test.claim.machine_intake.megarac_media_0_45_3_witness.row(name: test.claim.machine_intake.megarac_media_0_45_3_witness.census_left as String, status: "19")), firmware: test.claim.machine_intake.megarac_media_0_45_3_witness.the_build_the_read_names, stems: test.claim.machine_intake.megarac_media_0_45_3_witness.both_stems)) {
     gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true
     _ => false
   }
@@ -738,7 +737,7 @@ fn interlude_world() -> gunbc.megarac_media_model.MegaRacMediaWorld {
     withdraw_after_ready: none,
     error_after_ready: none,
     error_clears_on_stop: false,
-    stop_at_ready: none, close_releases: true,
+    stop_at_ready: none, close_releases: true, fans: gunbc.megarac_media_model.megarac_fans_left_to_the_board,
   }
 }
 

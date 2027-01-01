@@ -1,0 +1,292 @@
+module test.claim.host.administrator_access_converge_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data subject_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_e2d4b7
+
+fn ok(stdout: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: stdout, stderr: "" } }
+fn exited(code: Int) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: "", stderr: "" } }
+
+fn roster() -> std.types.List<extdeps.ssh.keys.SshPublicKey> {
+  gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator)
+}
+
+fn text_of(keys: std.types.List<extdeps.ssh.keys.SshPublicKey>) -> String {
+  join(map(keys, k => concat(extdeps.ssh.keys.ssh_public_key_line(k: k), "\n")), "")
+}
+
+fn dump_of(text: String) -> String {
+  join(map(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)), o => concat(" ", extdeps.numeric.base16.byte_hex_lower(v: o))), "")
+}
+
+fn automation_only() -> std.types.List<extdeps.ssh.keys.SshPublicKey> { [gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key] }
+
+fn stranger() -> extdeps.ssh.keys.SshPublicKey { gunbc.host.host_authorized_keys_reconcile.srv3_observed_briansrls_srv1_key }
+
+fn connection() -> extdeps.ssh.openssh_server_commands.SshConnectionEnvironment {
+  extdeps.ssh.openssh_server_commands.SshConnectionEnvironment {
+    client_address: "192.0.2.10" as std.types.NonEmptyStr, client_port: "50022" as std.types.NonEmptyStr,
+    server_address: "198.51.100.20" as std.types.NonEmptyStr, server_port: "22" as std.types.NonEmptyStr,
+  }
+}
+
+fn sshd_text(password: String) -> String {
+  join([
+    "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2", "authorizedkeyscommand none", "trustedusercakeys none", "hostbasedauthentication no",
+    "gssapiauthentication no", "usedns no", concat("passwordauthentication ", password), "kbdinteractiveauthentication no", "",
+  ], "\n")
+}
+
+fn read_with(uid: Int, keys: std.types.List<extdeps.ssh.keys.SshPublicKey>, password: String) -> gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead { read_on(host: subject_host, uid: uid, keys: keys, password: password) }
+
+fn read_on(host: product.host_identity.HostIdentity, uid: Int, keys: std.types.List<extdeps.ssh.keys.SshPublicKey>, password: String) -> gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead {
+  gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_from_legs(
+    host: host,
+    legs: gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessLegs {
+      passwd_line: join(["ubuntu:x:", to_string(uid), ":", to_string(uid), ":Ubuntu:/home/ubuntu:/bin/bash\n"], ""),
+      ssh_directory_listing: "authorized_keys\n",
+      authorized_keys_text: text_of(keys: keys),
+      key_fingerprint_listing: join(map(keys, _ => "256 SHA256:supplied x (ED25519)\n"), ""),
+      connection_text: "192.0.2.10 50022 198.51.100.20 22\n",
+      sshd_probe_argv: gunbc.fleet.fleet_multi_principal_probe.administrator_sshd_policy_argv(login: "ubuntu", context: connection()),
+      privileged_exit: 0,
+      sshd_effective_text: sshd_text(password: password),
+    },
+    read_at: "2026-12-31T00:00:00Z" as std.types.NonEmptyStr,
+  )
+}
+
+fn readings(uid: Int, keys: std.types.List<extdeps.ssh.keys.SshPublicKey>, password: String) -> gunbc.host.administrator_access_converge.AdministratorAccessReadings { readings_on(host: subject_host, uid: uid, keys: keys, password: password) }
+
+fn readings_on(host: product.host_identity.HostIdentity, uid: Int, keys: std.types.List<extdeps.ssh.keys.SshPublicKey>, password: String) -> gunbc.host.administrator_access_converge.AdministratorAccessReadings {
+  gunbc.host.administrator_access_converge.AdministratorAccessReadings {
+    read: read_on(host: host, uid: uid, keys: keys, password: password),
+    account: ok(stdout: "ubuntu:x:1000:1000:Ubuntu:/home/ubuntu:/bin/bash\n"),
+    keys_dump: ok(stdout: dump_of(text: text_of(keys: keys))),
+    password_logins: exited(code: 1),
+  }
+}
+
+type Fixture {
+  before: gunbc.host.administrator_access_converge.AdministratorAccessReadings
+  operator_account: gunbc.host_command_binding.HostLeg
+  operator_keys: gunbc.host_command_binding.HostLeg
+  approved: Bool
+  keys_standing: gunbc.fleet.host_boot_script_step.FileStanding
+  password_closes: Bool
+  after: gunbc.fleet.fleet_multi_principal_probe.AdministratorAccessRead
+}
+
+data operator_passwd: String = "briansrls:x:1000:1000::/home/briansrls:/bin/bash\n"
+
+fn legacy_host(keys_standing: gunbc.fleet.host_boot_script_step.FileStanding) -> Fixture {
+  Fixture {
+    before: readings(uid: 1000, keys: automation_only(), password: "yes"), operator_account: ok(stdout: operator_passwd),
+    operator_keys: ok(stdout: text_of(keys: [gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key])),
+    approved: true, keys_standing: keys_standing, password_closes: true, after: read_with(uid: 1000, keys: roster(), password: "no"),
+  }
+}
+
+fn password_open(operator_account: gunbc.host_command_binding.HostLeg, operator_keys: gunbc.host_command_binding.HostLeg, approved: Bool, password_closes: Bool, password_after: String) -> Fixture {
+  Fixture {
+    before: readings(uid: 1000, keys: roster(), password: "yes"), operator_account: operator_account, operator_keys: operator_keys,
+    approved: approved, keys_standing: gunbc.fleet.host_boot_script_step.FileNotSettled { cause: "no key was to be written" }, password_closes: password_closes, after: read_with(uid: 1000, keys: roster(), password: password_after),
+  }
+}
+
+fn with_operator_keys(leg: gunbc.host_command_binding.HostLeg) -> Fixture {
+  password_open(operator_account: ok(stdout: operator_passwd), operator_keys: leg, approved: true, password_closes: true, password_after: "no")
+}
+
+fn operator_key_text() -> String { text_of(keys: [gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key]) }
+
+fn with_outcome(approved: Bool, password_closes: Bool, password_after: String) -> Fixture {
+  password_open(operator_account: ok(stdout: operator_passwd), operator_keys: ok(stdout: operator_key_text()), approved: approved, password_closes: password_closes, password_after: password_after)
+}
+
+fn legs_of(f: Fixture) -> gunbc.host.administrator_access_converge.AdministratorAccessLegs {
+  gunbc.host.administrator_access_converge.AdministratorAccessLegs {
+    read: fn() { f.before },
+    operator: operator_legs(account: f.operator_account, keys: f.operator_keys),
+    approve: fn(change) {
+      if f.approved { gunbc.host.administrator_access_converge.AccessChangeApproved { escalation: "esc-1" as std.types.NonEmptyStr, decided_by: "the operator" as std.types.NonEmptyStr } }
+      else { gunbc.host.administrator_access_converge.AccessChangeNotApproved { cause: "denied" } }
+    },
+    write_keys: fn(change) { f.keys_standing },
+    close_password_login: fn() {
+      gunbc.host.sshd_drop_in_converge.SshdDropInRun {
+        outcome: if f.password_closes { gunbc.host.sshd_drop_in_converge.DropInConverged } else { gunbc.host.sshd_drop_in_converge.DropInRolledBack { cause: "a fresh login failed" } },
+        stages: ["write-drop-in" as std.types.NonEmptyStr],
+      }
+    },
+    read_again: fn() { f.after },
+  }
+}
+
+fn operator_legs(account: gunbc.host_command_binding.HostLeg, keys: gunbc.host_command_binding.HostLeg) -> gunbc.host.administrator_access_converge.OperatorLoginLegs {
+  gunbc.host.administrator_access_converge.OperatorLoginLegs { account: fn() { account }, keys: fn(path) { if (path as String) == "/home/briansrls/.ssh/authorized_keys" { keys } else { exited(code: 1) } } }
+}
+
+fn said(f: Fixture) -> gunbc.fleet.host_boot_script_step.HostStepReport {
+  gunbc.host.administrator_access_converge.converge_administrator_access(host: subject_host, legs: legs_of(f: f))
+}
+
+fn has(r: gunbc.fleet.host_boot_script_step.HostStepReport, w: String) -> Bool { std.algebra.string_contains(s: r.text, pattern: w) }
+
+fn plan_word(r: gunbc.host.administrator_access_converge.AdministratorAccessReadings) -> String {
+  match gunbc.host.administrator_access_converge.access_plan_of(host: subject_host, readings: r) {
+    gunbc.host.administrator_access_converge.AccessAsWanted => "as wanted"
+    gunbc.host.administrator_access_converge.AccessPlanRefused { cause: c } => concat("refused ", c)
+    gunbc.host.administrator_access_converge.AccessChanges { change: c } => gunbc.host.administrator_access_converge.change_text(c: c)
+  }
+}
+
+test fn the_plan_keeps_the_keys_that_stand_and_appends_only_the_missing_ones() -> Bool {
+  match gunbc.host.administrator_access_converge.access_plan_of(host: subject_host, readings: readings(uid: 1000, keys: automation_only(), password: "yes")) {
+    gunbc.host.administrator_access_converge.AccessChanges { change: c } =>
+      c.keys_before == text_of(keys: automation_only())
+        && starts_with(s: c.keys_after, prefix: c.keys_before)
+        && (c.keys_path as String) == "/home/ubuntu/.ssh/authorized_keys"
+        && c.added_principals == ["briansrls", "node-orch"]
+        && c.closes_password_login
+        && all(roster(), k => std.algebra.string_contains(s: c.keys_after, pattern: k.material as String))
+    gunbc.host.administrator_access_converge.AccessAsWanted => false
+    gunbc.host.administrator_access_converge.AccessPlanRefused { cause: _ } => false
+  }
+}
+
+test fn a_keys_file_that_is_not_a_whole_dump_refuses_before_any_request() -> Bool {
+  let answered = dump => match gunbc.host.administrator_access_converge.keys_file_of_dump(dump: dump) {
+    gunbc.host.administrator_access_converge.KeysFileRead { text: _ } => true
+    gunbc.host.administrator_access_converge.KeysFileNotRead { cause: _ } => false
+  }
+  answered(ok(stdout: " 41 0a")) && !answered(ok(stdout: " 41 0")) && !answered(ok(stdout: " c3 a9")) && !answered(exited(code: 1))
+}
+
+test fn a_file_without_a_last_newline_gains_one_before_the_new_key() -> Bool {
+  gunbc.host.administrator_access_converge.keys_text_with(before: "ssh-ed25519 AAAA one", added: automation_only()) == concat("ssh-ed25519 AAAA one\n", text_of(keys: automation_only()))
+}
+
+test fn a_machine_already_as_wanted_asks_for_nothing() -> Bool {
+  plan_word(r: readings(uid: 1000, keys: roster(), password: "no")) == "as wanted"
+}
+
+test fn an_ungranted_key_or_another_account_refuses_before_any_request() -> Bool {
+  starts_with(s: plan_word(r: readings(uid: 1000, keys: concat(roster(), [stranger()]), password: "yes")), prefix: "refused the account carries keys no principal is granted")
+    && starts_with(s: plan_word(r: readings(uid: 1002, keys: automation_only(), password: "yes")), prefix: "refused the account ubuntu uid=1002 gid=1002 is not the one on record")
+}
+
+test fn password_login_stays_open_while_the_operators_own_key_is_not_there() -> Bool {
+  let no_key = said(f: with_operator_keys(leg: ok(stdout: text_of(keys: [stranger()]))))
+  let restricted = said(f: with_operator_keys(leg: ok(stdout: concat("from=\"192.0.2.1\" ", operator_key_text()))))
+  let unread = said(f: with_operator_keys(leg: exited(code: 1)))
+  let unknown = said(f: password_open(operator_account: gunbc.host_command_binding.LegUnanswered { cause: "lost" }, operator_keys: ok(stdout: operator_key_text()), approved: true, password_closes: true, password_after: "no"))
+  all([no_key, restricted, unread, unknown], r => !r.holds && has(r: r, w: "refused, nothing written") && !has(r: r, w: "approved escalation"))
+}
+
+test fn a_machine_without_the_operators_account_can_still_close_password_login() -> Bool {
+  let r = said(f: password_open(operator_account: exited(code: 2), operator_keys: exited(code: 1), approved: true, password_closes: true, password_after: "no"))
+  r.holds && has(r: r, w: "password_login_closed=converged")
+}
+
+test fn an_unapproved_change_writes_nothing() -> Bool {
+  let r = said(f: with_outcome(approved: false, password_closes: true, password_after: "no"))
+  !r.holds && has(r: r, w: "not approved, nothing written: denied") && !has(r: r, w: "password_login_closed")
+}
+
+test fn keys_that_do_not_settle_leave_password_login_alone() -> Bool {
+  let r = said(f: legacy_host(keys_standing: gunbc.fleet.host_boot_script_step.FileNotSettled { cause: "compare: changed meanwhile" }))
+  !r.holds && has(r: r, w: "password login was left alone: compare: changed meanwhile") && !has(r: r, w: "password_login_closed")
+}
+
+test fn a_legacy_machine_gains_its_keys_and_then_closes_password_login() -> Bool {
+  let r = said(f: legacy_host(keys_standing: gunbc.fleet.host_boot_script_step.FileAsWanted { written: true }))
+  r.holds && has(r: r, w: "adds=[briansrls,node-orch]") && has(r: r, w: "keys=as wanted\npassword_login_closed=converged") && has(r: r, w: "verdict=grounded")
+}
+
+test fn an_approved_close_holds_only_when_the_account_reads_back_grounded() -> Bool {
+  let done = said(f: with_outcome(approved: true, password_closes: true, password_after: "no"))
+  let still_open = said(f: with_outcome(approved: true, password_closes: true, password_after: "yes"))
+  let rolled_back = said(f: with_outcome(approved: true, password_closes: false, password_after: "yes"))
+  done.holds && has(r: done, w: "approved escalation=esc-1") && has(r: done, w: "verdict=grounded")
+    && !still_open.holds && has(r: still_open, w: "verdict=password-login-still-admitted")
+    && !rolled_back.holds && has(r: rolled_back, w: "password_login_closed=rolled back")
+}
+
+test fn the_password_logins_shown_to_the_operator_name_each_account_once() -> Bool {
+  let journal = "Accepted password for briansrls from 192.0.2.7 port 1 ssh2\nAccepted password for briansrls from 192.0.2.7 port 2 ssh2\nAccepted password for node from 192.0.2.8 port 3 ssh2\n-- No entries --\n"
+  let text = leg => gunbc.host.administrator_access_converge.password_logins_text(leg: leg)
+  text(ok(stdout: journal)) == "briansrls, node"
+    && text(exited(code: 1)) == "none"
+    && text(gunbc.host_command_binding.LegUnanswered { cause: "slow" }) == "not read"
+    && text(gunbc.host_command_binding.LegAnswered { exit_code: 1, stdout: "", stderr: "Failed to open journal" }) == "not read"
+}
+
+test fn the_drop_in_says_what_its_readback_checks() -> Bool {
+  let d = gunbc.host.administrator_access_converge.password_login_closed_drop_in()
+  d.file.content == "passwordauthentication no\nkbdinteractiveauthentication no\n"
+    && all(d.settings, s => !gunbc.host.sshd_drop_in_converge.setting_not_in_force(text: d.file.content, setting: s))
+    && all(d.settings, s => gunbc.host.sshd_drop_in_converge.setting_not_in_force(text: "passwordauthentication yes\nkbdinteractiveauthentication yes\n", setting: s))
+}
+
+data run: gunbc.auth.approval_run_identity.RunIdentity = gunbc.auth.approval_run_identity.RunIdentified { attempt: "run-1-attempt-1" as std.scoped_authorization.AttemptIdentity, revision: "0123456789012345678901234567890123456789" as std.types.NonEmptyStr }
+
+fn change_of(logins: String, before: String, closes: Bool) -> gunbc.host.administrator_access_converge.AdministratorAccessChange {
+  gunbc.host.administrator_access_converge.AdministratorAccessChange {
+    host: subject_host, login: "ubuntu" as std.types.NonEmptyStr, keys_path: "/home/ubuntu/.ssh/authorized_keys" as std.types.FilePath,
+    keys_before: before, keys_after: text_of(keys: roster()), added_principals: ["briansrls", "node-orch"], closes_password_login: closes, password_logins: logins,
+  }
+}
+
+fn a_change(logins: String) -> gunbc.host.administrator_access_converge.AdministratorAccessChange { change_of(logins: logins, before: text_of(keys: automation_only()), closes: true) }
+
+fn asked(c: gunbc.host.administrator_access_converge.AdministratorAccessChange) -> std.scoped_authorization.AuthorizationRequest<gunbc.host.administrator_access_approval.ApprovedAccessChange> {
+  gunbc.host.administrator_access_approval.access_change_request(
+    approved: gunbc.host.administrator_access_approval.ApprovedAccessChange { change: c, execution_revision: "0123456789012345678901234567890123456789" as std.types.NonEmptyStr },
+    attempt: "run-1-attempt-1" as std.scoped_authorization.AttemptIdentity,
+  )
+}
+
+fn granted(r: std.scoped_authorization.AuthorizationRequest<gunbc.host.administrator_access_approval.ApprovedAccessChange>) -> gunbc.auth.approval_gate.ApprovalAnswer<gunbc.host.administrator_access_approval.ApprovedAccessChange> {
+  gunbc.auth.approval_gate.ApprovalAnswered { grant: std.scoped_authorization.OperatorGrant {
+    escalation_id: r.escalation_id, scopes: r.scopes, subject: r.subject, purpose: r.purpose, attempt: r.attempt, intent_hash: r.intent_hash,
+    granted_by: "the operator" as std.types.NonEmptyStr, granted_at: "2026-12-31T00:00:00Z" as std.types.Timestamp, expires_at: "2026-12-31T00:30:00Z" as std.types.Timestamp,
+  } }
+}
+
+fn answered(route: gunbc.host.administrator_access_approval.AccessChangeRoute) -> String {
+  match gunbc.host.administrator_access_approval.access_change_answer(change: a_change(logins: "none"), run: run, route: route) {
+    gunbc.host.administrator_access_converge.AccessChangeApproved { escalation: _, decided_by: by } => concat("yes ", by as String)
+    gunbc.host.administrator_access_converge.AccessChangeNotApproved { cause: c } => concat("no ", c)
+  }
+}
+
+test fn the_request_says_who_gains_root_and_that_passwords_go_off() -> Bool {
+  let text = asked(c: a_change(logins: "briansrls")).purpose as String
+  std.algebra.string_contains(s: text, pattern: "let briansrls and node-orch log in as ubuntu, which has root")
+    && std.algebra.string_contains(s: text, pattern: "TURN OFF PASSWORD LOGIN over SSH for every account (password logins in the last 30 days: briansrls)")
+    && asked(c: a_change(logins: "none")).scopes.length() == 3
+    && asked(c: change_of(logins: "none", before: "", closes: false)).scopes.length() == 1
+}
+
+test fn only_a_grant_for_this_very_change_counts() -> Bool {
+  answered(route: gunbc.host.administrator_access_approval.AccessChangeRoute { file_and_wait: fn(r) { granted(r: r) } }) == "yes the operator"
+    && answered(route: gunbc.host.administrator_access_approval.AccessChangeRoute { file_and_wait: fn(r) { granted(r: asked(c: change_of(logins: "none", before: "", closes: true))) } }) == "no the approval names another change"
+}
+
+fn legacy_machine_plan(host: product.host_identity.HostIdentity, uid: Int) -> gunbc.host.administrator_access_converge.AdministratorAccessPlan {
+  gunbc.host.administrator_access_converge.access_plan_of(host: host, readings: readings_on(host: host, uid: uid, keys: automation_only(), password: "yes"))
+}
+
+fn on_record_only_under(host: product.host_identity.HostIdentity, uid: Int, not_uid: Int) -> Bool {
+  match legacy_machine_plan(host: host, uid: uid) { gunbc.host.administrator_access_converge.AccessChanges { change: c } => c.added_principals == ["briansrls", "node-orch"]  _ => false }
+    && match legacy_machine_plan(host: host, uid: not_uid) { gunbc.host.administrator_access_converge.AccessPlanRefused { cause: _ } => true  _ => false }
+}
+
+test fn each_legacy_machine_is_on_record_under_its_own_numbers() -> Bool {
+  on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, uid: 1002, not_uid: 1000)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, uid: 1002, not_uid: 1000)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, uid: 1000, not_uid: 1002)
+    && on_record_only_under(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, uid: 1000, not_uid: 1002)
+}

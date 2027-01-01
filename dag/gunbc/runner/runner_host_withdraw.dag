@@ -40,27 +40,27 @@ fn withdraw_host_split_ok(subject: gunbc.runner.runner_host_file_converge.Runner
               WithdrawalRefused { refusal: WithdrawalRefusalHeldRecord { cause: join(["the withdrawn record names another identity: ", held, "; withdraw refuses to overwrite a claim it cannot account for"], "") }, left: HostLeftAsRead { detail: "nothing was masked: the held record was refused before the first leg" } }
             gunbc.runner.runner_host_withdraw_record.WithdrawnRecordUnreadable { cause: c } =>
               WithdrawalRefused { refusal: WithdrawalRefusalHeldRecord { cause: join(["the withdrawn record exists but cannot be read, so its owner is unknown: ", c], "") }, left: HostLeftAsRead { detail: "nothing was masked: the unreadable record was refused before the first leg" } }
-            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordAbsent => withdraw_legs(subject: subject, context: context, key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
-            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordOurs { record: _ } => withdraw_legs(subject: subject, context: context, key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host), host: host, units: units, started: started)
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordAbsent => withdraw_legs(subject: subject, context: context, prior: std.optional.Absent, host: host, units: units, started: started)
+            gunbc.runner.runner_host_withdraw_record.WithdrawnRecordOurs { record: r } => withdraw_legs(subject: subject, context: context, prior: std.optional.Present { value: r }, host: host, units: units, started: started)
           }
       }
   }
 }
 
-fn withdraw_legs(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, key: String, host: String, units: std.types.List<std.types.NonEmptyStr>, started: std.types.EpochMs) -> WithdrawalOutcome {
+fn withdraw_legs(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, prior: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord?, host: String, units: std.types.List<std.types.NonEmptyStr>, started: std.types.EpochMs) -> WithdrawalOutcome {
   let target = subject.target
   match gunbc.runner.runner_host_cap_bracket.acquire_bracket_over(target: target, context: context, host: host, units: units) {
     gunbc.runner.runner_host_cap_bracket.BracketNotAcquired { refusal: r } =>
       WithdrawalRefused { refusal: WithdrawalRefusalOwnershipUnproven { cause: gunbc.runner.runner_host_cap_bracket.bracket_refusal_wire(r: r) }, left: read_back_host_state(target: target, context: context, units: units) }
     gunbc.runner.runner_host_cap_bracket.BracketAcquired { owned: owned } =>
       match gunbc.runner.runner_host_cap_bracket.drain_until_quiescent_over(target: target, context: context, host: host, observed: units, owned: owned, policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy, ticks_left: gunbc.runner.runner_host_cap_bracket.host_cap_drain_ticks(policy: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy), started: started) {
-        gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: cs } => complete_withdraw(subject: subject, context: context, key: key, host: host, units: units, owned: owned, certified: cs)
+        gunbc.runner.runner_host_cap_bracket.BracketDrained { certified: cs } => complete_withdraw(subject: subject, context: context, prior: prior, host: host, units: units, owned: owned, certified: cs)
         gunbc.runner.runner_host_cap_bracket.BracketAdmissionNotClosed { listeners: ls, causes: cs } =>
-          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainNotClosed { listeners: ls, causes: cs })
+          undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainNotClosed { listeners: ls, causes: cs })
         gunbc.runner.runner_host_cap_bracket.BracketWaiting { ticks_left: _ } =>
-          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: [], unproven: [], waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: [] })
+          undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: [], unproven: [], waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: [] })
         gunbc.runner.runner_host_cap_bracket.BracketBoundExceeded { busy: b, unproven: u, stop_causes: sc } =>
-          undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: sc })
+          undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalDrainBound { busy: b, unproven: u, waited: gunbc.runner.runner_host_cap_bracket.runner_host_cap_drain_policy.wait_bound, stop_causes: sc })
       }
   }
 }
@@ -69,34 +69,48 @@ fn slot_reads_masked_and_inactive(target: gunbc.fleet.fleet_known_hosts_anchor.S
   gunbc.runner.runner_host_withdraw_record.host_slots_all_masked_and_inactive_over(target: target, context: context, units: [unit])
 }
 
-fn complete_withdraw(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, key: String, host: String, units: std.types.List<std.types.NonEmptyStr>, owned: std.types.List<std.types.NonEmptyStr>, certified: std.types.List<gunbc.runner.runner_host_cap_bracket.CertifiedListener>) -> WithdrawalOutcome {
+fn complete_withdraw(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, prior: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord?, host: String, units: std.types.List<std.types.NonEmptyStr>, owned: std.types.List<std.types.NonEmptyStr>, certified: std.types.List<gunbc.runner.runner_host_cap_bracket.CertifiedListener>) -> WithdrawalOutcome {
   let target = subject.target
   let rows = map(certified, c => gunbc.runner.runner_host_withdraw_record.WithdrawnCertification { unit: c.unit, registration: c.registration })
   let admitted = map(certified, c => c.unit)
   let stops = map(filter(owned, x => any(admitted, a => a == x)), x => gunbc.runner.runner_host_cap_bracket.stop_admitted_listener_over(target: target, context: context, unit: x))
   let stop_refused = filter(stops, r => match r { gunbc.runner.runner_host_cap_bracket.ListenerStopRefused { unit: _, cause: _ } => true _ => false })
   if length(stop_refused) > 0 {
-    undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalStopRefused { units: map(stop_refused, r => gunbc.runner.runner_host_cap_bracket.listener_restart_unit(r: r)), causes: std.algebra.list_flat_map(stop_refused, r => match gunbc.runner.runner_host_cap_bracket.listener_restart_refusal(r: r) { std.optional.Present { value: why } => [why] std.optional.Absent => [] }) })
+    undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalStopRefused { units: map(stop_refused, r => gunbc.runner.runner_host_cap_bracket.listener_restart_unit(r: r)), causes: std.algebra.list_flat_map(stop_refused, r => match gunbc.runner.runner_host_cap_bracket.listener_restart_refusal(r: r) { std.optional.Present { value: why } => [why] std.optional.Absent => [] }) })
   } else {
-  match gunbc.runner.runner_host_withdraw_record.write_withdrawn_record_over(target: target, context: context, host: host, r: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord { key: key, host: host, units: units, certified: rows, at: gunbc.clock_read.clock_now_probed_at_or_unknown() as String }) {
+  match gunbc.runner.runner_host_withdraw_record.write_withdrawn_record_over(target: target, context: context, host: host, r: withdrawn_record_after(prior: prior, host: host, units: units, certified: rows, at: gunbc.clock_read.clock_now_probed_at_or_unknown() as String)) {
   std.optional.Present { value: why } =>
-    undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalUnrecordable { cause: concat("the withdrawn record could not be written on the withdrawn machine: ", why as String) })
+    undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalUnrecordable { cause: concat("the withdrawn record could not be written on the withdrawn machine: ", why as String) })
   std.optional.Absent =>
   if gunbc.runner.runner_host_withdraw_record.host_slots_all_masked_and_inactive_over(target: target, context: context, units: units) {
     Withdrawn { units: units, certified: rows, record_written: true }
   } else {
-    let _cleared = gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record_over(target: target, context: context, host: host)
-    undo_then_refuse(subject: subject, context: context, host: host, owned: owned, units: units, refusal: WithdrawalRefusalMaskNotHeld { units: filter(units, u => !slot_reads_masked_and_inactive(target: target, context: context, unit: u)) })
+    undo_then_refuse(subject: subject, context: context, prior: prior, host: host, owned: owned, units: units, refusal: WithdrawalRefusalMaskNotHeld { units: filter(units, u => !slot_reads_masked_and_inactive(target: target, context: context, unit: u)) })
   }
   }
   }
 }
 
-fn undo_then_refuse(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, host: String, owned: std.types.List<std.types.NonEmptyStr>, units: std.types.List<std.types.NonEmptyStr>, refusal: WithdrawalRefusal) -> WithdrawalOutcome {
+fn withdrawn_record_after(prior: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord?, host: String, units: std.types.List<std.types.NonEmptyStr>, certified: std.types.List<gunbc.runner.runner_host_withdraw_record.WithdrawnCertification>, at: String) -> gunbc.runner.runner_host_withdraw_record.WithdrawnRecord {
+  let held_units = match prior { std.optional.Present { value: r } => r.units std.optional.Absent => [] }
+  let held_certified = match prior { std.optional.Present { value: r } => r.certified std.optional.Absent => [] }
+  gunbc.runner.runner_host_withdraw_record.WithdrawnRecord {
+    key: gunbc.runner.runner_host_withdraw_record.runner_host_withdraw_identity(host: host),
+    host: host,
+    units: concat(held_units, filter(units, u => !any(held_units, h => h == u))),
+    certified: concat(filter(held_certified, h => !any(certified, c => c.unit == h.unit)), certified),
+    at: at,
+  }
+}
+
+fn undo_then_refuse(subject: gunbc.runner.runner_host_file_converge.RunnerHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, prior: gunbc.runner.runner_host_withdraw_record.WithdrawnRecord?, host: String, owned: std.types.List<std.types.NonEmptyStr>, units: std.types.List<std.types.NonEmptyStr>, refusal: WithdrawalRefusal) -> WithdrawalOutcome {
   let target = subject.target
   let outcomes = gunbc.runner.runner_host_file_converge.runner_slot_release_intakes_over(subject: subject, context: context, units: owned)
   let _kept = outcomes
-  let _cleared = gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record_over(target: target, context: context, host: host)
+  let _cleared = match prior {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => gunbc.runner.runner_host_withdraw_record.clear_withdrawn_record_over(target: target, context: context, host: host)
+  }
   WithdrawalRefused { refusal: refusal, left: read_back_host_state(target: target, context: context, units: units) }
 }
 
