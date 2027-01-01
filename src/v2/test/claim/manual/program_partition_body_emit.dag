@@ -3,42 +3,6 @@ module v2.test.claim.manual.program_partition_body_emit
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn program_partition_node_list_member_seen(seen: std.types.List<v2.std.node.Node>, needle: v2.std.node.Node) -> Bool {
-  any(xs: seen, predicate: fn(member) { v2.std.node.node_same_occurrence(a: member, b: needle) })
-}
-
-fn program_partition_node_list_is_duplicate_free(xs: std.types.List<v2.std.node.Node>) -> Bool {
-  match std.algebra.fold_list(
-    xs: xs,
-    empty: (v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None }),
-    cons: fn(acc, member) {
-      match acc {
-        v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
-        v2.std.diagnostic.Accepted { value: seen, diagnostics: _ } =>
-          if program_partition_node_list_member_seen(seen: seen, needle: member) {
-            (v2.std.diagnostic.Rejected {
-              diagnostics: v2.std.diagnostic.diagnostics_singleton(
-                d: (v2.std.diagnostic.Diagnostic {
-                  reason: ^program_partition_node_list_duplicate,
-                  at: v2.std.diagnostic.node_locus(node: member),
-                  correction: (v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled })
-                })
-              )
-            })
-          } else {
-            (v2.std.diagnostic.Accepted {
-              value: std.algebra.list_snoc_item(xs: seen, item: member),
-              diagnostics: v2.std.diagnostic.None
-            })
-          }
-      }
-    }
-  ) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
-  }
-}
-
 fn program_partition_add_arrow_candidate(acc: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   match v2.std.node.named_edge_target_lookup(children: node.children, name: ^add) {
     v2.std.node.Found { target: target } =>
