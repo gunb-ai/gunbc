@@ -4,21 +4,12 @@ module test.claim.kernel_spelling_import_export_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data foreign_peer_source: String = "module kfx.logic\ntype KfxClassical = KfxTrue | KfxFalse\n"
-data foreign_claim_source: String = "module kfx.entry\nimport kfx.logic { Bool }\nfn kfx_flag() -> Bool { true }\n"
+data kernel_spelling_claim_source: String = "module kfx.entry\nimport test.fixture.import_admission_provider { Bool }\nfn kfx_flag() -> Bool { true }\n"
+data kernel_spelling_ok_source: String = "module kfx.entry\nimport test.fixture.import_admission_provider { import_admission_listed }\nfn kfx_flag() -> Bool { true }\n"
 data bare_entry_source: String = "module kfx.entry\nimport kfx.logic { KfxClassical }\nfn kfx_flag(c: KfxClassical) -> Bool { true }\n"
 
 data kernel_home_peer_source: String = "module std.types\ndata kfx_types_marker: Bool = true\n"
 data kernel_home_claim_source: String = "module kfx.entry\nimport std.types { Bool }\nfn kfx_flag() -> Bool { true }\n"
-
-fn foreign_claim_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
-  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kfx/logic.dag", foreign_peer_source),
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kfx/entry.dag", foreign_claim_source)
-    ],
-    "kfx/entry.dag"
-  )
-}
 
 fn bare_kernel_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
@@ -41,15 +32,19 @@ fn kernel_home_manifest() -> gunbc.instruments.multi_module_compile_fixture.Runn
 }
 
 test fn a_kernel_spelling_claimed_from_a_foreign_module_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(foreign_claim_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["MissingExport"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.kernel_spelling_import_export_witness.kernel_spelling_claim_source)), rendered_path: "src/kfx_entry.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "Bool")])
+}
+
+test fn the_same_import_of_an_exported_member_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.kernel_spelling_import_export_witness.kernel_spelling_ok_source)), paths: ["src/kfx_entry.rs"])
 }
 
 test fn the_same_program_without_the_foreign_clause_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(bare_kernel_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.kernel_spelling_import_export_witness.bare_kernel_manifest()), gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: test.claim.kernel_spelling_import_export_witness.bare_kernel_manifest(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2)])
 }
 
 test fn a_kernel_spelling_claimed_from_std_types_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(kernel_home_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.kernel_spelling_import_export_witness.kernel_home_manifest()), gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: test.claim.kernel_spelling_import_export_witness.kernel_home_manifest(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2)])
 }
 
 test fn declared_kernel_homes_answer_true() -> Bool {
