@@ -11,14 +11,22 @@ data ipmitool_labelled_value_rows_the_first_line_when_a_label_stands_twice: gunb
     },
   },
   affected: std.algebra.FreeSemigroup {
-    head: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_yes_no"),
+    head: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmi_cipher_suite_privileges_of_lan_print"),
     tail: [
+      std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmi_sol_configuration_of_sol_info"),
+      std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_name"),
+      std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_yes_no"),
       std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_int"),
       std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_firmware_revision"),
       std.decl_ref.decl_ref(module_path: "gunbc.bmc.supermicro_lan_mode_control", decl_name: "lan_mode_reading"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_lan_threshold_from_print"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_channel_info_is_lan"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_field_int_in_range"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_field_nat"),
+      std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_field_yes_no"),
     ],
   },
-  question: "ipmitool_labelled_value returns the FIRST line whose label matches, so a print that answers one label twice is read by line order. this run's lan print standing moved to ipmitool_labelled_field, which refuses a field standing twice by name; the readers of the mc info print and of supermicro_lan_mode_control.lan_mode_reading still take the first line. Should they move to ipmitool_labelled_field too, so no ipmitool print is decided by which duplicate line comes first?",
+  question: "two readers of an ipmitool print keep the FIRST line whose label matches: ipmitool_labelled_value in extdeps.bmc.ipmitool_print_read, and ipmi_field in gunbc.machine_intake.bmc_account_state_parsers. A print that answers one label twice is then decided by line order. this run's lan print standing moved to ipmitool_labelled_field, which counts the lines and refuses a field standing twice by name; the readers above still take the first line. Should each of them go through a rister that requires exactly one line, so no ipmitool print is decided by which duplicate line comes first?",
   sightings: std.algebra.FreeSemigroup {
     head: gunbc.integration_concern.ConcernSighting {
       revision: "433d72468b2f9ba8665b83e7f4118f03d45a0205",
@@ -32,7 +40,21 @@ data ipmitool_labelled_value_rows_the_first_line_when_a_label_stands_twice: gunb
       },
       account: "Reading ipmitool_print_read for the lan print standing: ipmitool_labelled_value keeps the first matching line, while the new ipmitool_labelled_field counts them and refuses a field standing twice. The remaining readers of the first-match fn are ipmitool_mc_info (yes/no, int and firmware revision lines of mc info) and supermicro_lan_mode_control.lan_mode_reading, which reads lan print labels through it. Nothing in committed data duplicates a label, so the gap is latent; the concern is that those readers decide by line order if a controller ever prints a label twice.",
     },
-    tail: [],
+    tail: [
+      gunbc.integration_concern.ConcernSighting {
+        revision: "9ac06a5840e2ee6fed0166529a2f0dc23a9bbe7c",
+        evidence: std.algebra.FreeSemigroup {
+          head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmi_cipher_suite_privileges_of_lan_print") },
+          tail: [
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_print_read", decl_name: "ipmi_sol_configuration_of_sol_info") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmitool_mc_info", decl_name: "ipmitool_mc_info_name") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_field") },
+            gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_account_state_parsers", decl_name: "ipmi_lan_threshold_from_print") },
+          ],
+        },
+        account: "Completing the list of readers of a first-line rister, asked for by the outside review and none repaired here: ipmi_cipher_suite_privileges_of_lan_print reads two labels of lan print, ipmi_sol_configuration_of_sol_info reads five labels of sol info, and ipmitool_mc_info_name reads ManufacturerName and ProductName through ipmitool_labelled_value; the lockout reader ipmi_lan_threshold_from_print, ipmi_channel_info_is_lan and the three key-taking helpers ipmi_field_int_in_range, ipmi_field_nat and ipmi_field_yes_no read through ipmi_field, which matches a prefix and keeps the first line. The first two and ipmitool_mc_info_name sit in extdeps.bmc.ipmitool_print_read and extdeps.bmc.ipmitool_mc_info; ipmi_field sits in gunbc.machine_intake.bmc_account_state_parsers.",
+      },
+    ],
   },
   disposition: gunbc.integration_concern.Open,
 }

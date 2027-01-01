@@ -75,6 +75,12 @@ data host_021171_manager_answer_of_a_type_whose_version_carries_two_numbers: Str
   to: "#Manager.v1_14.Manager",
 )
 
+data host_021171_manager_answer_of_a_type_whose_version_has_a_letter_in_a_number: String = std.host_text.replace(
+  s: host_021171_manager_stand_in,
+  from: "#Manager.v1_14_0.Manager",
+  to: "#Manager.v1_x_0.Manager",
+)
+
 data host_021171_manager_answer_of_a_type_whose_version_carries_other_numbers: String = std.host_text.replace(
   s: host_021171_manager_stand_in,
   from: "#Manager.v1_14_0.Manager",
@@ -471,6 +477,7 @@ fn wet_record_of_manager_answer(manager_body: String, run_wire: std.types.NonEmp
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_is_not_numbers_refuses_naming_the_type"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_carries_two_numbers_refuses_naming_the_type"),
     decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_carries_other_numbers_is_accepted"),
+    decl_ref(module_path: "test.claim.machine_intake.arrival_run_wet_witness", decl_name: "the_manager_answer_whose_type_version_has_a_letter_in_a_number_refuses_naming_the_type"),
   ]
 {
   gunbc.machine_intake.arrival_run.arrival_wet_prefix_record(
@@ -692,6 +699,15 @@ test fn the_manager_answer_whose_type_version_carries_other_numbers_is_accepted(
     gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } =>
       observation.firmware.raw_version == "3.22.00"
     gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: _reason } => false
+  }
+}
+
+test fn the_manager_answer_whose_type_version_has_a_letter_in_a_number_refuses_naming_the_type() -> Bool {
+  match wet_record_of_manager_answer(manager_body: host_021171_manager_answer_of_a_type_whose_version_has_a_letter_in_a_number, run_wire: "witness-run-0213" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.arrival_run.ArrivalRunRefused { reason: reason } =>
+      std.algebra.string_contains(s: reason as String, pattern: "#Manager.v1_x_0.Manager")
+        && std.algebra.string_contains(s: reason as String, pattern: "not a Manager of any schema version")
+    gunbc.machine_intake.arrival_run.ArrivalRunObserved { observation: _observation, fru_read: _fru_read, managed_user: _managed_user, published_user: _published_user, policy: _policy, dissolution: _dissolution } => false
   }
 }
 
