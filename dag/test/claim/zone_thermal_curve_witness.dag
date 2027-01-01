@@ -142,7 +142,14 @@ data checked_curve_source: String = "module probe_checked_curve\nimport product.
 
 test fn witness_external_curve_literal_is_rejected_and_checked_route_is_not() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_curve_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: checked_curve_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["SoleConstructorViolation"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.zone_thermal_curve_witness.forged_curve_source)),
+      rendered_path: "src/probe_forged_curve.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "ZoneCurve")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.zone_thermal_curve_witness.checked_curve_source)),
+      emitted_file: "src/probe_checked_curve.rs",
+      includes: ["fn checked"],
+      excludes: []),
   ])
 }
