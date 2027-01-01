@@ -70,12 +70,14 @@ data approve_project_settings: std.types.List<extdeps.apple.build_settings.Build
 
 data approve_build_number: String = "1"
 
+data approve_app_sources: std.types.List<extdeps.xcodegen.project_spec.TargetSource> = [extdeps.xcodegen.project_spec.SourcePath { path: "Approve" }]
+
 fn approve_app_target(server_host: std.types.NonEmptyStr, google_redirect_scheme: String) -> extdeps.xcodegen.project_spec.XcodeGenTarget {
   extdeps.xcodegen.project_spec.XcodeGenTarget {
     name: "Approve",
     product_type: extdeps.xcodegen.project_spec.ApplicationProduct,
     platform: extdeps.xcodegen.project_spec.IosPlatform,
-    sources: [extdeps.xcodegen.project_spec.SourcePath { path: "Approve" }],
+    sources: approve_app_sources,
     settings: [
       extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.ProductBundleIdentifier, value: gunbc.auth.approval_app_attest_config.approval_app_bundle_id },
       extdeps.apple.build_settings.BuildSetting { name: extdeps.apple.build_settings.MarketingVersion, value: gunbc.auth.approval_app_attest_config.approval_app_bundle_version },

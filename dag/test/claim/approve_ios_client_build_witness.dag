@@ -6,7 +6,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 data app_directory: String = "apps/approve-ios/"
 
 fn produced_paths() -> std.types.List<String> {
-  map(gunbc.approve_ios_client_build.approve_ios_client_productions(), p => gunbc.generated_artifact.artifact_path(a: p.artifact))
+  gunbc.approve_ios_client_build.client_input_paths(inputs: gunbc.approve_ios_client_build.approve_ios_client_inputs())
 }
 
 fn target_resource_paths(t: extdeps.xcodegen.project_spec.XcodeGenTarget) -> std.types.List<String> {
@@ -20,19 +20,51 @@ fn registered_app_paths() -> std.types.List<String> {
   filter(map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a)), p => starts_with(s: p, prefix: app_directory))
 }
 
-test fn every_generated_file_in_the_app_is_written_before_xcodegen() -> Bool {
-  length(registered_app_paths()) > 0
-    && all(registered_app_paths(), p => any(produced_paths(), x => x == p))
+fn project_read_paths() -> std.types.List<String> {
+  let resources = target_resource_paths(t: gunbc.approve_ios_project.approve_tests_target)
+  concat(registered_app_paths(), filter(map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a)), p => any(resources, r => r == concat("../../", p))))
 }
 
-test fn every_resource_the_project_reads_outside_the_app_is_written_before_xcodegen() -> Bool {
-  let resources = target_resource_paths(t: gunbc.approve_ios_project.approve_tests_target)
-  length(resources) > 0
-    && all(resources, r => any(produced_paths(), x => concat("../../", x) == r))
+fn occurrences(xs: std.types.List<String>, x: String) -> Int {
+  length(filter(xs, y => y == x))
+}
+
+test fn the_mac_build_writes_exactly_the_generated_files_the_project_reads_once_each() -> Bool {
+  length(registered_app_paths()) > 0
+    && length(project_read_paths()) > length(registered_app_paths())
+    && all(project_read_paths(), p => occurrences(xs: produced_paths(), x: p) == 1)
+    && all(produced_paths(), p => occurrences(xs: project_read_paths(), x: p) == 1)
 }
 
 test fn no_file_the_mac_build_writes_is_committed() -> Bool {
-  all(gunbc.approve_ios_client_build.approve_ios_client_productions(), p => !gunbc.generated_artifact_commitment.artifact_is_committed(a: p.artifact))
+  all(gunbc.approve_ios_client_build.approve_ios_client_inputs(), i => !gunbc.generated_artifact_commitment.artifact_is_committed(a: i.artifact))
+}
+
+test fn every_mac_build_production_names_its_own_artifact() -> Bool {
+  all(gunbc.approve_ios_client_build.approve_ios_client_inputs(), i => gunbc.generated_artifact_production.production_identity_refusal(a: i.artifact, production: i.production) == std.optional.Absent)
+}
+
+test fn a_production_for_another_artifact_is_refused() -> Bool {
+  match gunbc.approve_ios_client_build.client_input_generated(input: gunbc.approve_ios_client_build.ClientInput {
+    artifact: gunbc.generated_artifact.ApproveIosWireSwiftArtifact,
+    production: gunbc.approve_ios_swift_protocol.approve_ios_protocol_swift_artifact_production,
+  }) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => true
+    gunbc.generated_artifact_production.ArtifactGenerated { content: _ } => false
+  }
+}
+
+fn listing_reason(listed: std.types.List<String>) -> String {
+  match gunbc.approve_ios_client_build.source_listing_verdict(inputs: gunbc.approve_ios_client_build.approve_ios_client_inputs(), listed: listed) {
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: r } => r
+  }
+}
+
+test fn a_swift_file_no_producer_or_retained_row_accounts_for_is_refused() -> Bool {
+  listing_reason(listed: concat(produced_paths(), gunbc.approve_ios_swift_join.retained_swift_paths())) == ""
+    && starts_with(s: listing_reason(listed: ["apps/approve-ios/Approve/Former.swift"]), prefix: "ApproveIosSourceUnaccounted: apps/approve-ios/Approve/Former.swift")
+    && starts_with(s: listing_reason(listed: ["apps/approve-ios/Approve/Nested/Former.swift"]), prefix: "ApproveIosSourceUnaccounted: ")
 }
 
 fn readback_reason(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> String {

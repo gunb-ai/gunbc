@@ -41,7 +41,9 @@ fixes on first build.
 4. Generate the project, from the repository root:
    `target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/approve_ios_client_build.dag --function generate_project`
 
-   This writes every generated file, reads each one back, and only then runs `xcodegen generate`. **Repeat steps 3
+   This writes every generated file, reads each one back, and only then runs `xcodegen generate`. It stops if it
+   finds a Swift file that this revision neither generates nor keeps by hand, such as one left over from another
+   branch, and names the file. It never deletes it. **Repeat steps 3
    and 4 after every `git pull` or branch switch.** The generated files are ignored by git, so the old ones stay on
    disk, and neither Xcode nor a bare `xcodegen generate` can tell that they are out of date.
 5. `open apps/approve-ios/Approve.xcodeproj`
