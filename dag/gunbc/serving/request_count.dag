@@ -6,6 +6,7 @@ type RealTurns {
   read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
   turns: std.nat.Nat
   conversation: std.measure.TokenCount
+  added: std.measure.TokenCount
   written: std.measure.TokenCount
 }
 
@@ -14,6 +15,7 @@ data real_turns: RealTurns = RealTurns {
   read_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 31 },
   turns: 100151,
   conversation: std.measure.token_count(count: 102518),
+  added: std.measure.token_count(count: 783),
   written: std.measure.token_count(count: 692),
 }
 
@@ -50,8 +52,8 @@ type Batching
 type SpeedModel {
   setup: std.types.NonEmptyStr
   prompt: std.measure.TokenCount
-  reading: std.measure.Microsecond
-  cold: std.measure.Microsecond
+  reading: gunbc.serving.reading_cost.ReadingCost
+  added: std.measure.TokenCount
   alone: std.measure.MilliTokensPerSecond
   batching: Batching
   tested: std.types.List<Speed>
@@ -105,19 +107,18 @@ fn predicted_speed(m: SpeedModel, requests: std.nat.Nat) -> std.measure.MilliTok
 
 fn turns_per_hour(m: SpeedModel, requests: std.nat.Nat, written: std.measure.TokenCount) -> std.nat.Nat {
   let speed = rate(r: writing_speed(m: m, requests: requests))
-  if speed == 0 { 0 } else { 3600000000 / (std.measure.microsecond_count(m: m.reading) + tokens(t: written) * 1000000000 / speed + 1) }
+  if speed == 0 { 0 } else { 3600000000 / (std.measure.microsecond_count(m: gunbc.serving.reading_cost.read_time(c: m.reading, added: m.added)) + tokens(t: written) * 1000000000 / speed + 1) }
 }
 
 type Decoded {
   width: std.nat.Nat
   watts: std.nat.Nat?
-  reading: std.measure.Microsecond
   decode: gunbc.serving.compute_benchmark.DecodeFigure
 }
 
 fn decoded(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> std.types.List<Decoded> {
   sort_by(flat_map(filter(cells, c => c.prompt == prompt), c => match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: first, first_token_p95: _ }, decode: d, returned: _, card: card } => [Decoded { width: c.width, watts: match card { std.optional.Present { value: r } => if d.rounds_counted == d.rounds { r.decode_watts } else { std.optional.Absent }, std.optional.Absent => std.optional.Absent }, reading: first, decode: d }]
+    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: _, first_token_median: _, first_token_p95: _ }, decode: d, returned: _, card: card } => [Decoded { width: c.width, watts: match card { std.optional.Present { value: r } => if d.rounds_counted == d.rounds { r.decode_watts } else { std.optional.Absent }, std.optional.Absent => std.optional.Absent }, decode: d }]
     _ => []
   }), d => d.width)
 }
@@ -140,22 +141,12 @@ fn nearest_prompt(workload: gunbc.serving.compute_benchmark_coverage.SpeedWorklo
   first(sort_by(workload.prompts, p => distance(p)))
 }
 
-fn cold_read(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> std.measure.Microsecond? {
-  match cold_rate(cells: cells, prompt: prompt) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: r } => match std.nat.nat_ceil_div(a: tokens(t: prompt) * 1000000000, b: rate(r: r)) {
-      std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: us } => std.optional.Present { value: std.measure.microsecond(count: us) }
-    }
-  }
-}
-
-fn model_of(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> SpeedModel? {
+fn model_of(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>, prompt: std.measure.TokenCount, added: std.measure.TokenCount) -> SpeedModel? {
   let all_widths = decoded(cells: cells, prompt: prompt)
   match first(filter(all_widths, d => d.width == 1)) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: alone } => match cold_read(cells: cells, prompt: prompt) { std.optional.Absent => std.optional.Absent, std.optional.Present { value: cold } => std.optional.Present { value: SpeedModel {
-      setup: setup, prompt: prompt, reading: alone.reading, cold: cold, alone: alone.decode.every_round,
+    std.optional.Present { value: alone } => match reading_at(cells: cells, prompt: prompt) { std.optional.Absent => std.optional.Absent, std.optional.Present { value: reading } => std.optional.Present { value: SpeedModel {
+      setup: setup, prompt: prompt, reading: reading, added: added, alone: alone.decode.every_round,
       batching: batching_of(alone: alone, more: filter(all_widths, d => d.width > 1)),
       tested: map(filter(all_widths, d => d.width == 1 || gunbc.serving.compute_benchmark_coverage.together(d: d.decode)), d => speed_of(d: d)),
     } } }
@@ -178,7 +169,7 @@ fn sizings_of(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns) -> std.types.Li
     together: writing_speed(m: m, requests: n),
     slowest: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.slowest, std.optional.Absent => std.measure.milli_tokens_per_second(count: rate(r: writing_speed(m: m, requests: n)) / std.nat.nat_max(a: n, b: 1)) },
     watts: match first(filter(m.tested, s => s.requests == n)) { std.optional.Present { value: s } => s.watts, std.optional.Absent => std.optional.Absent },
-    reading: m.cold, tested: any(m.tested, s => s.requests == n),
+    reading: gunbc.serving.reading_cost.read_time(c: m.reading, added: m.prompt), tested: any(m.tested, s => s.requests == n),
   })
 }
 
@@ -195,7 +186,7 @@ fn request_count(m: SpeedModel, fit: std.nat.Nat, turns: RealTurns, policy: gunb
 fn model_for(setup: std.types.NonEmptyStr, cells: std.types.List<Measured>) -> SpeedModel? {
   match nearest_prompt(workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, turns: real_turns) {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: p } => model_of(setup: setup, cells: cells, prompt: p)
+    std.optional.Present { value: p } => model_of(setup: setup, cells: cells, prompt: p, added: real_turns.added)
   }
 }
 
@@ -211,7 +202,7 @@ fn in_the_measured_mode(setup: gunbc.serving.compute_benchmark_coverage.ServingS
 fn count_of(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, cells: std.types.List<Measured>) -> RequestCount {
   match model_for(setup: setup.key, cells: cells) {
     std.optional.Absent => NeedsOneTest { requests: 1, sizings: [] }
-    std.optional.Present { value: m } => in_the_measured_mode(setup: setup, c: request_count(m: if gunbc.serving.benchmark_engine.runs_together(c: setup.configuration) { m } else { SpeedModel { setup: m.setup, prompt: m.prompt, reading: m.reading, cold: m.cold, alone: m.alone, batching: OneAtATime, tested: m.tested } }, fit: most_that_fit(setup: setup, reply: gunbc.serving.decode_policy.fleet_policy.reply, turns: real_turns), turns: real_turns, policy: gunbc.serving.decode_policy.fleet_policy))
+    std.optional.Present { value: m } => in_the_measured_mode(setup: setup, c: request_count(m: if gunbc.serving.benchmark_engine.runs_together(c: setup.configuration) { m } else { SpeedModel { setup: m.setup, prompt: m.prompt, reading: m.reading, added: m.added, alone: m.alone, batching: OneAtATime, tested: m.tested } }, fit: most_that_fit(setup: setup, reply: gunbc.serving.decode_policy.fleet_policy.reply, turns: real_turns), turns: real_turns, policy: gunbc.serving.decode_policy.fleet_policy))
   }
 }
 
@@ -317,14 +308,11 @@ fn decision(deployed: gunbc.serving.compute_benchmark_coverage.ServingSetup, way
 type DeployedCell {
   sizing: gunbc.serving.decode_policy.OperatingPoint
   prompt: std.measure.TokenCount
-  cold: std.measure.MilliTokensPerSecond
+  reading: gunbc.serving.reading_cost.ReadingCost
 }
 
-fn cold_rate(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> std.measure.MilliTokensPerSecond? {
-  first(flat_map(filter(cells, c => c.width == 1 && c.prompt == prompt), c => match c.standing {
-    gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, rate: r, first_token_median: _, first_token_p95: _ }, cached: _, resumed: _, decode: _, returned: _, card: _ } => [r]
-    _ => []
-  }))
+fn reading_at(cells: std.types.List<Measured>, prompt: std.measure.TokenCount) -> gunbc.serving.reading_cost.ReadingCost? {
+  first(flat_map(filter(cells, c => c.width == 1 && c.prompt == prompt), c => match gunbc.serving.reading_cost.reading_of(standing: c.standing) { std.optional.Present { value: r } => [r], std.optional.Absent => [] }))
 }
 
 fn deployed_cell(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> DeployedCell? {
@@ -333,10 +321,7 @@ fn deployed_cell(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -
     std.optional.Absent => std.optional.Absent
     std.optional.Present { value: m } => match proven(c: published(setup: setup)) {
       std.optional.Absent => std.optional.Absent
-      std.optional.Present { value: s } => match cold_rate(cells: cells, prompt: m.prompt) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: r } => std.optional.Present { value: DeployedCell { sizing: s, prompt: m.prompt, cold: r } }
-      }
+      std.optional.Present { value: s } => std.optional.Present { value: DeployedCell { sizing: s, prompt: m.prompt, reading: m.reading } }
     }
   }
 }

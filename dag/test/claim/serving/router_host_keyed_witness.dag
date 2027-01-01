@@ -249,7 +249,7 @@ test fn witness_every_row_carries_the_speeds_of_its_own_benchmark() -> Bool {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
       any(rs, u => u.in_service) && all(filter(rs, u => u.in_service), u => match u.turn {
-        std.optional.Present { value: t } => std.measure.tokens_per_second_count(r: t.prefill) > 0 && std.measure.second_count(s: t.reply) > 0
+        std.optional.Present { value: t } => std.measure.milli_tokens_per_second_count(r: t.reading.cold) >= 1000 && std.measure.token_count_value(t: t.reading.long.added) > std.measure.token_count_value(t: t.reading.short.added) && std.measure.second_count(s: t.reply) > 0
         std.optional.Absent => false
       })
   }

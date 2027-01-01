@@ -1,0 +1,53 @@
+module gunbc.serving.reading_cost
+
+
+type ReadPoint {
+  added: std.measure.TokenCount
+  time: std.measure.Microsecond
+}
+
+type ReadingCost {
+  short: ReadPoint
+  long: ReadPoint
+  cold: std.measure.MilliTokensPerSecond
+}
+
+fn between(quick: std.nat.Nat, slow: std.nat.Nat, past: std.nat.Nat, span: std.nat.Nat) -> std.nat.Nat { quick + std.nat.nat_saturating_sub(a: slow, b: quick) * past / (std.nat.nat_saturating_sub(a: span, b: 1) + 1) }
+
+fn beyond(slow: std.nat.Nat, past: std.nat.Nat, cold: std.nat.Nat) -> std.nat.Nat { slow + past * 1000000000 / (std.nat.nat_saturating_sub(a: cold, b: 1) + 1) }
+
+fn read_time(c: ReadingCost, added: std.measure.TokenCount) -> std.measure.Microsecond {
+  let n = std.measure.token_count_value(t: added)
+  let low = std.measure.token_count_value(t: c.short.added)
+  let high = std.measure.token_count_value(t: c.long.added)
+  let quick = std.measure.microsecond_count(m: c.short.time)
+  let slow = std.measure.microsecond_count(m: c.long.time)
+  if n <= low { c.short.time }
+  else if n <= high { std.measure.microsecond(count: between(quick: quick, slow: slow, past: std.nat.nat_saturating_sub(a: n, b: low), span: std.nat.nat_saturating_sub(a: high, b: low))) }
+  else { std.measure.microsecond(count: beyond(slow: slow, past: std.nat.nat_saturating_sub(a: n, b: high), cold: std.measure.milli_tokens_per_second_count(r: c.cold))) }
+}
+
+fn point_or(read: gunbc.serving.compute_benchmark.ResumedRead, other: ReadPoint) -> ReadPoint {
+  match read {
+    gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: n, first_token_median: t, first_token_p95: _ } => ReadPoint { added: n, time: t }
+    gunbc.serving.compute_benchmark.ResumedReadMissedCache { requests: _, missed: _ } => other
+  }
+}
+
+fn reading_of(standing: gunbc.serving.compute_benchmark_coverage.CellStanding) -> ReadingCost? {
+  match standing {
+    gunbc.serving.compute_benchmark_coverage.CellMeasured {
+      output: _, evidence: _,
+      cold: gunbc.serving.compute_benchmark.ColdReadMeasured { requests: _, prompt_median: _, first_token_median: _, first_token_p95: _, rate: r },
+      cached: cached,
+      resumed: gunbc.serving.compute_benchmark.ResumedReadMeasured { requests: _, reused_median: _, new_median: many, first_token_median: slow, first_token_p95: _ },
+      decode: _, returned: _, card: _
+    } => {
+      let long = ReadPoint { added: many, time: slow }
+      std.optional.Present { value: ReadingCost { short: point_or(read: cached, other: long), long: long, cold: r } }
+    }
+    _ => std.optional.Absent
+  }
+}
+
+data read_seconds_line: String = "local function read_s(t, n) if n <= t.short_tokens then return t.short_ms / 1000 elseif n <= t.long_tokens then return (t.short_ms + (t.long_ms - t.short_ms) * (n - t.short_tokens) / (t.long_tokens - t.short_tokens)) / 1000 end return t.long_ms / 1000 + (n - t.long_tokens) / t.prefill end"
