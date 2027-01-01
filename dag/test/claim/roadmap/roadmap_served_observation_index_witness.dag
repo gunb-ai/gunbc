@@ -66,19 +66,37 @@ fn read_from_log(head: String, refusal: String, observed_at: String) -> gunbc.ro
 }
 
 fn standing_at(read: gunbc.roadmap.roadmap_served_observation.ServedObservationRead, tip: String?) -> String {
-  gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.served_observation_freshness_at_tip(
-    read: read, tip: fn() { tip }, events: fn() { gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "log", reason: "was read" } }))
+  match gunbc.roadmap.roadmap_served_observation.served_observation_freshness_at_tip(read: read, tip: fn() { tip }) {
+    gunbc.roadmap.roadmap_served_observation.ObservationCurrent => "current"
+    gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from, log_head } => join([made_from, log_head], " -> ")
+    gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at } => observed_at
+    gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason } => reason
+    _ => "other"
+  }
 }
 
-test fn the_log_is_read_only_when_it_moved_since_the_observation() -> Bool {
+test fn only_the_log_head_it_was_made_from_makes_an_overview_current() -> Bool {
   let at = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_index().observed_at
-  let unread = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: "log: was read" })
-  let current = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent)
   let whole = read_from_log(head: "a1", refusal: "", observed_at: at)
-  current != unread && [
-    standing_at(read: whole, tip: Present { value: "a1" }), standing_at(read: whole, tip: Present { value: "b2" }), standing_at(read: whole, tip: Absent),
-    standing_at(read: read_from_log(head: "", refusal: "", observed_at: at), tip: Present { value: "" }),
+  [standing_at(read: whole, tip: Present { value: "a1" }), standing_at(read: whole, tip: Present { value: "b2" }), standing_at(read: whole, tip: Absent),
+    standing_at(read: read_from_log(head: "", refusal: "", observed_at: at), tip: Present { value: "b2" }),
     standing_at(read: read_from_log(head: "a1", refusal: "fold: failed", observed_at: at), tip: Present { value: "a1" }),
-    standing_at(read: read_from_log(head: "a1", refusal: "", observed_at: "yesterday"), tip: Present { value: "a1" }),
-  ] == [current, unread, unread, unread, unread, unread]
+    standing_at(read: read_from_log(head: "a1", refusal: "", observed_at: "yesterday"), tip: Present { value: "a1" })]
+  == ["current", "a1 -> b2", "the remote named no head of the event log", " -> b2", "no log, fold: failed -> a1", "yesterday"]
+}
+
+test fn an_overview_whose_snapshot_was_not_closed_names_no_head() -> Bool {
+  let read = gunbc.roadmap.roadmap_served_observation.served_projection_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
+    result: gunbc.roadmap.roadmap_event_carrier.CarrierProjectionRead { at_head: gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head: "a1" as std.types.NonEmptyStr, rows: [] }, events: gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: [] } },
+    close: gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: "/tmp/x" as std.types.FilePath, exit_code: 1, stderr: "busy" },
+  })
+  match read.at_head {
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHead { head: _, rows: _ } => false
+    gunbc.roadmap.roadmap_event_carrier.StandingsAtHeadUnobserved { step, reason: _ } => step == "snapshot-close"
+  }
+}
+
+test fn the_log_head_is_the_one_of_exactly_that_branch() -> Bool {
+  map(["a1\trefs/heads/archive/roadmap-events\nb2\trefs/heads/roadmap-events\n", "a1\trefs/heads/archive/roadmap-events\n", ""], l => gunbc.roadmap.roadmap_event_carrier.roadmap_event_tip_listed(listing: l))
+    == [Present { value: "b2" }, Absent, Absent]
 }
