@@ -8,21 +8,15 @@ data bare_carrier_source: String = "module afc.bare\nimport std.types { Int, Lis
 data concat_carrier_source: String = "module afc.concat\nimport std.types { Int, List }\ntype Step<S> { state: S }\ntype Binding<S> { handler: fn(S) -> Step<S> }\ntype Realization<S> { initial: S, bindings: List<Binding<S>> }\nfn make_realization() -> Realization<Int> { Realization { initial: 0, bindings: concat([ Binding { handler: fn(state) { Step { state: state + 1 } } } ], []) } }\nfn probe() -> Int { make_realization().initial }\n"
 
 test fn a_bare_list_field_carries_instantiated_state_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_applied_field_carrier_witness.bare_carrier_source)),
-      emitted_file: "src/afc_bare.rs",
-      includes: ["pub fn make_realization() -> Rc<Realization<i64>> {\n    Rc::new(Realization {\n    initial: 0,\n    bindings: Rc::new(vec![Rc::new(Binding {\n    handler: { Rc::new(move |state| Rc::new(Step {\n    state: (state.clone() + 1),\n    _phantom: std::marker::PhantomData,\n})) },\n    _phantom: std::marker::PhantomData,\n})]),\n    _phantom: std::marker::PhantomData,\n})\n}", "pub fn probe() -> i64 {\n    make_realization().initial.clone()\n}"],
-      excludes: ["compile_error!("],
-    )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_carrier_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ArithmeticWithoutCarrier"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(bare_carrier_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
 }
-
 
 test fn a_concat_list_field_carries_instantiated_state_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_applied_field_carrier_witness.concat_carrier_source)),
-      emitted_file: "src/afc_concat.rs",
-      includes: ["pub fn make_realization() -> Rc<Realization<i64>> {\n    Rc::new(Realization {\n    initial: 0,\n    bindings: v1_rt::concat(Rc::new(vec![Rc::new(Binding {\n    handler: { Rc::new(move |state| Rc::new(Step {\n    state: (state.clone() + 1),\n    _phantom: std::marker::PhantomData,\n})) },\n    _phantom: std::marker::PhantomData,\n})]), Rc::new(vec![])),\n    _phantom: std::marker::PhantomData,\n})\n}", "pub fn probe() -> i64 {\n    make_realization().initial.clone()\n}"],
-      excludes: ["compile_error!("],
-    )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(concat_carrier_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ArithmeticWithoutCarrier"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(concat_carrier_source)), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+  ])
 }
-

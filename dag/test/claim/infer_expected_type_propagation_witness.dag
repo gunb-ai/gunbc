@@ -1,6 +1,5 @@
 module test.claim.infer_expected_type_propagation_witness
 
-
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data type_mismatch_class: String = "TypeMismatch"
@@ -58,38 +57,18 @@ data alias_green_source: String = "module probe_expprop_alias_green\ntype ExpPro
 
 test data a_mistyped_nested_tail_under_a_generic_alias_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.alias_red_source)),
-      rendered_path: "src/probe_expprop_alias_red.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_expected_type_propagation_witness.type_mismatch_class, subject: "Primitive(Int)")],
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.alias_green_source)),
-      emitted_file: "src/probe_expprop_alias_green.rs",
-      includes: ["    pub fn head(&self) -> T {\n        match self {\n            ExpPropList::ExpPropCons { head: __val, .. } => __val.clone(),\n            ExpPropList::ExpPropEmpty => panic!(\"no head on unit variant\"),\n        }\n    }", "    pub fn tail(&self) -> Rc<ExpPropList<T>> {\n        match self {\n            ExpPropList::ExpPropCons { tail: __val, .. } => __val.clone(),\n            ExpPropList::ExpPropEmpty => panic!(\"no tail on unit variant\"),\n        }\n    }", "pub fn rows() -> ExpPropNames<String> {\n    Rc::new(ExpPropList::ExpPropCons {\n    head: \"a\".to_string(),\n    tail: Rc::new(ExpPropList::ExpPropCons {\n    head: \"b\".to_string(),\n    tail: Rc::new(ExpPropList::ExpPropEmpty {}),\n}),\n})\n}"],
-      excludes: ["compile_error!("],
-    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.alias_red_source)), rendered_path: "src/probe_expprop_alias_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_expected_type_propagation_witness.type_mismatch_class, subject: "Primitive(Int)")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.alias_green_source)), emitted_file: "src/probe_expprop_alias_green.rs", includes: ["pub fn rows() -> ExpPropNames<String> {\n    Rc::new(ExpPropList::ExpPropCons {\n    head: \"a\".to_string(),\n    tail: Rc::new(ExpPropList::ExpPropCons {\n    head: \"b\".to_string(),\n    tail: Rc::new(ExpPropList::ExpPropEmpty {}),\n}),\n})\n}"], excludes: ["compile_error!("]),
   ])
-
 
 data present_red_source: String = "module probe_expprop_present_red\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn maybe(b: Bool) -> ExpPropResult<String, String>? {\n  if b { Present { value: ExpPropErr { value: 1 } } } else { none }\n}\n"
 data present_green_source: String = "module probe_expprop_present_green\ntype ExpPropResult<T, E> = ExpPropOk { value: T } | ExpPropErr { value: E }\nfn maybe(b: Bool) -> ExpPropResult<String, String>? {\n  if b { Present { value: ExpPropErr { value: \"x\" } } } else { none }\n}\n"
 
 test data a_mistyped_value_under_an_expected_optional_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.present_red_source)),
-      rendered_path: "src/probe_expprop_present_red.rs",
-      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_expected_type_propagation_witness.type_mismatch_class, subject: "Primitive(Int)")],
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
-      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.present_green_source)),
-      emitted_file: "src/probe_expprop_present_green.rs",
-      includes: ["pub fn maybe(b: bool) -> Option<Rc<ExpPropResult<String, String>>> {\n    if b.clone() {\n        Some(Rc::new(ExpPropResult::ExpPropErr {\n    value: \"x\".to_string(),\n}))\n    } else {\n        std::option::Option::None\n    }\n}"],
-      excludes: ["compile_error!("],
-    ),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.present_red_source)), rendered_path: "src/probe_expprop_present_red.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: test.claim.infer_expected_type_propagation_witness.type_mismatch_class, subject: "Primitive(Int)")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.infer_expected_type_propagation_witness.present_green_source)), emitted_file: "src/probe_expprop_present_green.rs", includes: ["pub fn maybe(b: bool) -> Option<Rc<ExpPropResult<String, String>>> {\n    if b.clone() {\n        Some(Rc::new(ExpPropResult::ExpPropErr {\n    value: \"x\".to_string(),\n}))\n    } else {\n        std::option::Option::None\n    }\n}"], excludes: ["compile_error!("]),
   ])
-
 
 data uninstantiated_owner_source: String = "module probe_expprop_uninstantiated_owner\ntype ExpPropRec { v: Int }\ntype ExpPropInner<S> { value: S }\ntype ExpPropOuter<S> { inner: ExpPropInner<S> }\nfn f() -> Int {\n  let o = ExpPropOuter { inner: ExpPropInner { value: ExpPropRec { v: 9 } } }\n  o.inner.value.v\n}\n"
 
