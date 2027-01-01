@@ -3,12 +3,12 @@ module test.claim.emitter_nat_int_cast_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn blocking_nonzero(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn blocking_nonzero(source: String, rendered_file: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), rendered_path: rendered_file)
 }
 
-fn clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+fn clean(source: String, emitted_file: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), emitted_file: emitted_file, includes: ["pub fn widen"], excludes: ["unsupported cast", "panic!"])
 }
 
 fn nat_int_source() -> String {
@@ -17,9 +17,9 @@ fn nat_int_source() -> String {
 
 data nat_as_float_source: String = "module probe_nat_as_float\nimport std.types { Float }\nimport std.nat { Nat }\nfn widen(n: Nat) -> Float { n as Float }\n"
 
-test fn w_undeclared_cast_is_refused_at_type_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: nat_as_float_source) }
+test fn w_undeclared_cast_is_refused_at_type_check() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.emitter_nat_int_cast_witness.blocking_nonzero(source: test.claim.emitter_nat_int_cast_witness.nat_as_float_source, rendered_file: "src/probe_nat_as_float.rs") }
 
-test fn w_nat_as_int_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: nat_int_source()) }
+test fn w_nat_as_int_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.emitter_nat_int_cast_witness.clean(source: test.claim.emitter_nat_int_cast_witness.nat_int_source(), emitted_file: "src/nat_int_cast.rs") }
 
 test data w_nat_as_int_is_the_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nat_int_source())), "src/nat_int_cast.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
@@ -35,11 +35,11 @@ data nat_onto_structural_int_source: String = "module probe_nat_onto_structural_
 
 data foreign_nat_onto_int_source: String = "module probe_foreign_nat_onto_int\n\nimport std.types { Int }\n\ntype Nat\n  = Zero\n  | Succ { prev: Nat }\n\nfn widen(n: Nat) -> Int {\n  n as Int\n}\n"
 
-test fn w_structural_int_onto_nat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: structural_int_onto_nat_source) }
+test fn w_structural_int_onto_nat_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.emitter_nat_int_cast_witness.blocking_nonzero(source: test.claim.emitter_nat_int_cast_witness.structural_int_onto_nat_source, rendered_file: "src/probe_structural_int_onto_nat.rs") }
 
-test fn w_nat_onto_structural_int_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { clean(source: nat_onto_structural_int_source) }
+test fn w_nat_onto_structural_int_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.emitter_nat_int_cast_witness.clean(source: test.claim.emitter_nat_int_cast_witness.nat_onto_structural_int_source(), emitted_file: "src/probe_nat_onto_structural_int.rs") }
 
 test data w_nat_onto_structural_int_is_the_identity: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nat_onto_structural_int_source)), "src/probe_nat_onto_structural_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
-test fn w_foreign_nat_onto_int_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { blocking_nonzero(source: foreign_nat_onto_int_source) }
+test fn w_foreign_nat_onto_int_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow { test.claim.emitter_nat_int_cast_witness.blocking_nonzero(source: test.claim.emitter_nat_int_cast_witness.foreign_nat_onto_int_source, rendered_file: "src/probe_foreign_nat_onto_int.rs") }
