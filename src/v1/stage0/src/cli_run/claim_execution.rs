@@ -44,25 +44,9 @@ pub fn execution_mode_for(
 ) -> v1_interpreter::ExecutionMode {
     match explicit {
         Some(mode) => mode,
-        None if dry_run => v1_interpreter::ExecutionMode::Hermetic,
-        None if is_claim => v1_interpreter::ExecutionMode::Hermetic,
+        None if dry_run || is_claim => v1_interpreter::ExecutionMode::Hermetic,
         None => v1_interpreter::ExecutionMode::Wet,
     }
-}
-
-/// THE FIXTURE STORE, OPENED THE ONE WAY A CLAIM EVALUATION OPENS IT. The deleted `claim_batch` had
-/// its own two lines for this; the route needs the same store and a second construction would be a
-/// second authority over where recorded fixtures live -- and the entrypoints were consolidated, so
-/// the copy lives HERE rather than being forked. `RecordedFixtureStore::open` is the store's own
-/// authority for a path; nothing is read until a claim's effect asks for a key.
-pub fn claim_fixture_store_rc(
-    path: &Option<std::path::PathBuf>,
-) -> Option<Rc<crate::recorded_fixture::RecordedFixtureStore>> {
-    path.as_ref().map(|p| {
-        Rc::new(crate::recorded_fixture::RecordedFixtureStore::open(
-            p.clone(),
-        ))
-    })
 }
 
 pub fn make_eval_context(
@@ -70,21 +54,7 @@ pub fn make_eval_context(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
     execution_mode: v1_interpreter::ExecutionMode,
 ) -> v1_interpreter::InterpContext {
-    make_eval_context_with_fixture_store(graph, source_indices, execution_mode, None)
-}
-
-pub fn make_eval_context_with_fixture_store(
-    graph: &v1_compiler_compile::ResolvedGraph,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    execution_mode: v1_interpreter::ExecutionMode,
-    fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-) -> v1_interpreter::InterpContext {
-    v1_interpreter::InterpContext::with_fixture_store(
-        graph,
-        source_indices,
-        execution_mode,
-        fixture_store,
-    )
+    v1_interpreter::InterpContext::new(graph, source_indices, execution_mode)
 }
 
 pub(crate) fn run_claim_measured_at(

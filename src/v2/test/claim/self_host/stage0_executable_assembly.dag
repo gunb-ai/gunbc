@@ -353,7 +353,11 @@ test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
   let execution_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [execution], rows: rows)
   let languages_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: ["v1-stage0-extdeps-languages"], rows: rows)
   let analysis_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [analysis], rows: rows)
-  (std.algebra.length(xs: deps) == 3)
+  let support = "v1-stage0-v1-host-support"
+  let support_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [support], rows: rows)
+  (std.algebra.length(xs: deps) == 4)
+    && any(xs: deps, predicate: fn(p) { p == support })
+    && !any(xs: support_closure, predicate: fn(p) { p == emitter || p == inference || p == execution })
     && any(xs: deps, predicate: fn(p) { p == inference })
     && any(xs: deps, predicate: fn(p) { p == execution })
     && any(xs: execution_closure, predicate: fn(p) { p == analysis })

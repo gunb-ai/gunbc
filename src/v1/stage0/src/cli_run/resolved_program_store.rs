@@ -472,8 +472,7 @@ fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, Stri
         "probe" => Ok(path_kind(&at)?),
         "dir" => match std::fs::metadata(&at) {
             Ok(m) if m.is_dir() => {
-                let mut files = Vec::new();
-                super::collect_dag_files_result(&at, &mut files)
+                let files = super::collect_dag_files_result(&at)
                     .map_err(|e| format!("listing {}: {e}", at.display()))?;
                 let mut names: Vec<String> = files
                     .iter()
