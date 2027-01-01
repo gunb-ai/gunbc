@@ -127,11 +127,18 @@ pub fn generated_partition_crate_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>
         reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-semantics".to_string(), "v1-stage0-v1-emit-support".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
+        package_name: "v1-stage0-v1-rust-render".to_string(),
+        crate_dir: "src/v1/stage0_v1_rust_render".to_string(),
+        kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+        modules: Rc::new(vec!["v1_compiler_rust_render".to_string()]),
+        reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-semantics".to_string(), "v1-stage0-v1-emit-support".to_string()]),
+        carries_non_empty_wrappers: false,
+    }), Rc::new(GeneratedPartitionCrateRow {
         package_name: "v1-stage0-v1-emit-rust".to_string(),
         crate_dir: "src/v1/stage0_v1_emit_rust".to_string(),
         kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
         modules: Rc::new(vec!["v1_compiler_emit_rust".to_string()]),
-        reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-emit".to_string(), "v1-stage0-v1-emit-decls".to_string()]),
+        reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-emit".to_string(), "v1-stage0-v1-emit-decls".to_string(), "v1-stage0-v1-rust-render".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
         package_name: "v1-stage0-v1-analysis".to_string(),

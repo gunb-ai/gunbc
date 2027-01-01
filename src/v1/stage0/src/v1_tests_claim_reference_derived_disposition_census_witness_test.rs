@@ -50,7 +50,7 @@ pub fn fixture_disposition(
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
 ) -> String {
-    crate::v1_compiler_emit_rust::reference_derived_disposition_name(
+    crate::v1_compiler_rust_render::reference_derived_disposition_name(
         crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
             "PeerName".to_string(),
             "fixture.consumer".to_string(),
@@ -151,7 +151,7 @@ pub fn census_counts_each_arm_separately() -> bool {
     disposition: Rc::new(ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved),
     occurrence: std::option::Option::None,
 })]);
-        let census = crate::v1_compiler_emit_rust::reference_derived_census(rows);
+        let census = crate::v1_compiler_rust_render::reference_derived_census(rows);
         ((((((((census.candidates.clone() == 6) && (census.survived.clone() == 1))
             && (census.own_module.clone() == 1))
             && (census.variant_delegated_to_parent.clone() == 1))
@@ -272,7 +272,7 @@ pub fn a_variant_whose_parent_is_ambiguous_is_not_delegated_to_nothing() -> bool
 }
 
 pub fn a_known_variant_spelling_in_a_type_position_takes_the_registry_arm() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
+    (crate::v1_compiler_rust_render::reference_derived_disposition_name(
         crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
             "V".to_string(),
             "fixture.consumer".to_string(),
@@ -297,13 +297,13 @@ pub fn a_known_variant_spelling_in_a_type_position_takes_the_registry_arm() -> b
 }
 
 pub fn an_unresolved_parent_is_not_reported_as_registry_absent() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(Rc::new(
+    (crate::v1_compiler_rust_render::reference_derived_disposition_name(Rc::new(
         ReferenceDerivedCandidateDisposition::CandidateVariantParentUnresolved,
     )) != "registry-absent".to_string())
 }
 
 pub fn non_variant_name_still_answers_registry_absent() -> bool {
-    (crate::v1_compiler_emit_rust::reference_derived_disposition_name(
+    (crate::v1_compiler_rust_render::reference_derived_disposition_name(
         crate::v1_compiler_emit_rust::reference_derived_candidate_disposition(
             "NotAVariant".to_string(),
             "fixture.consumer".to_string(),
@@ -361,7 +361,7 @@ pub fn only_export_proof_failed_produces_a_diagnostic() -> bool {
 }),
     occurrence: std::option::Option::None,
 })]);
-        ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
+        ((crate::v1_compiler_rust_render::reference_derived_row_diagnostics(
             rows,
             v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
             crate::v1_std_core::no_span(),
@@ -387,7 +387,7 @@ pub fn the_export_unproven_diagnostic_is_advisory() -> bool {
         )]);
         {
             let mut __all = true;
-            for e in crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
+            for e in crate::v1_compiler_rust_render::reference_derived_row_diagnostics(
                 rows,
                 v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
                 crate::v1_std_core::no_span(),
@@ -415,7 +415,7 @@ pub fn registry_absent_produces_no_diagnostic() -> bool {
                 occurrence: std::option::Option::None,
             },
         )]);
-        ((crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
+        ((crate::v1_compiler_rust_render::reference_derived_row_diagnostics(
             rows,
             v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
             crate::v1_std_core::no_span(),
@@ -441,7 +441,7 @@ pub fn the_export_unproven_message_names_its_own_remedy() -> bool {
         )]);
         {
             let mut __all = true;
-            for e in crate::v1_compiler_emit_rust::reference_derived_row_diagnostics(
+            for e in crate::v1_compiler_rust_render::reference_derived_row_diagnostics(
                 rows,
                 v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
                 crate::v1_std_core::no_span(),
