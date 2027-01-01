@@ -102,27 +102,23 @@ pub fn type_summary_index_insert(
     summary: Rc<TypeSummary>,
 ) -> Rc<TypeSummaryIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_map_insert(index.by_key.clone(), key.clone(), summary.clone());
-        let __rb_1_0 = v1_rt::rc_map_insert(
-            index.keys_by_leaf.clone(),
-            leaf.clone(),
-            type_decl_leaf_identities_with(
-                v1_rt::map_get(&index.keys_by_leaf.clone(), leaf.clone()),
-                key.clone(),
-            ),
+        let (__rb_next, mut __rb_h) = (
+            TypeSummaryIndex {
+                by_key: v1_rt::rc_map_insert(index.by_key.clone(), key.clone(), summary.clone()),
+                keys_by_leaf: v1_rt::rc_map_insert(
+                    index.keys_by_leaf.clone(),
+                    leaf.clone(),
+                    type_decl_leaf_identities_with(
+                        v1_rt::map_get(&index.keys_by_leaf.clone(), leaf.clone()),
+                        key.clone(),
+                    ),
+                ),
+            },
+            index,
         );
-        let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.by_key = __rb_0_0;
-                __rb_r.keys_by_leaf = __rb_1_0;
-            }
-            None => {
-                __rb_h = Rc::new(TypeSummaryIndex {
-                    by_key: __rb_0_0,
-                    keys_by_leaf: __rb_1_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -206,24 +202,6 @@ pub fn type_summary_lookup(index: Rc<TypeSummaryIndex>, key: String) -> Rc<TypeS
             }
         }
     })
-}
-
-pub fn type_summary_of_reference(
-    index: Rc<TypeSummaryIndex>,
-    decls: Rc<TypeDeclIndex>,
-    type_expr: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<TypeSummaryLookup> {
-    match (*resolve_type_decl_reference(decls, type_expr, source_indices)).clone() {
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclResolved { identity, .. } => type_summary_at_key(index, identity.clone()),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: l, .. } => Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-    leaf: l.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: l, .. } => Rc::new(TypeSummaryLookup::TypeSummaryLeafAmbiguous {
-    leaf: l.clone(),
-}),
-    crate::v1_compiler_infer_emit_info::TypeDeclResolution::TypeDeclNotDeclared => Rc::new(TypeSummaryLookup::TypeSummaryNotDeclared),
-}
 }
 
 pub fn type_summary_decided(index: Rc<TypeSummaryIndex>, key: String) -> Option<Rc<TypeSummary>> {
@@ -535,51 +513,44 @@ pub fn type_decl_index_insert(
     {
         let identity = type_decl_identity(owner_module.clone(), decl_name.clone());
         {
-            let __rb_0_0 =
-                v1_rt::rc_map_insert(index.by_identity.clone(), identity.clone(), item.clone());
-            let __rb_1_0 = match item.ident_span.clone() {
-                Some(sp) => v1_rt::rc_map_insert(
-                    index.identity_by_declaring_span.clone(),
-                    declaring_span_key(sp.clone()),
-                    identity.clone(),
-                ),
-                std::option::Option::None => index.identity_by_declaring_span.clone(),
-            };
-            let __rb_2_0 = v1_rt::rc_map_insert(
-                index.leaf_owners.clone(),
-                decl_name.clone(),
-                type_decl_leaf_owner_after(
-                    v1_rt::map_get(&index.leaf_owners.clone(), decl_name.clone()),
-                    owner_module.clone(),
-                ),
+            let (__rb_next, mut __rb_h) = (
+                TypeDeclIndex {
+                    by_identity: v1_rt::rc_map_insert(
+                        index.by_identity.clone(),
+                        identity.clone(),
+                        item.clone(),
+                    ),
+                    identity_by_declaring_span: match item.ident_span.clone() {
+                        Some(sp) => v1_rt::rc_map_insert(
+                            index.identity_by_declaring_span.clone(),
+                            declaring_span_key(sp.clone()),
+                            identity.clone(),
+                        ),
+                        std::option::Option::None => index.identity_by_declaring_span.clone(),
+                    },
+                    leaf_owners: v1_rt::rc_map_insert(
+                        index.leaf_owners.clone(),
+                        decl_name.clone(),
+                        type_decl_leaf_owner_after(
+                            v1_rt::map_get(&index.leaf_owners.clone(), decl_name.clone()),
+                            owner_module.clone(),
+                        ),
+                    ),
+                    identities_by_leaf: v1_rt::rc_map_insert(
+                        index.identities_by_leaf.clone(),
+                        decl_name.clone(),
+                        type_decl_leaf_identities_with(
+                            v1_rt::map_get(&index.identities_by_leaf.clone(), decl_name.clone()),
+                            identity.clone(),
+                        ),
+                    ),
+                    qualified_names: index.qualified_names.clone(),
+                },
+                index,
             );
-            let __rb_3_0 = v1_rt::rc_map_insert(
-                index.identities_by_leaf.clone(),
-                decl_name.clone(),
-                type_decl_leaf_identities_with(
-                    v1_rt::map_get(&index.identities_by_leaf.clone(), decl_name.clone()),
-                    identity.clone(),
-                ),
-            );
-            let __rb_4_0 = index.qualified_names.clone();
-            let mut __rb_h = index;
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.by_identity = __rb_0_0;
-                    __rb_r.identity_by_declaring_span = __rb_1_0;
-                    __rb_r.leaf_owners = __rb_2_0;
-                    __rb_r.identities_by_leaf = __rb_3_0;
-                    __rb_r.qualified_names = __rb_4_0;
-                }
-                None => {
-                    __rb_h = Rc::new(TypeDeclIndex {
-                        by_identity: __rb_0_0,
-                        identity_by_declaring_span: __rb_1_0,
-                        leaf_owners: __rb_2_0,
-                        identities_by_leaf: __rb_3_0,
-                        qualified_names: __rb_4_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -898,29 +869,19 @@ pub fn type_decl_index_with_qualified_names(
     qualified_names: Rc<SymbolIndex>,
 ) -> Rc<TypeDeclIndex> {
     {
-        let __rb_0_0 = index.by_identity.clone();
-        let __rb_1_0 = index.identity_by_declaring_span.clone();
-        let __rb_2_0 = index.leaf_owners.clone();
-        let __rb_3_0 = index.identities_by_leaf.clone();
-        let __rb_4_0 = qualified_names.clone();
-        let mut __rb_h = index;
+        let (__rb_next, mut __rb_h) = (
+            TypeDeclIndex {
+                by_identity: index.by_identity.clone(),
+                identity_by_declaring_span: index.identity_by_declaring_span.clone(),
+                leaf_owners: index.leaf_owners.clone(),
+                identities_by_leaf: index.identities_by_leaf.clone(),
+                qualified_names: qualified_names.clone(),
+            },
+            index,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.by_identity = __rb_0_0;
-                __rb_r.identity_by_declaring_span = __rb_1_0;
-                __rb_r.leaf_owners = __rb_2_0;
-                __rb_r.identities_by_leaf = __rb_3_0;
-                __rb_r.qualified_names = __rb_4_0;
-            }
-            None => {
-                __rb_h = Rc::new(TypeDeclIndex {
-                    by_identity: __rb_0_0,
-                    identity_by_declaring_span: __rb_1_0,
-                    leaf_owners: __rb_2_0,
-                    identities_by_leaf: __rb_3_0,
-                    qualified_names: __rb_4_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -1142,134 +1103,54 @@ pub fn emit_info_with_context(
     movable: Rc<BTreeSet<String>>,
 ) -> Rc<EmitGraphInfo> {
     {
-        let __rb_0_0 = emit_info.value_refs.clone();
-        let __rb_1_0 = emit_info.type_decl_items.clone();
-        let __rb_2_0 = emit_info.data_variant_wire_spellings.clone();
-        let __rb_3_0 = emit_info.fn_decl_items.clone();
-        let __rb_4_0 = emit_info.fn_decl_identity_items.clone();
-        let __rb_5_0 = emit_info.fn_map_key_bounds.clone();
-        let __rb_6_0 = emit_info.fn_equality_bounds.clone();
-        let __rb_7_0 = emit_info.fn_call_forwarding.clone();
-        let __rb_8_0 = emit_info.fn_decl_leaf_identity.clone();
-        let __rb_9_0 = emit_info.fn_call_forwarding_sites.clone();
-        let __rb_10_0 = emit_info.recursive_type_set.clone();
-        let __rb_11_0 = emit_info.fielded_variants.clone();
-        let __rb_12_0 = emit_info.positional_payload_variants.clone();
-        let __rb_13_0 = emit_info.shared_types.clone();
-        let __rb_14_0 = emit_info.ownership_index.clone();
-        let __rb_15_0 = emit_info.moved_argument_index.clone();
-        let __rb_16_0 = movable.clone();
-        let __rb_17_0 = emit_info.local_names.clone();
-        let __rb_18_0 = emit_info.moved_argument_occurrences.clone();
-        let __rb_19_0 = owned_bindings.clone();
-        let __rb_20_0 = emit_info.read_only_params_index.clone();
-        let __rb_21_0 = emit_info.read_only_params.clone();
-        let __rb_22_0 = emit_info.clone_bounded_type_params.clone();
-        let __rb_23_0 = emit_info.map_key_required_type_names.clone();
-        let __rb_24_0 = emit_info.clone_impl_required_type_params.clone();
-        let __rb_25_0 = emit_info.map_key_bounded_type_params.clone();
-        let __rb_26_0 = emit_info.fn_constructor_tag_bounds.clone();
-        let __rb_27_0 = emit_info.constructor_tag_impl_types.clone();
-        let __rb_28_0 = emit_info.constructor_tag_impl_refusals.clone();
-        let __rb_29_0 = emit_info.fn_constructor_tag_params.clone();
-        let __rb_30_0 = emit_info.fn_ctor_tag_operand_types.clone();
-        let __rb_31_0 = emit_info.fn_ctor_tag_operand_table.clone();
-        let __rb_32_0 = fn_generic_param_names.clone();
-        let __rb_33_0 = fn_type_env.clone();
-        let __rb_34_0 = fn_return_type.clone();
-        let __rb_35_0 = expected_type.clone();
-        let __rb_36_0 = emit_info.tco_cursor_params.clone();
-        let __rb_37_0 = emit_info.tco_cursor_tails.clone();
-        let __rb_38_0 = emit_info.trmc_out.clone();
-        let __rb_39_0 = emit_info.dying_base_sites.clone();
-        let mut __rb_h = emit_info;
+        let (__rb_next, mut __rb_h) = (
+            EmitGraphInfo {
+                value_refs: emit_info.value_refs.clone(),
+                type_decl_items: emit_info.type_decl_items.clone(),
+                data_variant_wire_spellings: emit_info.data_variant_wire_spellings.clone(),
+                fn_decl_items: emit_info.fn_decl_items.clone(),
+                fn_decl_identity_items: emit_info.fn_decl_identity_items.clone(),
+                fn_map_key_bounds: emit_info.fn_map_key_bounds.clone(),
+                fn_equality_bounds: emit_info.fn_equality_bounds.clone(),
+                fn_call_forwarding: emit_info.fn_call_forwarding.clone(),
+                fn_decl_leaf_identity: emit_info.fn_decl_leaf_identity.clone(),
+                fn_call_forwarding_sites: emit_info.fn_call_forwarding_sites.clone(),
+                recursive_type_set: emit_info.recursive_type_set.clone(),
+                fielded_variants: emit_info.fielded_variants.clone(),
+                positional_payload_variants: emit_info.positional_payload_variants.clone(),
+                shared_types: emit_info.shared_types.clone(),
+                ownership_index: emit_info.ownership_index.clone(),
+                moved_argument_index: emit_info.moved_argument_index.clone(),
+                movable: movable.clone(),
+                local_names: emit_info.local_names.clone(),
+                moved_argument_occurrences: emit_info.moved_argument_occurrences.clone(),
+                owned_bindings: owned_bindings.clone(),
+                read_only_params_index: emit_info.read_only_params_index.clone(),
+                read_only_params: emit_info.read_only_params.clone(),
+                clone_bounded_type_params: emit_info.clone_bounded_type_params.clone(),
+                map_key_required_type_names: emit_info.map_key_required_type_names.clone(),
+                clone_impl_required_type_params: emit_info.clone_impl_required_type_params.clone(),
+                map_key_bounded_type_params: emit_info.map_key_bounded_type_params.clone(),
+                fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds.clone(),
+                constructor_tag_impl_types: emit_info.constructor_tag_impl_types.clone(),
+                constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals.clone(),
+                fn_constructor_tag_params: emit_info.fn_constructor_tag_params.clone(),
+                fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types.clone(),
+                fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table.clone(),
+                fn_generic_param_names: fn_generic_param_names.clone(),
+                fn_type_env: fn_type_env.clone(),
+                fn_return_type: fn_return_type.clone(),
+                expected_type: expected_type.clone(),
+                tco_cursor_params: emit_info.tco_cursor_params.clone(),
+                tco_cursor_tails: emit_info.tco_cursor_tails.clone(),
+                trmc_out: emit_info.trmc_out.clone(),
+                dying_base_sites: emit_info.dying_base_sites.clone(),
+            },
+            emit_info,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.value_refs = __rb_0_0;
-                __rb_r.type_decl_items = __rb_1_0;
-                __rb_r.data_variant_wire_spellings = __rb_2_0;
-                __rb_r.fn_decl_items = __rb_3_0;
-                __rb_r.fn_decl_identity_items = __rb_4_0;
-                __rb_r.fn_map_key_bounds = __rb_5_0;
-                __rb_r.fn_equality_bounds = __rb_6_0;
-                __rb_r.fn_call_forwarding = __rb_7_0;
-                __rb_r.fn_decl_leaf_identity = __rb_8_0;
-                __rb_r.fn_call_forwarding_sites = __rb_9_0;
-                __rb_r.recursive_type_set = __rb_10_0;
-                __rb_r.fielded_variants = __rb_11_0;
-                __rb_r.positional_payload_variants = __rb_12_0;
-                __rb_r.shared_types = __rb_13_0;
-                __rb_r.ownership_index = __rb_14_0;
-                __rb_r.moved_argument_index = __rb_15_0;
-                __rb_r.movable = __rb_16_0;
-                __rb_r.local_names = __rb_17_0;
-                __rb_r.moved_argument_occurrences = __rb_18_0;
-                __rb_r.owned_bindings = __rb_19_0;
-                __rb_r.read_only_params_index = __rb_20_0;
-                __rb_r.read_only_params = __rb_21_0;
-                __rb_r.clone_bounded_type_params = __rb_22_0;
-                __rb_r.map_key_required_type_names = __rb_23_0;
-                __rb_r.clone_impl_required_type_params = __rb_24_0;
-                __rb_r.map_key_bounded_type_params = __rb_25_0;
-                __rb_r.fn_constructor_tag_bounds = __rb_26_0;
-                __rb_r.constructor_tag_impl_types = __rb_27_0;
-                __rb_r.constructor_tag_impl_refusals = __rb_28_0;
-                __rb_r.fn_constructor_tag_params = __rb_29_0;
-                __rb_r.fn_ctor_tag_operand_types = __rb_30_0;
-                __rb_r.fn_ctor_tag_operand_table = __rb_31_0;
-                __rb_r.fn_generic_param_names = __rb_32_0;
-                __rb_r.fn_type_env = __rb_33_0;
-                __rb_r.fn_return_type = __rb_34_0;
-                __rb_r.expected_type = __rb_35_0;
-                __rb_r.tco_cursor_params = __rb_36_0;
-                __rb_r.tco_cursor_tails = __rb_37_0;
-                __rb_r.trmc_out = __rb_38_0;
-                __rb_r.dying_base_sites = __rb_39_0;
-            }
-            None => {
-                __rb_h = Rc::new(EmitGraphInfo {
-                    value_refs: __rb_0_0,
-                    type_decl_items: __rb_1_0,
-                    data_variant_wire_spellings: __rb_2_0,
-                    fn_decl_items: __rb_3_0,
-                    fn_decl_identity_items: __rb_4_0,
-                    fn_map_key_bounds: __rb_5_0,
-                    fn_equality_bounds: __rb_6_0,
-                    fn_call_forwarding: __rb_7_0,
-                    fn_decl_leaf_identity: __rb_8_0,
-                    fn_call_forwarding_sites: __rb_9_0,
-                    recursive_type_set: __rb_10_0,
-                    fielded_variants: __rb_11_0,
-                    positional_payload_variants: __rb_12_0,
-                    shared_types: __rb_13_0,
-                    ownership_index: __rb_14_0,
-                    moved_argument_index: __rb_15_0,
-                    movable: __rb_16_0,
-                    local_names: __rb_17_0,
-                    moved_argument_occurrences: __rb_18_0,
-                    owned_bindings: __rb_19_0,
-                    read_only_params_index: __rb_20_0,
-                    read_only_params: __rb_21_0,
-                    clone_bounded_type_params: __rb_22_0,
-                    map_key_required_type_names: __rb_23_0,
-                    clone_impl_required_type_params: __rb_24_0,
-                    map_key_bounded_type_params: __rb_25_0,
-                    fn_constructor_tag_bounds: __rb_26_0,
-                    constructor_tag_impl_types: __rb_27_0,
-                    constructor_tag_impl_refusals: __rb_28_0,
-                    fn_constructor_tag_params: __rb_29_0,
-                    fn_ctor_tag_operand_types: __rb_30_0,
-                    fn_ctor_tag_operand_table: __rb_31_0,
-                    fn_generic_param_names: __rb_32_0,
-                    fn_type_env: __rb_33_0,
-                    fn_return_type: __rb_34_0,
-                    expected_type: __rb_35_0,
-                    tco_cursor_params: __rb_36_0,
-                    tco_cursor_tails: __rb_37_0,
-                    trmc_out: __rb_38_0,
-                    dying_base_sites: __rb_39_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -2430,41 +2311,23 @@ pub fn add_emit_item_summary(
 
 pub fn type_summary_with_key(summary: Rc<TypeSummary>, key: String) -> Rc<TypeSummary> {
     {
-        let __rb_0_0 = summary.name.clone();
-        let __rb_1_0 = key.clone();
-        let __rb_2_0 = summary.repr.clone();
-        let __rb_3_0 = summary.field_summaries.clone();
-        let __rb_4_0 = summary.field_type_map.clone();
-        let __rb_5_0 = summary.field_import_surface_names.clone();
-        let __rb_6_0 = summary.variant_name_set.clone();
-        let __rb_7_0 = summary.generic_param_names.clone();
-        let __rb_8_0 = summary.has_fn_fields.clone();
-        let mut __rb_h = summary;
+        let (__rb_next, mut __rb_h) = (
+            TypeSummary {
+                name: summary.name.clone(),
+                key: key.clone(),
+                repr: summary.repr.clone(),
+                field_summaries: summary.field_summaries.clone(),
+                field_type_map: summary.field_type_map.clone(),
+                field_import_surface_names: summary.field_import_surface_names.clone(),
+                variant_name_set: summary.variant_name_set.clone(),
+                generic_param_names: summary.generic_param_names.clone(),
+                has_fn_fields: summary.has_fn_fields.clone(),
+            },
+            summary,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.name = __rb_0_0;
-                __rb_r.key = __rb_1_0;
-                __rb_r.repr = __rb_2_0;
-                __rb_r.field_summaries = __rb_3_0;
-                __rb_r.field_type_map = __rb_4_0;
-                __rb_r.field_import_surface_names = __rb_5_0;
-                __rb_r.variant_name_set = __rb_6_0;
-                __rb_r.generic_param_names = __rb_7_0;
-                __rb_r.has_fn_fields = __rb_8_0;
-            }
-            None => {
-                __rb_h = Rc::new(TypeSummary {
-                    name: __rb_0_0,
-                    key: __rb_1_0,
-                    repr: __rb_2_0,
-                    field_summaries: __rb_3_0,
-                    field_type_map: __rb_4_0,
-                    field_import_surface_names: __rb_5_0,
-                    variant_name_set: __rb_6_0,
-                    generic_param_names: __rb_7_0,
-                    has_fn_fields: __rb_8_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }

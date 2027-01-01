@@ -5,7 +5,6 @@ use self::BoundOperation::*;
 use self::CastRealization::*;
 use self::CastRealizationRefusal::*;
 use self::EmitterOutcome::*;
-use self::ExprCategory::*;
 use self::FileEmissionRefusal::*;
 use self::FileResultChannel::*;
 use self::FileVerb::*;
@@ -3616,56 +3615,6 @@ pub fn emit_unified_service_def(
     }
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(tag = "_variant")]
-pub enum ExprCategory {
-    ExprCatLeaf,
-    ExprCatCompound,
-    ExprCatControlFlow,
-    ExprCatBinding,
-    ExprCatService,
-    ExprCatNone,
-}
-
-pub fn classify_expr(texpr: Rc<Node>) -> ExprCategory {
-    match (*texpr.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => ExprCategory::ExprCatLeaf,
-        crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => ExprCategory::ExprCatLeaf,
-        crate::v1_std_core::ExprData::ExprError { .. } => ExprCategory::ExprCatLeaf,
-        crate::v1_std_core::ExprData::ExprVar {
-            binding_kind: _, ..
-        } => ExprCategory::ExprCatLeaf,
-        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
-            ExprCategory::ExprCatCompound
-        }
-        crate::v1_std_core::ExprData::ExprCall { .. } => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprMethodCall {
-            method_semantics: _,
-            ..
-        } => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => {
-            ExprCategory::ExprCatCompound
-        }
-        crate::v1_std_core::ExprData::ExprListLit => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprBinOp { .. } => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprUnaryOp { op: _, .. } => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprLambda => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprStringInterp => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprCast => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprIndex => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprSlice => ExprCategory::ExprCatCompound,
-        crate::v1_std_core::ExprData::ExprMatch => ExprCategory::ExprCatControlFlow,
-        crate::v1_std_core::ExprData::ExprIf => ExprCategory::ExprCatControlFlow,
-        crate::v1_std_core::ExprData::ExprForEach => ExprCategory::ExprCatControlFlow,
-        crate::v1_std_core::ExprData::ExprBlock => ExprCategory::ExprCatControlFlow,
-        crate::v1_std_core::ExprData::ExprLet => ExprCategory::ExprCatBinding,
-        crate::v1_std_core::ExprData::ExprReturn => ExprCategory::ExprCatControlFlow,
-        crate::v1_std_core::ExprData::NoExprData => ExprCategory::ExprCatNone,
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum FuncBodyShape {
@@ -4959,86 +4908,6 @@ pub fn emit_unified_typed_func_body(
     })
 }
 
-pub fn is_tco_candidate(
-    texpr: Rc<Node>,
-    func_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*texpr.expr_data.clone()).clone() {
-            crate::v1_std_core::ExprData::ExprCall { .. } => {
-                (crate::v1_std_core::expr_call_func_at(texpr.clone(), source_indices.clone())
-                    == func_name.clone())
-            }
-            crate::v1_std_core::ExprData::ExprReturn => is_tco_candidate(
-                crate::v1_std_core::return_value(texpr.clone()),
-                func_name.clone(),
-                source_indices.clone(),
-            ),
-            crate::v1_std_core::ExprData::ExprIf => {
-                let then_cand = is_tco_candidate(
-                    crate::v1_std_core::if_then_branch(texpr.clone()),
-                    func_name.clone(),
-                    source_indices.clone(),
-                );
-                let else_cand = match crate::v1_std_core::if_else_branch(texpr.clone()) {
-                    Some(e) => {
-                        is_tco_candidate(e.clone(), func_name.clone(), source_indices.clone())
-                    }
-                    std::option::Option::None => false,
-                };
-                (then_cand.clone() || else_cand.clone())
-            }
-            crate::v1_std_core::ExprData::ExprMatch => {
-                let mut __found = false;
-                for arm_node in crate::v1_std_core::match_arm_nodes(texpr.clone())
-                    .iter()
-                    .cloned()
-                {
-                    if is_tco_candidate(
-                        crate::v1_std_core::arm_body(arm_node.clone()),
-                        func_name.clone(),
-                        source_indices.clone(),
-                    ) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            }
-            crate::v1_std_core::ExprData::ExprLet => {
-                match crate::v1_std_core::let_body(texpr.clone()) {
-                    Some(b) => {
-                        is_tco_candidate(b.clone(), func_name.clone(), source_indices.clone())
-                    }
-                    std::option::Option::None => false,
-                }
-            }
-            crate::v1_std_core::ExprData::ExprBlock => {
-                let mut __found = false;
-                for s in texpr.children.clone().iter().cloned() {
-                    if is_tco_candidate(s.clone(), func_name.clone(), source_indices.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            }
-            crate::v1_std_core::ExprData::NoExprData => {
-                let mut __found = false;
-                for child in texpr.children.clone().iter().cloned() {
-                    if is_tco_candidate(child.clone(), func_name.clone(), source_indices.clone()) {
-                        __found = true;
-                        break;
-                    }
-                }
-                __found
-            }
-            _ => false,
-        }
-    })
-}
-
 pub fn emit_export_ident(name: String, target: RenderTarget) -> String {
     {
         let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
@@ -5113,23 +4982,6 @@ pub fn emit_let_binding(name: String, value: String, target: RenderTarget) -> St
         crate::v1_compiler_emit_core_support::apply_type_template2(
             spec.annotations.let_binding_inferred.clone(),
             crate::v1_compiler_emit_core_support::emit_ident(name, target.clone()),
-            value,
-        )
-    }
-}
-
-pub fn emit_let_binding_annotated(
-    name: String,
-    type_str: String,
-    value: String,
-    target: RenderTarget,
-) -> String {
-    {
-        let spec = crate::v1_compiler_emit_core_support::language_spec(target.clone());
-        crate::v1_compiler_emit_core_support::apply_type_template3(
-            spec.annotations.let_binding_annotated.clone(),
-            crate::v1_compiler_emit_core_support::emit_ident(name, target.clone()),
-            type_str,
             value,
         )
     }
@@ -6273,30 +6125,6 @@ pub fn emit_expr_var_shared(
                 crate::v1_compiler_emit_core_support::emit_ident(n.clone(), target.clone())
             }
         }
-    }
-}
-
-pub fn emit_expr_field_access_shared(
-    expr: Rc<Node>,
-    target: RenderTarget,
-    emit_field: impl Fn(Rc<Node>) -> String + Clone,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    if crate::v1_compiler_infer_service::is_typed_service_call_receiver(
-        expr.clone(),
-        source_indices.clone(),
-    ) {
-        match crate::v1_compiler_infer_service::extract_typed_service_name(
-            expr.clone(),
-            source_indices.clone(),
-        ) {
-            Some(svc_name) => {
-                crate::v1_compiler_emit_core_support::service_var_name(svc_name.clone())
-            }
-            std::option::Option::None => emit_field(expr.clone()),
-        }
-    } else {
-        emit_field(expr.clone())
     }
 }
 
@@ -9121,18 +8949,6 @@ pub struct ShellChanStderrRetainedBytes;
 pub struct ShellChanOverran;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShellChanWallDeadlineSeconds;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatLeaf;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatCompound;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatControlFlow;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatBinding;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatService;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ExprCatNone;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RealizesTransports;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

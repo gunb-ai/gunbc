@@ -89,10 +89,10 @@ pub use crate::v1_compiler_rust_render::{
     DyingLitShape, FieldStorage, FmArmPlan, GeneratedFragmentCarriage, HostOptionArmReading,
     ItemTypeSurfaceRow, ModuleEmission, NativeEffectBindingText, NativeIngressResolution,
     PhantomZstMarker, PipelineMain, RcGroupedArmAcc, RcGroupedArmEntry, RcGroupedArmPlan,
-    RcMatchAnalysis, RcPatternAnalysis, RecordUpdatePatch, ReferenceDerivedCensus,
-    ReferenceDerivedNameOccurrence, ReferenceDerivedProviderBinding, ReferenceDerivedUseLinePlan,
-    RenderedUseLines, RestRefusalArm, RustCallablePosition, RustReferenceSpelling, TcoCursorPlan,
-    WirePathProjection, WitnessCtorPathVerdict,
+    RcMatchAnalysis, RcPatternAnalysis, RecordUpdatePatch, ReferenceDerivedNameOccurrence,
+    ReferenceDerivedProviderBinding, ReferenceDerivedUseLinePlan, RenderedUseLines, RestRefusalArm,
+    RustCallablePosition, RustReferenceSpelling, TcoCursorPlan, WirePathProjection,
+    WitnessCtorPathVerdict,
 };
 pub use crate::v1_compiler_rust_wire::{EmissionWireContext, RustEnumWireSerde};
 use crate::v1_rt;
@@ -198,22 +198,6 @@ pub fn render_rust_type(
             ),
         }
     }
-}
-
-pub fn render_rust_arrow_position(
-    n: Rc<Node>,
-    shared_types: Rc<SharedTypes>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    emit_info: Rc<EmitGraphInfo>,
-) -> String {
-    render_rust_fn_sig_type(
-        n,
-        emit_info.fn_generic_param_names.clone(),
-        shared_types,
-        source_indices,
-        emit_info.value_refs.variant_to_enum.clone(),
-        emit_info.fn_type_env.clone(),
-    )
 }
 
 pub fn render_rust_arrow_type(
@@ -901,15 +885,6 @@ pub fn rust_witness_carrier_from_type_node(
             )
         }
     }
-}
-
-pub fn rust_witness_type_arg_render(
-    type_node: Rc<Node>,
-    shared_types: Rc<SharedTypes>,
-    emit_info: Rc<EmitGraphInfo>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    rust_witness_carrier_from_type_node(type_node, shared_types, emit_info, source_indices)
 }
 
 pub fn rust_witness_type_arg_from_holds_value_field(
@@ -3642,38 +3617,6 @@ pub fn build_emit_rust_context(
             closure_source_indices: closure_source_indices.clone(),
         })
     }
-}
-
-pub fn emit_rust_reference_derived_rows(
-    typed: Rc<ResolvedGraph>,
-) -> Rc<Vec<Rc<ReferenceDerivedCandidateRow>>> {
-    {
-        let ctx = build_emit_rust_context(typed.clone(), std::option::Option::None);
-        Rc::new({
-            let mut __result = Vec::new();
-            for tm in typed.modules.clone().iter().cloned() {
-                for __item in (*emit_module_full_with_dispositions(
-                    tm.clone(),
-                    ctx.clone(),
-                    typed.modules.clone(),
-                )
-                .reference_rows
-                .clone())
-                .iter()
-                .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        })
-    }
-}
-
-pub fn emit_rust_reference_derived_census(typed: Rc<ResolvedGraph>) -> ReferenceDerivedCensus {
-    crate::v1_compiler_rust_render::reference_derived_census(emit_rust_reference_derived_rows(
-        typed,
-    ))
 }
 
 pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
@@ -6618,37 +6561,6 @@ pub fn contracts_imports_for_module(
     ) {
         Some(tm) => crate::v1_std_core::module_imports(tm.module.clone()),
         std::option::Option::None => Rc::new(vec![]),
-    }
-}
-
-pub fn enum_physically_defined_in_module(
-    enum_name: String,
-    module_name: String,
-    typed_modules: Rc<Vec<Rc<TypedModule>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    module_index: Rc<ModuleIndex>,
-) -> bool {
-    match crate::v1_compiler_rust_imports::typed_module_by_name(
-        module_name,
-        typed_modules,
-        source_indices.clone(),
-        module_index,
-    ) {
-        std::option::Option::None => false,
-        Some(tm) => {
-            let mut __found = false;
-            for item in tm.items.clone().iter().cloned() {
-                if (((crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone())
-                    == enum_name.clone())
-                    && crate::v1_compiler_emit_core_support::is_type_def_item(item.clone()))
-                    && crate::v1_compiler_infer_types::is_coproduct_type(item.clone()))
-                {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
     }
 }
 
@@ -29765,32 +29677,6 @@ pub fn emit_operation_test(projection: Rc<TestProjection>, depth: i64) -> String
             ".",
             (projection.operation_name.clone()).as_str(),
             " should succeed in dry-run mode: {:?}\", result.err());\n}",
-        ]
-        .concat()
-    }
-}
-
-pub fn emit_mock_prop_setup(
-    mock_prop: Rc<Node>,
-    depth: i64,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    {
-        let body_str = crate::v1_compiler_emit::emit_simple_expr(
-            crate::v1_std_core::field_init_node_value(mock_prop.clone()),
-            RenderTarget::Rust,
-            source_indices.clone(),
-        );
-        [
-            "let ",
-            (crate::v1_std_core::field_init_node_name_at(
-                mock_prop.clone(),
-                source_indices.clone(),
-            ))
-            .as_str(),
-            " = ",
-            (body_str).as_str(),
-            ";",
         ]
         .concat()
     }

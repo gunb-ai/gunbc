@@ -704,18 +704,22 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_later_foreign_import_of_the_head_wins_and_the_file_does_not_enroll() {
+    fn stall_after_imports(stem: &str, imports: &str) -> Result<String, String> {
         let ws = scratch_workspace("guarantee_stall");
+        let row = r#"GuaranteeStall {{ subject: "t" }}"#;
         author(
             &ws,
-            "dag/gunbc/guarantee_stall/foreign_last.dag",
-            "module gunbc.guarantee_stall.foreign_last\n\
-             import gunbc.guarantee_stall { GuaranteeStall }\n\
-             import foreign.ledger { GuaranteeStall }\n\n\
-             data foreign_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
+            &format!("dag/gunbc/guarantee_stall/{stem}.dag"),
+            &format!(
+                "module gunbc.guarantee_stall.{stem}\n{imports}\n\ndata {stem}: GuaranteeStall = {row}\n"
+            ),
         );
-        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
+        Ok(derived_roster_body(&acquire_sources(&ws)?))
+    }
+
+    #[test]
+    fn a_later_foreign_import_of_the_head_wins_and_the_file_does_not_enroll() {
+        let body = stall_after_imports("foreign_last", "import gunbc.guarantee_stall { GuaranteeStall }\nimport foreign.ledger { GuaranteeStall }").unwrap();
         assert!(
             !body.contains("foreign_last,"),
             "the LATER of two direct imports of the same name wins by the compiler's import-order precedence, so the bare head is foreign-bound and this file does not enroll: {body}"
@@ -724,16 +728,7 @@ mod tests {
 
     #[test]
     fn a_later_ledger_import_of_the_head_wins_and_the_file_enrolls() {
-        let ws = scratch_workspace("guarantee_stall");
-        author(
-            &ws,
-            "dag/gunbc/guarantee_stall/ledger_last.dag",
-            "module gunbc.guarantee_stall.ledger_last\n\
-             import foreign.ledger { GuaranteeStall }\n\
-             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
-             data ledger_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
-        );
-        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
+        let body = stall_after_imports("ledger_last", "import foreign.ledger { GuaranteeStall }\nimport gunbc.guarantee_stall { GuaranteeStall }").unwrap();
         assert!(
             body.contains("ledger_last,"),
             "the same two imports in the opposite order put the LEDGER last, so the bare head is ledger-bound and the file enrolls: {body}"
@@ -760,15 +755,7 @@ mod tests {
 
     #[test]
     fn a_ledger_whole_module_import_binds_the_bare_head_and_the_file_enrolls() {
-        let ws = scratch_workspace("guarantee_stall");
-        author(
-            &ws,
-            "dag/gunbc/guarantee_stall/ledger_wild.dag",
-            "module gunbc.guarantee_stall.ledger_wild\n\
-             import gunbc.guarantee_stall\n\n\
-             data ledger_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
-        );
-        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
+        let body = stall_after_imports("ledger_wild", "import gunbc.guarantee_stall").unwrap();
         assert!(
             body.contains("ledger_wild,"),
             "importing the ledger whole makes the bare head denote the ledger's own row type, so the file enrolls: {body}"
@@ -777,17 +764,11 @@ mod tests {
 
     #[test]
     fn a_foreign_whole_module_import_beside_a_bare_head_refuses_rather_than_guess() {
-        let ws = scratch_workspace("guarantee_stall");
-        author(
-            &ws,
-            "dag/gunbc/guarantee_stall/foreign_wild.dag",
-            "module gunbc.guarantee_stall.foreign_wild\n\
-             import gunbc.guarantee_stall { GuaranteeStall }\n\
-             import foreign.ledger\n\n\
-             data foreign_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
-        );
-        let err = acquire_sources(&ws)
-            .expect_err("a foreign whole-module import beside a bare head refuses, not guesses");
+        let err = stall_after_imports(
+            "foreign_wild",
+            "import gunbc.guarantee_stall { GuaranteeStall }\nimport foreign.ledger",
+        )
+        .expect_err("a foreign whole-module import beside a bare head refuses, not guesses");
         assert!(
             err.contains("foreign_wild.dag"),
             "the refusal is located by the file: {err}"
@@ -804,16 +785,11 @@ mod tests {
 
     #[test]
     fn a_foreign_whole_module_import_before_a_braced_ledger_import_enrolls() {
-        let ws = scratch_workspace("guarantee_stall");
-        author(
-            &ws,
-            "dag/gunbc/guarantee_stall/wild_then_ledger.dag",
-            "module gunbc.guarantee_stall.wild_then_ledger\n\
-             import gunbc.guarantee_rung\n\
-             import gunbc.guarantee_stall { GuaranteeStall }\n\n\
-             data wild_then_ledger: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
-        );
-        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
+        let body = stall_after_imports(
+            "wild_then_ledger",
+            "import gunbc.guarantee_rung\nimport gunbc.guarantee_stall { GuaranteeStall }",
+        )
+        .unwrap();
         assert!(
             body.contains("wild_then_ledger,"),
             "a foreign whole-module import that is superseded by a LATER braced ledger import is not the winning position, so the head stays ledger-bound and the file enrolls rather than refusing: {body}"
@@ -822,16 +798,7 @@ mod tests {
 
     #[test]
     fn a_foreign_braced_import_not_naming_the_head_leaves_the_ledger_bound_and_enrolls() {
-        let ws = scratch_workspace("guarantee_stall");
-        author(
-            &ws,
-            "dag/gunbc/guarantee_stall/braced_other.dag",
-            "module gunbc.guarantee_stall.braced_other\n\
-             import gunbc.guarantee_stall { GuaranteeStall }\n\
-             import gunbc.guarantee_rung { Mitigatable }\n\n\
-             data braced_other: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
-        );
-        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
+        let body = stall_after_imports("braced_other", "import gunbc.guarantee_stall { GuaranteeStall }\nimport gunbc.guarantee_rung { Mitigatable }").unwrap();
         assert!(
             body.contains("braced_other,"),
             "a foreign braced import that does not name the row type is not a candidate binding, so the bare head stays ledger-bound and the file enrolls: {body}"
