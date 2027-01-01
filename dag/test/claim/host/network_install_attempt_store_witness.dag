@@ -92,3 +92,50 @@ test fn a_written_and_flushed_attempt_yields_a_proof_with_its_id_and_generation(
     _ => false
   }
 }
+
+type RouteScan {
+  index: Int
+  found: Int
+}
+
+fn route_ops(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  map(route, r => concat(concat(r.invocation.at.service, "."), r.invocation.at.operation))
+}
+
+fn first_index_matching(ops: std.types.List<String>, needle: String) -> Int {
+  let end = fold(ops, init: test.claim.host.network_install_attempt_store_witness.RouteScan { index: 0, found: -1 }, f: fn(acc, item) {
+    if acc.found >= 0 {
+      test.claim.host.network_install_attempt_store_witness.RouteScan { index: acc.index + 1, found: acc.found }
+    } else if string_contains(s: item, pattern: needle) {
+      test.claim.host.network_install_attempt_store_witness.RouteScan { index: acc.index + 1, found: acc.index }
+    } else {
+      test.claim.host.network_install_attempt_store_witness.RouteScan { index: acc.index + 1, found: -1 }
+    }
+  })
+  end.found
+}
+
+fn write_landed_before_sync(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  let ops = test.claim.host.network_install_attempt_store_witness.route_ops(route: route)
+  let write_at = test.claim.host.network_install_attempt_store_witness.first_index_matching(ops: ops, needle: "Filesystem.Write")
+  let sync_at = test.claim.host.network_install_attempt_store_witness.first_index_matching(ops: ops, needle: "shell.Exec.RunArgvOutcome")
+  write_at >= 0 && sync_at >= 0 && write_at < sync_at
+}
+
+test fn the_record_is_written_before_its_slot_is_flushed() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame(initial: test.claim.host.network_install_attempt_store_witness.empty_store()),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptRecorded { proof: _ } => true
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, route: route } => value && test.claim.host.network_install_attempt_store_witness.write_landed_before_sync(route: route)
+    _ => false
+  }
+}
