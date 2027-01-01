@@ -1303,7 +1303,7 @@ fn disk_report(host: product.host_identity.HostIdentity, serial: String, model: 
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: Present { value: serial as std.types.NonEmptyStr },
     reported_model: Present { value: model as std.types.NonEmptyStr },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: join(["nvme-view", serial, "ns1"], "_") }, id_serial_short: std.optional.Present { value: serial }, id_model: std.optional.Present { value: model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: test.fixture.installer_udev_answer.composed_namespace_serial(model: model, sn: serial) }, id_serial_short: std.optional.Present { value: serial }, id_model: std.optional.Present { value: model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -1330,7 +1330,7 @@ fn host_021171_request() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstal
 }
 
 fn host_021171_match_serial_text() -> String =
-  join(["nvme-view", witness_host_021171_disk_serial, "ns1"], "_")
+  test.fixture.installer_udev_answer.composed_namespace_serial(model: witness_host_021171_disk_model, sn: witness_host_021171_disk_serial)
 
 fn host_021171_request_with_view(read_at: std.types.EpochMs) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest {
   request_with_disk(

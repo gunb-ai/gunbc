@@ -58,7 +58,9 @@ fn installed_block_report(serial: String, model: String) -> String {
   )
 }
 
-data host_021171_answer_id_serial: String = "nvme-view_25466Q801557_ns1"
+data host_021171_answer_id_model: String = "WD_Green_SN350_1TB_2G0C"
+
+data host_021171_answer_id_serial: String = test.fixture.installer_udev_answer.composed_namespace_serial(model: host_021171_answer_id_model, sn: host_021171_reported_serial)
 
 data host_021171_reported_serial: String = "25466Q801557"
 data host_021171_reported_model: String = "WD Green SN350 1TB 2G0C"
@@ -581,6 +583,31 @@ fn row_answered(report: std.optional.Optional<String>, answer_model: std.optiona
   }
 }
 
+fn row_answered_without_a_model(report: std.optional.Optional<String>) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "sda" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: host_021171_reported_serial as std.types.NonEmptyStr },
+    reported_model: match report {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: text } => std.optional.Present { value: text as std.types.NonEmptyStr }
+    },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.answer_stating(
+      device: "sda" as std.types.NonEmptyStr,
+      devpath: "/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda" as std.types.NonEmptyStr,
+      device_type: std.optional.Present { value: "disk" },
+      id_serial: std.optional.Present { value: join(["WDC WD10EZEX", host_021171_reported_serial], "_") },
+      id_serial_short: std.optional.Present { value: host_021171_reported_serial },
+      id_model: std.optional.Absent,
+      id_nsid: std.optional.Absent,
+      udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
+    ) },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
+    read_at: gunbc.fleet.machine_target_disk_observations.srv15_lsblk_capture_instant,
+  }
+}
+
 fn with_target_from(
   disk: gunbc.provisioning.install_target_disk.TargetDiskReading,
   apply: fn(gunbc.provisioning.install_target_disk.InstallTargetDisk) -> Bool
@@ -614,14 +641,14 @@ fn root_was_refused(readings: gunbc.provisioning.network_install_receipt.Network
 
 test fn w_the_right_host_with_another_spelling_of_the_model_is_read_as_installed() -> Bool {
   with_target_from(
-    disk: row_answered(report: std.optional.Present { value: host_021171_reported_model }, answer_model: std.optional.Present { value: "WD_Green_SN350_1TB_2G0C" }),
+    disk: row_answered(report: std.optional.Present { value: host_021171_reported_model }, answer_model: std.optional.Present { value: host_021171_answer_id_model }),
     apply: target => root_was_read(readings: reading_with(target: target, host_legs: host_021171_legs()))
   )
 }
 
 test fn w_a_host_printing_another_model_is_refused_when_the_answer_named_no_model() -> Bool {
   with_target_from(
-    disk: row_answered(report: std.optional.Present { value: host_021171_reported_model }, answer_model: std.optional.Absent),
+    disk: row_answered_without_a_model(report: std.optional.Present { value: host_021171_reported_model }),
     apply: target => root_was_refused(readings: reading_with(
       target: target,
       host_legs: legs(
@@ -637,7 +664,7 @@ test fn w_a_host_printing_another_model_is_refused_when_the_answer_named_no_mode
 
 test fn w_a_target_without_a_reported_model_skips_the_model_comparison() -> Bool {
   with_target_from(
-    disk: row_answered(report: std.optional.Absent, answer_model: std.optional.Present { value: "WD_Green_SN350_1TB_2G0C" }),
+    disk: row_answered(report: std.optional.Absent, answer_model: std.optional.Present { value: host_021171_answer_id_model }),
     apply: target => root_was_read(readings: reading_with(
       target: target,
       host_legs: legs(

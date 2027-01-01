@@ -8,8 +8,10 @@ data ci_password_path: String = join(["/run/credentials/gunbc-network-install/",
 
 fn ci_reported_sn() -> String = "25466Q801557"
 
+data view_id_model: String = "WD Green SN350 1TB 2G0C"
+
 fn view_id_serial_of(sn: String) -> String =
-  join(["nvme-view", sn, "ns1"], "_")
+  test.fixture.installer_udev_answer.composed_namespace_serial(model: view_id_model, sn: sn)
 
 test fn w_host_021171_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
   match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: ci_host) {
@@ -54,7 +56,7 @@ data ci_admitting_disk: gunbc.provisioning.install_target_disk.TargetDiskReading
   device: "nvme0n1" as std.types.NonEmptyStr,
   reported_serial: std.optional.Present { value: ci_reported_sn() as std.types.NonEmptyStr },
   reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
-  installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: ci_reported_sn()) as std.types.NonEmptyStr }, id_serial_short: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr }, id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as String }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+  installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: ci_reported_sn()) as std.types.NonEmptyStr }, id_serial_short: std.optional.Present { value: "25466Q801557" as std.types.NonEmptyStr }, id_model: std.optional.Present { value: view_id_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
   source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
   captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
   read_at: ci_decided_at,
