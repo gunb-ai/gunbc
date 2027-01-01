@@ -1,0 +1,48 @@
+module test.claim.host.host_image_receipt_admission_witness
+
+
+
+data receipt_admission_outside_caller_source: String = "module probe_host_image_receipt_outside_caller\nimport gunbc.host.host_image_manifest { HostImageBuildReceipt, host_image_receipt_of_measured_size }\nimport gunbc.provisioning.seeded_install_media_publish { SeededImageSize }\nimport extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput, UbuntuSeededInstallMediaBuilt }\nfn forged_receipt(input: UbuntuSeededInstallMediaBuildInput, built: UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, measured: SeededImageSize) -> HostImageBuildReceipt? {\n  host_image_receipt_of_measured_size(input: input, built: built, publication_path: path, measured: measured)\n}\n"
+
+data receipt_admission_refusal_class: String = "ConstructorCallAdmissionRefused"
+
+data receipt_admission_refusal_subject: String = "host_image_receipt_of_measured_size"
+
+test data an_outside_caller_of_the_receipt_helper_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: receipt_admission_outside_caller_source),
+    ),
+    "src/probe_host_image_receipt_outside_caller.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: receipt_admission_refusal_class, subject: receipt_admission_refusal_subject)],
+  )
+
+data forged_byte_count_source: String = "module probe_seeded_byte_count_forgery\nimport gunbc.provisioning.seeded_install_media_publish { SeededImageByteCount, SeededImageSize, SizeMeasured }\nfn forged_byte_count(path: std.types.NonEmptyStr) -> SeededImageSize {\n  SizeMeasured { measured: SeededImageByteCount { path: path, size: std.measure.byte_size(count: 1) } }\n}\n"
+
+data forged_byte_count_refusal_class: String = "SoleConstructorViolation"
+
+data forged_byte_count_refusal_subject: String = "SeededImageByteCount"
+
+test data a_forged_byte_count_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_byte_count_source),
+    ),
+    "src/probe_seeded_byte_count_forgery.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: forged_byte_count_refusal_class, subject: forged_byte_count_refusal_subject)],
+  )
+
+data size_parser_outside_caller_source: String = "module probe_seeded_byte_count_parser\nimport gunbc.provisioning.seeded_install_media_publish { SeededImageSize, seeded_image_size_of_wc_answer }\nfn invented_size(path: std.types.NonEmptyStr) -> SeededImageSize {\n  seeded_image_size_of_wc_answer(answer: \"1 /srv/bmc/image.iso\\n\", path: path)\n}\n"
+
+data size_parser_refusal_class: String = "ConstructorCallAdmissionRefused"
+
+data size_parser_refusal_subject: String = "seeded_image_size_of_wc_answer"
+
+test data an_outside_caller_of_the_size_parser_is_refused_at_compile_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: size_parser_outside_caller_source),
+    ),
+    "src/probe_seeded_byte_count_parser.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: size_parser_refusal_class, subject: size_parser_refusal_subject)],
+  )
