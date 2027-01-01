@@ -1,0 +1,233 @@
+module test.claim.parameter_kind_demand_witness
+
+data kind_width_program: String = "module kind_width_row\n\ntype KindWidthHolder { gauge: std.machine_constraints.MachineWidth<8> }\n"
+
+data kind_plain_program: String = "module kind_plain_row\n\ntype Plain { seed: Int }\n\ntype PlainCarrier<T> { slot: Int }\n\ntype PlainHolder { held: PlainCarrier<Plain> }\n"
+
+data kind_local_right_program: String = "module kind_local_right_row\n\ntype ParamKind\n  = KindA\n  | KindB\n\ntype Phantom\ntype Gen<T: ParamKind> = Phantom\n\ntype Use = Gen<KindA>\n"
+
+data kind_local_wrong_program: String = "module kind_local_wrong_row\n\ntype ParamKind\n  = KindA\n  | KindB\n\ntype Phantom\ntype Stray\ntype Gen<T: ParamKind> = Phantom\n\ntype Use = Gen<Stray>\n"
+
+data kind_undeclared_argument_program: String = "module kind_undeclared_row\n\ntype ParamKind\n  = KindA\n  | KindB\n\ntype Phantom\ntype Gen<T: ParamKind> = Phantom\n\ntype Use = Gen<NeverDeclared>\n"
+
+data kind_foreign_home: String = "module kind.foreign_home\ntype ForeignKind\n  = ForeignA\n  | ForeignB\n"
+
+data kind_foreign_carrier: String = "module kind.foreign_carrier\nimport kind.foreign_home { ForeignKind }\ntype ForeignPhantom\ntype ForeignGen<T: ForeignKind> = ForeignPhantom\n"
+
+data kind_foreign_row: String = "module kind.foreign_row\nimport kind.foreign_carrier { ForeignGen }\ntype ForeignUse = ForeignGen<kind.foreign_home.ForeignA>\n"
+
+data kind_h_home: String = "module kind.h_home\ntype HKind\n  = HA\n  | HB\n"
+
+data kind_h_carrier: String = "module kind.h_carrier\ntype HPhantom\ntype HGen<T: kind.h_home.HKind> = HPhantom\n"
+
+data kind_h_row: String = "module kind.h_row\nimport kind.h_carrier { HGen }\ntype HUse = HGen<kind.h_home.HA>\n"
+
+data kind_import_home: String = "module kind.ht_home\ntype HTKind\n  = HTA\n  | HTB\n"
+
+data kind_import_carrier: String = "module kind.ht_carrier\nimport kind.ht_home { HTKind }\ntype HTPhantom\ntype HTGen<T: kind.ht_home.HTKind> = HTPhantom\n"
+
+data kind_import_row: String = "module kind.ht_row\nimport kind.ht_carrier { HTGen }\ntype HTUse = HTGen<kind.ht_home.HTA>\n"
+
+data kind_cause_moved_program: String = "module kind_cause_moved_row\n\ntype ArmA\ntype ArmPhantom\ntype ArmKind\n  = ArmB\n  | ArmC\n\ntype ArmGen<T: ArmKind> = ArmPhantom\n\ntype ArmUse = ArmGen<ArmA>\n"
+
+data kind_cause_kept_program: String = "module kind_cause_kept_row\n\ntype ArmA\ntype ArmPhantom\ntype ArmKind\n  = ArmA\n  | ArmB\n\ntype ArmGen<T: ArmKind> = ArmPhantom\n\ntype ArmUse = ArmGen<ArmA>\n"
+
+data kind_twokey_program: String = "module kind_twokey_row\n\ntype TwoKind\n  = TwoA\n  | TwoB\n\ntype TwoPhantom\ntype ShortGen<T: TwoKind> = TwoPhantom\ntype FullGen<T: kind_twokey_row.TwoKind> = TwoPhantom\n\ntype UseShort = ShortGen<TwoA>\ntype UseFull = FullGen<TwoA>\n"
+
+data kind_fn_program: String = "module kind_fn_row\n\ntype FnKind\n  = FnA\n  | FnB\n\ntype FnPhantom\ntype FnCarrier<T: FnKind> = FnPhantom\n\ntype FnUse = FnCarrier<FnA>\n\nfn take_kinded<T: FnKind>(x: Int) -> Int { x }\n"
+
+data kind_fn_wrong_program: String = "module kind_fn_wrong_row\n\ntype FnKind\n  = FnA\n  | FnB\n\ntype FnPhantom\ntype FnStray\ntype FnCarrier<T: FnKind> = FnPhantom\n\nfn take_kinded<T: FnKind>(x: Int) -> Int { x }\n\ntype FnBadUse = FnCarrier<FnStray>\n"
+
+data kind_imported_short_home: String = "module kind.j_home\ntype JKind\n  = JA\n  | JB\n"
+
+data kind_imported_short_owner: String = "module kind.j_owner\nimport kind.j_home { JKind }\ntype JPhantom\ntype JGen<T: JKind> = JPhantom\n"
+
+data kind_imported_short_row: String = "module kind.j_row\nimport kind.j_owner { JGen }\nimport kind.j_home { JA }\ntype JUse = JGen<JA>\n"
+
+data kind_full_path_width_program: String = "module kind.fullpath_row\ntype FullPathGen<bits: std.machine_constraints.WidthResolution>\ntype FullPathHolder { gauge: FullPathGen<8> }\n"
+
+data kind_imported_width_program: String = "module kind.imported_row\ntype ImportedHolder { gauge: test.fixture.imported_width_kind_owner.KindGen<8> }\n"
+data kind_width_stray_program: String = "module kind.width_stray_row\ntype Stray\n\ntype KindWidthStrayHolder { gauge: std.machine_constraints.MachineWidth<Stray> }\n"
+data kind_fullpath_stray_program: String = "module kind.fullpath_stray_row\ntype Stray\n\ntype FullPathStrayGen<bits: std.machine_constraints.WidthResolution>\n\ntype FullPathStrayHolder { gauge: FullPathStrayGen<Stray> }\n"
+data kind_imported_stray_program: String = "module kind.imported_stray_row\ntype Stray\n\ntype ImportedStrayHolder { gauge: test.fixture.imported_width_kind_owner.KindGen<Stray> }\n"
+
+data kind_variant_program: String = "module kind.variant_row\ntype MachineUser { width: std.machine_constraints.MachineWidth<16> }\n\ntype GenV<bits: std.machine_constraints.WidthResolution.StaticWidthIndex>\n\ntype HoldV { gauge: GenV<8> }\n"
+
+data kind_shortvariant_program: String = "module kind.shortvariant_row\ntype MachineUser { width: std.machine_constraints.MachineWidth<16> }\n\ntype GenSv<bits: std.machine_constraints.StaticWidthIndex>\n\ntype HoldSv { gauge: GenSv<8> }\n"
+
+fn single(program: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(program))
+}
+
+fn three(home: String, owner: String, row: String, entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kind/home.dag", home),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kind/owner.dag", owner),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kind/row.dag", row)
+    ],
+    entry
+  )
+}
+
+test data the_width_position_literal_renders_the_const_generic_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_width_program),
+    "src/kind_width_row.rs",
+    ["pub gauge: crate::std_machine_constraints::MachineWidth<crate::std_machine_constraints::StaticWidthIndex<8>>,"],
+    ["compile_error!("]
+  )
+
+test data an_ordinary_named_type_argument_still_renders: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_plain_program),
+    "src/kind_plain_row.rs",
+    ["pub held: Rc<PlainCarrier<Plain>>,"],
+    ["compile_error!("]
+  )
+
+test data a_declared_inhabitant_of_a_kinded_parameter_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_local_right_program),
+    "src/kind_local_right_row.rs",
+    ["pub type Gen<T> = std::marker::PhantomData<T>;", "pub type Use = Gen<KindA>;"],
+    ["compile_error!("]
+  )
+
+test data a_non_inhabitant_at_a_kinded_position_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_local_wrong_program),
+    "src/kind_local_wrong_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "Gen")]
+  )
+
+test data an_argument_that_is_no_declaration_at_all_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_undeclared_argument_program),
+    "src/kind_undeclared_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "Gen"),
+     gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "NeverDeclared")]
+  )
+
+test data a_foreign_kind_bears_the_parameter_of_a_generic_in_another_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.three(test.claim.parameter_kind_demand_witness.kind_foreign_home, test.claim.parameter_kind_demand_witness.kind_foreign_carrier, test.claim.parameter_kind_demand_witness.kind_foreign_row, "kind/row.dag"),
+    "src/kind_foreign_row.rs",
+    ["pub type ForeignUse = crate::kind_foreign_carrier::ForeignGen<crate::kind_foreign_home::ForeignA>;"],
+    ["compile_error!("]
+  )
+
+test data a_kind_of_a_module_that_no_import_names_bears_a_generic_s_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.three(test.claim.parameter_kind_demand_witness.kind_h_home, test.claim.parameter_kind_demand_witness.kind_h_carrier, test.claim.parameter_kind_demand_witness.kind_h_row, "kind/row.dag"),
+    "src/kind_h_row.rs",
+    ["pub type HUse = crate::kind_h_carrier::HGen<crate::kind_h_home::HA>;"],
+    ["compile_error!("]
+  )
+
+test data a_full_path_kind_beside_its_import_line_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.three(test.claim.parameter_kind_demand_witness.kind_import_home, test.claim.parameter_kind_demand_witness.kind_import_carrier, test.claim.parameter_kind_demand_witness.kind_import_row, "kind/row.dag"),
+    "src/kind_ht_row.rs",
+    ["pub type HTUse = crate::kind_ht_carrier::HTGen<crate::kind_ht_home::HTA>;"],
+    ["compile_error!("]
+  )
+
+test data removing_the_inhabiting_arm_from_the_kind_refuses_the_same_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_cause_moved_program),
+    "src/kind_cause_moved_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "ArmGen")]
+  )
+
+test data the_kind_that_keeps_that_arm_admits_the_same_argument: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_cause_kept_program),
+    "src/kind_cause_kept_row.rs",
+    ["pub type ArmGen<T> = std::marker::PhantomData<T>;", "pub type ArmUse = ArmGen<ArmA>;"],
+    ["compile_error!("]
+  )
+
+test data the_same_kind_under_a_short_and_a_full_path_spelling_is_one_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_twokey_program),
+    "src/kind_twokey_row.rs",
+    ["pub type UseShort = ShortGen<TwoA>;", "pub type UseFull = FullGen<TwoA>;"],
+    ["compile_error!("]
+  )
+
+test data a_kind_on_a_function_s_type_parameter_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_fn_program),
+    "src/kind_fn_row.rs",
+    ["pub type FnUse = FnCarrier<FnA>;", "pub fn take_kinded<T>(x: i64) -> i64 {"],
+    ["compile_error!("]
+  )
+
+test data a_wrong_type_argument_refuses_beside_a_function_with_the_same_kind: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_fn_wrong_program),
+    "src/kind_fn_wrong_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "FnCarrier")]
+  )
+
+test data a_short_kind_reached_through_a_named_import_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.three(test.claim.parameter_kind_demand_witness.kind_imported_short_home, test.claim.parameter_kind_demand_witness.kind_imported_short_owner, test.claim.parameter_kind_demand_witness.kind_imported_short_row, "kind/row.dag"),
+    "src/kind_j_row.rs",
+    ["pub type JUse = crate::kind_j_owner::JGen<JA>;"],
+    ["compile_error!("]
+  )
+
+test data a_width_bound_written_by_its_full_path_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_full_path_width_program),
+    "src/kind_fullpath_row.rs",
+    ["pub gauge: FullPathGen<crate::std_machine_constraints::StaticWidthIndex<8>>,"],
+    ["compile_error!("]
+  )
+
+test data a_width_generic_of_another_module_with_a_full_path_kind_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_imported_width_program),
+    "src/kind_imported_row.rs",
+    ["pub gauge: Rc<crate::test_fixture_imported_width_kind_owner::KindGen<crate::std_machine_constraints::StaticWidthIndex<8>>>,"],
+    ["compile_error!("]
+  )
+
+test data the_width_position_refuses_a_stray_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_width_stray_program),
+    "src/kind_width_stray_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "std.machine_constraints.MachineWidth")]
+  )
+
+test data a_full_path_width_generic_refuses_a_stray_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_fullpath_stray_program),
+    "src/kind_fullpath_stray_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "FullPathStrayGen")]
+  )
+
+test data a_width_generic_of_another_module_with_a_full_path_kind_refuses_a_stray_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_imported_stray_program),
+    "src/kind_imported_stray_row.rs",
+    [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "test.fixture.imported_width_kind_owner.KindGen")]
+  )
+
+test data a_variant_of_the_width_kind_is_no_width_kind: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_variant_program),
+    "src/kind_variant_row.rs",
+    ["GenV<compile_error!(\"width type argument has no Rust type identity"],
+    ["StaticWidthIndex<8>"]
+  )
+
+test data a_short_variant_of_the_width_kind_is_no_width_kind: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_shortvariant_program),
+    "src/kind_shortvariant_row.rs",
+    ["GenSv<compile_error!(\"width type argument has no Rust type identity"],
+    ["StaticWidthIndex<8>"]
+  )

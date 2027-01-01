@@ -150,6 +150,22 @@ fn rest_declaration_reads(service: v1.std.core.Node, source_indices: Map<String,
   }
 }
 
+fn spelled_kind_demand(kind_node: v1.std.core.Node, default_owner: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_demand_key.SourceDemand> {
+  let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: kind_node)
+  let spelled = if authored == "" { kind_node.name } else { authored }
+  let prefix = v1.compiler.infer_env.qualified_all_but_last(name: spelled)
+  if spelled == "" { [] }
+  else if prefix != "" { [v1.compiler.infer_demand_key.declaration_demand(owner: prefix, member: v1.std.core.qualified_last_segment(name: spelled))] }
+  else { [v1.compiler.infer_demand_key.declaration_demand(owner: default_owner, member: spelled)] }
+}
+
+fn parameter_kind_demand(owner: String, param: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<v1.compiler.infer_demand_key.SourceDemand> {
+  match v1.std.core.find_property(props: param.properties, prop_name: v1.std.core.type_param_kind_property_name(), source_indices: source_indices) {
+    Absent => []
+    Present { value: kind_node } => v1.compiler.infer_demand_key.spelled_kind_demand(kind_node: kind_node, default_owner: owner, source_indices: source_indices)
+  }
+}
+
 fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List<String>, cast_targets: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DeclarationReads {
   let results = callees |> flat_map(name => match v1.compiler.infer_method.builtin_signature(name: name) {
     Present { value: signature } => builtin_result_reads(result: signature.returns)
@@ -157,13 +173,14 @@ fn declaration_reads(owner: String, items: List<v1.std.core.Node>, callees: List
   })
   let kernels = kernel_reads(items: items, cast_targets: cast_targets, source_indices: source_indices)
   let rest = items |> flat_map(item => rest_declaration_reads(service: item, source_indices: source_indices))
+  let kinds = items |> flat_map(item => item.params) |> flat_map(param => v1.compiler.infer_demand_key.parameter_kind_demand(owner: owner, param: param, source_indices: source_indices))
   let coproducts = items |> filter(item => item.connective == v1.std.core.Disj)
   let sidecar = if coproducts |> count == 0 { [] } else { [module_demand(owner: concat(owner, "_contracts"))] }
   let wire = if coproducts |> count == 0 { [] } else {
     list_push(acc: coproducts |> map(item => declaration_demand(owner: owner, member: item.name)), item: module_demand(owner: owner))
   }
   DeclarationReads {
-    sources: concat(concat(results, kernels), concat(rest, sidecar)),
+    sources: concat(concat(concat(results, kernels), concat(rest, sidecar)), kinds),
     operations: items |> flat_map(item => operation_reads(item: item, source_indices: source_indices)),
     wire: wire
   }

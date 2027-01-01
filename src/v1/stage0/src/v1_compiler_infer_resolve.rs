@@ -400,35 +400,27 @@ pub fn applied_arg_is_width_resolution_position(
             match crate::v1_compiler_infer_env::width_resolution_declaration(env.clone()) {
                 std::option::Option::None => false,
                 Some(width_decl) => {
-                    match v1_rt::map_get(
-                        &env.symbol_index.file_modules.clone(),
-                        decl.span.file.clone(),
-                    ) {
-                        std::option::Option::None => false,
-                        Some(declaring_module) => {
-                            let mut __found = false;
-                            for pair in decl
-                                .params
-                                .clone()
-                                .iter()
-                                .cloned()
-                                .enumerate()
-                                .map(|(i, v)| (i as i64, v))
-                            {
-                                if match applied.children.clone().get((pair.0.clone()) as usize).cloned() {
+                    let mut __found = false;
+                    for pair in decl
+                        .params
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
+                    {
+                        if match applied.children.clone().get((pair.0.clone()) as usize).cloned() {
     std::option::Option::None => false,
     Some(supplied) => ((((supplied.span.file.clone() == arg.span.file.clone()) && (supplied.span.start.clone() == arg.span.start.clone())) && (supplied.span.end.clone() == arg.span.end.clone())) && match crate::v1_std_core::find_property(pair.1.clone().properties.clone(), crate::v1_std_core::type_param_kind_property_name(), env.source_indices.clone()) {
     std::option::Option::None => false,
-    Some(kind_node) => match crate::v1_compiler_infer_env::symbol_index_lookup(env.symbol_index.clone(), [(declaring_module).as_str(), ".", (crate::v1_compiler_infer_env::authored_name(env.clone(), kind_node.clone())).as_str()].concat()) {
-    Some(kind_decl) => ((kind_decl.span.file.clone() == width_decl.span.file.clone()) && (kind_decl.span.start.clone() == width_decl.span.start.clone())),
+    Some(kind_node) => match parameter_kind_declaration(kind_node.clone(), env.clone()) {
+    Some(kind_decl) => (((kind_decl.span.file.clone() == width_decl.span.file.clone()) && (kind_decl.span.start.clone() == width_decl.span.start.clone())) && (crate::v1_std_core::qualified_last_segment(node_authored_or_own_name(kind_node.clone(), env.clone())) == crate::v1_std_core::qualified_last_segment(crate::v1_compiler_infer_env::width_resolution_qualified_name()))),
     std::option::Option::None => false,
 },
 }),
 } { __found = true; break; }
-                            }
-                            __found
-                        }
                     }
+                    __found
                 }
             }
         }
