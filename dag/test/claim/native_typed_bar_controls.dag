@@ -723,7 +723,10 @@ test fn a_call_of_a_data_of_an_identity_alias_instantiated_five_deep_refuses_at_
 fn ntb_named_machine_width_compose_source() -> String { "module p\n\ntype M8 = std.machine_constraints.MachineWidth<8>\n\ndata n: std.machine_constraints.Compose<Int, M8> = 3\n\nfn use_n() -> Int {\n  n()\n}\n" }
 
 fn ntb_named_machine_width_compose_row() -> Bool {
-  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_named_machine_width_compose_source())
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_list(
+    peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(),
+    p_src: test.claim.native_typed_bar_controls.ntb_named_machine_width_compose_source()
+  )
   match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
     std.optional.Absent => false
     std.optional.Present { value: app } =>
@@ -743,7 +746,10 @@ test fn a_call_of_a_data_of_a_compose_with_a_named_machine_width_type_refuses_at
 fn ntb_aliased_machine_width_compose_source() -> String { "module p\n\ntype MachineWidth<b> = std.machine_constraints.MachineWidth<b>\n\ndata n: std.machine_constraints.Compose<Int, MachineWidth<8>> = 3\n\nfn use_n() -> Int {\n  n()\n}\n" }
 
 fn ntb_aliased_machine_width_compose_row() -> Bool {
-  let resolved = test.claim.native_typed_bar_controls.ntb_assemble(src: test.claim.native_typed_bar_controls.ntb_aliased_machine_width_compose_source())
+  let resolved = test.claim.native_typed_bar_controls.ntb_assemble_list(
+    peer_sources: test.claim.native_typed_bar_controls.ntb_machine_width_call_peers(),
+    p_src: test.claim.native_typed_bar_controls.ntb_aliased_machine_width_compose_source()
+  )
   match test.claim.native_typed_bar_controls.ntb_unique_application(resolved: resolved, module: ^p, name: ^n) {
     std.optional.Absent => false
     std.optional.Present { value: app } =>
