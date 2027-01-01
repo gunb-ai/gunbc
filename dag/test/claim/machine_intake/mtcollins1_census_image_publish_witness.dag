@@ -175,6 +175,11 @@ test fn an_unmeasured_byte_count_fails_the_census_publishing_command_for_both_pu
     && std.algebra.string_contains(s: census_publish_reason(size: unread, already_published: false), pattern: "did not answer one byte count")
 }
 
+test fn a_standing_image_with_a_measured_byte_count_exits_the_census_publishing_command_cleanly() -> Bool {
+  census_publish_reason(size: seeded_publication_size(), already_published: true) == ""
+    && census_publish_reason(size: seeded_publication_size(), already_published: false) == ""
+}
+
 test fn a_byte_count_measured_at_another_file_fails_the_census_publishing_command_naming_both_paths() -> Bool {
   let borrowed = seeded_publication_size_at(path: "/srv/bmc/other.iso" as std.types.NonEmptyStr)
   std.algebra.string_contains(s: census_publish_reason(size: borrowed, already_published: true), pattern: "measured at /srv/bmc/other.iso where /srv/bmc/x.iso was asked")

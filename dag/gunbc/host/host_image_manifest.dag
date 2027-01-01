@@ -256,10 +256,10 @@ fn host_image_staged_basename(input: extdeps.provisioning.ubuntu_seeded_install_
 }
 
 fn host_image_digest_path_matches_publication(digest: extdeps.provisioning.ubuntu_seeded_install_media.MeasuredImageDigest, publication_path: std.types.NonEmptyStr, input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> Bool {
-  (digest.path as String) == (publication_path as String)
-    || (host_image_path_dirname(path: digest.path) == host_image_path_dirname(path: publication_path)
-        && host_image_path_basename(path: digest.path) == host_image_staged_basename(input: input)
-        && host_image_path_basename(path: publication_path) == (extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest.hex) as String))
+  host_image_path_basename(path: publication_path) == (extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest.hex) as String)
+    && ((digest.path as String) == (publication_path as String)
+        || (host_image_path_dirname(path: digest.path) == host_image_path_dirname(path: publication_path)
+            && host_image_path_basename(path: digest.path) == host_image_staged_basename(input: input)))
 }
 
 fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr, size: std.measure.ByteSize) -> HostImageBuildReceipt?

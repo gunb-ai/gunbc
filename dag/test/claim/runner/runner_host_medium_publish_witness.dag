@@ -14,8 +14,12 @@ fn fixture_baked_release() -> gunbc.runner.runner_host_medium.RunnerHostBakedRel
 
 data digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
+fn runner_published_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
+}
+
 fn built_of(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt {
-  extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/srv/bmc/gunbc-runner-host.iso"))
+  extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: runner_published_path(input: input)))
 }
 
 fn resolved_of(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolved {
@@ -67,12 +71,13 @@ test fn a_refused_publication_does_not_hold() -> Bool {
 test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr, size: seeded_publication_size_at(path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr) }
-      let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
+      let published = runner_published_path(input: i)
+      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: published, size: seeded_publication_size_at(path: published) }
+      let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: published } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
       gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("\ndigest=", digest as String))
-        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("served_link_target=", "/srv/bmc/gunbc-runner-host.iso"))
+        && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), concat("served_link_target=", published))
         && !contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_receipt=absent")
     }
     _ => false

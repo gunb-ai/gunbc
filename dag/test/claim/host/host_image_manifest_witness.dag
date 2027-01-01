@@ -54,21 +54,21 @@ fn seeded_publication_size_at(path: std.types.NonEmptyStr) -> gunbc.provisioning
   )
 }
 
-fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  seeded_publication_size_at(path: "/srv/bmc/gunbc-host.iso" as std.types.NonEmptyStr)
+fn published_path_for(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> std.types.NonEmptyStr {
+  manifest_published_path(input: input, digest_hex: fixture_digest)
 }
 
-fn publication_size_at_count(count_bytes: Int) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+fn publication_size_at_count(count_bytes: Int, path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
-    answer: join([to_string(count_bytes), " /srv/bmc/gunbc-host.iso\n"], ""),
-    path: "/srv/bmc/gunbc-host.iso" as std.types.NonEmptyStr,
+    answer: join([to_string(count_bytes), " ", path as String, "\n"], ""),
+    path: path,
   )
 }
 
 fn publication_at_size(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
-    path: "/srv/bmc/gunbc-host.iso",
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: published_path_for(input: input))),
+    path: published_path_for(input: input),
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
     size: size,
@@ -84,11 +84,11 @@ fn publication_with_size_measured_elsewhere(input: extdeps.provisioning.ubuntu_s
 
 fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
-    path: "/srv/bmc/gunbc-host.iso",
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: published_path_for(input: input))),
+    path: published_path_for(input: input),
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
-    size: seeded_publication_size(),
+    size: seeded_publication_size_at(path: published_path_for(input: input)),
   }
 }
 
@@ -191,8 +191,8 @@ test fn the_receipt_names_the_measured_digest_and_never_a_location() -> Bool {
 
 fn unmeasured_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
-    path: "/srv/bmc/gunbc-host.iso",
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: published_path_for(input: input))),
+    path: published_path_for(input: input),
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
     size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/gunbc-host.iso answered no byte count: <x>" },
@@ -389,14 +389,14 @@ test fn the_receipt_and_the_publication_name_the_measured_byte_count() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
       let build = gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }
-      match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000))) {
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000, path: published_path_for(input: input)))) {
         std.optional.Present { value: first } =>
           std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: first), pattern: "size=2000000000")
-            && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000))), pattern: "bytes=2000000000")
-            && match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376))) {
+            && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000, path: published_path_for(input: input)))), pattern: "bytes=2000000000")
+            && match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376, path: published_path_for(input: input)))) {
               std.optional.Present { value: second } =>
                 std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: second), pattern: "size=1748965376")
-                  && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376))), pattern: "bytes=1748965376")
+                  && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376, path: published_path_for(input: input)))), pattern: "bytes=1748965376")
                   && !std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: second), pattern: "size=2000000000")
               std.optional.Absent => false
             }
@@ -456,7 +456,7 @@ fn publication_at(input: extdeps.provisioning.ubuntu_seeded_install_media.Ubuntu
 test fn a_digest_measured_at_another_file_gives_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
-      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/elsewhere.iso", publication_path: "/srv/bmc/gunbc-host.iso")) == std.optional.Absent
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/elsewhere.iso", publication_path: manifest_published_path(input: i, digest_hex: fixture_digest))) == std.optional.Absent
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
     gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
   }
@@ -465,7 +465,7 @@ test fn a_digest_measured_at_another_file_gives_no_receipt() -> Bool {
 test fn a_digest_measured_at_the_published_file_gives_a_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } =>
-      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: "/srv/bmc/gunbc-host.iso", publication_path: "/srv/bmc/gunbc-host.iso")) {
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: manifest_published_path(input: i, digest_hex: fixture_digest), publication_path: manifest_published_path(input: i, digest_hex: fixture_digest))) {
         std.optional.Present { value: _ } => true
         std.optional.Absent => false
       }
@@ -507,11 +507,24 @@ test fn a_publication_and_size_at_another_file_give_no_receipt() -> Bool {
   }
 }
 
+test fn all_three_paths_naming_the_staged_file_give_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
+      let staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/srv/bmc", input: i)
+      let p = publication_at(input: i, digest_path: staged, publication_path: staged, size: seeded_publication_size_at(path: staged))
+      gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: p)
+        && gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) == std.optional.Absent
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
 test fn a_staged_digest_outside_the_publication_directory_gives_no_receipt() -> Bool {
   match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: i } => {
       let other_dir_staged = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_staging_path(dir: "/var/tmp/gunbc-image-staging", input: i)
-      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: other_dir_staged, publication_path: "/srv/bmc/gunbc-host.iso")) == std.optional.Absent
+      gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: publication_with_digest_path(input: i, digest_path: other_dir_staged, publication_path: manifest_published_path(input: i, digest_hex: fixture_digest))) == std.optional.Absent
     }
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
     gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
