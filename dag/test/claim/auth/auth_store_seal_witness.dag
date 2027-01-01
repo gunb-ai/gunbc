@@ -9,10 +9,6 @@ fn refused(source: String, rendered: String, cls: String, subject: String) -> gu
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.auth.auth_store_seal_witness.sf(source), rendered_path: rendered, rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: cls, subject: subject)])
 }
 
-fn refused_unnamed(source: String, rendered: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_refused(fixture: test.claim.auth.auth_store_seal_witness.sf(source), rendered_path: rendered)
-}
-
 fn emitted(source: String, file: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.auth.auth_store_seal_witness.sf(source), emitted_file: file, includes: ["fn f"], excludes: [])
 }
@@ -36,10 +32,6 @@ fn probe(name: String, body: String) -> String {
   ], "")
 }
 
-
-fn baseline_source() -> String {
-  test.claim.auth.auth_store_seal_witness.probe(name: "probe_auth_store_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
-}
 
 
 fn session_forged_literal_source() -> String {
@@ -151,10 +143,6 @@ fn broker_probe(name: String, body: String) -> String {
 }
 
 
-fn broker_baseline_source() -> String {
-  test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_store_baseline", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
-}
-
 
 fn cast_source(name: String, subject: String) -> String {
   test.claim.auth.auth_store_seal_witness.broker_probe(name: name, body: join(["fn f(r: NonEmptyStr) -> ", subject, " {\n  r as ", subject, "\n}\n"], ""))
@@ -212,7 +200,7 @@ test fn no_path_taking_session_store_route_resolves() -> gunbc.instruments.multi
 
 test fn a_profile_store_is_not_a_session_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    test.claim.auth.auth_store_seal_witness.refused_unnamed(source: test.claim.auth.auth_store_seal_witness.session_foreign_store_source(), rendered: "src/probe_session_store_foreign.rs"),
+    test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.session_foreign_store_source(), rendered: "src/probe_session_store_foreign.rs", cls: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'store'"),
     test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.probe(name: "probe_session_store_foreign", body: "fn f(store: SessionStore, id: NonEmptyStr) -> SessionStoreLookup {\n  session_store_lookup(store: store, session_id: id)\n}\n"), file: "src/probe_session_store_foreign.rs")
   ])
 }
@@ -251,7 +239,7 @@ test fn no_path_taking_profile_store_route_resolves() -> gunbc.instruments.multi
 
 test fn a_session_store_is_not_a_profile_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    test.claim.auth.auth_store_seal_witness.refused_unnamed(source: test.claim.auth.auth_store_seal_witness.profile_foreign_store_source(), rendered: "src/probe_profile_store_foreign.rs"),
+    test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.profile_foreign_store_source(), rendered: "src/probe_profile_store_foreign.rs", cls: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'store'"),
     test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.probe(name: "probe_profile_store_foreign", body: "fn f(store: ProfileStore) -> ProfileStoreReadAll {\n  profile_store_read_all(store: store)\n}\n"), file: "src/probe_profile_store_foreign.rs")
   ])
 }
@@ -290,7 +278,7 @@ test fn no_path_taking_login_transaction_store_route_resolves() -> gunbc.instrum
 
 test fn a_session_store_is_not_a_login_transaction_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    test.claim.auth.auth_store_seal_witness.refused_unnamed(source: test.claim.auth.auth_store_seal_witness.login_foreign_store_source(), rendered: "src/probe_login_store_foreign.rs"),
+    test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.login_foreign_store_source(), rendered: "src/probe_login_store_foreign.rs", cls: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'store'"),
     test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.probe(name: "probe_login_store_foreign", body: "fn f(store: LoginTransactionStore, t: OidcLoginTransaction) -> LoginTransactionStoreSave {\n  login_transaction_store_save(store: store, transaction: t)\n}\n"), file: "src/probe_login_store_foreign.rs")
   ])
 }
@@ -375,14 +363,14 @@ test fn the_derived_jwks_cache_root_is_admitted() -> gunbc.instruments.multi_mod
 
 test fn an_instance_jwks_cache_is_not_the_brokers() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    test.claim.auth.auth_store_seal_witness.refused_unnamed(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_as_broker", body: "fn f(c: InstanceJwksCache, t: JwtCompactSerialization) -> OidcIdTokenSignature {\n  broker_token_signature_over(cache: c, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), rendered: "src/probe_instance_jwks_as_broker.rs"),
+    test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_as_broker", body: "fn f(c: InstanceJwksCache, t: JwtCompactSerialization) -> OidcIdTokenSignature {\n  broker_token_signature_over(cache: c, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), rendered: "src/probe_instance_jwks_as_broker.rs", cls: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'cache'"),
     test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_instance_jwks_as_broker", body: "fn f(cache: BrokerJwksCache, t: JwtCompactSerialization) -> OidcIdTokenSignature {\n  broker_token_signature_over(cache: cache, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), file: "src/probe_instance_jwks_as_broker.rs")
   ])
 }
 
 test fn a_broker_jwks_cache_is_not_an_instances() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    test.claim.auth.auth_store_seal_witness.refused_unnamed(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_as_instance", body: "fn f(c: BrokerJwksCache, t: NonEmptyStr) -> OidcIdTokenSignature {\n  auth_token_signature(cache: c, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), rendered: "src/probe_broker_jwks_as_instance.rs"),
+    test.claim.auth.auth_store_seal_witness.refused(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_as_instance", body: "fn f(c: BrokerJwksCache, t: NonEmptyStr) -> OidcIdTokenSignature {\n  auth_token_signature(cache: c, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), rendered: "src/probe_broker_jwks_as_instance.rs", cls: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'cache'"),
     test.claim.auth.auth_store_seal_witness.emitted(source: test.claim.auth.auth_store_seal_witness.broker_probe(name: "probe_broker_jwks_as_instance", body: "fn f(cache: InstanceJwksCache, t: NonEmptyStr) -> OidcIdTokenSignature {\n  auth_token_signature(cache: cache, id_token: t, epoch: 0, verify_id: \"v\")\n}\n"), file: "src/probe_broker_jwks_as_instance.rs")
   ])
 }
