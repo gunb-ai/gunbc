@@ -10,8 +10,10 @@ data dispatch_owner: std.types.NonEmptyStr = "run-2c-0001"
 
 data expected_serial: std.types.NonEmptyStr = "25466Q801557"
 
+data view_id_model: String = "WD Green SN350 1TB 2G0C"
+
 fn view_id_serial_of(sn: String) -> String =
-  join(["nvme-view", sn, "ns1"], "_")
+  test.fixture.installer_udev_answer.composed_namespace_serial(model: view_id_model, sn: sn)
 
 data reading_instant: std.types.EpochMs = 1793232000000
 data window: std.types.Milliseconds = 2592000000
@@ -57,7 +59,7 @@ fn reported_disk(host: product.host_identity.HostIdentity, read_at: std.types.Ep
     device: "nvme0n1" as std.types.NonEmptyStr,
     reported_serial: std.optional.Present { value: expected_serial },
     reported_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: expected_serial as String) }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as String }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: "nvme0n1" as std.types.NonEmptyStr, id_serial: std.optional.Present { value: view_id_serial_of(sn: expected_serial as String) }, id_serial_short: std.optional.Present { value: expected_serial as String }, id_model: std.optional.Present { value: view_id_model }, udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
@@ -757,7 +759,7 @@ test fn w_a_disk_that_is_not_the_one_dispatched_refuses() -> Bool {
         device: "nvme0n1" as std.types.NonEmptyStr,
         id_serial: std.optional.Present { value: view_id_serial_of(sn: "REPLACEMENT-DISK-0001") },
         id_serial_short: std.optional.Present { value: "REPLACEMENT-DISK-0001" },
-        id_model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" },
+        id_model: std.optional.Present { value: view_id_model },
         udev_version: extdeps.os.ubuntu.noble_24_04_3_live_server_amd64_udev_package_version,
       ) },
       source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
@@ -1160,7 +1162,7 @@ fn withheld_boot_receipt(readback: String) -> gunbc.host.network_install.Network
   gunbc.host.network_install.NetworkInstallRunReceipt {
     host: install_unit,
     serial: expected_serial,
-    model: std.optional.Absent,
+    model: gunbc.host.network_install.TargetModelNotReported,
     decided_at: 1793300001000,
     binding_path: "srv15_host_nic_mac",
     boot_issued: false,
@@ -1974,7 +1976,7 @@ test fn a_receipt_of_a_target_without_a_reported_model_prints_that_it_was_not_re
   let with_model = gunbc.host.network_install.network_install_receipt_lines(receipt: gunbc.host.network_install.NetworkInstallRunReceipt {
     host: install_unit,
     serial: expected_serial,
-    model: std.optional.Present { value: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
+    model: gunbc.host.network_install.TargetModelReported { model: "WD Green SN350 1TB 2G0C" as std.types.NonEmptyStr },
     decided_at: 1793300001000,
     binding_path: "srv15_host_nic_mac",
     boot_issued: false,
@@ -1989,4 +1991,17 @@ test fn a_receipt_of_a_target_without_a_reported_model_prints_that_it_was_not_re
   std.algebra.length(xs: filter(lines, line => line == "target_model=<not reported>")) == 1
     && std.algebra.length(xs: filter(lines, line => std.algebra.string_contains(s: line, pattern: "serial-only pin"))) == 0
     && std.algebra.length(xs: filter(with_model, line => line == "target_model=WD Green SN350 1TB 2G0C")) == 1
+}
+
+test fn a_refused_receipt_prints_that_no_model_is_recorded_because_the_install_was_refused() -> Bool {
+  let lines = gunbc.host.network_install.network_install_receipt_lines(
+    receipt: gunbc.host.network_install.network_install_refused_receipt(
+      host: install_unit,
+      serial: expected_serial,
+      decided_at: 1793300001000,
+      refusal: "the target disk is not the one this run dispatched",
+    )
+  )
+  std.algebra.length(xs: filter(lines, line => line == "target_model=<not recorded, the install was refused>")) == 1
+    && std.algebra.length(xs: filter(lines, line => line == "target_model=<not reported>")) == 0
 }
