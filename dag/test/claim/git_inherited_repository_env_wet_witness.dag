@@ -35,6 +35,13 @@ fn held_unset_words() -> std.types.List<String> {
   )
 }
 
+fn held_guard_text() -> String {
+  v2.std.text.string_join(
+    fields: test.claim.git_inherited_repository_env_wet_witness.held_unset_words(),
+    separator: test.claim.git_inherited_repository_env_wet_witness.guard_separator,
+  )
+}
+
 data isolated_call_prefix: std.types.List<String> = [
   "env",
   "-i",
@@ -74,10 +81,6 @@ fn expected_unset_words(names: std.types.List<std.types.NonEmptyStr>) -> std.typ
   fold(names, [], test.claim.git_inherited_repository_env_wet_witness.unset_pair_step)
 }
 
-fn guard_words_are_the_pairs_in_order(words: std.types.List<String>, names: std.types.List<std.types.NonEmptyStr>) -> Bool {
-  words == test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(names: names)
-}
-
 fn declared_words(service: String, operation: String, binds: std.types.List<std.operation_argv.OperationInputBinding>) -> std.types.List<String> {
   std.operation_argv.operation_argv_tokens_or_refusal_label(
     m: std.operation_argv.shell_materialize_operation_argv(test.claim.git_inherited_repository_env_wet_witness.git_operations_module_path, service, operation, binds),
@@ -89,7 +92,7 @@ fn bind_text(name: String, text: String) -> std.operation_argv.OperationInputBin
 }
 
 fn words_begin_with_the_guard(words: std.types.List<String>) -> Bool {
-  std.algebra.take_prefix(xs: words, n: 4) == concat(["env", "-S", extdeps.git.git_env_guard_text], ["git"])
+  std.algebra.take_prefix(xs: words, n: 4) == concat(["env", "-S", test.claim.git_inherited_repository_env_wet_witness.held_guard_text()], ["git"])
 }
 
 fn words_after_the_guard(words: std.types.List<String>) -> std.types.List<String> {
@@ -243,23 +246,23 @@ fn census_row_materializes_under(rows: std.types.List<test.claim.git_inherited_r
 test fn the_closed_text_holds_one_unset_for_every_name_it_derives() -> Bool {
   let words = std.host_text.string_split_on(s: extdeps.git.git_env_guard_text, delimiter: test.claim.git_inherited_repository_env_wet_witness.guard_separator)
   let names = extdeps.git.git_inherited_repository_env_names()
-  std.algebra.length(xs: names) > 0
-    && test.claim.git_inherited_repository_env_wet_witness.guard_words_are_the_pairs_in_order(words: words, names: names)
+  std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
+    && words == test.claim.git_inherited_repository_env_wet_witness.held_unset_words()
+    && names == test.claim.git_inherited_repository_env_wet_witness.held_inherited_names
     && std.algebra.count_where(xs: names, predicate: fn(n) { std.algebra.count_where(xs: names, predicate: fn(m) { m == n }) == 1 }) == std.algebra.length(xs: names)
 }
 
 test fn each_derived_name_reaches_the_env_bindings_route_as_one_unset() -> Bool {
-  let names = extdeps.git.git_inherited_repository_env_names()
   let words = extdeps.tools.env.env_bindings_argv(bindings: extdeps.git.git_inherited_repository_env_bindings())
-  words == test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(names: names)
-    && std.algebra.count_where(xs: names, predicate: fn(n) { std.algebra.count_where(xs: words, predicate: fn(w) { w == (n as String) }) == 1 }) == std.algebra.length(xs: names)
+  words == test.claim.git_inherited_repository_env_wet_witness.held_unset_words()
+    && std.algebra.count_where(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names, predicate: fn(n) { std.algebra.count_where(xs: words, predicate: fn(w) { w == (n as String) }) == 1 }) == std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names)
 }
 
 test fn an_extra_env_binding_joins_behind_the_same_derived_unsets() -> Bool {
-  let names = extdeps.git.git_inherited_repository_env_names()
+  let names = test.claim.git_inherited_repository_env_wet_witness.held_inherited_names
   let bindings = extdeps.git.git_guarded_env_bindings(extra: [std.env_binding.EnvSet { name: "GIT_INDEX_FILE", value: "/work/scratch.index" }])
   extdeps.tools.env.env_bindings_argv(bindings: bindings)
-    == concat(test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(names: names), ["GIT_INDEX_FILE=/work/scratch.index"])
+    == concat(test.claim.git_inherited_repository_env_wet_witness.held_unset_words(), ["GIT_INDEX_FILE=/work/scratch.index"])
     && std.algebra.length(xs: bindings) == std.algebra.length(xs: names) + 1
     && std.algebra.count_where(xs: bindings, predicate: fn(b) { match b { std.env_binding.EnvUnset { name: _ } => true std.env_binding.EnvSet { name: _, value: _ } => false } }) == std.algebra.length(xs: names)
     && match std.algebra.list_last(xs: bindings) { std.optional.Present { value: last } => match last { std.env_binding.EnvSet { name: n, value: v } => n == "GIT_INDEX_FILE" && v == "/work/scratch.index" std.env_binding.EnvUnset { name: _ } => false } std.optional.Absent => false }
@@ -271,13 +274,13 @@ test fn the_untrusted_config_route_keeps_its_sets_and_adds_every_inherited_name(
     ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"],
   )
   std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
-    && extdeps.tools.env.env_bindings_argv(bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings())) == expected
+    && extdeps.git.git_untrusted_config_env_words() == expected
     && extdeps.exec.command.argv_words(command: extdeps.git.git_shared_repository_group_config_command(repo: "/work/repo" as std.types.FilePath))
-      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_core_shared_repository_config_key, extdeps.git.git_core_shared_repository_group_value]))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", "core.sharedRepository", "group"]))
     && extdeps.exec.command.argv_words(command: extdeps.git.git_gc_auto_disabled_config_command(repo: "/work/repo" as std.types.FilePath))
-      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_gc_auto_config_key, extdeps.git.git_disabled_config_value]))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", "gc.auto", "0"]))
     && extdeps.exec.command.argv_words(command: extdeps.git.git_maintenance_auto_disabled_config_command(repo: "/work/repo" as std.types.FilePath))
-      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_maintenance_auto_config_key, extdeps.git.git_disabled_maintenance_config_value]))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", "maintenance.auto", "false"]))
 }
 
 test fn the_maintenance_pair_hands_the_guard_once() -> Bool {
@@ -388,15 +391,23 @@ test fn a_commit_lands_in_the_repository_the_call_names() -> Bool {
         let control_own_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_own, target: "HEAD")
         let control_other_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_other, target: "HEAD")
         let guarded_own_place = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_own, target: "--absolute-git-dir")
+        let guarded_other_place = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_other, target: "--absolute-git-dir")
+        let control_own_place = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_own, target: "--absolute-git-dir")
         guarded_commit
           && control_commit
           && guarded_own_head.spawned
           && guarded_own_head.exit_code == 0
           && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: guarded_own_head.stdout) != ""
           && guarded_other_head.spawned
-          && guarded_other_head.exit_code != 0
+          && guarded_other_head.exit_code == 128
           && control_own_head.spawned
-          && control_own_head.exit_code != 0
+          && control_own_head.exit_code == 128
+          && guarded_other_place.spawned
+          && guarded_other_place.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: guarded_other_place.stdout) == concat(guarded_other, "/.git")
+          && control_own_place.spawned
+          && control_own_place.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_own_place.stdout) == concat(control_own, "/.git")
           && control_other_head.spawned
           && control_other_head.exit_code == 0
           && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_other_head.stdout) != ""
@@ -517,7 +528,7 @@ test fn no_hook_runs_that_an_inherited_setting_names() -> Bool {
         )
         let guard_mark_absent = {
           let read = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", guard_mark])
-          read.spawned && read.exit_code != 0
+          read.spawned && read.exit_code == 1
         }
         let control_mark_present = {
           let read = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", control_mark])
