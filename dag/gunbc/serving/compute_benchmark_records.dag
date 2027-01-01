@@ -282,7 +282,7 @@ fn evidence_line(facts: String) -> String { join(concat([read_live], map(gunbc.s
 fn receipt_with(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, evidence: String) -> String { join([saved_configuration(setup: setup, workload: workload), evidence, "\n"], "") }
 
 fn admitted_evidence(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup, workload: gunbc.serving.compute_benchmark_coverage.SpeedWorkload, receipt: String) -> gunbc.serving.compute_benchmark_coverage.ConfigurationEvidence? {
-  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"], ["drafting"], ["seats", "drafting"], ["kv cache", "drafting"], ["seats", "kv cache", "drafting"]] as std.types.List<std.types.List<String>>, names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
+  let possible = map([[], ["seats"], ["kv cache"], ["seats", "kv cache"], ["drafting"], ["seats", "drafting"], ["kv cache", "drafting"], ["seats", "kv cache", "drafting"]], names => gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names })
   first(filter(possible, e => receipt == receipt_with(setup: setup, workload: workload, evidence: match e {
     gunbc.serving.compute_benchmark_coverage.WrittenAfterwards => ""
     gunbc.serving.compute_benchmark_coverage.ReadLive { declared_only: names } => join(concat([read_live], map(names, n => concat(" ", n))), "")
