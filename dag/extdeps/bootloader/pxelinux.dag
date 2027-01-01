@@ -1,0 +1,58 @@
+module extdeps.bootloader.pxelinux
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "wiki.syslinux.org/wiki/index.php?title=PXELINUX"
+  }
+}
+
+data syslinux_config_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "wiki.syslinux.org/wiki/index.php?title=Config"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.bootloader.pxelinux",
+      decl_name: "PxelinuxConfig",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [syslinux_config_authority]
+}
+
+type PxelinuxEntry {
+  label: std.types.NonEmptyStr
+  kernel: std.types.NonEmptyStr
+  initial_images: std.algebra.FreeSemigroup<std.types.NonEmptyStr>
+  arguments: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+}
+
+type PxelinuxConfig {
+  timeout_tenths: Int
+  entries: std.algebra.FreeSemigroup<PxelinuxEntry>
+}
+
+fn pxelinux_entry_lines(entry: PxelinuxEntry) -> std.types.List<String> {
+  let images = join(map(std.algebra.non_empty_to_list(xs: entry.initial_images), i => i as String), ",")
+  [
+    concat("LABEL ", entry.label as String),
+    concat("  KERNEL ", entry.kernel as String),
+    concat("  APPEND initrd=", images, " ", extdeps.firmware.kernel_cmdline.kernel_cmdline_render(args: entry.arguments)),
+  ]
+}
+
+fn pxelinux_config_render(cfg: PxelinuxConfig) -> String {
+  let opening = [concat("DEFAULT ", cfg.entries.head.label as String), "PROMPT 0", concat("TIMEOUT ", to_string(cfg.timeout_tenths))]
+  concat(join(append(opening, items: flat_map(std.algebra.non_empty_to_list(xs: cfg.entries), e => pxelinux_entry_lines(entry: e))), "\n"), "\n")
+}
+
+fn pxelinux_config_path(client: extdeps.network.mac.Eui48Address) -> String {
+  concat("pxelinux.cfg/01-", join(split(s: extdeps.network.mac.render_mac_address(addr: client) as String, delimiter: ":"), "-"))
+}
