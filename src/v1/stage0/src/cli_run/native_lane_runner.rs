@@ -1832,54 +1832,29 @@ fn write_host_facts(
     std::fs::write(path, text).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
-/// The lane's one phase. Green exactly when the emitted binary's own admission admitted the
-/// receipt it minted; every earlier failure is a located refusal that stops the line.
-/// THE V1 -> V2 SELF-HOST STEP, AND ITS WHOLE POINT IS THAT WHERE IT STOPS IS THE STATUS.
-///
-/// The seed emits v2's compiler closure, assembles it as a crate, and builds it. That is the
-/// generation the repository can perform today, and it either holds or it does not -- there is no
-/// roster of which entries are known-good, because a roster is a second representation of what this
-/// process demonstrates by running (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority). A regression here fails the step;
-/// progress moves the failure later. Nothing separate has to be updated for either.
-///
-/// WHY THIS IS A PREFIX OF `--v2-native-route` RATHER THAN A SECOND PATH. That route already
-/// performs exactly these boundaries in `prepare_emitted_compiler` and then spends roughly nine
-/// further minutes executing the marked `v2` declarations through the emitted binary. The test fold is a
-/// different claim -- what the emitted compiler ANSWERS -- and bundling it here would price the
-/// self-host question at the cost of a question nobody asked. So this calls the same producer and
-/// returns on its verdict; the two modes cannot disagree about whether the seed can build v2,
-/// because only one of them decides it.
-///
-/// WHAT THIS DOES NOT ESTABLISH, named so the green is not read for more than it carries. It is
-/// EMISSION, COMPILATION AND A BOUNDED EXECUTION — `walk_eval_driver_door` starts the built driver
-/// and requires it to accept a well-formed root and refuse a malformed one — and it is still not
-/// behavioural equivalence: gunbc.design_argument::self_hosting asks that the emitted
-/// module also behave as the seed does on a discriminating corpus, and that half
-/// (the removed `--behavioral-receipt-*` entry points) is a declared drop that no required run performs. Nor is it the
-/// second generation: the built binary emitting the same closure is the v2 -> v2 boundary, and it
-/// refuses today because `v2.compiler.source_root_eval` declares `SourceRootEvalDriver`, whose rendered main
-/// answers `census` and `adjudicate` and has no compile mode at all. That refusal is the honest next
-/// position and belongs in this step when a driver exists that can reach it.
-/// What the self-host generation observed, as the fields a caller renders. Returned rather than
-/// printed so the instrument seam decides the termination: a producer that only printed would make
-/// every caller re-derive the verdict from stderr, which is the second representation
-/// gunbc.design_argument::single_authority forbids.
-pub struct SelfHostHeld {
-    pub closure_identity: String,
-    pub binary_identity: String,
-    pub seed_identity: String,
-    pub exit_status: i64,
-    pub warning_count: i64,
-    /// The warning header lines behind `warning_count`, so the seam can name them.
-    pub warning_headers: Vec<String>,
-    /// The cause the built driver gave for refusing the poison specimen when this instrument
-    /// STARTED it. Carried as the refusal's own sentence rather than as a Bool, so a receipt reader
-    /// can see WHICH refusal fired — the flattening this file's `run_native_binary` annotation
-    /// records having already cost one unanswerable question.
-    ///
-    /// The accepting control checks for a census with no file refusals.
-    /// Only adjudication has a measured population size.
-    pub door_refusal_reason: String,
+/// Both instruments report the same build and carry the evidence from the
+/// binary they actually ran. The CLI decides the verdict from these fields.
+pub(super) struct CompilerRun<T> {
+    pub(super) closure_identity: String,
+    pub(super) binary_identity: String,
+    pub(super) seed_identity: String,
+    pub(super) exit_status: i64,
+    pub(super) warning_count: i64,
+    pub(super) warning_headers: Vec<String>,
+    pub(super) door: T,
+}
+
+// Discard the private probe root only after the last use of its executable.
+fn compiler_run<T>(prepared: EmittedPreparation, door: T) -> CompilerRun<T> {
+    CompilerRun {
+        closure_identity: prepared.closure_identity,
+        binary_identity: prepared.binary_identity,
+        seed_identity: prepared.seed_identity,
+        exit_status: prepared.build.exit_status,
+        warning_count: prepared.build.warning_count,
+        warning_headers: prepared.build.warning_headers,
+        door,
+    }
 }
 
 /// WALK THROUGH THE TEST DRIVER'S DOOR, BOTH WAYS.
@@ -2019,7 +1994,10 @@ fn run_runtime_calibration(prepared: &EmittedPreparation) -> Result<(), String> 
     Ok(())
 }
 
-pub fn run_self_host(source_roots: &[String]) -> Result<SelfHostHeld, String> {
+/// Calibrate the emitted driver and require both acceptance and a located
+/// refusal. Preserve the driver's reason. This bounded execution says nothing
+/// about behavioral equivalence or whether v2 can emit a second generation.
+pub(super) fn run_self_host(source_roots: &[String]) -> Result<CompilerRun<String>, String> {
     let started = std::time::Instant::now();
     eprintln!(
         "self-host: v1 -> v2 — seed emits {NATIVE_COMPILE_ENTRY}, assembles the crate, and builds it"
@@ -2041,33 +2019,16 @@ pub fn run_self_host(source_roots: &[String]) -> Result<SelfHostHeld, String> {
     run_runtime_calibration(&prepared)?;
     let door_refusal_reason =
         walk_eval_driver_door(&prepared.binary_path, &super::process_workspace_root())?;
-    Ok(SelfHostHeld {
-        closure_identity: prepared.closure_identity,
-        binary_identity: prepared.binary_identity,
-        seed_identity: prepared.seed_identity,
-        exit_status: prepared.build.exit_status,
-        warning_count: prepared.build.warning_count,
-        warning_headers: prepared.build.warning_headers.clone(),
-        door_refusal_reason,
-    })
+    Ok(compiler_run(prepared, door_refusal_reason))
 }
 
-/// Evidence returned only after the fresh binary has passed its controls.
-pub struct V2NativeCliHeld {
-    pub closure_identity: String,
-    pub binary_identity: String,
-    pub seed_identity: String,
-    pub exit_status: i64,
-    pub warning_count: i64,
-    pub warning_headers: Vec<String>,
-    pub door_exit_status: i64,
-    pub door_emitted_bytes: i64,
-    pub door_refusal_exit_status: i64,
-    pub generation_one_executable: String,
+pub(super) struct CliDoorEvidence {
+    pub(super) exit_status: i64,
+    pub(super) emitted_bytes: i64,
+    pub(super) refusal_exit_status: i64,
+    pub(super) generation_one_executable: PathBuf,
 }
 
-/// Both streams are evidence. A signal has no exit code, and neither stream
-/// may be repaired by a lossy decode.
 fn run_cli_door(
     binary: &Path,
     verb: &str,
@@ -3145,7 +3106,9 @@ fn keep_generation_one_executable(prepared: &EmittedPreparation) -> Result<PathB
     Ok(kept)
 }
 
-pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, String> {
+pub(super) fn run_v2_native_cli(
+    source_roots: &[String],
+) -> Result<CompilerRun<CliDoorEvidence>, String> {
     let started = std::time::Instant::now();
     eprintln!(
         "v2-native-cli: v1 -> v2 — seed emits {V2_NATIVE_CLI_ENTRY}, assembles the crate, and builds it"
@@ -3181,18 +3144,15 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
     // The counters are carried and not adjudicated here, on the same rule `run_self_host` follows:
     // a non-clean build is an observation that did not hold, a refusal above is the subject never
     // having been reached, and the instrument seam is the one place that knows the difference.
-    Ok(V2NativeCliHeld {
-        closure_identity: prepared.closure_identity,
-        binary_identity: prepared.binary_identity,
-        seed_identity: prepared.seed_identity,
-        exit_status: prepared.build.exit_status,
-        warning_count: prepared.build.warning_count,
-        warning_headers: prepared.build.warning_headers.clone(),
-        door_exit_status,
-        door_emitted_bytes: door_emitted_bytes as i64,
-        door_refusal_exit_status,
-        generation_one_executable: generation_one_executable.display().to_string(),
-    })
+    Ok(compiler_run(
+        prepared,
+        CliDoorEvidence {
+            exit_status: door_exit_status,
+            emitted_bytes: door_emitted_bytes as i64,
+            refusal_exit_status: door_refusal_exit_status,
+            generation_one_executable,
+        },
+    ))
 }
 
 /// ONE `emit --entry <module>` RUN OF THE NATIVE v2 CLI PER MODULE, over a CLI prepared once. The

@@ -520,10 +520,8 @@ mod tests {
         ws
     }
 
-    fn acquire_rung_drop_dir(ws: &std::path::Path) -> Result<Vec<super::AcquiredDag>, String> {
-        let mut files = Vec::new();
-        crate::cli_run::collect_dag_files_result(&ws.join("dag"), &mut files)?;
-        Ok(files)
+    fn acquire_sources(ws: &std::path::Path) -> Result<Vec<super::AcquiredDag>, String> {
+        crate::cli_run::collect_dag_files_result(&ws.join("dag"))
     }
 
     fn derived_roster_body(files: &[super::AcquiredDag]) -> String {
@@ -540,7 +538,7 @@ mod tests {
     fn acquisition_contributes_the_roster_in_memory_and_writes_nothing() {
         let ws = rung_drop_fixture();
         let before = tree(&ws);
-        let files = acquire_rung_drop_dir(&ws).expect("acquire");
+        let files = acquire_sources(&ws).expect("acquire");
         let body = derived_roster_body(&files);
         assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]\n"));
         assert!(
@@ -551,7 +549,7 @@ mod tests {
         assert_eq!(roster.path(), ws.join("dag/gunbc/rung_drop/roster.dag"));
         assert!(!roster.path().exists(), "the derived module has no file");
         // A second invocation sees, and leaves, the identical tree.
-        let again = acquire_rung_drop_dir(&ws).expect("acquire again");
+        let again = acquire_sources(&ws).expect("acquire again");
         assert_eq!(derived_roster_body(&again), body);
         assert_eq!(
             tree(&ws),
@@ -564,10 +562,10 @@ mod tests {
     fn adding_and_removing_a_row_file_changes_the_roster() {
         let ws = rung_drop_fixture();
         author(&ws, "dag/gunbc/rung_drop/gamma.dag", &drop_row("gamma"));
-        let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]"));
         std::fs::remove_file(ws.join("dag/gunbc/rung_drop/alpha.dag")).unwrap();
-        let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("= [\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]")
         );
@@ -580,12 +578,6 @@ mod tests {
              import gunbc.recurring_failure_mode {{ RecurringFailureMode }}\n\n\
              data {stem}: RecurringFailureMode = RecurringFailureMode {{ identity: \"{stem}\" }}\n"
         )
-    }
-
-    fn acquire_rfm_dir(ws: &std::path::Path) -> Result<Vec<super::AcquiredDag>, String> {
-        let mut files = Vec::new();
-        crate::cli_run::collect_dag_files_result(&ws.join("dag"), &mut files)?;
-        Ok(files)
     }
 
     #[test]
@@ -603,7 +595,7 @@ mod tests {
              import gunbc.recurring_failure_mode { RecurringFailureMode }\n\n\
              data full_path_case: gunbc.recurring_failure_mode.RecurringFailureMode = RecurringFailureMode { identity: \"full_path_case\" }\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("bare_case,") && body.contains("full_path_case,"),
             "both the bare head bound through the file's import and the full-path head select the ledger: {body}"
@@ -626,7 +618,7 @@ mod tests {
              fn helper(x: Int) -> Int { x }\n",
         );
         let err =
-            acquire_rfm_dir(&ws).expect_err("a rows-only ledger must refuse an unaccounted file");
+            acquire_sources(&ws).expect_err("a rows-only ledger must refuse an unaccounted file");
         assert!(
             err.contains("stray_helper.dag") && err.contains("row files only"),
             "the refusal names the file and the ledger rule: {err}"
@@ -650,7 +642,7 @@ mod tests {
              import std.types { List }\nimport gunbc.guarantee_stall { GuaranteeStall }\n\n\
              data restored_stalls: List<GuaranteeStall> = []\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("real_stall,") && !body.contains("restored_stalls"),
             "the helper list is skipped, not refused, in a non-rows-only ledger: {body}"
@@ -678,7 +670,7 @@ mod tests {
              import foreign.ledger { GuaranteeStall }\n\n\
              data foreign_twin: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("legit_stall,") && !body.contains("foreign_twin"),
             "a bare head selected from the ledger enrolls; the same name bound from a foreign module does not: {body}"
@@ -705,7 +697,7 @@ mod tests {
              data GuaranteeStall: GuaranteeStall = GuaranteeStall {{ subject: \"s\" }}\n\
              data shadowed_stall: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("legit_stall,") && !body.contains("shadowed_stall"),
             "a local top-level declaration of the row type shadows the bare head, so that file does not enroll: {body}"
@@ -723,7 +715,7 @@ mod tests {
              import foreign.ledger { GuaranteeStall }\n\n\
              data foreign_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             !body.contains("foreign_last,"),
             "the LATER of two direct imports of the same name wins by the compiler's import-order precedence, so the bare head is foreign-bound and this file does not enroll: {body}"
@@ -741,7 +733,7 @@ mod tests {
              import gunbc.guarantee_stall { GuaranteeStall }\n\n\
              data ledger_last: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("ledger_last,"),
             "the same two imports in the opposite order put the LEDGER last, so the bare head is ledger-bound and the file enrolls: {body}"
@@ -759,7 +751,7 @@ mod tests {
              data tp_row: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n\
              fn identity<GuaranteeStall>(x: GuaranteeStall) -> GuaranteeStall { x }\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("tp_row,"),
             "a type parameter named GuaranteeStall on an unrelated fn is bound only inside that fn, is not a top-level declaration, so it does not shadow the sibling row's ledger-bound bare head: {body}"
@@ -776,7 +768,7 @@ mod tests {
              import gunbc.guarantee_stall\n\n\
              data ledger_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("ledger_wild,"),
             "importing the ledger whole makes the bare head denote the ledger's own row type, so the file enrolls: {body}"
@@ -794,7 +786,7 @@ mod tests {
              import foreign.ledger\n\n\
              data foreign_wild: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let err = acquire_rfm_dir(&ws)
+        let err = acquire_sources(&ws)
             .expect_err("a foreign whole-module import beside a bare head refuses, not guesses");
         assert!(
             err.contains("foreign_wild.dag"),
@@ -821,7 +813,7 @@ mod tests {
              import gunbc.guarantee_stall { GuaranteeStall }\n\n\
              data wild_then_ledger: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("wild_then_ledger,"),
             "a foreign whole-module import that is superseded by a LATER braced ledger import is not the winning position, so the head stays ledger-bound and the file enrolls rather than refusing: {body}"
@@ -839,7 +831,7 @@ mod tests {
              import gunbc.guarantee_rung { Mitigatable }\n\n\
              data braced_other: GuaranteeStall = GuaranteeStall {{ subject: \"t\" }}\n",
         );
-        let body = derived_roster_body(&acquire_rfm_dir(&ws).unwrap());
+        let body = derived_roster_body(&acquire_sources(&ws).unwrap());
         assert!(
             body.contains("braced_other,"),
             "a foreign braced import that does not name the row type is not a candidate binding, so the bare head stays ledger-bound and the file enrolls: {body}"
@@ -851,7 +843,7 @@ mod tests {
         let ws = rung_drop_fixture();
         let legacy = ws.join("dag/gunbc/rung_drop/roster.dag");
         std::fs::write(&legacy, "module gunbc.rung_drop.roster\n\nSTALE\n").unwrap();
-        let err = acquire_rung_drop_dir(&ws).expect_err("a physical roster must refuse");
+        let err = acquire_sources(&ws).expect_err("a physical roster must refuse");
         assert!(
             err.contains(&legacy.display().to_string()),
             "located: {err}"
@@ -897,7 +889,7 @@ mod tests {
             }
         };
         set(0o555);
-        let result = acquire_rung_drop_dir(&ws);
+        let result = acquire_sources(&ws);
         set(0o755);
         let body = derived_roster_body(&result.expect("read-only roots acquire"));
         assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]"));

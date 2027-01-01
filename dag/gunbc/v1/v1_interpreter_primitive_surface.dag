@@ -146,23 +146,32 @@ fn authored_spelling_count() -> Int {
   count(distinct_strings(xs: v1_interpreter_primitive_arms() |> map(r => r.authored_spelling)))
 }
 
-fn spelling_arm_identities(rows: List<InterpreterPrimitiveDispatchArm>, spelling: String) -> List<String> {
-  rows |> filter(r => r.authored_spelling == spelling) |> map(r => r.arm.identity)
+fn bridge_family_module_of(row: InterpreterPrimitiveDispatchArm) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  match row.dispatch_emit_site {
+    EvalCallBridgeFamilySite { module: bridge_module } => std.optional.optional_present(value: bridge_module)
+    EvalBuiltinInnerSite => std.optional.optional_absent()
+    EvalAlgebraMethodInnerSite => std.optional.optional_absent()
+    EvalCallNativeInterceptSite => std.optional.optional_absent()
+    TryV2StdCollectionMapPrimitiveGroundingSite => std.optional.optional_absent()
+    EvalMethodCallShortCircuitSite => std.optional.optional_absent()
+    EvalServiceCallCarveOutSite => std.optional.optional_absent()
+  }
+}
+
+fn spelling_is_shadowed(rows: List<InterpreterPrimitiveDispatchArm>, row: InterpreterPrimitiveDispatchArm) -> Bool {
+  rows |> any(other =>
+    other.authored_spelling == row.authored_spelling
+      && other.arm.identity != row.arm.identity
+      && bridge_family_module_of(row: other) == bridge_family_module_of(row: row))
 }
 
 fn form_has_no_shadowed_spelling(rows: List<InterpreterPrimitiveDispatchArm>) -> Bool {
-  rows |> all(r =>
-    count(
-      spelling_arm_identities(rows: rows, spelling: r.authored_spelling)
-        |> filter(id => id != r.arm.identity)) == 0)
+  rows |> all(r => !spelling_is_shadowed(rows: rows, row: r))
 }
 
 fn shadowed_spellings(rows: List<InterpreterPrimitiveDispatchArm>) -> List<String> {
   let shadowed = rows
-    |> filter(r =>
-      count(
-        spelling_arm_identities(rows: rows, spelling: r.authored_spelling)
-          |> filter(id => id != r.arm.identity)) > 0)
+    |> filter(r => spelling_is_shadowed(rows: rows, row: r))
     |> map(r => r.authored_spelling)
   distinct_strings(xs: shadowed)
 }
@@ -1422,17 +1431,17 @@ type SeedScaffoldDisposition {
 
 fn v1_interpreter_roster_seed_scaffold() -> SeedScaffoldDisposition {
   SeedScaffoldDisposition {
-    scaffold: "v1_interpreter_handler_body_macros",
+    scaffold: "v1_interpreter_handler_bodies",
     realization_module: "v1_interpreter",
     carried_symbols: [
-      "v1_builtin_arms",
-      "v1_algebra_method_arms",
-      "v1_bridge_family_arms",
-      "v1_native_intercept_arms",
-      "v1_map_grounding_arms",
+      "eval_builtin_inner",
+      "eval_algebra_method_inner",
+      "declaration_handler",
+      "try_resolved_declaration_realization",
+      "eval_native_fold",
     ],
     net_added_lines: 0,
     target_roadmap_node: "v1-interpreter-primitive-dispatch-authority",
-    deletion_condition: "R1 roster authority lives in dag/gunbc/v1/v1_interpreter_primitive_surface.dag v1_interpreter_authored_roster_arms(); v1_interpreter_dispatch_emit derives Rust enum variants from arm identity and generates lookup tables. interpreter_dispatch_arm_rows and spelling roster functions are deleted. Remaining residue: handler-body macro authorities until emit generates flat match arms. Dissolves when handler bodies are generated from the roster without macro token lists.",
+    deletion_condition: "v1_interpreter_primitive_surface.dag owns every spelling and arm identity. Generated lookups select typed arms and each Rust match binds its handler by arm identity. Remove these matches when the interpreter no longer needs hand-written handlers for the roster.",
   }
 }
