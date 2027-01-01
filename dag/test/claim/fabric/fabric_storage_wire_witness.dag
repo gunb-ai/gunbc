@@ -416,3 +416,16 @@ test fn a_generation_of_one_and_a_bound_of_zero_are_read_as_the_door_said() -> B
         gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
       })
 }
+
+test fn a_head_reading_below_generation_one_is_undecodable_on_both_routes() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: join(["fabric_storage/1 head at ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " 0"], "")) == "reply undecodable: the reply is not a line this protocol has"
+    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: join(["fabric_storage/1 head at ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " -1"], "")) == "reply undecodable: the reply is not a line this protocol has"
+    && test.claim.fabric.fabric_storage_wire_witness.advance_route_fault_words(line: join(["fabric_storage/1 advance advanced ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " 0"], "")) == "reply undecodable: the reply is not a line this protocol has"
+    && (match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([join(["fabric_storage/1 head at ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " 1"], ""), "\n200"], "")) {
+        gunbc.fabric.fabric_storage_client.ServedAnswered { body: answer_body } => match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: answer_body) {
+          std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: x, generation: g } } => std.fabric_storage.fabric_object_ref_eq(a: x, b: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())) && std.durable_compare_and_set.cas_generation_count(g: g) == 1
+          _ => false
+        }
+        gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
+      })
+}
