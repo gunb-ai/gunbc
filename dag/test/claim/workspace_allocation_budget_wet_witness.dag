@@ -63,10 +63,10 @@ fn budget_fixture_ledger_written(binding: gunbc.fabric.fabric_storage_client.Fab
   }
 }
 
-fn budget_fixture_settled_account(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reservation: gunbc.workspace_allocation.WorkspaceReservation) -> String {
+fn budget_fixture_settled_account(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reservation: gunbc.workspace_allocation.WorkspaceReservation) -> String? {
   match gunbc.workspace_allocation_release.workspace_release_prepare(store: gunbc.workspace_allocation_release.workspace_release_store(binding: binding), reservation: reservation, released_at: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_at) {
-    gunbc.workspace_allocation_release.WorkspaceReleasePrepared { plan: settled } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: settled.released_account)
-    gunbc.workspace_allocation_release.WorkspaceReleaseRefused { reason: detail } => concat("release refused: ", detail)
+    gunbc.workspace_allocation_release.WorkspaceReleasePrepared { plan: settled } => std.optional.Present { value: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: settled.released_account) }
+    gunbc.workspace_allocation_release.WorkspaceReleaseRefused { reason: _ } => none
   }
 }
 
@@ -107,10 +107,12 @@ test fn after_one_released_reservation_the_budget_is_its_settled_account() -> Bo
     std.optional.Present { value: first } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_allocation(reservation: first) {
       std.optional.Absent => false
       std.optional.Present { value: first_released } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_scenario(body: binding =>
-        let settled = test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first)
-        test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released])
-          && settled != test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account())
-          && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == settled)
+        match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first) {
+          std.optional.Absent => false
+          std.optional.Present { value: settled } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released])
+            && settled != test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account())
+            && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == settled
+        })
     }
   }
 }
@@ -125,11 +127,15 @@ test fn after_two_released_reservations_the_budget_is_the_account_of_the_last_in
         std.optional.Present { value: first_released } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_allocation(reservation: second) {
           std.optional.Absent => false
           std.optional.Present { value: second_released } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_scenario(body: binding =>
-            let first_settled = test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first)
-            let second_settled = test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: second)
-            test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released, second_released])
-              && first_settled != second_settled
-              && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == second_settled)
+            match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first) {
+              std.optional.Absent => false
+              std.optional.Present { value: first_settled } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: second) {
+                std.optional.Absent => false
+                std.optional.Present { value: second_settled } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released, second_released])
+                  && first_settled != second_settled
+                  && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == second_settled
+              }
+            })
         }
       }
     }
