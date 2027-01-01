@@ -1188,13 +1188,15 @@ fn setup_preference(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup
   }
 }
 
+data room_kept: std.types.NonEmptyStr = "turns is 1, held for a card out of service whose benchmark settles no number" as std.types.NonEmptyStr
+
 fn requests_basis(requests: std.nat.Nat) -> std.types.NonEmptyStr {
   join(["turns is ", std.nat.nat_to_decimal_string(value: requests), ", calculated from the card benchmark of ", gunbc.serving.request_count.latest.date], "") as std.types.NonEmptyStr
 }
 
 fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployment) -> RouterDevUpstream {
   let certificate = gunbc.serving.serving_deployment.installed_unit(d: d).certificate
-  let requests = gunbc.serving.request_count.deployed(setup: d.setup)
+  let requests = gunbc.serving.serving_deployment.requests_routed(d: d)
   RouterDevUpstream {
     name: gunbc.serving.serving_deployment.deployment_name(d: d),
     turn: gunbc.serving.router_card_turns.card_turn(setup: d.setup),
@@ -1208,7 +1210,7 @@ fn router_dev_deployment_row(d: gunbc.serving.serving_deployment.ServingDeployme
     retiring_names: gunbc.serving.serving_deployment.earlier_names(d: d), in_service: gunbc.serving.serving_deployment.takes_traffic(d: d) && requests > 0,
     retention: RetentionAdmitted { conversations: gunbc.serving.serving_deployment.conversations_kept(d: d) },
     effort_effects: weights_effort_rules(weights: d.setup.serves.weights),
-    capacity_rests_on: map(concat([requests_basis(requests: requests)], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
+    capacity_rests_on: map(concat([if gunbc.serving.request_count.deployed(setup: d.setup) == 0 { room_kept } else { requests_basis(requests: requests) }], gunbc.serving.serving_deployment.stands_for(d: d)), o => extdeps.external_authority.TranscribedUncited { read_obligation: o }),
   }
 }
 
@@ -1244,7 +1246,7 @@ fn router_dev_first_party_of(roster: std.types.List<gunbc.serving.serving_deploy
   }
 }
 
-fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.serving_deployment.serving_deployments, facts: gunbc.serving.serving_layout.fleet_facts) }
+fn router_dev_first_party() -> RouterDevFirstParty { router_dev_first_party_of(roster: gunbc.serving.card_admission.admitted(roster: gunbc.serving.serving_deployment.serving_deployments), facts: gunbc.serving.serving_layout.fleet_facts) }
 
 fn starting_turn_seconds(u: RouterDevUpstream) -> std.types.List<Int> {
   match u.turn {
@@ -1430,8 +1432,8 @@ data srv1_router_live_rows: std.types.List<RouterLiveRow> = [
   RouterLiveRow { name: "srv3-1", host: "srv3.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv3-strata-1"] },
   RouterLiveRow { name: "srv4-0", host: "srv4.tailecbe08.ts.net", port: 18080, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-0", "srv4-strata"] },
   RouterLiveRow { name: "srv4-1", host: "srv4.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["srv4-strata-1"] },
-  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-0"] },
-  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: true, retiring: ["lionel-t10-1"] },
+  RouterLiveRow { name: "lionel-0", host: "lionel.tailecbe08.ts.net", port: 18083, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-0"] },
+  RouterLiveRow { name: "lionel-1", host: "lionel.tailecbe08.ts.net", port: 18081, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-1"] },
   RouterLiveRow { name: "lionel-2", host: "lionel.tailecbe08.ts.net", port: 18082, cap: 1, retain: 1, in_service: false, retiring: ["lionel-t10-2"] },
 ]
 

@@ -1066,8 +1066,9 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
         let root = corpus_root();
         // A single index gives us both the entries and the modules declaring
         // their handlers. The module header determines each source's owner.
-        let sources = super::try_build_module_index(&[root.join("dag").display().to_string()])
-            .expect("read the handler corpus");
+        let sources =
+            super::try_build_module_index(&[root.join("dag").display().to_string()], false)
+                .expect("read the handler corpus");
         let rows = served_handler_row_declarations(&sources);
         assert!(
                 rows.len() >= 4,

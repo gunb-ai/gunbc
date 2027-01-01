@@ -1,10 +1,13 @@
 //! Check the identity selected for each representative spelling, including
 //! both names of a delegated map operation.
 use v1_compiler::v1_interpreter_dispatch_generated::{
-    lookup_eval_algebra_method_inner, lookup_eval_builtin_inner, lookup_eval_call_bridge_std_node,
-    lookup_eval_call_native_intercept, lookup_try_v2_std_collection_map_primitive_grounding,
-    EvalAlgebraMethodArm::*, EvalBuiltinArm::*, EvalCallBridgeStdNodeArm::*,
-    EvalCallNativeInterceptArm::*, TryV2StdCollectionMapPrimitiveGroundingArm::*,
+    lookup_eval_algebra_method_inner, lookup_eval_builtin_inner,
+    lookup_eval_call_bridge_std_host_text, lookup_eval_call_bridge_std_machine_word,
+    lookup_eval_call_bridge_std_node, lookup_eval_call_native_intercept,
+    lookup_try_v2_std_collection_map_primitive_grounding, EvalAlgebraMethodArm::*,
+    EvalBuiltinArm::*, EvalCallBridgeStdHostTextArm::*, EvalCallBridgeStdMachineWordArm::*,
+    EvalCallBridgeStdNodeArm::*, EvalCallNativeInterceptArm::*,
+    TryV2StdCollectionMapPrimitiveGroundingArm::*,
 };
 
 #[test]
@@ -40,6 +43,14 @@ fn generated_lookup_covers_representative_spellings_per_site() {
     assert_eq!(
         lookup_eval_call_bridge_std_node("symbol_lexeme"),
         Some(V4BridgeSymbolLexeme)
+    );
+    assert_eq!(
+        lookup_eval_call_bridge_std_host_text("chars"),
+        Some(V4BridgeHostTextChars)
+    );
+    assert_eq!(
+        lookup_eval_call_bridge_std_machine_word("machine_word_native_operate"),
+        Some(V4BridgeMachineWordNativeOperate)
     );
     assert_eq!(
         lookup_eval_call_native_intercept("fold_list"),

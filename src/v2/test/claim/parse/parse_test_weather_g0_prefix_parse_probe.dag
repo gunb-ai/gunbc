@@ -22,7 +22,7 @@ fn lexed_tokens(src: String) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexin
   v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex())
 }
 
-fn three_classes(src: String, a: Symbol, b: Symbol, c: Symbol) -> Bool {
+fn three_classes(src: String, a: v2.std.node.Symbol, b: v2.std.node.Symbol, c: v2.std.node.Symbol) -> Bool {
   match lexed_tokens(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
@@ -36,7 +36,7 @@ fn three_classes(src: String, a: Symbol, b: Symbol, c: Symbol) -> Bool {
   }
 }
 
-fn four_classes(src: String, a: Symbol, b: Symbol, c: Symbol, d: Symbol) -> Bool {
+fn four_classes(src: String, a: v2.std.node.Symbol, b: v2.std.node.Symbol, c: v2.std.node.Symbol, d: v2.std.node.Symbol) -> Bool {
   match lexed_tokens(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
@@ -53,7 +53,7 @@ fn four_classes(src: String, a: Symbol, b: Symbol, c: Symbol, d: Symbol) -> Bool
   }
 }
 
-fn one_class(src: String, a: Symbol) -> Bool {
+fn one_class(src: String, a: v2.std.node.Symbol) -> Bool {
   match lexed_tokens(src: src) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
@@ -136,12 +136,6 @@ data float_literal_resolve_probe: v2.std.node.Node = v2.extdeps.languages.dag.da
   occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 )
 
-data int_literal_resolve_probe: v2.std.node.Node = v2.std.node.Node {
-  kind: v2.std.node.TypeNode { connective: Atom { identity: ^dag_token_int_literal } },
-  children: [],
-  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
-}
-
 test fn float_literal_resolve_accepts_whole_holds() -> Bool {
   match v2.compiler.resolve.resolve_node(ctx: float_literal_resolve_ctx(), n: float_literal_resolve_probe) {
     v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.std.node.node_same_occurrence(a: n, b: float_literal_resolve_probe)
@@ -150,8 +144,18 @@ test fn float_literal_resolve_accepts_whole_holds() -> Bool {
 }
 
 test fn int_literal_atom_still_resolves_holds() -> Bool {
-  match v2.compiler.resolve.resolve_node(ctx: float_literal_resolve_ctx(), n: int_literal_resolve_probe) {
-    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(
+    lexeme: "17",
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  ) {
+    v2.std.diagnostic.Accepted { value: probe, diagnostics: _ } =>
+      match v2.compiler.resolve.resolve_node(
+        ctx: v2.test.claim.parse.parse_test_weather_g0_prefix_parse_probe.float_literal_resolve_ctx(),
+        n: probe
+      ) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      }
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

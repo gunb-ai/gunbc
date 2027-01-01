@@ -284,11 +284,7 @@ fn prepare_programs(roots: &[String], paths: &[String]) -> Status {
         eprintln!("prepare-programs: {cause}");
         ExitCode::from(2)
     })?;
-    for (flag, path) in roots
-        .iter()
-        .map(|r| ("--source-root", r))
-        .chain(paths.chunks_exact(2).map(|pair| ("--entry", &pair[0])))
-    {
+    for (flag, path) in roots.iter().map(|r| ("--source-root", r)) {
         if let Some(cause) = super::absolute_argument_outside_workspace(&workspace, flag, path) {
             return usage(&cause);
         }

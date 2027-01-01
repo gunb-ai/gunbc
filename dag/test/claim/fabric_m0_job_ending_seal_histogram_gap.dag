@@ -2,27 +2,6 @@ module test.claim.fabric_m0_job_ending_seal_histogram_gap
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-fn census_rows_or_refuse(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
-  match census_of(source: source) {
-    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
-    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
-  }
-}
-
-fn unrunnable_sentinel_row() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
-  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
-    diagnostic_class: "CENSUS-NOT-RUNNABLE",
-    subject_name: "census",
-    blocking: true,
-    count: 1,
-    rendered_pair: std.optional.Absent {},
-  }
-}
-
 fn job_ending_probe_source(body: String) -> String {
   "module probe_fabric_m0_job_ending_axis\n"
     + "import std.types { List, NonEmptyStr }\n"
@@ -95,11 +74,18 @@ data forged_job_ending_body: String = "if false { sanctioned_ending() } else { J
 
 data sanctioned_body: String = "sanctioned_ending()"
 
-test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
-  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(
-    red: census_rows_or_refuse(source: job_ending_probe_source(body: forged_job_ending_body)),
-    green: census_rows_or_refuse(source: job_ending_probe_source(body: sanctioned_body)),
-    target_class: "SoleConstructorViolation",
-    target_subject: "JobEnding",
-  )
+test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fabric_m0_job_ending_seal_histogram_gap.job_ending_probe_source(body: test.claim.fabric_m0_job_ending_seal_histogram_gap.forged_job_ending_body))),
+      rendered_path: "src/probe_fabric_m0_job_ending_axis.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "JobEnding")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.fabric_m0_job_ending_seal_histogram_gap.job_ending_probe_source(body: test.claim.fabric_m0_job_ending_seal_histogram_gap.sanctioned_body))),
+      emitted_file: "src/probe_fabric_m0_job_ending_axis.rs",
+      includes: ["fn sanctioned_ending"],
+      excludes: [],
+    ),
+  ])
 }
