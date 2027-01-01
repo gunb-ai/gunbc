@@ -19,22 +19,52 @@ type SeededImageResolution
   | SeededImageRecordDiverged { path: std.types.NonEmptyStr, recorded: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
   | SeededImageUnobservable { reason: String }
 
+type SeededImageByteCount sole_constructor {
+  path: std.types.NonEmptyStr
+  size: std.measure.ByteSize
+}
+
 type SeededImageSize
-  = SizeMeasured { size: std.measure.ByteSize }
+  = SizeMeasured { measured: SeededImageByteCount }
   | SizeUnreadable { reason: String }
 
-fn seeded_image_size_text(s: SeededImageSize) -> String {
+fn seeded_image_size_text(s: SeededImageSize, path: std.types.NonEmptyStr) -> String {
   match s {
-    SizeMeasured { size: v } => concat("bytes=", to_string(std.measure.byte_size_count(b: v)))
+    SizeMeasured { measured: m } =>
+      if m.path == path {
+        concat("bytes=", to_string(std.measure.byte_size_count(b: m.size)))
+      } else {
+        join(["bytes=", to_string(std.measure.byte_size_count(b: m.size)), " measured at ", m.path as String, " where ", path as String, " was asked"], "")
+      }
     SizeUnreadable { reason: r } => concat("size_unreadable=", r)
   }
 }
 
-fn seeded_image_byte_count_fields(answer: String) -> std.types.List<String> {
-  filter(split(s: std.algebra.trim(s: answer), delimiter: " "), w => w != "")
+fn seeded_image_byte_count_was_measured_at(size: SeededImageSize, path: std.types.NonEmptyStr) -> Bool {
+  match size {
+    SizeMeasured { measured: m } => (m.path as String) == (path as String)
+    SizeUnreadable { reason: _ } => false
+  }
 }
 
-fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> SeededImageSize {
+fn seeded_image_wc_answer_body(answer: String) -> String {
+  let lines = split(s: answer, delimiter: "\n")
+  match get(xs: lines, index: count(lines) - 1) {
+    std.optional.Present { value: last } =>
+      if last == "" {
+        join(xs: std.algebra.take_prefix(xs: lines, n: count(lines) - 1), delimiter: "\n")
+      } else {
+        answer
+      }
+    std.optional.Absent => answer
+  }
+}
+
+fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> SeededImageSize
+  admit_callers: [
+    decl_ref(module_path: "gunbc.provisioning.seeded_install_media_publish", decl_name: "seeded_image_size_of_wc_answer"),
+  ]
+{
   match parse_int(s: count_field) {
     std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no byte count: <", count_field, ">"], "") }
     std.optional.Present { value: n } =>
@@ -43,26 +73,47 @@ fn seeded_image_wc_number(count_field: String, path: std.types.NonEmptyStr) -> S
       } else {
         match std.checked_arithmetic.checked_int_magnitude(a: n) {
           std.checked_arithmetic.CheckedNatOverflow { cause: _ } => SizeUnreadable { reason: join(["wc's byte count for ", path as String, " does not fit a Nat"], "") }
-          std.checked_arithmetic.CheckedNatReady { value: v } => SizeMeasured { size: std.measure.byte_size(count: v) }
+          std.checked_arithmetic.CheckedNatReady { value: v } => SizeMeasured { measured: SeededImageByteCount { path: path, size: std.measure.byte_size(count: v) } }
         }
       }
   }
 }
 
-fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize {
-  let fields = seeded_image_byte_count_fields(answer: answer)
-  if count(fields) != 2 {
-    SizeUnreadable { reason: join(["wc of ", path as String, " did not answer one byte count and its path: <", std.algebra.trim(s: answer), ">"], "") }
+fn seeded_image_size_of_wc_answer(answer: String, path: std.types.NonEmptyStr) -> SeededImageSize
+  admit_callers: [
+    decl_ref(module_path: "gunbc.provisioning.seeded_install_media_publish", decl_name: "seeded_image_size_of"),
+    decl_ref(module_path: "test.claim.fleet.host_image_admission_witness", decl_name: "seeded_publication_size"),
+    decl_ref(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "a_publication_and_size_at_another_file_give_no_receipt"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_size_at_count"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "publication_with_size_measured_elsewhere"),
+    decl_ref(module_path: "test.claim.host.host_image_manifest_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.machine_intake.mtcollins1_census_image_publish_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "a_byte_count_measured_at_another_file_does_not_hold_a_publication"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "byte_count_answer_verdict"),
+    decl_ref(module_path: "test.claim.runner.runner_host_medium_publish_witness", decl_name: "seeded_publication_size_at"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_already_published"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_published"),
+    decl_ref(module_path: "test.claim.srv3.srv3_host_effect_realize_witness", decl_name: "remaster_record_not_written"),
+  ]
+{
+  let body = seeded_image_wc_answer_body(answer: answer)
+  let fields = split(s: body, delimiter: " ")
+  if count(fields) < 2 {
+    SizeUnreadable { reason: join(["wc of ", path as String, " did not answer one byte count and its path: <", body, ">"], "") }
   } else {
-    match get(xs: fields, index: 1) {
-      std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no path: <", std.algebra.trim(s: answer), ">"], "") }
-      std.optional.Present { value: path_field } =>
-        if path_field != (path as String) {
-          SizeUnreadable { reason: join(["wc answered the byte count of ", path_field, " where ", path as String, " was asked"], "") }
-        } else {
-          match get(xs: fields, index: 0) {
-            std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no byte count"], "") }
-            std.optional.Present { value: count_field } => seeded_image_wc_number(count_field: count_field, path: path)
+    match std.algebra.list_head(xs: fields) {
+      std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no byte count"], "") }
+      std.optional.Present { value: count_field } =>
+        match std.algebra.list_tail(xs: fields) {
+          std.optional.Absent => SizeUnreadable { reason: join(["wc of ", path as String, " answered no path: <", body, ">"], "") }
+          std.optional.Present { value: name_fields } => {
+            let name = join(xs: name_fields, delimiter: " ")
+            if name != (path as String) {
+              SizeUnreadable { reason: join(["wc answered the byte count of ", name, " where ", path as String, " was asked"], "") }
+            } else {
+              seeded_image_wc_number(count_field: count_field, path: path)
+            }
           }
         }
     }
@@ -74,17 +125,6 @@ fn seeded_image_byte_count_command(path: std.types.NonEmptyStr) -> extdeps.exec.
     program: extdeps.tools.wc.wc_program(),
     arguments: extdeps.tools.wc.wc_bytes_arguments(paths: [path as String]),
   )
-}
-
-fn seeded_image_byte_count_as_root_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
-  extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: seeded_image_byte_count_command(path: path)))
-}
-
-fn seeded_image_size_of_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
-  match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_as_root_command(path: path)) {
-    gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
-    other => SizeUnreadable { reason: join(["wc as root of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
-  }
 }
 
 fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
@@ -281,18 +321,11 @@ fn build_and_publish_seeded_image(host: gunbc.host_command_binding.CommandHost, 
   )
 }
 
-fn seeded_image_size_is_measured(size: SeededImageSize) -> Bool {
-  match size {
-    SizeMeasured { size: _ } => true
-    SizeUnreadable { reason: _ } => false
-  }
-}
-
 fn seeded_image_publication_holds(p: SeededImagePublication) -> Bool {
   match p {
-    SeededImageAlreadyPublished { built: _, path: _, size: size } => seeded_image_size_is_measured(size: size)
-    SeededImagePublished { built: _, path: _, work: w, staging_residue: residue, size: size } =>
-      seeded_image_size_is_measured(size: size) && gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
+    SeededImageAlreadyPublished { built: _, path: path, size: size } => seeded_image_byte_count_was_measured_at(size: size, path: path)
+    SeededImagePublished { built: _, path: path, work: w, staging_residue: residue, size: size } =>
+      seeded_image_byte_count_was_measured_at(size: size, path: path) && gunbc.host_command_binding.scratch_removed(o: w) && match residue { Absent => true std.optional.Present { value: _ } => false }
     SeededImagePublicationRefused { reason: _, work: _ } => false
     SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: _ } => false
   }
@@ -304,7 +337,7 @@ fn render_seeded_image_built(built: extdeps.provisioning.ubuntu_seeded_install_m
     "output_digest=", built.output_digest.hex as String, "\n",
     "build_key=", built.build_key as String, "\n",
     "published_path=", path as String, "\n",
-    seeded_image_size_text(s: size), "\n",
+    seeded_image_size_text(s: size, path: path), "\n",
   )
 }
 

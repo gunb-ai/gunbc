@@ -3200,30 +3200,28 @@ fn realize_install_media_fetch_in_process(intent: gunbc.host.host_effect.HostEff
   }
 }
 
-fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.HostEffectIntent) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
-  match gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_publish() {
-    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p } =>
-      std.realization_reconcile.reconcile_grounded(
-        apply_effect: intent,
-        show_read: std.realization_reconcile.ReadObserved { value: p as String },
-        grounding: std.realization_reconcile.Grounds {
-          evidence: gunbc.host.host_effect.ConvergePlanApplied {
-            exit_code: 0,
-            stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest.hex as String),
+fn install_media_remaster_reconciliation(intent: gunbc.host.host_effect.HostEffectIntent, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  match publication {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: size } =>
+      if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
+        std.realization_reconcile.reconcile_grounded(
+          apply_effect: intent,
+          show_read: std.realization_reconcile.ReadObserved { value: p as String },
+          grounding: std.realization_reconcile.Grounds {
+            evidence: gunbc.host.host_effect.ConvergePlanApplied {
+              exit_code: 0,
+              stdout: concat("install-media-remaster: already published at ", p as String, " sha256 ", b.output_digest.hex as String),
+            }
           }
-        }
-      )
-    gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: p, work: w, staging_residue: residue } =>
-      if !gunbc.host_command_binding.scratch_removed(o: w) || match residue { Absent => false Present { value: _ } => true } {
+        )
+      } else {
         std.realization_reconcile.NotConverged {
-          reason: concat(
-            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
-            " but residue remains: ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
-            match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
-          ),
+          reason: join(["install-media-remaster: ", p as String, " is published but does not hold: ", gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p)], ""),
           applied: intent,
         }
-      } else {
+      }
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: b, path: p, work: w, staging_residue: residue, size: size } =>
+      if gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: publication) {
         std.realization_reconcile.reconcile_grounded(
           apply_effect: intent,
           show_read: std.realization_reconcile.ReadObserved { value: p as String },
@@ -3234,19 +3232,34 @@ fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.Host
             }
           }
         )
+      } else {
+        std.realization_reconcile.NotConverged {
+          reason: join([
+            "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String, " but it does not hold: ",
+            gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p), "; ",
+            gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
+            match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
+          ], ""),
+          applied: intent,
+        }
       }
-    gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec, size: _ } =>
+    gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: b, path: p, work: w, staging_residue: residue, record: rec, size: size } =>
       std.realization_reconcile.NotConverged {
-        reason: concat(
+        reason: join([
           "install-media-remaster: published at ", p as String, " sha256 ", b.output_digest.hex as String,
-          " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
+          " but its derivation record ", gunbc.host_command_binding.host_file_write_text(w: rec), "; ",
+          gunbc.provisioning.seeded_install_media_publish.seeded_image_size_text(s: size, path: p), "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w),
           match residue { Absent => "" Present { value: r } => concat(" staging not removed: ", r) },
-        ),
+        ], ""),
         applied: intent,
       }
     gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: why, work: w } =>
       std.realization_reconcile.NotConverged { reason: concat("install-media-remaster: ", why, "; ", gunbc.host_command_binding.render_scratch_outcome(label: "work", prefix: "", o: w)), applied: intent }
   }
+}
+
+fn realize_install_media_remaster_in_process(intent: gunbc.host.host_effect.HostEffectIntent) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {
+  install_media_remaster_reconciliation(intent: intent, publication: gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media_publish())
 }
 
 fn realize_srv3_typed_reconcile(kind: TypedReconcileKind, transport: gunbc.host.host_effect.HostEffectTransport, intent: gunbc.host.host_effect.HostEffectIntent) -> std.realization_reconcile.Reconciliation<gunbc.host.host_effect.HostEffectIntent, gunbc.host.host_effect.HostEffectEvidence> {

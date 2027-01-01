@@ -3960,17 +3960,28 @@ fn census_host_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
   }
 }
 
-fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+fn seeded_publication_size_at(path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
+    answer: join(["2000000000 ", path as String, "\n"], ""),
+    path: path,
+  )
+}
+
+fn census_published_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
+    export_dir: "/srv/bmc",
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest),
+  )
 }
 
 fn census_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  let p = census_published_path(input: input, digest: digest)
   gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr)),
-    path: "/srv/bmc/gunbc-census.iso" as std.types.NonEmptyStr,
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: digest, path: p)),
+    path: p,
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
-    size: seeded_publication_size(),
+    size: seeded_publication_size_at(path: p),
   }
 }
 
