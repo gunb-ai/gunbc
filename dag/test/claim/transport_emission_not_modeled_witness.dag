@@ -25,6 +25,24 @@ data shell_stderr_capture_beside_unmodeled_key_source: String = "module tfx_cap_
 data shell_stderr_capture_without_policy_input_source: String = "module tfx_cap_nop\nservice Bin \{\n  operation Run \{\n    input \{ bin_path: String \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
 
 
+
+
+
+
+
+
+
+data rest_and_shell_planted_refusal_twin_source: String = "module tfx_ok_red\nimport extdeps.transports.rest \{ RestResult \}\nservice Sh \{\n  operation ListDirs \{\n    input \{ path: String \}\n    output \{ dirs: String from \"stdout_lines\" \}\n    readonly\n    transport shell \{ argv: [\"find\", \"\{path\}\", \"-type\", \"d\"] \}\n  \}\n  operation Chmod \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"delete\" \}\n  \}\n\}\n\nservice Net \{\n  config \{\n    endpoint: \"https://example.invalid\"\n  \}\n  operation Fetch \{\n    input \{ id: String \}\n    output \{ body: String from \"body\" \}\n    readonly\n    transport rest \{ method: GET, path: \"/things/\{id\}\" \}\n  \}\n\}\n"
+
+data unmodeled_verb_twin_source: String = "module tfx_verb\nservice Fv \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Chmod \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"delete\" \}\n  \}\n\}\n"
+
+data unmodeled_output_key_twin_source: String = "module tfx_key\nservice Fk \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Stat \{\n    input \{ path: String \}\n    output \{ modified: String from \"read_success\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n\}\n"
+
+data payload_verb_without_content_twin_source: String = "module tfx_payload\nservice Fp \{\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Seal \{\n    input \{ path: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"delete\" \}\n  \}\n\}\n"
+
+data shell_stderr_capture_beside_unmodeled_key_twin_source: String = "module tfx_cap_mix\nimport std.shell_stream_capture \{ WitnessStderrCapturePolicy, BoundedTail \}\nimport std.measure \{ byte_size \}\nservice Bin \{\n  operation Run \{\n    input \{\n      bin_path: String\n      stderr_capture: WitnessStderrCapturePolicy = BoundedTail \{ bytes: byte_size(count: 16) \}\n    \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n      stderr_total_bytes: Int from \"stderr_total_bytes\"\n      stderr_retained_bytes: Int from \"stderr_retained_bytes\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n  operation Weird \{\n    input \{ bin_path: String \}\n    output \{ digest: String from \"stderr\" \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
+
+data shell_stderr_capture_without_policy_input_twin_source: String = "module tfx_cap_nop\nservice Bin \{\n  operation Run \{\n    input \{\n      bin_path: String\n      stderr_capture: std.shell_stream_capture.WitnessStderrCapturePolicy = std.shell_stream_capture.BoundedTail \{ bytes: std.measure.byte_size(count: 16) \}\n    \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
 fn refusal_at(source: String, rendered_path: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
@@ -69,11 +87,23 @@ test fn w_rest_qualified_return_type_binds_under_the_census() -> gunbc.instrumen
 }
 
 test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.rest_and_shell_with_planted_refusal_source, rendered_path: "src/tfx_ok_red.rs", subject: "Sh.Chmod")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.rest_and_shell_with_planted_refusal_source, rendered_path: "src/tfx_ok_red.rs", subject: "Sh.Chmod"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.rest_and_shell_planted_refusal_twin_source, emitted_file: "src/tfx_ok_red.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.rest_and_shell_planted_refusal_twin_source, emitted_file: "src/tfx_ok_red.rs"),
+  ])
 }
 
 test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_source, rendered_path: "src/tfx_verb.rs", subject: "Fv.Chmod")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_source, rendered_path: "src/tfx_verb.rs", subject: "Fv.Chmod"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_twin_source, emitted_file: "src/tfx_verb.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_twin_source, emitted_file: "src/tfx_verb.rs"),
+  ])
 }
 
 test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -81,15 +111,33 @@ test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> gunbc.ins
 }
 
 test fn w_unmodeled_verb_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_source, rendered_path: "src/tfx_verb.rs", subject: "Fv.Chmod")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_source, rendered_path: "src/tfx_verb.rs", subject: "Fv.Chmod"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_twin_source, emitted_file: "src/tfx_verb.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_verb_twin_source, emitted_file: "src/tfx_verb.rs"),
+  ])
 }
 
 test fn w_unmodeled_output_channel_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_output_key_source, rendered_path: "src/tfx_key.rs", subject: "Fk.Stat")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.unmodeled_output_key_source, rendered_path: "src/tfx_key.rs", subject: "Fk.Stat"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_output_key_twin_source, emitted_file: "src/tfx_key.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.unmodeled_output_key_twin_source, emitted_file: "src/tfx_key.rs"),
+  ])
 }
 
 test fn w_payload_verb_without_content_input_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.payload_verb_without_content_source, rendered_path: "src/tfx_payload.rs", subject: "Fp.Seal")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.payload_verb_without_content_source, rendered_path: "src/tfx_payload.rs", subject: "Fp.Seal"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.payload_verb_without_content_twin_source, emitted_file: "src/tfx_payload.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.payload_verb_without_content_twin_source, emitted_file: "src/tfx_payload.rs"),
+  ])
 }
 
 test fn w_declared_shell_stderr_capture_channels_emit() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -101,9 +149,21 @@ test fn w_declared_shell_stderr_capture_module_is_clean_of_all_blocking_diagnost
 }
 
 test fn w_unmodeled_shell_channel_refuses_beside_realized_capture_channels() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_beside_unmodeled_key_source, rendered_path: "src/tfx_cap_mix.rs", subject: "Bin.Weird")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_beside_unmodeled_key_source, rendered_path: "src/tfx_cap_mix.rs", subject: "Bin.Weird"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_beside_unmodeled_key_twin_source, emitted_file: "src/tfx_cap_mix.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_beside_unmodeled_key_twin_source, emitted_file: "src/tfx_cap_mix.rs"),
+  ])
 }
 
 test fn w_capture_channel_without_stderr_capture_input_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_without_policy_input_source, rendered_path: "src/tfx_cap_nop.rs", subject: "Bin.Run")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.transport_emission_not_modeled_witness.refusal_at(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_without_policy_input_source, rendered_path: "src/tfx_cap_nop.rs", subject: "Bin.Run"),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_without_policy_input_twin_source, emitted_file: "src/tfx_cap_nop.rs"),
+  ]),
+    test.claim.transport_emission_not_modeled_witness.module_emits(source: test.claim.transport_emission_not_modeled_witness.shell_stderr_capture_without_policy_input_twin_source, emitted_file: "src/tfx_cap_nop.rs"),
+  ])
 }
