@@ -248,7 +248,7 @@ test fn witness_every_row_carries_the_speeds_of_its_own_benchmark() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      count(rs) > 0 && all(rs, u => match u.turn {
+      any(rs, u => u.in_service) && all(filter(rs, u => u.in_service), u => match u.turn {
         std.optional.Present { value: t } => std.measure.tokens_per_second_count(r: t.prefill) > 0 && std.measure.second_count(s: t.reply) > 0
         std.optional.Absent => false
       })

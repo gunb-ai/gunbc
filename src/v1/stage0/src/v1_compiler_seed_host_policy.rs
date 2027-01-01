@@ -13,10 +13,14 @@ use std::rc::Rc;
 pub fn seed_rust_module_inputs() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
-            Rc::new(vec!["extdeps.linux.cgroup_v2_memory".to_string(), "gunbc.entry_one_path".to_string(), "gunbc.host.memory_policy".to_string(), "gunbc.host_placement".to_string(), "gunbc.instruments.multi_module_compile_fixture".to_string(), "gunbc.invocation_termination".to_string(), "gunbc.native_claim_program".to_string(), "gunbc.native_hit_evidence".to_string(), "gunbc.test_admission".to_string(), "std.effects".to_string(), "std.roster_frontier".to_string(), "std.serialization".to_string()])
+            Rc::new(vec!["extdeps.linux.cgroup_v2_memory".to_string(), "gunbc.entry_one_path".to_string(), "gunbc.host.memory_policy".to_string(), "gunbc.host_placement".to_string(), "gunbc.instruments.multi_module_compile_fixture".to_string(), "gunbc.invocation_termination".to_string(), "gunbc.native_claim_program".to_string(), "gunbc.native_hit_evidence".to_string(), "gunbc.test_admission".to_string(), "std.effects".to_string(), "std.roster_frontier".to_string(), "std.serialization".to_string(), "v1.tests.claim.carrier_realization_census".to_string()])
         };
     }
     CACHED.with(|c: &Rc<Vec<String>>| c.clone())
+}
+
+pub fn seed_module_starts_closure(module_name: String) -> bool {
+    !v1_rt::starts_with(module_name.clone(), "v1.tests.claim.".to_string())
 }
 
 pub fn seed_test_operand_refusal(operand: String, cause: Rc<TestOperandFoldRefusal>) -> String {

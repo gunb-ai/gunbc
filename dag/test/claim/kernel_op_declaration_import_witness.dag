@@ -1,0 +1,40 @@
+module test.claim.kernel_op_declaration_import_witness
+
+data kodi_seed_algebra: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n"
+
+data kodi_seed_green: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+
+test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
+  std.algebra.collection_concat_shape().name == "concat"
+    && std.algebra.collection_count_shape().name == "count"
+    && std.algebra.collection_map_shape().name == "map"
+    && std.algebra.collection_filter_shape().name == "filter"
+    && std.algebra.collection_first_shape().name == "first"
+    && std.algebra.collection_join_shape().name == "join"
+}
+
+test fn concat_has_no_kernel_mint_row() -> Bool {
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "concat") {
+    std.literal_elaboration.KernelMintDeclarationAbsent => true
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: _ } => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
+  }
+}
+
+test fn optional_mint_row_is_unchanged() -> Bool {
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: gunbc.structural_realization_bindings.kernel_mint_declaration_rows, minted_name: "Optional") {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: d } =>
+      std.decl_ref.declaration_ref_eq(a: d, b: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional"))
+    std.literal_elaboration.KernelMintDeclarationAbsent => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
+  }
+}
+
+test fn seed_accepts_concat_with_collection_concat_shape_import() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: test.claim.kernel_op_declaration_import_witness.kodi_seed_algebra),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "p.dag", content: test.claim.kernel_op_declaration_import_witness.kodi_seed_green),
+    ], entry: "p.dag"),
+  )
+}

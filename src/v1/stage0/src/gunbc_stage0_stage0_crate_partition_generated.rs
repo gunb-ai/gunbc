@@ -60,14 +60,14 @@ pub fn generated_partition_crate_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>
         package_name: "v1-stage0-std-nodes".to_string(),
         crate_dir: "src/v1/stage0_std_nodes".to_string(),
         kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
-        modules: Rc::new(vec!["std_kernel_spelling".to_string(), "std_keyed_row".to_string(), "std_keyed_roster".to_string(), "std_roster_frontier".to_string(), "std_float".to_string(), "std_constructors".to_string(), "std_node".to_string(), "std_graph".to_string(), "std_unicode_scalar".to_string(), "extdeps_posix_clock_gettime".to_string(), "std_list".to_string(), "extdeps_linux_cgroup_v2_memory".to_string(), "extdeps_container_oci_digest".to_string(), "std_occurrence_identity".to_string(), "std_generated_provider".to_string(), "std_source_annotation".to_string(), "std_operator_realization".to_string(), "std_import_statement".to_string(), "v1_std_core".to_string(), "gunbc_rust_emitted_edge".to_string(), "gunbc_rust_emitted_crate".to_string()]),
+        modules: Rc::new(vec!["std_kernel_spelling".to_string(), "std_occurrence_identity".to_string(), "std_generated_provider".to_string(), "std_source_annotation".to_string(), "std_operator_realization".to_string(), "v1_std_core".to_string()]),
         reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-std-core".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
         package_name: "v1-stage0-std-surface".to_string(),
         crate_dir: "src/v1/stage0_std_surface".to_string(),
         kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
-        modules: Rc::new(vec!["std_effects".to_string(), "extdeps_uri_path".to_string(), "std_interface_summary".to_string(), "std_trait_derive_shape".to_string()]),
+        modules: Rc::new(vec!["std_effects".to_string(), "extdeps_uri_path".to_string(), "std_interface_summary".to_string(), "std_trait_derive_shape".to_string(), "std_keyed_row".to_string(), "std_keyed_roster".to_string(), "std_roster_frontier".to_string(), "std_float".to_string(), "std_constructors".to_string(), "std_node".to_string(), "std_graph".to_string(), "std_unicode_scalar".to_string(), "extdeps_posix_clock_gettime".to_string(), "std_list".to_string(), "extdeps_linux_cgroup_v2_memory".to_string(), "extdeps_container_oci_digest".to_string(), "std_import_statement".to_string(), "gunbc_rust_emitted_edge".to_string(), "gunbc_rust_emitted_crate".to_string()]),
         reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-std-core".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
@@ -132,6 +132,13 @@ pub fn generated_partition_crate_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>
         kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
         modules: Rc::new(vec!["v1_compiler_rust_render".to_string()]),
         reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-semantics".to_string(), "v1-stage0-v1-emit-support".to_string()]),
+        carries_non_empty_wrappers: false,
+    }), Rc::new(GeneratedPartitionCrateRow {
+        package_name: "v1-stage0-v1-host-support".to_string(),
+        crate_dir: "src/v1/stage0_v1_host_support".to_string(),
+        kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+        modules: Rc::new(vec!["extdeps_bazel_bazel".to_string(), "extdeps_bazel_label".to_string(), "extdeps_bazel_target_pattern".to_string(), "extdeps_process_posix_exit".to_string(), "gunbc_cli_diagnostic".to_string(), "gunbc_crate_partition".to_string(), "gunbc_emitted_crate_workspace".to_string(), "gunbc_host_memory_policy".to_string(), "gunbc_instruments_multi_module_compile_fixture".to_string(), "gunbc_invocation_termination".to_string(), "gunbc_native_claim_program".to_string(), "gunbc_native_hit_evidence".to_string(), "gunbc_rust_crate_package_ident".to_string(), "gunbc_stage0_stage0_cargo_manifest".to_string(), "gunbc_test_operands".to_string(), "std_process".to_string(), "std_serialization".to_string(), "v1_compiler_annotation_bind".to_string(), "v1_compiler_dag_collect".to_string(), "v1_compiler_emit_go".to_string(), "v1_compiler_emit_python".to_string(), "v1_compiler_emitted_workspace".to_string(), "v1_compiler_runtime_go".to_string(), "v1_compiler_seed_host_policy".to_string(), "v1_compiler_stage0_crates".to_string()]),
+        reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-parse".to_string(), "v1-stage0-v1-emit".to_string(), "v1-stage0-v1-rust-render".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
         package_name: "v1-stage0-v1-emit-rust".to_string(),

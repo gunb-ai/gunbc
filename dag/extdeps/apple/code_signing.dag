@@ -1,0 +1,46 @@
+module extdeps.apple.code_signing
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "developer.apple.com/documentation/bundleresources/entitlements/aps-environment"
+  }
+}
+
+data app_attest_environment_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.devicecheck.appattest-environment"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.apple.code_signing",
+      decl_name: "ProvisioningKind",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [app_attest_environment_authority]
+}
+
+type ProvisioningKind
+  = DevelopmentProvisioning
+  | DistributionProvisioning
+
+fn provisioned_apns_environment(k: ProvisioningKind) -> extdeps.apple.apns.ApnsEnvironment {
+  match k {
+    DevelopmentProvisioning => extdeps.apple.apns.ApnsDevelopment
+    DistributionProvisioning => extdeps.apple.apns.ApnsProduction
+  }
+}
+
+fn effective_app_attest_environment(k: ProvisioningKind, entitlement: extdeps.apple.app_attest.AppAttestEnvironment) -> extdeps.apple.app_attest.AppAttestEnvironment {
+  match k {
+    DevelopmentProvisioning => entitlement
+    DistributionProvisioning => extdeps.apple.app_attest.AppAttestProduction
+  }
+}

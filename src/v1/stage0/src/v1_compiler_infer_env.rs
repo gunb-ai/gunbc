@@ -869,7 +869,6 @@ pub struct TypeEnvCache {
     pub deps_map: Rc<HashMap<String, Rc<Vec<String>>>>,
     pub str_bindings: Rc<HashMap<String, Rc<TypeBinding>>>,
     pub cycle_set_str: Rc<HashMap<String, bool>>,
-    pub variant_locals: Rc<HashMap<String, Rc<TypeBinding>>>,
 }
 
 pub fn empty_type_env_cache() -> Rc<TypeEnvCache> {
@@ -877,7 +876,6 @@ pub fn empty_type_env_cache() -> Rc<TypeEnvCache> {
         deps_map: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
         str_bindings: v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
         cycle_set_str: v1_rt::rc_empty_map::<String, bool>(),
-        variant_locals: v1_rt::rc_empty_map::<String, Rc<TypeBinding>>(),
     })
 }
 
@@ -1174,59 +1172,6 @@ pub fn union_bool_set_skip_equal(
     }
 }
 
-pub fn union_variant_locals_into_acc(
-    acc: Rc<HashMap<String, Rc<TypeBinding>>>,
-    overlay: Rc<HashMap<String, Rc<TypeBinding>>>,
-) -> Rc<HashMap<String, Rc<TypeBinding>>> {
-    Rc::new(v1_rt::map_keys(&overlay)).iter().cloned().fold(
-        acc.clone(),
-        |m: Rc<HashMap<String, Rc<TypeBinding>>>, name: String| match v1_rt::map_get(
-            &overlay,
-            name.clone(),
-        ) {
-            std::option::Option::None => m.clone(),
-            Some(incoming) => match v1_rt::map_get(&m, name.clone()) {
-                std::option::Option::None => {
-                    v1_rt::rc_map_insert(m.clone(), name.clone(), incoming.clone())
-                }
-                Some(_existing) => v1_rt::rc_map_insert(m.clone(), name.clone(), incoming.clone()),
-            },
-        },
-    )
-}
-
-pub fn union_variant_locals_into_overlay(
-    acc: Rc<HashMap<String, Rc<TypeBinding>>>,
-    overlay: Rc<HashMap<String, Rc<TypeBinding>>>,
-) -> Rc<HashMap<String, Rc<TypeBinding>>> {
-    Rc::new(v1_rt::map_keys(&acc)).iter().cloned().fold(
-        overlay.clone(),
-        |m: Rc<HashMap<String, Rc<TypeBinding>>>, name: String| match v1_rt::map_get(
-            &acc,
-            name.clone(),
-        ) {
-            std::option::Option::None => m.clone(),
-            Some(accumulated) => match v1_rt::map_get(&m, name.clone()) {
-                std::option::Option::None => {
-                    v1_rt::rc_map_insert(m.clone(), name.clone(), accumulated.clone())
-                }
-                Some(_incoming) => m.clone(),
-            },
-        },
-    )
-}
-
-pub fn union_variant_locals_skip_equal(
-    acc: Rc<HashMap<String, Rc<TypeBinding>>>,
-    overlay: Rc<HashMap<String, Rc<TypeBinding>>>,
-) -> Rc<HashMap<String, Rc<TypeBinding>>> {
-    if ((acc.clone().len() as i64) >= (overlay.clone().len() as i64)) {
-        union_variant_locals_into_acc(acc.clone(), overlay.clone())
-    } else {
-        union_variant_locals_into_overlay(acc.clone(), overlay.clone())
-    }
-}
-
 pub fn merge_type_env_cache_guarded(
     base: Rc<TypeEnvCache>,
     overlay: Rc<TypeEnvCache>,
@@ -1251,10 +1196,6 @@ pub fn merge_type_env_cache_guarded(
                     base.cycle_set_str.clone(),
                     overlay.cycle_set_str.clone(),
                 ),
-                variant_locals: union_variant_locals_skip_equal(
-                    base.variant_locals.clone(),
-                    overlay.variant_locals.clone(),
-                ),
             }),
             conflicts: str_union.conflicts.clone(),
         })
@@ -1267,22 +1208,18 @@ pub fn merge_type_env_cache(base: Rc<TypeEnvCache>, overlay: Rc<TypeEnvCache>) -
         let __rb_1_0 = v1_rt::rc_map_merge(base.str_bindings.clone(), overlay.str_bindings.clone());
         let __rb_2_0 =
             v1_rt::rc_map_merge(base.cycle_set_str.clone(), overlay.cycle_set_str.clone());
-        let __rb_3_0 =
-            v1_rt::rc_map_merge(base.variant_locals.clone(), overlay.variant_locals.clone());
         let mut __rb_h = overlay;
         match Rc::get_mut(&mut __rb_h) {
             Some(__rb_r) => {
                 __rb_r.deps_map = __rb_0_0;
                 __rb_r.str_bindings = __rb_1_0;
                 __rb_r.cycle_set_str = __rb_2_0;
-                __rb_r.variant_locals = __rb_3_0;
             }
             None => {
                 __rb_h = Rc::new(TypeEnvCache {
                     deps_map: __rb_0_0,
                     str_bindings: __rb_1_0,
                     cycle_set_str: __rb_2_0,
-                    variant_locals: __rb_3_0,
                 });
             }
         }

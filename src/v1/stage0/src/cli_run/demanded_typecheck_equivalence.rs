@@ -55,7 +55,6 @@ fn body() {
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             full.2.clone(),
         );
         let p = infer::typecheck_module_demanded(
@@ -65,7 +64,6 @@ fn body() {
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             part.2.clone(),
             demand.clone(),
             None,
@@ -264,7 +262,6 @@ fn grain_typecheck(
             si.clone(),
             intern.clone(),
             crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
             equality.clone(),
             demand.clone(),
             None,
@@ -1066,8 +1063,9 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
         let root = corpus_root();
         // A single index gives us both the entries and the modules declaring
         // their handlers. The module header determines each source's owner.
-        let sources = super::try_build_module_index(&[root.join("dag").display().to_string()])
-            .expect("read the handler corpus");
+        let sources =
+            super::try_build_module_index(&[root.join("dag").display().to_string()], false)
+                .expect("read the handler corpus");
         let rows = served_handler_row_declarations(&sources);
         assert!(
                 rows.len() >= 4,

@@ -151,3 +151,10 @@ test fn the_cold_instrument_is_not_a_required_emit_build_row() -> Bool {
   all(gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), row => !extdeps.bazel.label.label_eq(a: row.label, b: want))
     && (extdeps.bazel.label.render_label(l: want) == "//gunbc/instruments:compute-run-unit-cold")
 }
+
+test fn manifest_dir_residuals_cover_host_and_module_crates_but_exclude_emit_core() -> Bool {
+  let crates = gunbc.instruments.compute_run_unit_cold.build_cache_residual_manifest_dir_crates()
+  let expected = ["proc_macro2", "v1_compiler", "v1_stage0_runtime", "v1_stage0_std_nodes", "v1_stage0_std_surface", "v1_stage0_v1_host_support"]
+  gunbc.instruments.compute_run_unit_cold.miss_set_within(missed: expected, declared: crates)
+    && !(crates |> any(name => name == "v1_stage0_emit_core"))
+}
