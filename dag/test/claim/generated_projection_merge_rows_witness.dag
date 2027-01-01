@@ -102,3 +102,8 @@ test fn witness_rendered_order_places_glob_before_unset_holds() -> Bool {
   let unset_at = emitted_line_index_of(line: unset_line)
   glob_at >= 0 && unset_at >= 0 && glob_at < unset_at
 }
+
+test fn only_the_root_workspace_manifest_gets_the_root_cargo_merge_rule() -> Bool {
+  has_setting(pattern: "/Cargo.toml", setting: gunbc.generated_projection_paths.MergeGeneratedArtifact)
+    && !has_setting(pattern: "Cargo.toml", setting: gunbc.generated_projection_paths.MergeGeneratedArtifact)
+}
