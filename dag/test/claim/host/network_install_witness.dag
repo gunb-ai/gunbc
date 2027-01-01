@@ -395,8 +395,8 @@ fn standing_absent(detail: String) -> gunbc.host.network_install.NetworkInstallS
 
 fn mint_for(
   body: fn(
-    controller: extdeps.bmc.endpoint.BmcControllerEndpoint,
-    token: gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted
+    extdeps.bmc.endpoint.BmcControllerEndpoint,
+    gunbc.machine_intake.arrival_subject.ArrivalSecuredControllerEvidenceAdmitted
   ) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission
 ) -> gunbc.host.network_install.NetworkInstallSubjectPreAdmission {
   match host_021171_install_controller() {
@@ -405,7 +405,7 @@ fn mint_for(
       std.optional.Absent => standing_absent(detail: "derive_bmc_secure refused the supplied srv15 rotation observation, so no admitted standing exists to drive these gates with")
       std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
         std.optional.Absent => standing_absent(detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing")
-        std.optional.Present { value: token } => body(controller: controller, token: token)
+        std.optional.Present { value: token } => body(controller, token)
       }
     }
   }
