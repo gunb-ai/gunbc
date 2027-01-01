@@ -263,7 +263,6 @@ fn host_image_digest_path_matches_publication(digest_path: std.types.NonEmptyStr
 
 fn host_image_receipt_if_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, publication_path: std.types.NonEmptyStr, size: std.measure.ByteSize) -> HostImageBuildReceipt?
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_build_receipt"),
     decl_ref(module_path: "gunbc.host.host_image_manifest", decl_name: "host_image_receipt_of_measured_size"),
   ]
 {
@@ -295,7 +294,7 @@ fn host_image_receipt_of_measured_size(input: extdeps.provisioning.ubuntu_seeded
   ]
 {
   match measured {
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: s } => host_image_receipt_if_path(input: input, built: built, publication_path: publication_path, size: s)
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } => host_image_receipt_if_path(input: input, built: built, publication_path: publication_path, size: m.size)
     gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => std.optional.Absent
   }
 }

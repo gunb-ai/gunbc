@@ -48,7 +48,34 @@ fn gpu_driver_seed_artifact() -> extdeps.provisioning.ubuntu_seeded_install_medi
 }
 
 fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
+    answer: "2000000000 /srv/bmc/gunbc-host.iso\n",
+    path: "/srv/bmc/gunbc-host.iso" as std.types.NonEmptyStr,
+  )
+}
+
+fn publication_size_at_count(count_bytes: Int) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
+    answer: join([to_string(count_bytes), " /srv/bmc/gunbc-host.iso\n"], ""),
+    path: "/srv/bmc/gunbc-host.iso" as std.types.NonEmptyStr,
+  )
+}
+
+fn publication_at_size(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
+    built: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: input, output_digest: test.fixture.measured_image_digest_fixture.measured_image_digest(hex: fixture_digest, path: "/srv/bmc/gunbc-host.iso")),
+    path: "/srv/bmc/gunbc-host.iso",
+    work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
+    staging_residue: std.optional.Absent,
+    size: size,
+  }
+}
+
+fn publication_with_size_measured_elsewhere(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
+  publication_at_size(
+    input: input,
+    size: gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "2000000000 /srv/bmc/other.iso\n", path: "/srv/bmc/other.iso" as std.types.NonEmptyStr),
+  )
 }
 
 fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
@@ -351,6 +378,44 @@ test fn an_artifact_with_no_grub_cfg_row_is_refused() -> Bool {
   match extdeps.provisioning.ubuntu_install_media.ubuntu_install_media_grub_cfg_for(artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64) {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
+  }
+}
+
+test fn the_receipt_and_the_publication_name_the_measured_byte_count() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } => {
+      let build = gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000))) {
+        std.optional.Present { value: first } =>
+          std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: first), pattern: "size=2000000000")
+            && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 2000000000))), pattern: "bytes=2000000000")
+            && match gunbc.host.host_image_manifest.host_image_build_receipt(build: build, publication: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376))) {
+              std.optional.Present { value: second } =>
+                std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: second), pattern: "size=1748965376")
+                  && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: publication_at_size(input: input, size: publication_size_at_count(count_bytes: 1748965376))), pattern: "bytes=1748965376")
+                  && !std.algebra.string_contains(s: gunbc.host.host_image_manifest.render_host_image_build_receipt(receipt: second), pattern: "size=2000000000")
+              std.optional.Absent => false
+            }
+        std.optional.Absent => false
+      }
+    }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
+  }
+}
+
+test fn a_byte_count_borrowed_from_another_file_gives_no_receipt() -> Bool {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
+      match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: publication_with_size_measured_elsewhere(input: input)) {
+        std.optional.Absent => match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: holding_publication(input: input)) {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        }
+        std.optional.Present { value: _ } => false
+      }
+    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => false
+    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => false
   }
 }
 

@@ -67,7 +67,7 @@ test fn a_refused_publication_does_not_hold() -> Bool {
 test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
+      let p = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr, size: seeded_publication_size_at(path: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr) }
       let a = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: p, link: gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/gunbc-runner-host.iso" as std.types.NonEmptyStr } , receipt: gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i }, publication: p) }
       gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: a)
         && contains(gunbc.runner.runner_host_medium_publish.render_runner_image_attempt(a: a), "host_image_build_receipt")
@@ -79,15 +79,15 @@ test fn an_already_published_image_holds_and_its_receipt_names_the_digest() -> B
   }
 }
 
-fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+fn seeded_publication_size_at(path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: join(["2000000000 ", path as String, "\n"], ""), path: path)
 }
 
 test fn a_published_image_with_an_unremoved_build_directory_does_not_hold() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
       !gunbc.runner.runner_host_medium_publish.runner_image_attempt_holds(a: gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished {
-        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none, size: seeded_publication_size() }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
+        built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, work: gunbc.host_command_binding.RemovalUnconfirmed { dir: "/tmp/w" as std.types.NonEmptyStr, exit_code: 1, stderr: "r" }, staging_residue: none, size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr) }, link: gunbc.runner.runner_host_medium_publish.ServedLinkNotSet { reason: "r" } , receipt: std.optional.Absent })
     _ => false
   }
 }
@@ -105,7 +105,7 @@ fn link_word(l: gunbc.runner.runner_host_medium_publish.ServedLinkReading) -> St
 test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr) }
       let set_ok_read_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandUnanswered { cause: "readlink overran its deadline" } })
       let set_lost = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandUnanswered { cause: "ln overran its deadline" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
       link_word(l: set_ok_read_lost) == "set-unverified"
@@ -126,7 +126,7 @@ test fn a_lost_set_or_readback_keeps_the_set_fact_separate_from_its_verification
 test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr) }
       let pointed = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso\n" } })
       let elsewhere = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandDone { stdout: "" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/older.iso\n" } })
       let unset = gunbc.runner.runner_host_medium_publish.served_link_after(publication: held, set: fn(path) { gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "ln: Permission denied" } }, read: fn() { gunbc.host_command_binding.HostCommandDone { stdout: "/srv/bmc/x.iso" } })
@@ -148,7 +148,7 @@ test fn the_served_link_is_set_after_a_holding_publication_and_read_back_exactly
 test fn a_lost_final_cleanup_reply_keeps_the_publication_and_still_fails() -> Bool {
   match gunbc.runner.runner_host_medium.runner_host_medium_image(host: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_host, baked: fixture_baked_release()) {
     gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => {
-      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size() }
+      let held = gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built_of(input: i), path: "/srv/bmc/x.iso" as std.types.NonEmptyStr, size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr) }
       let link_ok = gunbc.runner.runner_host_medium_publish.ServedLinkPointsAt { link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), target: "/srv/bmc/x.iso" as std.types.NonEmptyStr }
       let ran = gunbc.runner.runner_host_medium_publish.RunnerImagePublishRan { publication: held, link: link_ok , receipt: std.optional.Absent }
       let cleanup_path = "/var/tmp/gunbc-mtcollins1-baked-release.AAAAAAAA" as std.types.NonEmptyStr
@@ -239,13 +239,34 @@ data publish_size_staged: extdeps.provisioning.ubuntu_seeded_install_media_remas
   work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/p2" },
 }
 
-fn publish_size_filesystem_state() -> gunbc.filesystem_model.ModeledFilesystem {
-  gunbc.filesystem_model.ModeledFilesystem { directories: ["/", "/srv", "/srv/bmc"], files: [], refused_reads: [], stats: [] }
+fn publish_size_filesystem_state(record_dir_present: Bool) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: if record_dir_present { ["/", "/srv", "/srv/bmc"] } else { ["/", "/srv"] },
+    files: [],
+    refused_reads: [],
+    stats: [],
+  }
 }
 
 data publish_size_frame_identity: String = "runner-publish-size"
 
 data publish_standing_bytes: Int = 2000000000
+
+type publish_size_wc_reply
+  = PublishSizeWcAnswered { count: Int }
+  | PublishSizeWcRefused { path: String }
+  | PublishSizeWcUnspawned { cause: String }
+
+fn publish_size_wc_words(measured_path: String) -> std.types.List<String> {
+  concat([extdeps.tools.wc.wc_program().invocation as String], extdeps.tools.wc.wc_bytes_arguments(paths: [measured_path]))
+}
+
+fn publish_size_published_path(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput) -> String {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
+    export_dir: "/srv/bmc",
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest),
+  ) as String
+}
 
 fn publish_size_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
   std.effect_grant.Grant {
@@ -264,7 +285,7 @@ fn publish_size_answer(state: gunbc.filesystem_model.ModeledFilesystem, code: In
   }
 }
 
-fn publish_size_shell_binding(size_answered: Bool, image_digest: String) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
+fn publish_size_shell_binding(reply: publish_size_wc_reply, image_digest: String, measured_path: String) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.operation_realization.OperationBinding {
     at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation,
     handler: fn(state, call) {
@@ -284,11 +305,20 @@ fn publish_size_shell_binding(size_answered: Bool, image_digest: String) -> v2.s
         std.optional.Present { value: p } => p
         std.optional.Absent => ""
       }
-      if program == (extdeps.tools.wc.wc_program().invocation as String) && flag == "--bytes" {
-        if size_answered {
-          publish_size_answer(state: state, code: 0, out: join([to_string(publish_standing_bytes), " ", asked_path, "\n"], ""), err: "")
+      let words = concat([program], args)
+      if program == (extdeps.tools.wc.wc_program().invocation as String) {
+        if words != publish_size_wc_words(measured_path: measured_path) {
+          v2.std.operation_realization.OperationHarnessFault { reason: join(["the publish size frame answers wc only for exactly `", join(publish_size_wc_words(measured_path: measured_path), " "), "`; it was asked `", join(words, " "), "`"], "") as std.types.NonEmptyStr }
         } else {
-          publish_size_answer(state: state, code: 1, out: "", err: join(["wc: ", asked_path, ": No such file or directory"], ""))
+          match reply {
+            PublishSizeWcAnswered { count: n } => publish_size_answer(state: state, code: 0, out: join([to_string(n), " ", measured_path, "\n"], ""), err: "")
+            PublishSizeWcRefused { path: p } => publish_size_answer(state: state, code: 1, out: "", err: join(["wc: ", p, ": No such file or directory"], ""))
+            PublishSizeWcUnspawned { cause: c } => v2.std.operation_realization.OperationObserved {
+              observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessSpawnRefused { program: extdeps.tools.wc.wc_program().invocation, cause: c as std.types.NonEmptyStr } },
+              state: state,
+              elapsed: std.measure.second(count: 0),
+            }
+          }
         }
       } else if program == (extdeps.tools.gnu_coreutils.ls_program().invocation as String) && flag == "-ldn" {
         publish_size_answer(state: state, code: 0, out: publish_size_owner_numeric_listing, err: "")
@@ -309,7 +339,7 @@ fn publish_size_shell_binding(size_answered: Bool, image_digest: String) -> v2.s
   }
 }
 
-fn publish_size_frame(size_answered: Bool, image_digest: String) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+fn publish_size_frame(reply: publish_size_wc_reply, image_digest: String, measured_path: String, record_dir_present: Bool) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "runner-publish-size" as std.types.NonEmptyStr, kind: std.materialization_ladder.SharedStateFrame }
@@ -323,11 +353,11 @@ fn publish_size_frame(size_answered: Bool, image_digest: String) -> v2.std.witne
     rest_fixtures: []
     realization: std.optional.Present { value: v2.std.operation_realization.OperationRealization {
       identity: publish_size_frame_identity,
-      initial: publish_size_filesystem_state(),
+      initial: publish_size_filesystem_state(record_dir_present: record_dir_present),
       epoch: v2.std.operation_realization.virtual_clock_origin(),
       bindings: concat(
         gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }),
-        [publish_size_shell_binding(size_answered: size_answered, image_digest: image_digest)],
+        [publish_size_shell_binding(reply: reply, image_digest: image_digest, measured_path: measured_path)],
       ),
       advance: fn(fs, _now) { fs },
     } }
@@ -368,51 +398,40 @@ fn publish_size_record_write_path(route: std.types.List<v2.std.operation_realiza
   }
 }
 
-fn publish_size_standing_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, size_answered: Bool) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, gunbc.filesystem_model.ModeledFilesystem> {
+fn publish_size_standing_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, reply: publish_size_wc_reply, record_dir_present: Bool) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: publish_size_frame(size_answered: size_answered, image_digest: digest as String),
+    frame: publish_size_frame(reply: reply, image_digest: digest as String, measured_path: publish_size_published_path(input: input), record_dir_present: record_dir_present),
     subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_seeded_image_resolving(host: gunbc.host_command_binding.LocalCommandHost, input: input, stock_path: "/srv/stock.iso", boundary: p2_boundary(), resolve: (h, i, d) => resolved_of(input: i)) },
   )
 }
 
-fn publish_size_new_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, size_answered: Bool) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, gunbc.filesystem_model.ModeledFilesystem> {
+fn publish_size_new_evaluation(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, reply: publish_size_wc_reply, record_dir_present: Bool) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.provisioning.seeded_install_media_publish.SeededImagePublication, gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: publish_size_frame(size_answered: size_answered, image_digest: digest as String),
+    frame: publish_size_frame(reply: reply, image_digest: digest as String, measured_path: publish_size_published_path(input: input), record_dir_present: record_dir_present),
     subject: fn(_scope) { gunbc.provisioning.seeded_install_media_publish.publish_built_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: input, boundary: p2_boundary(), staged: publish_size_staged) },
   )
 }
 
+fn byte_count_answer_verdict(answer: String, asked: std.types.NonEmptyStr) -> String {
+  match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: answer, path: asked) {
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } => r
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } =>
+      join(["measured ", to_string(std.measure.byte_size_count(b: m.size)), " at ", m.path as String], "")
+  }
+}
+
 test fn the_byte_count_answer_must_be_one_count_and_its_own_path() -> Bool {
   let asked = "/srv/bmc/gunbc-p2.iso" as std.types.NonEmptyStr
-  match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "2000000000 /srv/bmc/gunbc-p2.iso\n", path: asked) {
-    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: s } =>
-      std.measure.byte_size_count(b: s) == 2000000000
-        && match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "not-a-number /srv/bmc/gunbc-p2.iso", path: asked) {
-          gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r1 } =>
-            r1 == "wc of /srv/bmc/gunbc-p2.iso answered no byte count: <not-a-number>"
-              && match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "-5 /srv/bmc/gunbc-p2.iso", path: asked) {
-                gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r2 } =>
-                  r2 == "wc of /srv/bmc/gunbc-p2.iso answered a negative byte count"
-                    && match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "12 /srv/other.iso", path: asked) {
-                      gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r3 } =>
-                        r3 == "wc answered the byte count of /srv/other.iso where /srv/bmc/gunbc-p2.iso was asked"
-                          && match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "12 /srv/bmc/gunbc-p2.iso extra", path: asked) {
-                            gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r4 } =>
-                              r4 == "wc of /srv/bmc/gunbc-p2.iso did not answer one byte count and its path: <12 /srv/bmc/gunbc-p2.iso extra>"
-                                && match gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "", path: asked) {
-                                  gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r5 } => r5 == "wc of /srv/bmc/gunbc-p2.iso did not answer one byte count and its path: <>"
-                                  _ => false
-                                }
-                            _ => false
-                          }
-                      _ => false
-                    }
-                _ => false
-              }
-          _ => false
-        }
-    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
-  }
+  let spaced = "/srv/a b.iso" as std.types.NonEmptyStr
+  let plain = "/srv/a.iso" as std.types.NonEmptyStr
+  byte_count_answer_verdict(answer: "2000000000 /srv/bmc/gunbc-p2.iso\n", asked: asked) == "measured 2000000000 at /srv/bmc/gunbc-p2.iso"
+    && byte_count_answer_verdict(answer: "9 /srv/a b.iso\n", asked: spaced) == "measured 9 at /srv/a b.iso"
+    && byte_count_answer_verdict(answer: "9 /srv/a.iso \n", asked: plain) == "wc answered the byte count of /srv/a.iso  where /srv/a.iso was asked"
+    && byte_count_answer_verdict(answer: "not-a-number /srv/bmc/gunbc-p2.iso", asked: asked) == "wc of /srv/bmc/gunbc-p2.iso answered no byte count: <not-a-number>"
+    && byte_count_answer_verdict(answer: "-5 /srv/bmc/gunbc-p2.iso", asked: asked) == "wc of /srv/bmc/gunbc-p2.iso answered a negative byte count"
+    && byte_count_answer_verdict(answer: "12 /srv/other.iso", asked: asked) == "wc answered the byte count of /srv/other.iso where /srv/bmc/gunbc-p2.iso was asked"
+    && byte_count_answer_verdict(answer: "12 /srv/bmc/gunbc-p2.iso extra", asked: asked) == "wc answered the byte count of /srv/bmc/gunbc-p2.iso extra where /srv/bmc/gunbc-p2.iso was asked"
+    && byte_count_answer_verdict(answer: "", asked: asked) == "wc of /srv/bmc/gunbc-p2.iso did not answer one byte count and its path: <>"
 }
 
 fn publish_size_unreadable_publication(variant_already_published: Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
@@ -440,7 +459,7 @@ fn publish_attempt_with_size(size: gunbc.provisioning.seeded_install_media_publi
 }
 
 test fn the_runner_publishing_command_succeeds_only_with_a_measured_byte_count() -> Bool {
-  let measured = gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: seeded_publication_size()))
+  let measured = gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: seeded_publication_size_at(path: "/srv/bmc/x.iso" as std.types.NonEmptyStr)))
   let unreadable = gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_exit_of(a: publish_attempt_with_size(size: gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "wc of /srv/bmc/x.iso answered no byte count: <x>" }))
   match measured {
     std.process.ExitSuccess =>
@@ -455,7 +474,7 @@ test fn the_runner_publishing_command_succeeds_only_with_a_measured_byte_count()
 test fn an_unanswered_byte_count_is_unreadable_and_the_publication_does_not_hold() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
   let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match publish_size_standing_evaluation(input: input, size_answered: false) {
+  match publish_size_standing_evaluation(input: input, reply: PublishSizeWcRefused { path: publish_size_published_path(input: input) }, record_dir_present: true) {
     v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
       match v {
         gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: _, path: p, size: s } =>
@@ -465,7 +484,7 @@ test fn an_unanswered_byte_count_is_unreadable_and_the_publication_does_not_hold
               gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
                 std.algebra.string_contains(s: r, pattern: "No such file or directory")
                   && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: v) == false
-              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: _ } => false
+              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } => false
             }
         _ => false
       }
@@ -476,13 +495,14 @@ test fn an_unanswered_byte_count_is_unreadable_and_the_publication_does_not_hold
 test fn a_new_publication_is_measured_once_on_its_final_path_after_admission() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
   let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match publish_size_new_evaluation(input: input, size_answered: true) {
+  match publish_size_new_evaluation(input: input, reply: PublishSizeWcAnswered { count: publish_standing_bytes }, record_dir_present: true) {
     v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
       match v {
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: _, path: p, work: _, staging_residue: residue, size: s } =>
           (p as String) == (expected_path as String)
             && match s {
-              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } => std.measure.byte_size_count(b: sz) == publish_standing_bytes
+              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } =>
+                std.measure.byte_size_count(b: m.size) == publish_standing_bytes && (m.path as String) == (p as String)
               gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
             }
             && match residue { std.optional.Absent => true std.optional.Present { value: _ } => false }
@@ -499,7 +519,7 @@ test fn a_new_publication_is_measured_once_on_its_final_path_after_admission() -
 
 test fn an_unanswered_byte_count_on_a_new_publication_still_does_not_hold() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
-  match publish_size_new_evaluation(input: input, size_answered: false) {
+  match publish_size_new_evaluation(input: input, reply: PublishSizeWcRefused { path: publish_size_published_path(input: input) }, record_dir_present: true) {
     v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
       match v {
         gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: _, path: _, work: _, staging_residue: _, size: s } =>
@@ -508,7 +528,7 @@ test fn an_unanswered_byte_count_on_a_new_publication_still_does_not_hold() -> B
               gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: v) == false
                 && length(route) == 8
                 && publish_size_record_write_path(route: route) == (extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: "/srv/bmc", input: input) as String)
-            gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: _ } => false
+            gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } => false
           }
         _ => false
       }
@@ -517,10 +537,60 @@ test fn an_unanswered_byte_count_on_a_new_publication_still_does_not_hold() -> B
 }
 
 
+test fn a_byte_count_measured_at_another_file_does_not_hold_a_publication() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
+  let built = built_of(input: input)
+  let here = "/srv/bmc/x.iso" as std.types.NonEmptyStr
+  let elsewhere = "/srv/bmc/other.iso" as std.types.NonEmptyStr
+  let borrowed = gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "2000000000 /srv/bmc/other.iso\n", path: elsewhere)
+  let own = gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: "2000000000 /srv/bmc/x.iso\n", path: here)
+  match borrowed {
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } =>
+      gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(
+        p: gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: here, size: borrowed },
+      ) == false
+        && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(
+          p: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: here, work: gunbc.host_command_binding.Removed { dir: "/tmp/w" as std.types.NonEmptyStr }, staging_residue: std.optional.Absent, size: borrowed },
+        ) == false
+        && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(
+          p: gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: built, path: here, size: own },
+        )
+        && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(
+          p: gunbc.provisioning.seeded_install_media_publish.SeededImagePublished { built: built, path: here, work: gunbc.host_command_binding.Removed { dir: "/tmp/w" as std.types.NonEmptyStr }, staging_residue: std.optional.Absent, size: own },
+        )
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
+  }
+}
+
+test fn an_unanswered_byte_count_with_an_unwritten_record_names_both_reasons_and_no_receipt() -> Bool {
+  let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
+  match publish_size_new_evaluation(input: input, reply: PublishSizeWcUnspawned { cause: "wc is not installed on the export host" }, record_dir_present: false) {
+    v2.std.witness_evaluation.WitnessReturned { value: v, route: _ } =>
+      match v {
+        gunbc.provisioning.seeded_install_media_publish.SeededImagePublishedRecordNotWritten { built: _, path: _, work: _, staging_residue: _, record: _, size: s } =>
+          match s {
+            gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
+              std.algebra.string_contains(s: r, pattern: "not dispatched")
+                && std.algebra.string_contains(s: r, pattern: "wc is not installed on the export host")
+            gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: _ } => false
+          }
+            && gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: v) == false
+            && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: v), pattern: "size_unreadable=")
+            && std.algebra.string_contains(s: gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: v), pattern: "derivation_record=")
+            && match gunbc.host.host_image_manifest.host_image_build_receipt(build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: input }, publication: v) {
+                 std.optional.Absent => true
+                 std.optional.Present { value: _ } => false
+               }
+        _ => false
+      }
+    _ => false
+  }
+}
+
 test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool {
   let input = p2_publish_input(seed_files: [extdeps.provisioning.ubuntu_seeded_install_media.NoCloudSeedFile { name: "run.sh", content: "echo hi" }])
   let expected_path = gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: "/srv/bmc", image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: input.image_stem, output_digest: digest))
-  match publish_size_standing_evaluation(input: input, size_answered: true) {
+  match publish_size_standing_evaluation(input: input, reply: PublishSizeWcAnswered { count: publish_standing_bytes }, record_dir_present: true) {
     v2.std.witness_evaluation.WitnessReturned { value: v, route: route } =>
       match v {
         gunbc.provisioning.seeded_install_media_publish.SeededImageAlreadyPublished { built: b, path: p, size: s } =>
@@ -528,7 +598,8 @@ test fn publish_reuses_an_existing_matching_publication_when_admitted() -> Bool 
             && (b.output_digest.path as String) == (p as String)
             && publish_size_route_is_one_byte_count(route: route, path: p as String)
             && match s {
-              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: sz } => std.measure.byte_size_count(b: sz) == publish_standing_bytes
+              gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } =>
+                std.measure.byte_size_count(b: m.size) == publish_standing_bytes && (m.path as String) == (p as String)
               gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: _ } => false
             }
         _ => false

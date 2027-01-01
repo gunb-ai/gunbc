@@ -27,8 +27,8 @@ fn john_manifest() -> gunbc.host.host_image_manifest.HostImageManifest {
   }
 }
 
-fn seeded_publication_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
-  gunbc.provisioning.seeded_install_media_publish.SizeMeasured { size: std.measure.byte_size(count: 2000000000) }
+fn seeded_publication_size(path: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(answer: join(["2000000000 ", path as String, "\n"], ""), path: path)
 }
 
 fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, digest: std.types.NonEmptyStr) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
@@ -37,7 +37,7 @@ fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.U
     path: published_path,
     work: gunbc.host_command_binding.Removed { dir: "/var/tmp/gunbc-image-staging/scratch" },
     staging_residue: std.optional.Absent,
-    size: seeded_publication_size(),
+    size: seeded_publication_size(path: published_path),
   }
 }
 
