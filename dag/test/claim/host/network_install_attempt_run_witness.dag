@@ -111,6 +111,38 @@ fn published_offer_ports() -> gunbc.host.network_install.NetworkInstallRunPorts 
 type RunFrameAnswer {
   outcome: gunbc.host.network_install.NetworkInstallRunOutcome
   reading: gunbc.host.network_install_attempt.NetworkInstallAttemptReading
+  frame_tag: std.types.Optional<String>
+  route: std.types.List<v2.std.operation_realization.DispatchRecord>
+}
+
+fn route_ops(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.types.List<String> {
+  map(route, r => concat(concat(r.invocation.at.service, "."), r.invocation.at.operation))
+}
+
+fn frame_tag_of(answer: RunFrameAnswer) -> String {
+  match answer.frame_tag {
+    std.optional.Present { value: tag } => tag
+    std.optional.Absent => ""
+  }
+}
+
+fn frame_returned(answer: RunFrameAnswer) -> Bool {
+  starts_with(s: test.claim.host.network_install_attempt_run_witness.frame_tag_of(answer: answer), prefix: "returned")
+}
+
+fn frame_tag_names(answer: RunFrameAnswer, needle: String) -> Bool {
+  std.algebra.string_contains(s: test.claim.host.network_install_attempt_run_witness.frame_tag_of(answer: answer), pattern: needle)
+}
+
+fn route_names(answer: RunFrameAnswer, needle: String) -> Bool {
+  std.algebra.string_contains(
+    s: join(test.claim.host.network_install_attempt_run_witness.route_ops(route: answer.route), ","),
+    pattern: needle
+  )
+}
+
+fn route_ops_count(answer: RunFrameAnswer) -> Int {
+  count(test.claim.host.network_install_attempt_run_witness.route_ops(route: answer.route))
 }
 
 data foreign_attempt_id: std.types.NonEmptyStr = "att-foreign" as std.types.NonEmptyStr
@@ -188,8 +220,14 @@ fn ports_for(
   }
 }
 
-fn frame_fault_answer(host: product.host_identity.HostIdentity, serial: std.types.NonEmptyStr) -> RunFrameAnswer {
+fn frame_fault_answer(
+  host: product.host_identity.HostIdentity,
+  serial: std.types.NonEmptyStr,
+  tag: String
+) -> RunFrameAnswer {
   RunFrameAnswer {
+    frame_tag: std.optional.Present { value: tag },
+    route: [],
     outcome: gunbc.host.network_install.NetworkInstallRunRefused {
       receipt: gunbc.host.network_install.NetworkInstallRunReceipt {
         host: host, serial: serial, model: std.optional.Absent,
@@ -250,6 +288,8 @@ fn run_answer(
       )
       RunFrameAnswer {
         outcome: carried.outcome,
+        frame_tag: std.optional.Absent,
+        route: [],
         reading: gunbc.host.network_install_attempt.read_attempt(
           root: test.claim.host.network_install_attempt_run_witness.attempt_root,
           unit: call.install_subject.attempt.unit
@@ -257,9 +297,33 @@ fn run_answer(
       }
     },
   ) {
-    v2.std.witness_evaluation.WitnessReturned { value: value } => value
-    _ => test.claim.host.network_install_attempt_run_witness.frame_fault_answer(host: call.host, serial: call.expected_serial)
+    v2.std.witness_evaluation.WitnessReturned { value: value, route: route } => RunFrameAnswer {
+      outcome: value.outcome,
+      reading: value.reading,
+      frame_tag: std.optional.Present { value: test.claim.host.network_install_attempt_run_witness.rendered_tag(prefix: "returned", route: route) },
+      route: route,
+    }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: route, state: _ } =>
+      test.claim.host.network_install_attempt_run_witness.frame_fault_answer(
+        host: call.host, serial: call.expected_serial,
+        tag: test.claim.host.network_install_attempt_run_witness.rendered_tag(prefix: "refused", route: route)
+      )
+    v2.std.witness_evaluation.WitnessInterrupted { at: at, route: route, state: _, now: _ } =>
+      test.claim.host.network_install_attempt_run_witness.frame_fault_answer(
+        host: call.host, serial: call.expected_serial,
+        tag: test.claim.host.network_install_attempt_run_witness.rendered_tag(
+          prefix: concat(concat("interrupted ", concat(at.invocation.at.service, ".")), at.invocation.at.operation),
+          route: route
+        )
+      )
   }
+}
+
+fn rendered_tag(prefix: String, route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> String {
+  concat(
+    concat(concat(prefix, " route=", ), std.integer.int_to_decimal_string(value: count(test.claim.host.network_install_attempt_run_witness.route_ops(route: route)))),
+    concat(" ops=", join(test.claim.host.network_install_attempt_run_witness.route_ops(route: route), ","))
+  )
 }
 
 fn refusal_of(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> std.optional.Optional<std.types.NonEmptyStr> {
@@ -275,24 +339,36 @@ fn refusal_of(outcome: gunbc.host.network_install.NetworkInstallRunOutcome) -> s
 }
 
 fn refusal_names(answer: RunFrameAnswer, needle: String) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match refusal_of(outcome: answer.outcome) {
     std.optional.Present { value: text } => std.algebra.string_contains(s: text as String, pattern: needle)
     std.optional.Absent => false
-  }
+  }  }
+
 }
 
 fn refused_and_store_absent(answer: RunFrameAnswer) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match refusal_of(outcome: answer.outcome) {
     std.optional.Present { value: _ } => answer.reading == gunbc.host.network_install_attempt.AttemptSlotAbsent
     std.optional.Absent => false
-  }
+  }  }
+
 }
 
 fn store_open_with(answer: RunFrameAnswer, attempt_id: std.types.NonEmptyStr) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match answer.reading {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
     _ => false
-  }
+  }  }
+
 }
 
 fn one_observed_boot_port(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.host.network_install.BootNicReading> {
@@ -732,31 +808,47 @@ fn frame_faulted(answer: RunFrameAnswer) -> Bool {
 }
 
 fn record_is_open(answer: RunFrameAnswer) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match answer.reading {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: _ } => true
     _ => false
-  }
+  }  }
+
 }
 
 fn record_open_id_is(answer: RunFrameAnswer, attempt_id: std.types.NonEmptyStr) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match answer.reading {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.attempt_id == attempt_id
     _ => false
-  }
+  }  }
+
 }
 
 fn record_open_card_is(answer: RunFrameAnswer, card_mac: std.types.NonEmptyStr) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match answer.reading {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.card_mac == card_mac
     _ => false
-  }
+  }  }
+
 }
 
 fn record_open_owner_is(answer: RunFrameAnswer, owner: std.types.NonEmptyStr) -> Bool {
+  if !test.claim.host.network_install_attempt_run_witness.frame_returned(answer: answer) {
+    false
+  } else {
   match answer.reading {
     gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } => record.dispatch_owner == owner
     _ => false
-  }
+  }  }
+
 }
 
 test fn d_po_is_refused() -> Bool {
@@ -940,5 +1032,96 @@ test fn d_fo_record_open_foreign() -> Bool {
       answer: test.claim.host.network_install_attempt_run_witness.foreign_answer(call: call),
       attempt_id: test.claim.host.network_install_attempt_run_witness.foreign_attempt_id
     )
+  }
+}
+
+fn cj_answer_or_fault() -> RunFrameAnswer {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => test.claim.host.network_install_attempt_run_witness.frame_fault_answer(
+      host: test.claim.host.network_install_witness.install_unit,
+      serial: "no-call" as std.types.NonEmptyStr,
+      tag: "no run gate call"
+    )
+    std.optional.Present { value: call } => test.claim.host.network_install_attempt_run_witness.completed_journal_answer(call: call)
+  }
+}
+
+fn po_answer_or_fault() -> RunFrameAnswer {
+  match test.claim.host.network_install_attempt_run_witness.staged_call() {
+    std.optional.Absent => test.claim.host.network_install_attempt_run_witness.frame_fault_answer(
+      host: test.claim.host.network_install_witness.install_unit,
+      serial: "no-call" as std.types.NonEmptyStr,
+      tag: "no run gate call"
+    )
+    std.optional.Present { value: call } => test.claim.host.network_install_attempt_run_witness.published_answer(call: call)
+  }
+}
+
+test fn d_cj_tag_returned() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.cj_answer_or_fault(), needle: "returned route="
+  )
+}
+
+test fn d_cj_tag_refused() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.cj_answer_or_fault(), needle: "refused route="
+  )
+}
+
+test fn d_cj_tag_interrupted_filesystem() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.cj_answer_or_fault(), needle: "interrupted Filesystem"
+  )
+}
+
+test fn d_cj_tag_interrupted_shell() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.cj_answer_or_fault(), needle: "interrupted shell"
+  )
+}
+
+test fn d_cj_tag_route_zero() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.cj_answer_or_fault().frame_tag {
+    std.optional.Present { value: tag } => std.algebra.string_contains(s: tag, pattern: " route=0 ")
+    std.optional.Absent => false
+  }
+}
+
+test fn d_po_tag_returned() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.po_answer_or_fault(), needle: "returned route="
+  )
+}
+
+test fn d_po_tag_refused() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.po_answer_or_fault(), needle: "refused route="
+  )
+}
+
+test fn d_po_tag_interrupted_filesystem() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.po_answer_or_fault(), needle: "interrupted Filesystem"
+  )
+}
+
+test fn d_po_tag_interrupted_shell() -> Bool {
+  test.claim.host.network_install_attempt_run_witness.frame_tag_names(
+    answer: test.claim.host.network_install_attempt_run_witness.po_answer_or_fault(), needle: "interrupted shell"
+  )
+}
+
+test fn d_po_tag_route_zero() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.po_answer_or_fault().frame_tag {
+    std.optional.Present { value: tag } => std.algebra.string_contains(s: tag, pattern: " route=0 ")
+    std.optional.Absent => false
+  }
+}
+
+test fn d_po_tag_route_three() -> Bool {
+  match test.claim.host.network_install_attempt_run_witness.po_answer_or_fault().frame_tag {
+    std.optional.Present { value: tag } => std.algebra.string_contains(s: tag, pattern: " route=3 ")
+    std.optional.Absent => false
   }
 }
