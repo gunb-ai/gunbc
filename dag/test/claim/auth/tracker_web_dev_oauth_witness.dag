@@ -162,21 +162,36 @@ test fn an_inline_client_secret_holding_the_downloaded_document_refuses() -> Boo
   }
 }
 
+test fn an_inline_client_secret_is_read_as_it_is_written() -> Bool {
+  match gunbc.auth.oidc_deployment_config.oidc_resolve_client_secret(doc: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "client_secret", value: extdeps.languages.json.emit.json_string(s: " witness client secret "))])) {
+    gunbc.auth.oidc_deployment_config.OidcConfigFieldStringRead { value } => value == " witness client secret "
+    _ => false
+  }
+}
+
 fn delivery_is_refused(c: gunbc.fleet.host_credential_custody_roster.HostCustodyCredential, content: String) -> Bool {
   match gunbc.fleet.host_credential_custody_converge.custody_checked_payload(c: c, material: content as Secret, resolved: "2") {
     gunbc.fleet.host_credential_custody_converge.CustodyPayloadRefused { cause: _ } => true
-    gunbc.fleet.host_credential_custody_converge.CustodyPayloadReady { payload } => (payload as String) != content
+    gunbc.fleet.host_credential_custody_converge.CustodyPayloadReady { payload: _ } => false
+  }
+}
+
+fn delivery_hands_over_unchanged(c: gunbc.fleet.host_credential_custody_roster.HostCustodyCredential, content: String) -> Bool {
+  match gunbc.fleet.host_credential_custody_converge.custody_checked_payload(c: c, material: content as Secret, resolved: "2") {
+    gunbc.fleet.host_credential_custody_converge.CustodyPayloadRefused { cause: _ } => false
+    gunbc.fleet.host_credential_custody_converge.CustodyPayloadReady { payload } => (payload as String) == content
   }
 }
 
 test fn the_delivery_refuses_the_downloaded_document_for_both_web_clients() -> Bool {
   all([gunbc.fleet.host_credential_custody_roster.TrackerWebTestOauthClientSecret, gunbc.fleet.host_credential_custody_roster.TrackerWebStageOauthClientSecret],
     c => test.claim.auth.tracker_web_dev_oauth_witness.delivery_is_refused(c: c, content: test.claim.auth.tracker_web_dev_oauth_witness.downloaded_client_document)
-      && !test.claim.auth.tracker_web_dev_oauth_witness.delivery_is_refused(c: c, content: "witness-client-secret"))
+      && test.claim.auth.tracker_web_dev_oauth_witness.delivery_hands_over_unchanged(c: c, content: "witness-client-secret"))
 }
 
 test fn the_delivery_leaves_a_credential_that_is_a_document_alone() -> Bool {
-  !test.claim.auth.tracker_web_dev_oauth_witness.delivery_is_refused(c: gunbc.fleet.host_credential_custody_roster.CodexWorkerTurnAuth, content: test.claim.auth.tracker_web_dev_oauth_witness.downloaded_client_document)
+  test.claim.auth.tracker_web_dev_oauth_witness.delivery_hands_over_unchanged(c: gunbc.fleet.host_credential_custody_roster.CodexWorkerTurnAuth, content: test.claim.auth.tracker_web_dev_oauth_witness.downloaded_client_document)
 }
 
 test fn srv2_hand_started_unit_is_unmodeled_and_not_adopted() -> Bool {
