@@ -18,16 +18,16 @@ fn boot_handoff_render_outcome(label: std.types.NonEmptyStr, outcome: gunbc.mach
     gunbc.machine_intake.oob_boot_handoff.BootControlIssued { selected: _, power: _ } => std.process.ExitSuccess
     gunbc.machine_intake.oob_boot_handoff.BootSelectionRefused =>
       std.process.exit_failure(reason: concat(label as String, ": controller refused the boot source override"))
-    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: d, readback: r } =>
-      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' did not take; boot parameter 5 read back: ", r))
-    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: d, readback: r } =>
-      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' reported alongside an INVALID boot flag, so it will not be honoured; boot parameter 5 read back: ", r))
-    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: d, readback: r } =>
-      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' is not one-shot next-boot; boot parameter 5 read back: ", r))
-    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: d, readback: r } =>
-      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' does not match the required firmware mode; boot parameter 5 read back: ", r))
-    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: d, readback: r } =>
-      std.process.exit_failure(reason: concat(label as String, ": boot parameter 5 read did not succeed, so the override for '", d as String, "' is unverified; output: ", r))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: d, readback: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' did not take"))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: d, readback: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' reported alongside an INVALID boot flag, so it will not be honoured"))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: d, readback: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' is not one-shot next-boot"))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: d, readback: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' does not match the required firmware mode"))
+    gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: d, readback: _ } =>
+      std.process.exit_failure(reason: concat(label as String, ": boot parameter 5 read did not succeed, so the override for '", d as String, "' is unverified"))
     gunbc.machine_intake.oob_boot_handoff.PowerStateReadFailed { selected: d, observed_state: o } =>
       std.process.exit_failure(reason: concat(label as String, ": override for '", d as String, "' APPLIED but chassis power state read ", extdeps.bmc.ipmi_chassis_control.chassis_observation_text(observation: o) as String, ", so no power action was selected or written; the controller holds an unconsumed next-boot override"))
     gunbc.machine_intake.oob_boot_handoff.PowerCommandRefused { selected: d, action: a } =>

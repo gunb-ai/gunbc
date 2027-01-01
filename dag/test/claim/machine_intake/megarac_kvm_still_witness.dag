@@ -284,3 +284,39 @@ test fn free_text_the_grammar_can_carry_is_rendered() -> Bool {
   let e = gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionError { at: kvm_at(ms: 1790000000105), gen: "1", detail: "a gen=9 b" }
   !refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e)) && gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e))) == e
 }
+
+
+test fn w_the_observer_refusal_arms_carry_no_foreign_words() -> Bool {
+  (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmLoginRefused { detail: "raw journal noise 0x11" })) == "web login refused"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmNoFrame { detail: "no frame after 30 s of js console spam" })) == "the viewer received no /kvm frame"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmToolchainUnavailable { detail: "chromium: cannot execute binary file" })) == "capture toolchain unavailable on the runner"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmCredentialUnreadable { detail: "No such file or directory" })) == "the credential could not be read"
+}
+
+test fn w_an_observer_refusal_of_another_cause_says_only_that() -> Bool {
+  (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmRefusedOther { cause: "segfault at 0x4f", detail: "exit by signal" })) == "refused for another cause"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmRefusedOther { cause: "seat-busy", detail: "raw js error text" })) == "refused for another cause"
+}
+
+test fn w_the_seat_busy_count_stays_when_it_is_digits_and_goes_when_it_is_not() -> Bool {
+  (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: "3" })) == "KVM viewer seat already held (viewer_count=3); not evicted"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: "no digits at all" })) == "KVM viewer seat already held; not evicted"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_refusal_text(r: gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: "" })) == "KVM viewer seat already held; not evicted"
+}
+
+test fn w_the_failed_mismatched_and_journal_unread_standings_carry_no_foreign_words() -> Bool {
+  (gunbc.machine_intake.megarac_kvm_still.kvm_standing_text(s: gunbc.machine_intake.megarac_kvm_still.KvmObserverMismatch { at: test.claim.machine_intake.megarac_kvm_still_witness.kvm_at(ms: 1790000000001), detail: "journal said established twice" })) == "MISMATCHED at 2026-09-30T10:00:00.000Z: the observer report was inconsistent"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_standing_text(s: gunbc.machine_intake.megarac_kvm_still.KvmObserverFailed { at: test.claim.machine_intake.megarac_kvm_still_witness.kvm_at(ms: 1790000000002), detail: "Traceback (most recent call last)" })) == "FAILED at 2026-09-30T10:00:00.000Z: the observer failed"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_standing_text(s: gunbc.machine_intake.megarac_kvm_still.KvmObserverJournalUnread { cause: "Permission denied (13)" })) == "the observer journal is UNREAD"
+}
+
+test fn w_the_still_line_never_carries_the_reason_word() -> Bool {
+  (gunbc.machine_intake.megarac_kvm_still.kvm_retained_still_text(s: gunbc.machine_intake.megarac_kvm_still.KvmStillUnhashed { at: test.claim.machine_intake.megarac_kvm_still_witness.kvm_at(ms: 1790000000003), seq: "1", reason: "scheduled", path: "/d/s1.png", why: "sha256sum could not digest the input" })) == "#1 2026-09-30T10:00:00.000Z /d/s1.png NOT HASHED, not retained as evidence: sha256sum could not digest the input"
+    && (gunbc.machine_intake.megarac_kvm_still.kvm_retained_still_text(s: gunbc.machine_intake.megarac_kvm_still.KvmStillHashed { at: test.claim.machine_intake.megarac_kvm_still_witness.kvm_at(ms: 1790000000005), seq: "3", reason: "on-demand", path: "/d/s3.png", digest: extdeps.crypto.hash.sha256_digest(hex: "ab") })) == "#3 2026-09-30T10:00:00.000Z /d/s3.png sha256=ab"
+}
+
+test fn w_the_owned_process_standing_keeps_pid_and_drops_detail() -> Bool {
+  (gunbc.owned_process.owned_process_standing_text(s: gunbc.owned_process.OwnedUnreadable { pid: "4242", detail: "No such file or directory" })) == "pid 4242 UNREADABLE"
+    && (gunbc.owned_process.owned_process_standing_text(s: gunbc.owned_process.OwnedUnparseable { pid: "4243", detail: "stat: bad line" })) == "pid 4243 UNPARSEABLE"
+    && (gunbc.owned_process.owned_process_standing_text(s: gunbc.owned_process.OwnedNotRecorded { detail: "the record file was empty" })) == "no owned pid recorded"
+}

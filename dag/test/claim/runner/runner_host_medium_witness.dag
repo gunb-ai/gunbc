@@ -389,6 +389,35 @@ test fn an_x86_medium_tarball_that_reads_back_another_digest_refuses_the_termina
   }
 }
 
+test fn a_tarball_digest_line_the_tool_cannot_answer_says_only_that() -> Bool {
+  let noisy = "sha256sum: /cdrom/gunbc-runner/actions-runner-linux-arm64-2.337.0.tar.gz: Permission denied"
+  match test.claim.runner.runner_host_medium_witness.readback(capture: concat(test.claim.runner.runner_host_medium_witness.begin_line, test.claim.runner.runner_host_medium_witness.sections_keyed(install_exit: "0", machine: "aarch64", tarball_digest: noisy, account_exit: "0", key_exit: "0", pub_body: test.claim.runner.runner_host_medium_witness.pub_body, fingerprint_body: test.claim.runner.runner_host_medium_witness.fingerprint_body, fleet_keys_block: test.claim.runner.runner_host_medium_witness.fleet_keys_section(exit_code: "0")), test.claim.runner.runner_host_medium_witness.end_line)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
+      any(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostTarballDigestUnreadable => gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r) == "the runner tarball's digest could not be read"  _ => false })
+        && (std.algebra.count_where(rs, r => std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "Permission denied")) == 0)
+        && (std.algebra.count_where(rs, r => std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "tar.gz")) == 0)
+    _ => false
+  }
+}
+
+test fn a_section_exit_that_is_not_a_number_says_only_that_it_is_unreadable() -> Bool {
+  let noisy = test.claim.runner.runner_host_medium_witness.sections_keyed(install_exit: "0", machine: "aarch64", tarball_digest: "ignored", account_exit: "Segmentation fault (core dumped)", key_exit: "0", pub_body: test.claim.runner.runner_host_medium_witness.pub_body, fingerprint_body: test.claim.runner.runner_host_medium_witness.fingerprint_body, fleet_keys_block: test.claim.runner.runner_host_medium_witness.fleet_keys_section(exit_code: "0"))
+  match test.claim.runner.runner_host_medium_witness.readback(capture: concat(test.claim.runner.runner_host_medium_witness.begin_line, noisy, test.claim.runner.runner_host_medium_witness.end_line)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
+      (std.algebra.count_where(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostSectionFailed { name: _, exit_code: _ } => std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "runner-account exited with an unreadable code") && !std.algebra.string_contains(s: gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r), pattern: "Segmentation")  _ => false })) == 1
+    _ => false
+  }
+}
+
+test fn a_section_exit_that_is_empty_says_only_that_it_is_unreadable() -> Bool {
+  let noisy = test.claim.runner.runner_host_medium_witness.sections_keyed(install_exit: "0", machine: "aarch64", tarball_digest: "ignored", account_exit: "", key_exit: "0", pub_body: test.claim.runner.runner_host_medium_witness.pub_body, fingerprint_body: test.claim.runner.runner_host_medium_witness.fingerprint_body, fleet_keys_block: test.claim.runner.runner_host_medium_witness.fleet_keys_section(exit_code: "0"))
+  match test.claim.runner.runner_host_medium_witness.readback(capture: concat(test.claim.runner.runner_host_medium_witness.begin_line, noisy, test.claim.runner.runner_host_medium_witness.end_line)) {
+    std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
+      (std.algebra.count_where(rs, r => match r { gunbc.runner.runner_host_medium.RunnerHostSectionFailed { name: n, exit_code: _ } => (n as String) == "runner-account" && gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: r) == "runner-account exited with an unreadable code"  _ => false })) == 1
+    _ => false
+  }
+}
+
 test fn an_unrecognized_machine_spelling_refuses_as_unrecognized() -> Bool {
   match readback(capture: closed(install_exit: "0", machine: "arm64")) {
     std.optional.Present { value: gunbc.runner.runner_host_medium.RunnerHostUpRefused { refusals: rs } } =>
@@ -667,4 +696,21 @@ test fn a_crossed_baked_release_architecture_refuses_both_ways() -> Bool {
     _ => false
   }
   x86_host_with_arm64_baked && arm64_host_with_x86_baked
+}
+
+test fn the_refusal_sentences_quote_nothing_the_medium_printed() -> Bool {
+  let nproc = gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: gunbc.runner.runner_host_medium.RunnerHostNprocUnreadable { observed: "80; uid=0 pwned" })
+  let machine = gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: gunbc.runner.runner_host_medium.RunnerHostMachineUnrecognized { observed: "arm64 evil" })
+  let labels = gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: gunbc.runner.runner_host_medium.RunnerHostLabelAbsent { expected: "BOOTMEDIUM" as std.types.NonEmptyStr, observed: ["evil label, here"] })
+  nproc == "nproc printed no positive count"
+    && machine == "uname -m printed a machine spelling this projection does not cite"
+    && labels == "no block device carries the admitted medium's label BOOTMEDIUM"
+    && !std.algebra.string_contains(s: nproc, pattern: "pwned")
+    && !std.algebra.string_contains(s: machine, pattern: "arm64")
+    && !std.algebra.string_contains(s: labels, pattern: "evil")
+}
+
+test fn the_host_key_refusal_sentence_keeps_our_own_frame() -> Bool {
+  gunbc.runner.runner_host_medium.runner_host_up_refusal_text(refusal: gunbc.runner.runner_host_medium.RunnerHostHostKeyUnchecked { reason: "the envelope carries no boot id" })
+    == "the boot's host key does not check: the envelope carries no boot id"
 }

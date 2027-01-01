@@ -845,3 +845,38 @@ test fn w_the_reader_reports_not_begun_for_a_capture_stamped_for_another_host() 
       }
   }
 }
+
+test fn w_a_handoff_override_that_did_not_take_reports_no_read_back() -> Bool {
+  match gunbc.host.managed_host_boot_handoff.boot_handoff_render_outcome(label: "boot handoff" as std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.BootSelectionNotApplied { requested: "pxe" as std.types.NonEmptyStr, readback: "BootLevel=INVALID raw bmc answer 0x7f" }) {
+    std.process.ExitFailure { code: _, reason: r } => r == "boot handoff: override for 'pxe' did not take"
+    _ => false
+  }
+}
+
+test fn w_a_handoff_flag_invalid_override_reports_no_read_back() -> Bool {
+  match gunbc.host.managed_host_boot_handoff.boot_handoff_render_outcome(label: "boot handoff" as std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.BootSelectionFlagInvalid { requested: "pxe" as std.types.NonEmptyStr, readback: "BootLevel=INVALID raw bmc answer 0x7f" }) {
+    std.process.ExitFailure { code: _, reason: r } => r == "boot handoff: override for 'pxe' reported alongside an INVALID boot flag, so it will not be honoured"
+    _ => false
+  }
+}
+
+test fn w_a_handoff_override_that_is_not_one_shot_reports_no_read_back() -> Bool {
+  match gunbc.host.managed_host_boot_handoff.boot_handoff_render_outcome(label: "boot handoff" as std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.BootSelectionNotOneShot { requested: "pxe" as std.types.NonEmptyStr, readback: "BootLevel=Persistent raw bmc answer 0x03" }) {
+    std.process.ExitFailure { code: _, reason: r } => r == "boot handoff: override for 'pxe' is not one-shot next-boot"
+    _ => false
+  }
+}
+
+test fn w_a_handoff_override_of_the_wrong_firmware_mode_reports_no_read_back() -> Bool {
+  match gunbc.host.managed_host_boot_handoff.boot_handoff_render_outcome(label: "boot handoff" as std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.BootSelectionFirmwareMismatch { requested: "pxe" as std.types.NonEmptyStr, readback: "BootLevel=Legacy raw bmc answer 0x88" }) {
+    std.process.ExitFailure { code: _, reason: r } => r == "boot handoff: override for 'pxe' does not match the required firmware mode"
+    _ => false
+  }
+}
+
+test fn w_an_unverifiable_handoff_override_reports_no_output() -> Bool {
+  match gunbc.host.managed_host_boot_handoff.boot_handoff_render_outcome(label: "boot handoff" as std.types.NonEmptyStr, outcome: gunbc.machine_intake.oob_boot_handoff.BootSelectionUnverifiable { requested: "pxe" as std.types.NonEmptyStr, readback: "ipmitool: Get Boot Device failed" }) {
+    std.process.ExitFailure { code: _, reason: r } => r == "boot handoff: boot parameter 5 read did not succeed, so the override for 'pxe' is unverified"
+    _ => false
+  }
+}

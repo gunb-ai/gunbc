@@ -50,11 +50,11 @@ fn record_digest(text: String) -> String? {
 
 fn boot_medium_served_record_refusal(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, record: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback? {
   match record {
-    gunbc.host_command_binding.LegNotDispatched { reason: r } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: r } }
-    gunbc.host_command_binding.LegUnanswered { cause: c } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("dispatched, no answer: ", c) } }
-    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => Present { value: gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: "the command was not sent" } }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => Present { value: gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: "the command got no answer" } }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: _ } =>
       if c != 0 {
-        Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) } }
+        Present { value: gunbc.host.boot_medium_served_readback.BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("the command exited with code ", to_string(c)) } }
       } else {
         match record_digest(text: o) {
           Absent => Present { value: BootMediumServedRecordMalformed { record_path: record_path, content: std.algebra.trim(s: o) } }
@@ -72,11 +72,11 @@ fn boot_medium_served_record_refusal(medium: gunbc.host.boot_medium.BootMedium, 
 fn boot_medium_served_join(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, measure: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   let served_path = boot_medium_served_path(medium: medium)
   match measure {
-    gunbc.host_command_binding.LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: r }
-    gunbc.host_command_binding.LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("dispatched, no answer: ", c) }
-    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: served_path, reason: "the command was not sent" }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: served_path, reason: "the command got no answer" }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: _ } =>
       if c != 0 {
-        BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) }
+        gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("the command exited with code ", to_string(c)) }
       } else {
         match sha256sum_digest(line: o) {
           Absent => BootMediumServedMeasureMalformed { served_path: served_path, content: std.algebra.trim(s: o) }
@@ -95,14 +95,14 @@ fn boot_medium_served_refusal(subject: std.types.NonEmptyStr, readback: BootMedi
     BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => none
     BootMediumServedUnreadable { host: h, served_path: p, reason: why } =>
       Present { value: concat(subject as String, " boot: the served medium ", p as String, " could not be re-measured on ", h as String, " (", why, "); refusing rather than trusting the publication receipt") }
-    BootMediumServedMeasureMalformed { served_path: p, content: c } =>
-      Present { value: concat(subject as String, " boot: sha256sum over ", p as String, " answered no sha256 digest (", c, "); refusing") }
+    gunbc.host.boot_medium_served_readback.BootMediumServedMeasureMalformed { served_path: p, content: _ } =>
+      Present { value: concat(subject as String, " boot: sha256sum over ", p as String, " answered no sha256 digest; refusing") }
     BootMediumServedDiverged { served_path: p, expected: e, measured: m } =>
       Present { value: concat(subject as String, " boot: the served medium ", p as String, " reads ", m as String, " but the medium row says ", e as String, "; refusing to mint a subject over bytes the row does not describe") }
     BootMediumServedRecordUnreadable { host: h, record_path: p, reason: why } =>
       Present { value: concat(subject as String, " boot: the derivation record ", p as String, " could not be read on ", h as String, " (", why, "); refusing rather than trusting the publication receipt") }
-    BootMediumServedRecordMalformed { record_path: p, content: c } =>
-      Present { value: concat(subject as String, " boot: the derivation record ", p as String, " is not exactly one sha256 digest (", c, "); refusing") }
+    gunbc.host.boot_medium_served_readback.BootMediumServedRecordMalformed { record_path: p, content: _ } =>
+      Present { value: concat(subject as String, " boot: the derivation record ", p as String, " is not exactly one sha256 digest; refusing") }
     BootMediumServedRecordDisagrees { record_path: p, recorded: r, selected: sel } =>
       Present { value: concat(subject as String, " boot: the derivation record ", p as String, " names ", r as String, " but the medium row selects ", sel as String, "; the row does not describe the current derivation") }
     BootMediumServedNotAdmitted { cause: c } => Present { value: concat(subject as String, " boot: ", c) }
@@ -169,11 +169,11 @@ data boot_medium_served_attempt_raw: String = "boot-medium-served-readback"
 
 fn boot_medium_served_reader_join(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, link_path: std.types.NonEmptyStr, measure: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   match measure {
-    gunbc.host_command_binding.LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: r }
-    gunbc.host_command_binding.LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("dispatched, no answer: ", c) }
-    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: link_path, reason: "the command was not sent" }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: link_path, reason: "the command got no answer" }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: _ } =>
       if c != 0 {
-        BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) }
+        gunbc.host.boot_medium_served_readback.BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("the command exited with code ", to_string(c)) }
       } else {
         let line = std.algebra.trim(s: o)
         match sha256sum_digest(line: line) {

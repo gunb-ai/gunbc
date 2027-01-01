@@ -20,14 +20,18 @@ type UnitHoldStoreReading
   = UnitHoldStoreReady { store: UnitHoldStore }
   | UnitHoldStoreUnready { detail: String }
 
+fn unit_hold_store_reading_of(root: String, success: Bool, entries: String, error: String) -> gunbc.host.managed_host_unit_hold.UnitHoldStoreReading {
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root, success: success, entries: entries, error: error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => gunbc.host.managed_host_unit_hold.UnitHoldStoreUnready { detail: join(["the unit hold store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => gunbc.host.managed_host_unit_hold.UnitHoldStoreUnready { detail: "the unit hold store's directory could not be listed" }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => gunbc.host.managed_host_unit_hold.UnitHoldStoreReady { store: gunbc.host.managed_host_unit_hold.UnitHoldStore { root: root as std.types.NonEmptyStr } }
+  }
+}
+
 fn unit_hold_store(tree: gunbc.host_state_root.HostStateTree) -> UnitHoldStoreReading {
   let root = unit_hold_store_path(tree: tree)
   let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
-  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory is not admissible: ", c], "") }
-    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => UnitHoldStoreUnready { detail: join(["the unit hold store's directory could not be listed: ", e], "") }
-    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => UnitHoldStoreReady { store: UnitHoldStore { root: root } }
-  }
+  gunbc.host.managed_host_unit_hold.unit_hold_store_reading_of(root: root as String, success: listing.success, entries: listing.entries, error: listing.error)
 }
 
 fn unit_hold_store_on_production_host() -> UnitHoldStoreReading {

@@ -490,7 +490,7 @@ fn cd_error_unread_gap_text(g: gunbc.machine_intake.megarac_media_attach.CdError
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadFieldMissing => "cd_error_code was missing from the answer or not of the expected form"
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAnInteger => "cd_error_code was not a rendered integer"
     gunbc.machine_intake.megarac_media_attach.CdErrorUnreadNotAttempted => "no cd_error_code read was attempted"
-    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered => "the read was not read successfully"
+    gunbc.machine_intake.megarac_media_attach.CdErrorUnreadUnanswered => "the read did not succeed"
   }
 }
 
@@ -591,7 +591,7 @@ fn readiness_reading_text(r: gunbc.machine_intake.megarac_media_attach.AttachRea
     gunbc.machine_intake.megarac_media_attach.ReadinessStartedUnbound { row: w, configurations: _ } =>
       join(["started with no bound session, configurations were listed"], "")
     gunbc.machine_intake.megarac_media_attach.ReadinessNotPresented { configurations: _ } => "not presented"
-    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered => "the configurations GET was not read successfully"
+    gunbc.machine_intake.megarac_media_attach.ReadinessUnanswered => "the configurations GET did not succeed"
     gunbc.machine_intake.megarac_media_attach.ReadinessUncatalogued { image_name: _, unread: u, configurations: _ } => join(["a listed row's redirection status can't be read, ", gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: u)], "")
     gunbc.machine_intake.megarac_media_attach.ReadinessMalformed  => "MALFORMED configurations"
     gunbc.machine_intake.megarac_media_attach.ReadinessDuplicate { configurations: _ } => "DUPLICATE rows present the image"
@@ -663,8 +663,8 @@ fn media_attach_outcome_reason(outcome: gunbc.machine_intake.megarac_media_attac
       std.optional.Present { value: join(["this attempt cannot establish the media state, and nothing was written: cd_error_code before any write was ", cd_reading_text(r: cb), "; ", why as String], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacReadinessClockIncoherent { image_name: n, route: rt, opened_at: o, previous: p, look: l, looks: k } =>
       std.optional.Present { value: join(["the clock cannot bound the readiness wait for '", n as String, "': window opened at ", to_string(o), ", previous look at ", match p { std.optional.Present { value: v } => to_string(v)  std.optional.Absent => "none" }, ", this look ", readiness_look_text(l: l), " after ", to_string(k), " looks (route: ", attach_route_text(route: rt), "). No boot-device or power handoff was made"], "") }
-    gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: n, detach: d, standing: _, offered: names } =>
-      std.optional.Present { value: join(["NotEnumeratedAfterRefresh: after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: d), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d), "), '", n as String, "' was not offered in any listing we read within the declared window; check that the export on srv2 holds exactly that file"], "") }
+    gunbc.machine_intake.megarac_media_attach.MegaRacNotEnumeratedAfterRefresh { image_name: n, detach: d, standing: _, offered: names, cause: cs } =>
+      std.optional.Present { value: join(["NotEnumeratedAfterRefresh: after the stop of ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_stopped_row_name(detach: d), " (", gunbc.machine_intake.megarac_boot_diagnostic_bundle.detach_evidence_text(detach: d), "), ", gunbc.machine_intake.megarac_boot_diagnostic_bundle.not_enumerated_cause_text(cause: cs, image_name: n as String), "; check that the export on srv2 holds exactly that file"], "") }
     gunbc.machine_intake.megarac_media_attach.MegaRacOwnSessionEnded { end: e } =>
       std.optional.Present { value: concat("an end-of-attempt release reached an attach decision; a release never attaches: ", own_session_end_text(end: e)) }
   }
@@ -1877,12 +1877,20 @@ fn harness_finding_text(f: HarnessFinding) -> String {
   }
 }
 
-fn megarac_boot_outcome_with_findings(row: MegaRacBootRow, outcome: std.process.ProcessExit, findings: MegaRacBootFindings) -> std.process.ProcessExit {
+fn not_enumerated_cause_text(cause: gunbc.machine_intake.megarac_media_attach.NotEnumeratedCause, image_name: String) -> String {
+  match cause {
+    gunbc.machine_intake.megarac_media_attach.ReadListings => concat("'", image_name, "' was not offered in any listing read within the declared window")
+    gunbc.machine_intake.megarac_media_attach.WindowExpired => concat("'", image_name, "' was not offered within the declared window")
+    gunbc.machine_intake.megarac_media_attach.MountContradictory => concat("whether '", image_name, "' was offered within the declared window could not be established")
+  }
+}
+
+fn megarac_boot_outcome_with_findings(row: MegaRacBootRow, outcome: std.process.ProcessExit, findings: MegaRacBootFindings, write: BundleWrite) -> std.process.ProcessExit {
   match outcome {
     std.process.ExitSuccess => std.process.ExitSuccess
     std.process.ExitFailure { code: c, reason: r } =>
-      std.process.ExitFailure { code: c, reason: concat(r, " | power-on account: ", join(findings.account.notes, "; "),
-        if count(findings.harness) == 0 { "" } else { concat(" | harness: ", join(map(findings.harness, f => harness_finding_text(f: f)), "; ")) }) }
+      std.process.ExitFailure { code: c, reason: concat(r, " | power-on account: ", if count(findings.account.notes) == 0 { "none" } else { concat(to_string(count(findings.account.notes)), " note(s)") },
+        if count(findings.harness) == 0 { "" } else { concat(" | harness: ", to_string(count(findings.harness)), " finding(s)", match write { gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWritten => " | in the bundle" gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed => "" }) }) }
   }
 }
 
@@ -2663,7 +2671,7 @@ fn megarac_boot_outcome_after_bundle(row: MegaRacBootRow, outcome: std.process.P
       else { std.process.ExitFailure { code: 1, reason: concat("the network-boot delivery was not established in this run, so the boot is not a success: ", gunbc.host.pxe_boot_delivery.pxe_delivery_run_record_text(record: bundle.run.delivery)) } }
     std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
   }
-  let with_findings = megarac_boot_outcome_with_findings(row: row, outcome: gated, findings: megarac_boot_findings(row: row, bundle: bundle, account: account))
+  let with_findings = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_outcome_with_findings(row: row, outcome: gated, findings: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_findings(row: row, bundle: bundle, account: account), write: write)
   match write {
     BundleWritten => with_findings
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.BundleWriteFailed =>

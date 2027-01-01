@@ -95,9 +95,9 @@ data megarac_committed_hpm_check_identity: extdeps.bmc.capability.BmcFirmwareRel
 
 fn megarac_version_refusal_text(cause: MegaRacVersionRefusal) -> String {
   match cause {
-    StandingTableUnreadable { detail: d } => concat("the hpm check table is unreadable: ", d as String)
-    StandingIsAnUpgradeListing { header: h } => concat("the output is an upgrade listing, not installed versions: ", h as String)
-    StandingNamesNoComponentInTable { component: c, listed: l } => join(["component ", c as String, " is not in the table (listed: ", join(map(l, n => n as String), ", "), ")"], "")
+    gunbc.host.bmc_release_capability_catalog.StandingTableUnreadable { detail: _ } => "the hpm check table is unreadable"
+    gunbc.host.bmc_release_capability_catalog.StandingIsAnUpgradeListing { header: _ } => "the output is an upgrade listing, not installed versions"
+    gunbc.host.bmc_release_capability_catalog.StandingNamesNoComponentInTable { component: c, listed: _ } => join(["component ", c as String, " is not in the table"], "")
     StandingNamesAComponentListedTwice { component: c, ids: _ } => join(["component ", c as String, " is listed more than once"], "")
     StandingComponentCarriesNoVersion { component: c } => join(["component ", c as String, " carries no active version"], "")
   }

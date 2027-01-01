@@ -591,9 +591,9 @@ fn mtcollins1_boot_pre_os_verdict(capture: String) -> MtCollins1BootTerminalVerd
         TerminalPending { reason: r } => TerminalPending { reason: concat("firmware printed ", to_string(n), " undecoded ERR code line(s); ", r) }
         other => other
       }
-    gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: st } =>
+    gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: _ } =>
       match mtcollins1_boot_loader_verdict(lines: lines) {
-        TerminalPending { reason: r } => TerminalPending { reason: concat("firmware printed an unrecognised statement (", st as String, "); ", r) }
+        gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: r } => gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: concat("firmware printed an unrecognised statement; ", r) }
         other => other
       }
   }
@@ -602,7 +602,7 @@ fn mtcollins1_boot_pre_os_verdict(capture: String) -> MtCollins1BootTerminalVerd
 fn mtcollins1_boot_loader_verdict(lines: List<String>) -> MtCollins1BootTerminalVerdict {
   match extdeps.bootloader.grub.grub_console_report(lines: lines) {
     extdeps.bootloader.grub.GrubBootFailed { errors: es } => TerminalRefused { causes: [PreOsBootLoaderRefusal { errors: es }] }
-    extdeps.bootloader.grub.GrubStillTrying { errors: es } => TerminalPending { reason: concat("boot loader reported ", join(map(es, e => extdeps.bootloader.grub.grub_error_text(error: e)), "; "), " and is still trying; no begin marker yet") }
+    extdeps.bootloader.grub.GrubStillTrying { errors: es } => gunbc.machine_intake.mtcollins1_boot_run.TerminalPending { reason: concat("boot loader reported ", to_string(count(es)), " error line(s) and is still trying; no begin marker yet") }
     extdeps.bootloader.grub.GrubBannerOnly => TerminalPending { reason: "boot loader menu shown; no begin marker yet" }
     extdeps.bootloader.grub.GrubNothingStated => TerminalPending { reason: "no begin marker for this machine yet" }
   }
@@ -781,7 +781,7 @@ fn sol_client_diagnostics_text(client: gunbc.machine_intake.mtcollins1_boot_run.
     gunbc.machine_intake.mtcollins1_boot_run.SolClientUnreadable => "the client diagnostics could not be read"
     _ => concat(
     match client.exit {
-      SolCollectorExitRecorded { status: st, at: t } => concat("the collector exited with status ", concat(st, if t == "" { " (instant not recorded)" } else { concat(" at ", t) }))
+      gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitRecorded { status: st, at: t } => concat("the collector exited with status ", concat(st, if t == "" { " (no readable instant)" } else { concat(" at ", t) }))
       gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitUnrecorded => "the collector's exit is not yet recorded"
       gunbc.machine_intake.mtcollins1_boot_run.SolCollectorExitStatusUnread => "the collector's exit is recorded, its status could not be read"
     },
@@ -847,7 +847,7 @@ type SolObservationLoss {
   observed_gone_at: std.types.NonEmptyStr
   collector: gunbc.machine_intake.sol_capture.SolCollectorObservation
   client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics
-  last_capture_observation: String
+  last_verdict: String
 }
 
 fn sol_loss_stage_text(stage: SolLossStage) -> String {
@@ -867,7 +867,7 @@ fn sol_observation_loss_text(loss: SolObservationLoss) -> String {
     ". ", gunbc.machine_intake.sol_capture.sol_collector_observation_text(observation: loss.collector),
     if sol_collector_exit_established(collector: loss.collector) { " -- so the capture read after this is final" } else { " -- so the capture read is NOT known to be final and no exit is claimed" },
     "; ", sol_client_diagnostics_text(client: loss.client),
-    ". Last capture observation: ", loss.last_capture_observation,
+    ". Last capture verdict: ", loss.last_verdict,
   ], "")
 }
 
@@ -976,7 +976,7 @@ fn mtcollins1_sol_supervised(stage: SolLossStage, pid_path: String, capture_path
           observed_gone_at: at,
           collector: other,
           client: gunbc.machine_intake.mtcollins1_boot_run.sol_client_diagnostics_of(read_succeeded: client.success, text: client.content),
-          last_capture_observation: "no boot was issued, so no capture verdict applies",
+          last_verdict: "no boot was issued, so no capture verdict applies",
         },
         capture_path: capture_path,
         password_file: password_file,
@@ -1135,7 +1135,7 @@ fn mtcollins1_boot_await_capture_terminal(
 
 fn mtcollins1_boot_watch_channel_lost(seen: SolWatchObservation, collector: gunbc.machine_intake.sol_capture.SolCollectorObservation, client: gunbc.machine_intake.mtcollins1_boot_run.SolClientDiagnostics, last: String, last_live_at: String, capture_path: String, password_file: String, screen: gunbc.machine_intake.megarac_kvm_still.KvmObserverStart) -> std.process.ProcessExit {
   let lost = mtcollins1_boot_channel_lost(
-    loss: SolObservationLoss { stage: SolLostDuringWatch, last_live_at: last_live_at, observed_gone_at: seen.at, collector: collector, client: client, last_capture_observation: last },
+    loss: gunbc.machine_intake.mtcollins1_boot_run.SolObservationLoss { stage: gunbc.machine_intake.mtcollins1_boot_run.SolLostDuringWatch, last_live_at: last_live_at, observed_gone_at: seen.at, collector: collector, client: client, last_verdict: last, },
     capture_path: capture_path,
     password_file: password_file,
     screen: std.optional.Present { value: screen },
@@ -2321,6 +2321,18 @@ fn mtcollins1_boot_attempt_identity(read: gunbc.actions_run_binding.ActionsVaria
   }
 }
 
+fn mtcollins1_boot_receipt_account_line(account: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacAccountReceipt) -> String {
+  concat("account=", if count(account.notes) == 0 { "none" } else { concat(to_string(count(account.notes)), " note(s)") })
+}
+
+fn mtcollins1_boot_receipt_coverage_line(account: gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacAccountReceipt) -> String {
+  concat("coverage=", match account.account { std.optional.Present { value: a } => if count(a.coverage) == 0 { "none" } else { if count(filter(a.coverage, c => match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => true _ => false })) == count(a.coverage) { "all read" } else { join(map(filter(a.coverage, c => match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => false gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: _ } => true }), c => concat(gunbc.machine_intake.mtcollins1_power_on_account.carrier_text(c: c.carrier), ": ", match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => "read" gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty => "read, EMPTY" gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: _ } => "partial" gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: _ } => "refused" gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: _ } => "not taken" })), "; ") } } std.optional.Absent => "no account read on this row" })
+}
+
+fn mtcollins1_boot_receipt_harness_line(harness: std.types.List<gunbc.machine_intake.megarac_boot_diagnostic_bundle.HarnessFinding>) -> String {
+  concat("harness=", if count(harness) == 0 { "none" } else { concat(to_string(count(harness)), " finding(s)") })
+}
+
 fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> std.process.ProcessExit
 {
   let run = mtcollins1_boot_attempt_identity(read: gunbc.actions_run_binding.actions_variable_read(name: extdeps.github.actions_environment.github_run_id_variable_name))
@@ -2340,9 +2352,9 @@ fn mtcollins1_boot_conclude(attempt: MtCollins1BootAttempt) -> std.process.Proce
       path_of: a => gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_boot_mc_info_path(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, run_attempt: a)),
     gunbc.machine_intake.megarac_boot_diagnostic_bundle.pre_power_retention_receipt_line(prefix: "fru", executed: attempt.fru, run: run,
       path_of: a => gunbc.machine_intake.megarac_boot_diagnostic_bundle.mtcollins1_boot_fru_print_path(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, run_attempt: a)),
-    concat("account=", join(findings.account.notes, "; ")),
-    concat("coverage=", match findings.account.account { std.optional.Present { value: a } => join(map(filter(a.coverage, c => match c.standing { gunbc.machine_intake.mtcollins1_power_on_account.CarrierRead => false gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierPartial { detail: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierRefused { cause: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotTaken { reason: _ } => true }), c => concat(gunbc.machine_intake.mtcollins1_power_on_account.carrier_text(c: c.carrier), ": ", gunbc.machine_intake.mtcollins1_power_on_account.carrier_standing_text(s: c.standing))), "; ")  std.optional.Absent => "no account read on this row" }),
-    concat("harness=", if count(findings.harness) == 0 { "none" } else { join(map(findings.harness, f => gunbc.machine_intake.megarac_boot_diagnostic_bundle.harness_finding_text(f: f)), "; ") }),
+    gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_account_line(account: findings.account),
+    gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_coverage_line(account: findings.account),
+    gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_boot_receipt_harness_line(harness: findings.harness),
     mtcollins1_boot_write_disk_capture(attempt: attempt),
   ], "\n")
   let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_boot_receipt_path, content: receipt_body)
