@@ -23,7 +23,19 @@ data aarch64_image_udev_version: std.types.NonEmptyStr = extdeps.os.ubuntu.noble
 
 data elder_udev_version: std.types.NonEmptyStr = "255.4-1ubuntu8.6"
 
-data fixture_id_serial: String = "nvme-view_25466Q801557_ns1"
+data fixture_id_model: String = "nvme view"
+
+data fixture_id_serial: String = test.fixture.installer_udev_answer.composed_namespace_serial(model: fixture_id_model, sn: "25466Q801557")
+
+data john_id_model_for_witness_sn: String = "WDC_PC_SN730_SDBQNTY-512G-1001_25466Q801557_1"
+
+data unusable_id_model: String = "WDC%SDBQNTY"
+
+data unusable_id_model_composed: String = "WDC_SDBQNTY_25466Q801557_1"
+
+data scsi_disk: std.types.NonEmptyStr = "sda"
+
+data scsi_disk_path: std.types.NonEmptyStr = "/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda"
 
 data john_recorded_id_serial: String = "WDC_PC_SN730_SDBQNTY-512G-1001_20152C807439_1"
 
@@ -33,7 +45,7 @@ data john_recorded_id_model: String = "WDC PC SN730 SDBQNTY-512G-1001"
 
 data foreign_disk_short: String = "other-serial"
 
-fn view_id_serial_of(sn: String) -> String = join(["nvme-view", sn, "ns1"], "_")
+fn view_id_serial_of(sn: String) -> String = test.fixture.installer_udev_answer.composed_namespace_serial(model: fixture_id_model, sn: sn)
 
 fn answer_captured_in() -> std.types.NonEmptyStr =
   "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr
@@ -49,20 +61,45 @@ fn reading(serial: String, model: std.optional.Optional<String>, source: gunbc.p
       std.optional.Absent => std.optional.Absent
       std.optional.Present { value: m } => std.optional.Present { value: m as std.types.NonEmptyStr }
     },
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: serial }, id_model: model, udev_version: image_udev_version) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: view_id_serial_of(sn: serial) }, id_serial_short: std.optional.Present { value: serial }, id_model: std.optional.Present { value: fixture_id_model }, udev_version: image_udev_version) },
     source: source,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
   }
 }
 
-fn reading_with_view(sn: String, installer_id_serial: std.optional.Optional<String>, installer_short: std.optional.Optional<String>, installer_device: std.types.NonEmptyStr, udev: std.types.NonEmptyStr, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+fn reading_scsi(serial: String, model: std.optional.Optional<String>, source: gunbc.provisioning.install_target_disk.DiskIdentitySource, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: scsi_disk,
+    reported_serial: std.optional.Present { value: serial as std.types.NonEmptyStr },
+    reported_model: match model {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: m } => std.optional.Present { value: m as std.types.NonEmptyStr }
+    },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.answer_stating(
+      device: scsi_disk,
+      devpath: scsi_disk_path,
+      device_type: std.optional.Present { value: "disk" },
+      id_serial: std.optional.Present { value: join(["WDC WD10EZEX", serial], "_") },
+      id_serial_short: std.optional.Present { value: serial },
+      id_model: std.optional.Absent,
+      id_nsid: std.optional.Absent,
+      udev_version: image_udev_version,
+    ) },
+    source: source,
+    captured_in: answer_captured_in(),
+    read_at: read_at,
+  }
+}
+
+fn reading_with_view(sn: String, installer_id_serial: std.optional.Optional<String>, installer_short: std.optional.Optional<String>, installer_device: std.types.NonEmptyStr, installer_model: std.optional.Optional<String>, udev: std.types.NonEmptyStr, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
   gunbc.provisioning.install_target_disk.DiskReported {
     host: gunbc.fleet.fleet_host_identity.operator_host_021171,
     device: device_name(),
     reported_serial: std.optional.Present { value: sn as std.types.NonEmptyStr },
     reported_model: std.optional.Absent,
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: installer_device, id_serial: installer_id_serial, id_serial_short: installer_short, id_model: std.optional.Absent, udev_version: udev) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: installer_device, id_serial: installer_id_serial, id_serial_short: installer_short, id_model: installer_model, udev_version: udev) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: answer_captured_in(),
     read_at: read_at,
@@ -221,7 +258,7 @@ test fn the_pin_names_the_installers_view_and_the_identity_keeps_the_sn() -> Boo
     std.optional.Present { value: target } =>
       pin_serial_text(target: target) == fixture_id_serial
         && admitted_serial_text(target: target) == witness_serial
-        && pin_model_text(target: target) == witness_model
+        && pin_model_text(target: target) == fixture_id_model
   }
 }
 
@@ -252,7 +289,7 @@ test fn a_disk_without_the_installers_view_is_refused_naming_the_read_to_do() ->
 }
 
 test fn a_view_whose_short_is_not_the_sn_is_refused_naming_both() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: view_id_serial_of(sn: foreign_disk_short) }, installer_short: std.optional.Present { value: foreign_disk_short }, installer_device: device_name(), udev: image_udev_version, read_at: decided)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: view_id_serial_of(sn: foreign_disk_short) }, installer_short: std.optional.Present { value: foreign_disk_short }, installer_device: device_name(), installer_model: std.optional.Present { value: fixture_id_model }, udev: image_udev_version, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewIsNotThisDisk { host: _, device: _, reported_sn: sn, id_serial_short: short } =>
@@ -267,7 +304,7 @@ test fn a_view_whose_short_is_not_the_sn_is_refused_naming_both() -> Bool {
 }
 
 test fn the_answer_of_another_device_is_refused_through_the_admission_naming_both() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: witness_serial }, installer_device: "sda" as std.types.NonEmptyStr, udev: image_udev_version, read_at: decided)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: witness_serial }, installer_device: scsi_disk, installer_model: std.optional.Absent, udev: image_udev_version, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
@@ -283,7 +320,7 @@ test fn the_answer_of_another_device_is_refused_through_the_admission_naming_bot
 }
 
 test fn a_view_whose_udev_version_differs_from_the_image_is_refused() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: witness_serial }, installer_device: device_name(), udev: elder_udev_version, read_at: decided)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: witness_serial }, installer_device: device_name(), installer_model: std.optional.Present { value: fixture_id_model }, udev: elder_udev_version, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewRefused { host: _, cause: inner } => match inner {
@@ -327,7 +364,7 @@ test fn a_reader_that_reported_no_disk_names_the_reader_that_failed() -> Bool {
 }
 
 test fn a_glob_shaped_serial_is_not_a_disk_identity() -> Bool {
-  match withheld_cause(reading: reading(serial: "CT*", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+  match withheld_cause(reading: reading_scsi(serial: "CT*", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
@@ -340,7 +377,7 @@ test fn a_glob_shaped_serial_is_not_a_disk_identity() -> Bool {
 }
 
 test fn an_empty_serial_is_refused_as_empty() -> Bool {
-  match withheld_cause(reading: reading(serial: "", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+  match withheld_cause(reading: reading_scsi(serial: "", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
@@ -353,7 +390,7 @@ test fn an_empty_serial_is_refused_as_empty() -> Bool {
 }
 
 test fn edge_whitespace_is_refused_not_trimmed() -> Bool {
-  match withheld_cause(reading: reading(serial: " 25466Q801557 ", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+  match withheld_cause(reading: reading_scsi(serial: " 25466Q801557 ", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
@@ -437,7 +474,7 @@ fn reading_with_aarch64_view(sn: String, udev: std.types.NonEmptyStr) -> gunbc.p
     device: device_name(),
     reported_serial: std.optional.Present { value: sn as std.types.NonEmptyStr },
     reported_model: std.optional.Absent,
-    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: sn }, id_model: std.optional.Absent, udev_version: udev) },
+    installer_view: std.optional.Present { value: test.fixture.installer_udev_answer.recorded_answer(device: device_name(), id_serial: std.optional.Present { value: fixture_id_serial }, id_serial_short: std.optional.Present { value: sn }, id_model: std.optional.Present { value: fixture_id_model }, udev_version: udev) },
     source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: decided,
@@ -577,7 +614,7 @@ test fn an_answer_with_two_udev_version_lines_refuses_the_install() -> Bool {
 }
 
 test fn the_pin_model_is_the_installers_id_model_not_the_reported_model() -> Bool {
-  let answer = one_answer(text: join([test.fixture.installer_udev_answer.disk_answer_head(device: device_name()) as String, "ID_SERIAL=", fixture_id_serial, "\nID_SERIAL_SHORT=", witness_serial, "\nID_MODEL=", john_recorded_id_model, "\n", image_udev_version as String], ""))
+  let answer = one_answer(text: join([test.fixture.installer_udev_answer.disk_answer_head(device: device_name()) as String, "ID_SERIAL=", john_id_model_for_witness_sn, "\nID_SERIAL_SHORT=", witness_serial, "\nID_NSID=1\nID_MODEL=", john_recorded_id_model, "\n", image_udev_version as String], ""))
   match admitted_target(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Present { value: "WDC_PC_SN730_SDBQNTY-512G-1001" })) {
     std.optional.Absent => false
     std.optional.Present { value: target } =>
@@ -587,24 +624,33 @@ test fn the_pin_model_is_the_installers_id_model_not_the_reported_model() -> Boo
 }
 
 test fn an_answer_without_id_model_renders_a_match_that_carries_only_the_serial() -> Bool {
-  let answer = one_answer(text: join([test.fixture.installer_udev_answer.disk_answer_head(device: device_name()) as String, "ID_SERIAL=", fixture_id_serial, "\nID_SERIAL_SHORT=", witness_serial, "\n", image_udev_version as String], ""))
-  match admitted_target(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Present { value: witness_model })) {
+  let answer = test.fixture.installer_udev_answer.answer_stating(
+    device: scsi_disk,
+    devpath: scsi_disk_path,
+    device_type: std.optional.Present { value: "disk" },
+    id_serial: std.optional.Present { value: join(["WDC WD10EZEX", witness_serial], "_") },
+    id_serial_short: std.optional.Present { value: witness_serial },
+    id_model: std.optional.Absent,
+    id_nsid: std.optional.Absent,
+    udev_version: image_udev_version,
+  )
+  match admitted_target(reading: reading_with_answer_on(device: scsi_disk, answer: answer, sn: witness_serial, reported_model_text: std.optional.Present { value: witness_model })) {
     std.optional.Absent => false
     std.optional.Present { value: target } =>
       pin_model_text(target: target) == ""
         && rendered_match_model(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)) == std.optional.Absent
-        && rendered_match_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)) == std.optional.Present { value: fixture_id_serial }
+        && rendered_match_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)) == std.optional.Present { value: join(["WDC WD10EZEX", witness_serial], "_") }
   }
 }
 
 test fn an_unusable_id_model_is_refused_naming_the_spelling_it_could_not_use() -> Bool {
-  let answer = one_answer(text: join([test.fixture.installer_udev_answer.disk_answer_head(device: device_name()) as String, "ID_SERIAL=", fixture_id_serial, "\nID_SERIAL_SHORT=", witness_serial, "\nID_MODEL=WDC%SDBQNTY\n", image_udev_version as String], ""))
+  let answer = one_answer(text: join([test.fixture.installer_udev_answer.disk_answer_head(device: device_name()) as String, "ID_SERIAL=", unusable_id_model_composed, "\nID_SERIAL_SHORT=", witness_serial, "\nID_NSID=1\nID_MODEL=", unusable_id_model, "\n", image_udev_version as String], ""))
   match withheld_cause(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewIdModelUnusable { device: device, stated: stated, cause: inner } =>
         (device as String) == (device_name() as String)
-          && stated == "WDC%SDBQNTY"
+          && stated == unusable_id_model
           && match inner {
             extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire => true
             _ => false
@@ -626,7 +672,7 @@ test fn a_stale_reading_without_the_installer_view_refuses_for_its_date_first() 
 }
 
 test fn a_stale_reading_whose_view_is_of_another_disk_refuses_for_its_date_first() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: "other-serial" }, installer_device: "sda" as std.types.NonEmptyStr, udev: elder_udev_version, read_at: one_ms_past_the_window)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: view_id_serial_of(sn: "other-serial") }, installer_short: std.optional.Present { value: "other-serial" }, installer_device: scsi_disk, installer_model: std.optional.Absent, udev: elder_udev_version, read_at: one_ms_past_the_window)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.TargetDiskReadingStale { read_at: r } => r == one_ms_past_the_window
@@ -646,7 +692,7 @@ test fn a_reading_from_the_future_without_the_installer_view_refuses_for_its_dat
 }
 
 test fn a_reading_from_the_future_whose_view_is_of_another_disk_refuses_for_its_date_first() -> Bool {
-  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: fixture_id_serial }, installer_short: std.optional.Present { value: "other-serial" }, installer_device: "sda" as std.types.NonEmptyStr, udev: elder_udev_version, read_at: one_ms_after_decision)) {
+  match withheld_cause(reading: reading_with_view(sn: witness_serial, installer_id_serial: std.optional.Present { value: view_id_serial_of(sn: "other-serial") }, installer_short: std.optional.Present { value: "other-serial" }, installer_device: scsi_disk, installer_model: std.optional.Absent, udev: elder_udev_version, read_at: one_ms_after_decision)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.TargetDiskReadingFromTheFuture { read_at: r, decided_at: d } => r == one_ms_after_decision && d == decided
@@ -678,7 +724,7 @@ fn answer_head(device: std.types.NonEmptyStr) -> String =
   test.fixture.installer_udev_answer.disk_answer_head(device: device) as String
 
 test fn the_target_keeps_the_reported_model_beside_the_installers_id_model() -> Bool {
-  let answer = one_answer(text: join([answer_head(device: device_name()), "ID_SERIAL=", fixture_id_serial, "\nID_SERIAL_SHORT=", witness_serial, "\nID_MODEL=", john_recorded_id_model, "\n", image_udev_version as String], ""))
+  let answer = one_answer(text: join([answer_head(device: device_name()), "ID_SERIAL=", john_id_model_for_witness_sn, "\nID_SERIAL_SHORT=", witness_serial, "\nID_NSID=1\nID_MODEL=", john_recorded_id_model, "\n", image_udev_version as String], ""))
   match admitted_target(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Present { value: "WDC_PC_SN730_SDBQNTY-512G-1001" })) {
     std.optional.Absent => false
     std.optional.Present { value: target } =>
@@ -786,7 +832,7 @@ test fn an_answer_with_the_version_line_before_the_properties_end_is_refused() -
 
 test fn the_answer_of_the_other_namespace_of_the_target_device_withholds_the_install() -> Bool {
   let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.foreign_namespace_answer as std.types.NonEmptyStr))
-  match withheld_cause(reading: reading_with_answer(answer: answer, sn: witness_serial, reported_model_text: std.optional.Absent)) {
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: "ABC123", reported_model_text: std.optional.Absent)) {
     std.optional.Absent => false
     std.optional.Present { value: cause } => match cause {
       gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
@@ -794,6 +840,31 @@ test fn the_answer_of_the_other_namespace_of_the_target_device_withholds_the_ins
           && match inner {
             extdeps.storage.installer_disk_serial.AnswerDevicePathNamesAnotherDevice { device_path: device_path } =>
               (device_path as String) == "/devices/pci0000:00/0000:00:1e.0/nvme/nvme0/nvme0n2"
+            _ => false
+          }
+      _ => false
+    }
+  }
+}
+
+test fn the_answer_of_the_target_device_and_its_namespace_is_admitted_by_the_admission() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.its_own_namespace_answer as std.types.NonEmptyStr))
+  match admitted_target(reading: reading_with_answer(answer: answer, sn: "ABC123", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } => pin_serial_text(target: target) == "MODEL_ABC123_2"
+  }
+}
+
+test fn the_answer_whose_id_serial_carries_another_namespaces_short_withholds_the_install() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.namespace_answer_carrying_another_short as std.types.NonEmptyStr))
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: "ABC123", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerNvmeIdSerialIsNotTheConstructedOne { id_serial: id_serial, constructed: constructed } =>
+              id_serial == "MODEL_XABC123_2" && constructed == "MODEL_ABC123_2"
             _ => false
           }
       _ => false
