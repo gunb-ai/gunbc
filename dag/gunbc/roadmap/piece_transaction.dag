@@ -41,7 +41,7 @@ fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gun
     || !gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.roadmap_event_commit(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition"))) {
     error(status: 503, reason: "cannot commit event batch")
   } else {
-    match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {
+    match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today, tip: snapshot.main) {
       gunbc.roadmap.piece_store.ListingFailed { reason } => error(status: 503, reason: reason)
       gunbc.roadmap.piece_store.Listed { pulls } => {
         let before = gunbc.roadmap.piece_snapshot.decision_facts_listed(pulls: snapshot.pulls)

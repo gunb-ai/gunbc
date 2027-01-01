@@ -671,6 +671,16 @@ pub(crate) fn test_directory() -> PrivateProbeRoot {
     local_emit_compile_probe_root().expect("private test directory")
 }
 
+/// Cargo resolves includes relative to the file containing them.
+#[cfg(test)]
+pub(super) fn plant_cargo_config_scratch(config: &str, files: &[(&str, &str)]) -> PrivateProbeRoot {
+    let root = test_directory();
+    let cargo = root.join(".cargo");
+    super::write_test_files(&cargo, &[("config.toml", config)]);
+    super::write_test_files(&cargo, files);
+    root
+}
+
 /// THE V2-NATIVE LANE'S BASE FOLLOWS THE DECLARED EXECUTION ENVIRONMENT, SELECTED ONCE: the
 /// per-job runner temp in CI, the system temp locally. This is base SELECTION, not a failure arm;
 /// the root under either base is private to the run.
@@ -3043,27 +3053,7 @@ mod tests {
         );
     }
 
-    // ROUND-4 CONTROLS (review P1, include detection): cargo's TOML accepts a QUOTED key and
-    // array values; the old text scan saw only the bare spelling and scalar shape, so a config
-    // with `"include" = ["profile.toml"]` was folded WITHOUT the included file's bytes - the
-    // one silent-mint shape this lane must not survive. These controls plant a real tree and
-    // demand that the folded digest MOVE when the included bytes move.
-    fn plant_cargo_config_scratch(config: &str, files: &[(&str, &str)]) -> PrivateProbeRoot {
-        let root = test_directory();
-        let cargo_dir = root.join(".cargo");
-        std::fs::create_dir_all(&cargo_dir).expect("create .cargo");
-        std::fs::write(cargo_dir.join("config.toml"), config).expect("write config");
-        for (path, body) in files {
-            // CARGO RESOLVES AN INCLUDE RELATIVE TO THE CONFIG FILE THAT NAMES IT, so the
-            // planted include sits beside the config, in .cargo/ - the same base the
-            // collector uses (the physical config's parent).
-            let target = cargo_dir.join(path);
-            std::fs::create_dir_all(target.parent().expect("parent")).expect("dirs");
-            std::fs::write(&target, body).expect("write include");
-        }
-        root
-    }
-
+    // Both bare scalar and quoted array includes must track the bytes of the included file.
     fn assert_include_changes_key(config: &str, initial: &str, changed: &str) {
         let root = plant_cargo_config_scratch(config, &[("prof.toml", initial)]);
         let digest = || {
@@ -4397,7 +4387,6 @@ error: could not compile `probe` (lib) due to 1 previous error
             root: probe.path().to_owned(),
             module_dir: probe.join("src"),
             modules: vec!["m".to_string()],
-            crate_count: 1,
             members: Vec::new(),
             files: files.into_iter().map(|(path, _)| path.to_owned()).collect(),
         };

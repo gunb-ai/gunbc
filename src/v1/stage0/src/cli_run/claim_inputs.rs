@@ -2,9 +2,6 @@ use super::*;
 use std::rc::Rc;
 
 use crate::v1_compiler_compile;
-/// The two grounds on which the floor removes an enrolled identity from a roster BEFORE the
-/// fold. The authority is `v1.compiler.expected_red_roster_join`; this alias only shortens the
-/// path at the suppression site, which is the one place both grounds are decided.
 use crate::v1_interpreter;
 use crate::v1_interpreter::str_value;
 
@@ -76,7 +73,7 @@ pub(crate) fn floor_discovery_rows_over_sources<'a>(
     frame: &v1_interpreter::InterpContext,
     acquisition: &DemandAcquisition,
     sources: impl IntoIterator<Item = &'a Rc<v1_compiler_compile::SourceFile>>,
-) -> Result<Vec<DiscoveryRow>, FloorDiscoveryFoldRefusal> {
+) -> Result<Vec<(String, String)>, FloorDiscoveryFoldRefusal> {
     let mut outcomes: Vec<v1_interpreter::Value> = Vec::new();
     for source in sources {
         let repo_path = source.path.replace('\\', "/");
