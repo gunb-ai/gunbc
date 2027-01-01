@@ -78,7 +78,8 @@ fn cell_speed(c: gunbc.serving.compute_benchmark_coverage.CoverageCell, cells: s
     gunbc.serving.compute_benchmark_coverage.CellMeasured { output: _, evidence: _, cold: _, cached: _, resumed: _, decode: d, returned: _, card: card } => {
       let own_read = read_speed(c: c, cells: cells)
       let rate = own_read.rate
-      let limit = SetupSpeed { requests: c.width, prompt: c.prompt, read: rate, read_with: own_read.requests, decode: d.every_round, read_watts: total_watts(setup: c.setup), decode_watts: total_watts(setup: c.setup), power: PowerLimitAssumed }
+      let watts = gunbc.serving.setup_choice.total_watts(setup: c.setup)
+      let limit = gunbc.serving.setup_choice.SetupSpeed { requests: c.width, prompt: c.prompt, read: rate, read_with: own_read.requests, decode: d.every_round, read_watts: watts, decode_watts: watts, power: gunbc.serving.setup_choice.PowerLimitAssumed }
       let usable = std.measure.milli_tokens_per_second_count(r: rate) > 0 && std.measure.milli_tokens_per_second_count(r: d.every_round) > 0 && (c.width == 1 || (d.rounds > 0 && d.rounds_counted == d.rounds))
       if !usable { [] } else {
         match card {

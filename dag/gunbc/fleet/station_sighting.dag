@@ -185,8 +185,9 @@ fn conflicting_candidate(candidates: std.types.List<StationCandidate>, all_claim
 
 fn decide_from(capture: StationSightingCapture, known: std.types.List<KnownStation>) -> StationVerdict {
   let classification = classify_capture(capture: capture, known: known)
-  let candidates = distinct_candidates(claims_of(rows: classification.unknown_candidates))
-  let all_claims = std.algebra.list_append(claims_of(rows: classification.unknown_candidates), claims_of(rows: classification.address_conflicts))
+  let unknown_claims = gunbc.fleet.station_sighting.claims_of(rows: classification.unknown_candidates)
+  let candidates = gunbc.fleet.station_sighting.distinct_candidates(unknown_claims)
+  let all_claims = std.algebra.list_append(unknown_claims, gunbc.fleet.station_sighting.claims_of(rows: classification.address_conflicts))
   if count(capture.undecodable) > 0 {
     StationUndecodableLines { observer: capture.observer, captured_at: capture.captured_at, lines: capture.undecodable }
   } else if count(capture.rows) == 0 {
