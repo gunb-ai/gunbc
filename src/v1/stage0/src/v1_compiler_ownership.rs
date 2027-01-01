@@ -184,24 +184,21 @@ pub fn record_use_at(
             consumers: v1_rt::rc_list_push(existing.consumers.clone(), edge.clone()),
         });
         {
-            let __rb_0_0 =
-                v1_rt::rc_map_insert(accum.bindings.clone(), name.clone(), updated.clone());
-            let __rb_1_0 = accum.fold_call_nodes.clone();
-            let __rb_2_0 = v1_rt::rc_list_push(accum.touched.clone(), name.clone());
-            let mut __rb_h = accum;
+            let (__rb_next, mut __rb_h) = (
+                UsageAccum {
+                    bindings: v1_rt::rc_map_insert(
+                        accum.bindings.clone(),
+                        name.clone(),
+                        updated.clone(),
+                    ),
+                    fold_call_nodes: accum.fold_call_nodes.clone(),
+                    touched: v1_rt::rc_list_push(accum.touched.clone(), name.clone()),
+                },
+                accum,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.bindings = __rb_0_0;
-                    __rb_r.fold_call_nodes = __rb_1_0;
-                    __rb_r.touched = __rb_2_0;
-                }
-                None => {
-                    __rb_h = Rc::new(UsageAccum {
-                        bindings: __rb_0_0,
-                        fold_call_nodes: __rb_1_0,
-                        touched: __rb_2_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -337,23 +334,17 @@ pub fn map_usage_merge_at(
 
 pub fn branch_seed(from: Rc<UsageAccum>) -> Rc<UsageAccum> {
     {
-        let __rb_0_0 = from.bindings.clone();
-        let __rb_1_0 = from.fold_call_nodes.clone();
-        let __rb_2_0 = Rc::new(vec![]);
-        let mut __rb_h = from;
+        let (__rb_next, mut __rb_h) = (
+            UsageAccum {
+                bindings: from.bindings.clone(),
+                fold_call_nodes: from.fold_call_nodes.clone(),
+                touched: Rc::new(vec![]),
+            },
+            from,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.bindings = __rb_0_0;
-                __rb_r.fold_call_nodes = __rb_1_0;
-                __rb_r.touched = __rb_2_0;
-            }
-            None => {
-                __rb_h = Rc::new(UsageAccum {
-                    bindings: __rb_0_0,
-                    fold_call_nodes: __rb_1_0,
-                    touched: __rb_2_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -402,23 +393,20 @@ pub fn merge_branch_usages(
             __result
         });
         {
-            let __rb_0_0 = binding_merged.clone();
-            let __rb_1_0 = v1_rt::concat(base.fold_call_nodes.clone(), branch_fold_nodes.clone());
-            let __rb_2_0 = touched_merged.clone();
-            let mut __rb_h = base;
+            let (__rb_next, mut __rb_h) = (
+                UsageAccum {
+                    bindings: binding_merged.clone(),
+                    fold_call_nodes: v1_rt::concat(
+                        base.fold_call_nodes.clone(),
+                        branch_fold_nodes.clone(),
+                    ),
+                    touched: touched_merged.clone(),
+                },
+                base,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.bindings = __rb_0_0;
-                    __rb_r.fold_call_nodes = __rb_1_0;
-                    __rb_r.touched = __rb_2_0;
-                }
-                None => {
-                    __rb_h = Rc::new(UsageAccum {
-                        bindings: __rb_0_0,
-                        fold_call_nodes: __rb_1_0,
-                        touched: __rb_2_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -1234,23 +1222,20 @@ pub fn merge_fold_acc_use_summaries(
     right: Rc<FoldAccUseSummary>,
 ) -> Rc<FoldAccUseSummary> {
     {
-        let __rb_0_0 = v1_rt::int_add(left.whole_acc_uses.clone(), right.whole_acc_uses.clone());
-        let __rb_1_0 = v1_rt::concat(left.field_moves.clone(), right.field_moves.clone());
-        let __rb_2_0 = (left.nested_acc_refs.clone() || right.nested_acc_refs.clone());
-        let mut __rb_h = right;
+        let (__rb_next, mut __rb_h) = (
+            FoldAccUseSummary {
+                whole_acc_uses: v1_rt::int_add(
+                    left.whole_acc_uses.clone(),
+                    right.whole_acc_uses.clone(),
+                ),
+                field_moves: v1_rt::concat(left.field_moves.clone(), right.field_moves.clone()),
+                nested_acc_refs: (left.nested_acc_refs.clone() || right.nested_acc_refs.clone()),
+            },
+            right,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.whole_acc_uses = __rb_0_0;
-                __rb_r.field_moves = __rb_1_0;
-                __rb_r.nested_acc_refs = __rb_2_0;
-            }
-            None => {
-                __rb_h = Rc::new(FoldAccUseSummary {
-                    whole_acc_uses: __rb_0_0,
-                    field_moves: __rb_1_0,
-                    nested_acc_refs: __rb_2_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }

@@ -191,8 +191,11 @@ fn is_type_variable(inferred: v1.std.core.InferredNode) -> Bool {
 
 fn synthesize_optional_present_variant(scrut: v1.std.core.Node) -> v1.std.core.Node {
   let inner = v1.compiler.infer_types.extract_optional_inner_node(n: scrut)
-  let value_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "value") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: inner } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  let present_node = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Present", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Present") }, children: [value_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let value_field = v1.std.core.make_kernel_node(
+    name: "value", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: inner } },
+  )
+  let present_node = v1.std.core.make_kernel_node(name: "Present", span: scrut.span, children: [value_field], inferred: none)
   present_node
 }
 
@@ -201,14 +204,20 @@ fn synthesize_witness_holds_variant(scrut: v1.std.core.Node) -> v1.std.core.Node
     Present { value: child } => v1.compiler.infer_types.child_type_node(ch: child)
     Absent => v1.std.core.error_type
   }
-  let value_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "value", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "value") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: inner } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Holds", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Holds") }, children: [value_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let value_field = v1.std.core.make_kernel_node(
+    name: "value", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: inner } },
+  )
+  v1.std.core.make_kernel_node(name: "Holds", span: scrut.span, children: [value_field], inferred: none)
 }
 
 fn synthesize_witness_violates_variant(scrut: v1.std.core.Node) -> v1.std.core.Node {
-  let diagnostic_type = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Diagnostic", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Diagnostic") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  let diagnostic_field = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "diagnostic", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "diagnostic") }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.Resolved { node: diagnostic_type } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Violates", span: scrut.span, ident_span: Present { value: v1.std.core.kernel_span(name: "Violates") }, children: [diagnostic_field], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  let diagnostic_type = v1.std.core.make_kernel_node(name: "Diagnostic", span: scrut.span, children: [], inferred: none)
+  let diagnostic_field = v1.std.core.make_kernel_node(
+    name: "diagnostic", span: scrut.span, children: [],
+    inferred: Present { value: v1.std.core.Resolved { node: diagnostic_type } },
+  )
+  v1.std.core.make_kernel_node(name: "Violates", span: scrut.span, children: [diagnostic_field], inferred: none)
 }
 
 fn pattern_subject_from_node(n: v1.std.core.Node) -> PatternSubject {

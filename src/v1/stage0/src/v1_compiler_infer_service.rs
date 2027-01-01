@@ -791,38 +791,21 @@ pub fn check_service_method_call_node(
                                     children: Rc::new({
                                         let mut __result = Vec::new();
                                         for f in op.outputs.clone().iter().cloned() {
-                                            __result.push(Rc::new(crate::v1_std_core::Node {
-                                                ident: std::option::Option::None,
-                                                occurrence_identity: Rc::new(
+                                            __result.push(crate::v1_std_core::make_syntax_node(
+                                                Rc::new(
                                                     NodeOccurrenceIdentity::OccurrenceSynthetic,
                                                 ),
-                                                name: f.name.clone(),
-                                                span: f.span.clone(),
-                                                ident_span: f.ident_span.clone(),
-                                                children: Rc::new(vec![]),
-                                                connective: Connective::NoConnective,
-                                                params: Rc::new(vec![]),
-                                                inferred: Some(Rc::new(InferredNode::Resolved {
+                                                f.name.clone(),
+                                                f.ident_span.clone(),
+                                                Rc::new(ExprData::NoExprData),
+                                                Rc::new(vec![]),
+                                                Some(Rc::new(InferredNode::Resolved {
                                                     node: crate::v1_std_core::param_node_type_expr(
                                                         f.clone(),
                                                     ),
                                                 })),
-                                                return_cardinality:
-                                                    crate::v1_std_core::Cardinality::Required,
-                                                uses: Rc::new(vec![]),
-                                                body: std::option::Option::None,
-                                                transport: std::option::Option::None,
-                                                properties: Rc::new(vec![]),
-                                                type_annotation: std::option::Option::None,
-                                                is_self_recursive: false,
-                                                has_non_tail_self_call: false,
-                                                match_pattern: std::option::Option::None,
-                                                module_item_kind:
-                                                    ParsedModuleItemKind::NotAModuleItem,
-                                                declaration_marker: DeclarationMarker::Unmarked,
-                                                declaration: std::option::Option::None,
-                                                expr_data: Rc::new(ExprData::NoExprData),
-                                            }));
+                                                f.span.clone(),
+                                            ));
                                         }
                                         __result
                                     }),

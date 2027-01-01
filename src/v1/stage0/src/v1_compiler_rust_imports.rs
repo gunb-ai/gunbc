@@ -2268,26 +2268,18 @@ pub fn extend_import_name_walks(
             ),
         };
         {
-            let __rb_0_0 = row.is_graph_type.clone();
-            let __rb_1_0 = local_parent.clone();
-            let __rb_2_0 = reexport_parent.clone();
-            let __rb_3_0 = row.variant_parent.clone();
-            let mut __rb_h = row;
+            let (__rb_next, mut __rb_h) = (
+                ImportNameClassification {
+                    is_graph_type: row.is_graph_type.clone(),
+                    local_parent: local_parent.clone(),
+                    reexport_parent: reexport_parent.clone(),
+                    variant_parent: row.variant_parent.clone(),
+                },
+                row,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.is_graph_type = __rb_0_0;
-                    __rb_r.local_parent = __rb_1_0;
-                    __rb_r.reexport_parent = __rb_2_0;
-                    __rb_r.variant_parent = __rb_3_0;
-                }
-                None => {
-                    __rb_h = Rc::new(ImportNameClassification {
-                        is_graph_type: __rb_0_0,
-                        local_parent: __rb_1_0,
-                        reexport_parent: __rb_2_0,
-                        variant_parent: __rb_3_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }

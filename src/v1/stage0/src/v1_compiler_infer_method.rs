@@ -12,14 +12,9 @@ pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::DeclarationMarker::*;
 use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
-pub use crate::v1_std_core::{
-    Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode, Node, ParsedModuleItemKind,
-};
+pub use crate::v1_std_core::{ErrorNode, ExprData, InferredNode, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -37,10 +32,8 @@ pub struct BuiltinSignature {
     pub returns: Rc<crate::v1_std_core::Node>,
 }
 
-pub fn algebra_param_templates(
-    method: String,
-) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
-    match Rc::new({
+pub fn first_algebra_template(method: String) -> Option<Rc<AlgebraFieldTemplate>> {
+    Rc::new({
         let mut __result = Vec::new();
         for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
             for __item in (*Rc::new({
@@ -65,7 +58,12 @@ pub fn algebra_param_templates(
     })
     .first()
     .cloned()
-    {
+}
+
+pub fn algebra_param_templates(
+    method: String,
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
+    match first_algebra_template(method) {
         Some(t) => t.param_types.clone(),
         std::option::Option::None => Rc::new(vec![]),
     }
@@ -124,32 +122,7 @@ pub fn pair_declared_names(
 }
 
 pub fn algebra_named_return(method: String) -> Rc<Node> {
-    match Rc::new({
-        let mut __result = Vec::new();
-        for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
-            for __item in (*Rc::new({
-                let mut __result = Vec::new();
-                for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
-                    .iter()
-                    .cloned()
-                {
-                    if (t.name.clone() == method.clone()) {
-                        __result.push(t);
-                    }
-                }
-                __result
-            }))
-            .iter()
-            .cloned()
-            {
-                __result.push(__item);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
-    {
+    match first_algebra_template(method) {
         Some(t) => match (*t.return_type).clone() {
             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
@@ -177,32 +150,7 @@ pub fn builtin_operands_close_over_the_result(name: String) -> bool {
                 }
                 __all
             });
-            let result_is_self = match Rc::new({
-                let mut __result = Vec::new();
-                for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
-                    for __item in (*Rc::new({
-                        let mut __result = Vec::new();
-                        for t in crate::std_algebra::algebra_templates_for_profile(p.clone())
-                            .iter()
-                            .cloned()
-                        {
-                            if (t.name.clone() == name.clone()) {
-                                __result.push(t);
-                            }
-                        }
-                        __result
-                    }))
-                    .iter()
-                    .cloned()
-                    {
-                        __result.push(__item);
-                    }
-                }
-                __result
-            })
-            .first()
-            .cloned()
-            {
+            let result_is_self = match first_algebra_template(name.clone()) {
                 Some(t) => match *(t.return_type) {
                     crate::std_algebra::AlgebraTypeTemplate::ReceiverSelf => true,
                     _ => false,
@@ -257,30 +205,13 @@ pub fn filesystem_read_result_type() -> Rc<Node> {
 }
 
 pub fn type_variable_node(id: String) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "".to_string(),
-        span: crate::v1_std_core::no_span(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
-        return_cardinality: crate::v1_std_core::Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    crate::v1_std_core::make_expr_node(
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![]),
+        Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
+        crate::v1_std_core::no_span(),
+    )
 }
 
 pub fn map_of_type_variables() -> Rc<Node> {
@@ -329,84 +260,66 @@ pub fn builtin_kernel_seed_diagnostics() -> Rc<Vec<Rc<ErrorNode>>> {
     )
 }
 
+pub fn named_builtin_param(name: String, type_name: String) -> Rc<BuiltinParam> {
+    Rc::new(BuiltinParam {
+        name: name.clone(),
+        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+            name: type_name.clone(),
+        }),
+    })
+}
+
+pub fn variable_builtin_param(name: String, id: String) -> Rc<BuiltinParam> {
+    Rc::new(BuiltinParam {
+        name: name.clone(),
+        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable { id: id.clone() }),
+    })
+}
+
+pub fn collection_builtin_param(
+    name: String,
+    container: String,
+    element: Rc<AlgebraTypeTemplate>,
+) -> Rc<BuiltinParam> {
+    Rc::new(BuiltinParam {
+        name: name.clone(),
+        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
+            source: Rc::new(ContainerSource::Named {
+                name: container.clone(),
+            }),
+            element: element.clone(),
+        }),
+    })
+}
+
 pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> {
     thread_local! {
             static CACHED: Rc<HashMap<String, Rc<BuiltinSignature>>> = {
                 let mut __m = HashMap::new();
                 __m.insert("count".to_string(), derived_signature_and_return(Rc::new(vec!["xs".to_string()]), "count".to_string()));
                 __m.insert("hmac_sha256_verify_hex".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "key_hex".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "message".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "tag_hex".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("key_hex".to_string(), "String".to_string()), named_builtin_param("message".to_string(), "String".to_string()), named_builtin_param("tag_hex".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("hmac_sha256_hex".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "key_hex".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "message".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("key_hex".to_string(), "String".to_string()), named_builtin_param("message".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::string_type()),
     }));
                 __m.insert("sha256_hex_of_text".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "text".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("text".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("string_length".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("code_point".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "c".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("c".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("to_int".to_string(), derived_signature(Rc::new(vec!["s".to_string()]), "to_int".to_string(), crate::v1_std_core::int_type()));
                 __m.insert("scan_while".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("start".to_string(), "Int".to_string()), Rc::new(BuiltinParam {
         name: "pred".to_string(),
         ty: Rc::new(AlgebraTypeTemplate::CallableOf {
         params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::NamedTemplate {
@@ -420,102 +333,34 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("scan_string_end".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("start".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("scan_to_eol".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("start".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("skip_horizontal_ws".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("start".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("parse_int".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::int_type()),
     }));
                 __m.insert("char_at".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "pos".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("pos".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("substring".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "start".to_string(), "end".to_string()]), "substring".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("json_unescape_checked".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::string_type()),
     }));
                 __m.insert("chars_to_string".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "chars".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        params: Rc::new(vec![collection_builtin_param("chars".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "end".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+    })), named_builtin_param("start".to_string(), "Int".to_string()), named_builtin_param("end".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("record_source_chars_index_lookup".to_string(), Rc::new(BuiltinSignature {
@@ -535,104 +380,24 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("resolution_type_lookup_miss".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "owner".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "start".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "file".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("owner".to_string(), "String".to_string()), named_builtin_param("name".to_string(), "String".to_string()), named_builtin_param("start".to_string(), "Int".to_string()), named_builtin_param("file".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_global_bare_lcp_pick".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "env_module_path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "candidate_count".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "chosen_module_path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("env_module_path".to_string(), "String".to_string()), named_builtin_param("name".to_string(), "String".to_string()), named_builtin_param("candidate_count".to_string(), "Int".to_string()), named_builtin_param("chosen_module_path".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_global_bare_lcp_tie".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "env_module_path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "candidate_count".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("env_module_path".to_string(), "String".to_string()), named_builtin_param("name".to_string(), "String".to_string()), named_builtin_param("candidate_count".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_fn_parent_first_hit".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "env_module_path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "parent_match_count".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "chosen_parent_module".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("env_module_path".to_string(), "String".to_string()), named_builtin_param("name".to_string(), "String".to_string()), named_builtin_param("parent_match_count".to_string(), "Int".to_string()), named_builtin_param("chosen_parent_module".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("to_string".to_string(), derived_signature(Rc::new(vec!["value".to_string()]), "to_string".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("discriminant".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "v".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "discriminant_subject".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("v".to_string(), "discriminant_subject".to_string())]),
         returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("concat".to_string(), derived_signature(Rc::new(vec!["a".to_string(), "b".to_string()]), "concat".to_string(), crate::v1_std_core::string_type()));
@@ -644,135 +409,52 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: crate::v1_compiler_infer_types::make_container_type("Set".to_string(), type_variable_node("set_elem".to_string())).ty.clone(),
     }));
                 __m.insert("set_insert".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "set".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "Set".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        params: Rc::new(vec![collection_builtin_param("set".to_string(), "Set".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "set_elem".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "item".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "set_elem".to_string(),
-    }),
-    })]),
+    })), variable_builtin_param("item".to_string(), "set_elem".to_string())]),
         returns: crate::v1_compiler_infer_types::make_container_type("Set".to_string(), type_variable_node("set_elem".to_string())).ty.clone(),
     }));
                 __m.insert("set_union".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "set".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "Set".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        params: Rc::new(vec![collection_builtin_param("set".to_string(), "Set".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "set_elem".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "other".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "Set".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+    })), collection_builtin_param("other".to_string(), "Set".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "set_elem".to_string(),
-    }),
-    }),
-    })]),
+    }))]),
         returns: crate::v1_compiler_infer_types::make_container_type("Set".to_string(), type_variable_node("set_elem".to_string())).ty.clone(),
     }));
                 __m.insert("map_contains_key".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_contains_key".to_string(), crate::v1_std_core::bool_type()));
                 __m.insert("map_has".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_has".to_string(), crate::v1_std_core::bool_type()));
                 __m.insert("map_is_empty".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "m".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "map_subject".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("m".to_string(), "map_subject".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("rc_ptr_eq".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "a".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "rc_subject".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "b".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "rc_subject".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("a".to_string(), "rc_subject".to_string()), variable_builtin_param("b".to_string(), "rc_subject".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("rc_vec_ptr_eq".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "a".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        params: Rc::new(vec![collection_builtin_param("a".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "rc_subject".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "b".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+    })), collection_builtin_param("b".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "rc_subject".to_string(),
-    }),
-    }),
-    })]),
+    }))]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("set_contains".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "set".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "Set".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        params: Rc::new(vec![collection_builtin_param("set".to_string(), "Set".to_string(), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
         id: "set_elem".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "item".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "set_elem".to_string(),
-    }),
-    })]),
+    })), variable_builtin_param("item".to_string(), "set_elem".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("lookup".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "lookup".to_string(), crate::v1_std_core::with_optional_cardinality(type_variable_node("map_value".to_string()))));
                 __m.insert("map_get".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_get".to_string(), crate::v1_std_core::with_optional_cardinality(type_variable_node("map_value".to_string()))));
                 __m.insert("Some".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "value".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "some_inner".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("value".to_string(), "some_inner".to_string())]),
         returns: crate::v1_std_core::with_optional_cardinality(type_variable_node("some_inner".to_string())),
     }));
                 __m.insert("map_keys".to_string(), derived_signature(Rc::new(vec!["m".to_string()]), "map_keys".to_string(), list_of_type_variable("collection_element".to_string())));
                 __m.insert("sorted_map_keys".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "m".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "map_subject".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("m".to_string(), "map_subject".to_string())]),
         returns: list_of_type_variable("collection_element".to_string()),
     }));
                 __m.insert("map_values".to_string(), derived_signature(Rc::new(vec!["m".to_string()]), "map_values".to_string(), list_of_type_variable("collection_element".to_string())));
@@ -780,35 +462,15 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
                 __m.insert("reverse".to_string(), derived_signature(Rc::new(vec!["xs".to_string()]), "reverse".to_string(), list_of_type_variable("collection_element".to_string())));
                 __m.insert("list_push".to_string(), derived_signature(Rc::new(vec!["xs".to_string(), "item".to_string()]), "list_push".to_string(), list_of_type_variable("collection_element".to_string())));
                 __m.insert("hash_combine".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "a".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "b".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("a".to_string(), "String".to_string()), named_builtin_param("b".to_string(), "String".to_string())]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("std.content_hash.Fnv1a64StructuralDigestHex".to_string()),
     }));
                 __m.insert("atom_identity_hash".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string())]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("std.content_hash.Fnv1a64StructuralDigestHex".to_string()),
     }));
                 __m.insert("trace_mark".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("observed_peak_resident_bytes".to_string(), Rc::new(BuiltinSignature {
@@ -816,74 +478,34 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_monotonic_nanos".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_thread_cpu_nanos".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_allocation_available".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("observed_allocation_operations".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_allocation_bytes".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "label".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("label".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("string_contains".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "s".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "pattern".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("s".to_string(), "String".to_string()), named_builtin_param("pattern".to_string(), "String".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("length".to_string(), derived_signature_and_return(Rc::new(vec!["xs".to_string()]), "length".to_string()));
                 __m.insert("starts_with".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "prefix".to_string()]), "starts_with".to_string(), crate::v1_std_core::bool_type()));
                 __m.insert("replace".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "from".to_string(), "to".to_string()]), "replace".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("filesystem_read".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "path".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("path".to_string(), "String".to_string())]),
         returns: filesystem_read_result_type(),
     }));
                 __m.insert("toolchain_home_interference_probe".to_string(), Rc::new(BuiltinSignature {
@@ -891,159 +513,35 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.extdeps.toolchain_interference.ToolchainInterferenceProbeResult".to_string()),
     }));
                 __m.insert("emit_host_run_transport".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "admission".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_admission".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "files".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_files".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "build".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_build".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "run".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_run".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "environment".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_environment".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("admission".to_string(), "emit_host_admission".to_string()), variable_builtin_param("files".to_string(), "emit_host_files".to_string()), variable_builtin_param("build".to_string(), "emit_host_build".to_string()), variable_builtin_param("run".to_string(), "emit_host_run".to_string()), variable_builtin_param("environment".to_string(), "emit_host_environment".to_string())]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.std.host_run.EmitHostTransportResult".to_string()),
     }));
                 __m.insert("emit_host_run_transport_cached".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "admission".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_admission".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "workspace_dir".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "files".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_files".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "build".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_build".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "run".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_run".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "environment".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-        id: "emit_host_environment".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![variable_builtin_param("admission".to_string(), "emit_host_admission".to_string()), named_builtin_param("workspace_dir".to_string(), "String".to_string()), variable_builtin_param("files".to_string(), "emit_host_files".to_string()), variable_builtin_param("build".to_string(), "emit_host_build".to_string()), variable_builtin_param("run".to_string(), "emit_host_run".to_string()), variable_builtin_param("environment".to_string(), "emit_host_environment".to_string())]),
         returns: crate::v1_compiler_infer_types::nominal_type_ref("v2.std.host_run.EmitHostTransportResult".to_string()),
     }));
                 __m.insert("contiguous_loop_elementwise_kernel".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "op_codes".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        params: Rc::new(vec![collection_builtin_param("op_codes".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "a".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("a".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "b".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("b".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "c".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("c".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    })]),
+    }))]),
         returns: list_of_type_variable("collection_element".to_string()),
     }));
                 __m.insert("contiguous_loop_elementwise_float_kernel".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "op_codes".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        params: Rc::new(vec![collection_builtin_param("op_codes".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Int".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "fma_contraction_policy".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "std.numerical_contract.FmaContractionPolicy".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "a".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), named_builtin_param("fma_contraction_policy".to_string(), "std.numerical_contract.FmaContractionPolicy".to_string()), collection_builtin_param("a".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Float".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "b".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("b".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Float".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "c".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("c".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "Float".to_string(),
-    }),
-    }),
-    })]),
+    }))]),
         returns: list_of_type_variable("collection_element".to_string()),
     }));
                 __m.insert("shell_transport_operation_rows".to_string(), Rc::new(BuiltinSignature {
@@ -1051,112 +549,33 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         returns: list_of_type_variable("shell_transport_operation_row_elem".to_string()),
     }));
                 __m.insert("namespace_structural_observation_admissions".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "file".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "source".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "neighbour_name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "branch_binder_name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "later_name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "homonym_name".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("file".to_string(), "String".to_string()), named_builtin_param("source".to_string(), "String".to_string()), named_builtin_param("neighbour_name".to_string(), "String".to_string()), named_builtin_param("branch_binder_name".to_string(), "String".to_string()), named_builtin_param("later_name".to_string(), "String".to_string()), named_builtin_param("homonym_name".to_string(), "String".to_string())]),
         returns: list_of_type_variable("ordinary_compile_structural_admission_elem".to_string()),
     }));
                 __m.insert("parsed_import_statements".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "file".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "source".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "String".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("file".to_string(), "String".to_string()), named_builtin_param("source".to_string(), "String".to_string())]),
         returns: crate::v1_compiler_infer_env::node_with_children(crate::v1_compiler_infer_types::nominal_type_ref("std.import_statement.ParsedImportObservation".to_string()), Rc::new(vec![crate::v1_compiler_infer_types::nominal_type_ref("v2.std.compilers.lexing.Token".to_string())])),
     }));
                 __m.insert("dependency_resolution_facts_accounted".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "pool_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        params: Rc::new(vec![collection_builtin_param("pool_roots".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "importer_roots".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("importer_roots".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "String".to_string(),
-    }),
-    }),
-    }), Rc::new(BuiltinParam {
-        name: "exclude_substrings".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::ContainerOf {
-        source: Rc::new(ContainerSource::Named {
-        name: "List".to_string(),
-    }),
-        element: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+    })), collection_builtin_param("exclude_substrings".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "String".to_string(),
-    }),
-    }),
-    })]),
+    }))]),
         returns: list_of_element(crate::v1_std_core::string_type()),
     }));
                 __m.insert("is_xid_start".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "cp".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("cp".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("is_xid_continue".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "cp".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("cp".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("is_emoji_ident".to_string(), Rc::new(BuiltinSignature {
-        params: Rc::new(vec![Rc::new(BuiltinParam {
-        name: "cp".to_string(),
-        ty: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-        name: "Int".to_string(),
-    }),
-    })]),
+        params: Rc::new(vec![named_builtin_param("cp".to_string(), "Int".to_string())]),
         returns: crate::v1_std_core::bool_type(),
     }));
                 Rc::new(__m)

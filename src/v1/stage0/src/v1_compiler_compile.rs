@@ -2958,39 +2958,34 @@ pub fn parse_prepared_file(
             environment,
         );
         {
-            let __rb_0_0 = v1_rt::rc_list_push(acc.parse_results.clone(), parsed.result.clone());
-            let __rb_1_0 = match parsed.result.module.clone() {
-                Some(parsed_module) => v1_rt::rc_list_push(
-                    acc.module_inputs.clone(),
-                    crate::v1_compiler_resolve::module_occurrence_input(
-                        parsed_module.clone(),
-                        parsed.occurrence_transport.clone(),
+            let (__rb_next, mut __rb_h) = (
+                FrontendAccum {
+                    parse_results: v1_rt::rc_list_push(
+                        acc.parse_results.clone(),
+                        parsed.result.clone(),
                     ),
-                ),
-                std::option::Option::None => acc.module_inputs.clone(),
-            };
-            let __rb_2_0 =
-                v1_rt::rc_list_push(acc.newline_indices.clone(), file.newline_index.clone());
-            let __rb_3_0 = parsed.intern_table.clone();
-            let __rb_4_0 = parsed.occurrence_allocator.clone();
-            let mut __rb_h = acc;
+                    module_inputs: match parsed.result.module.clone() {
+                        Some(parsed_module) => v1_rt::rc_list_push(
+                            acc.module_inputs.clone(),
+                            crate::v1_compiler_resolve::module_occurrence_input(
+                                parsed_module.clone(),
+                                parsed.occurrence_transport.clone(),
+                            ),
+                        ),
+                        std::option::Option::None => acc.module_inputs.clone(),
+                    },
+                    newline_indices: v1_rt::rc_list_push(
+                        acc.newline_indices.clone(),
+                        file.newline_index.clone(),
+                    ),
+                    intern_table: parsed.intern_table.clone(),
+                    occurrence_allocator: parsed.occurrence_allocator.clone(),
+                },
+                acc,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.parse_results = __rb_0_0;
-                    __rb_r.module_inputs = __rb_1_0;
-                    __rb_r.newline_indices = __rb_2_0;
-                    __rb_r.intern_table = __rb_3_0;
-                    __rb_r.occurrence_allocator = __rb_4_0;
-                }
-                None => {
-                    __rb_h = Rc::new(FrontendAccum {
-                        parse_results: __rb_0_0,
-                        module_inputs: __rb_1_0,
-                        newline_indices: __rb_2_0,
-                        intern_table: __rb_3_0,
-                        occurrence_allocator: __rb_4_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }

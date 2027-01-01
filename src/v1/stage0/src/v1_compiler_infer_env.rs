@@ -26,14 +26,8 @@ use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::CompilerDiagnostic::*;
 use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::DeclarationMarker::*;
-use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
-use crate::v1_std_core::ParsedModuleItemKind::*;
-pub use crate::v1_std_core::{
-    CompilerDiagnostic, Connective, DeclarationMarker, ExprData, InferredNode, NewlineIndex, Node,
-    ParsedModuleItemKind,
-};
+pub use crate::v1_std_core::{CompilerDiagnostic, Connective, InferredNode, NewlineIndex, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -703,48 +697,28 @@ pub fn symbol_index_insert(
     resolved: Rc<Node>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
-        let __rb_1_0 = v1_rt::rc_map_insert(
-            index.entries.clone(),
-            qualified_name.clone(),
-            resolved.clone(),
+        let (__rb_next, mut __rb_h) = (
+            SymbolIndex {
+                qualified_projections: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                entries: v1_rt::rc_map_insert(
+                    index.entries.clone(),
+                    qualified_name.clone(),
+                    resolved.clone(),
+                ),
+                global_bare: index.global_bare.clone(),
+                services: index.services.clone(),
+                transparent_alias_rep: index.transparent_alias_rep.clone(),
+                alias_cycles: index.alias_cycles.clone(),
+                type_head_exposures: index.type_head_exposures.clone(),
+                file_modules: index.file_modules.clone(),
+                module_named_imports: index.module_named_imports.clone(),
+                module_imports: index.module_imports.clone(),
+            },
+            index,
         );
-        let __rb_2_0 = index.global_bare.clone();
-        let __rb_3_0 = index.services.clone();
-        let __rb_4_0 = index.transparent_alias_rep.clone();
-        let __rb_5_0 = index.alias_cycles.clone();
-        let __rb_6_0 = index.type_head_exposures.clone();
-        let __rb_7_0 = index.file_modules.clone();
-        let __rb_8_0 = index.module_named_imports.clone();
-        let __rb_9_0 = index.module_imports.clone();
-        let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.qualified_projections = __rb_0_0;
-                __rb_r.entries = __rb_1_0;
-                __rb_r.global_bare = __rb_2_0;
-                __rb_r.services = __rb_3_0;
-                __rb_r.transparent_alias_rep = __rb_4_0;
-                __rb_r.alias_cycles = __rb_5_0;
-                __rb_r.type_head_exposures = __rb_6_0;
-                __rb_r.file_modules = __rb_7_0;
-                __rb_r.module_named_imports = __rb_8_0;
-                __rb_r.module_imports = __rb_9_0;
-            }
-            None => {
-                __rb_h = Rc::new(SymbolIndex {
-                    qualified_projections: __rb_0_0,
-                    entries: __rb_1_0,
-                    global_bare: __rb_2_0,
-                    services: __rb_3_0,
-                    transparent_alias_rep: __rb_4_0,
-                    alias_cycles: __rb_5_0,
-                    type_head_exposures: __rb_6_0,
-                    file_modules: __rb_7_0,
-                    module_named_imports: __rb_8_0,
-                    module_imports: __rb_9_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -756,52 +730,32 @@ pub fn symbol_index_insert_decl(
     binding: Rc<TypeBinding>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
-        let __rb_1_0 = v1_rt::rc_map_insert(
-            index.entries.clone(),
-            [(module_path).as_str(), ".", (binding.name.clone()).as_str()].concat(),
-            binding.resolved.clone(),
+        let (__rb_next, mut __rb_h) = (
+            SymbolIndex {
+                qualified_projections: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                entries: v1_rt::rc_map_insert(
+                    index.entries.clone(),
+                    [(module_path).as_str(), ".", (binding.name.clone()).as_str()].concat(),
+                    binding.resolved.clone(),
+                ),
+                global_bare: symbol_index_track_global_bare(
+                    index.global_bare.clone(),
+                    module_path.clone(),
+                    binding.clone(),
+                ),
+                services: index.services.clone(),
+                transparent_alias_rep: index.transparent_alias_rep.clone(),
+                alias_cycles: index.alias_cycles.clone(),
+                type_head_exposures: index.type_head_exposures.clone(),
+                file_modules: index.file_modules.clone(),
+                module_named_imports: index.module_named_imports.clone(),
+                module_imports: index.module_imports.clone(),
+            },
+            index,
         );
-        let __rb_2_0 = symbol_index_track_global_bare(
-            index.global_bare.clone(),
-            module_path.clone(),
-            binding.clone(),
-        );
-        let __rb_3_0 = index.services.clone();
-        let __rb_4_0 = index.transparent_alias_rep.clone();
-        let __rb_5_0 = index.alias_cycles.clone();
-        let __rb_6_0 = index.type_head_exposures.clone();
-        let __rb_7_0 = index.file_modules.clone();
-        let __rb_8_0 = index.module_named_imports.clone();
-        let __rb_9_0 = index.module_imports.clone();
-        let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.qualified_projections = __rb_0_0;
-                __rb_r.entries = __rb_1_0;
-                __rb_r.global_bare = __rb_2_0;
-                __rb_r.services = __rb_3_0;
-                __rb_r.transparent_alias_rep = __rb_4_0;
-                __rb_r.alias_cycles = __rb_5_0;
-                __rb_r.type_head_exposures = __rb_6_0;
-                __rb_r.file_modules = __rb_7_0;
-                __rb_r.module_named_imports = __rb_8_0;
-                __rb_r.module_imports = __rb_9_0;
-            }
-            None => {
-                __rb_h = Rc::new(SymbolIndex {
-                    qualified_projections: __rb_0_0,
-                    entries: __rb_1_0,
-                    global_bare: __rb_2_0,
-                    services: __rb_3_0,
-                    transparent_alias_rep: __rb_4_0,
-                    alias_cycles: __rb_5_0,
-                    type_head_exposures: __rb_6_0,
-                    file_modules: __rb_7_0,
-                    module_named_imports: __rb_8_0,
-                    module_imports: __rb_9_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -814,51 +768,31 @@ pub fn symbol_index_insert_service(
     item: Rc<Node>,
 ) -> Rc<SymbolIndex> {
     {
-        let __rb_0_0 = v1_rt::rc_empty_map::<String, Rc<Node>>();
-        let __rb_1_0 = index.entries.clone();
-        let __rb_2_0 = index.global_bare.clone();
-        let __rb_3_0 = v1_rt::rc_map_insert(
-            index.services.clone(),
-            name.clone(),
-            Rc::new(ServiceCensusEntry {
-                module_path: module_path.clone(),
-                item: item.clone(),
-            }),
+        let (__rb_next, mut __rb_h) = (
+            SymbolIndex {
+                qualified_projections: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                entries: index.entries.clone(),
+                global_bare: index.global_bare.clone(),
+                services: v1_rt::rc_map_insert(
+                    index.services.clone(),
+                    name.clone(),
+                    Rc::new(ServiceCensusEntry {
+                        module_path: module_path.clone(),
+                        item: item.clone(),
+                    }),
+                ),
+                transparent_alias_rep: index.transparent_alias_rep.clone(),
+                alias_cycles: index.alias_cycles.clone(),
+                type_head_exposures: index.type_head_exposures.clone(),
+                file_modules: index.file_modules.clone(),
+                module_named_imports: index.module_named_imports.clone(),
+                module_imports: index.module_imports.clone(),
+            },
+            index,
         );
-        let __rb_4_0 = index.transparent_alias_rep.clone();
-        let __rb_5_0 = index.alias_cycles.clone();
-        let __rb_6_0 = index.type_head_exposures.clone();
-        let __rb_7_0 = index.file_modules.clone();
-        let __rb_8_0 = index.module_named_imports.clone();
-        let __rb_9_0 = index.module_imports.clone();
-        let mut __rb_h = index;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.qualified_projections = __rb_0_0;
-                __rb_r.entries = __rb_1_0;
-                __rb_r.global_bare = __rb_2_0;
-                __rb_r.services = __rb_3_0;
-                __rb_r.transparent_alias_rep = __rb_4_0;
-                __rb_r.alias_cycles = __rb_5_0;
-                __rb_r.type_head_exposures = __rb_6_0;
-                __rb_r.file_modules = __rb_7_0;
-                __rb_r.module_named_imports = __rb_8_0;
-                __rb_r.module_imports = __rb_9_0;
-            }
-            None => {
-                __rb_h = Rc::new(SymbolIndex {
-                    qualified_projections: __rb_0_0,
-                    entries: __rb_1_0,
-                    global_bare: __rb_2_0,
-                    services: __rb_3_0,
-                    transparent_alias_rep: __rb_4_0,
-                    alias_cycles: __rb_5_0,
-                    type_head_exposures: __rb_6_0,
-                    file_modules: __rb_7_0,
-                    module_named_imports: __rb_8_0,
-                    module_imports: __rb_9_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -1204,24 +1138,23 @@ pub fn merge_type_env_cache_guarded(
 
 pub fn merge_type_env_cache(base: Rc<TypeEnvCache>, overlay: Rc<TypeEnvCache>) -> Rc<TypeEnvCache> {
     {
-        let __rb_0_0 = v1_rt::rc_map_merge(base.deps_map.clone(), overlay.deps_map.clone());
-        let __rb_1_0 = v1_rt::rc_map_merge(base.str_bindings.clone(), overlay.str_bindings.clone());
-        let __rb_2_0 =
-            v1_rt::rc_map_merge(base.cycle_set_str.clone(), overlay.cycle_set_str.clone());
-        let mut __rb_h = overlay;
+        let (__rb_next, mut __rb_h) = (
+            TypeEnvCache {
+                deps_map: v1_rt::rc_map_merge(base.deps_map.clone(), overlay.deps_map.clone()),
+                str_bindings: v1_rt::rc_map_merge(
+                    base.str_bindings.clone(),
+                    overlay.str_bindings.clone(),
+                ),
+                cycle_set_str: v1_rt::rc_map_merge(
+                    base.cycle_set_str.clone(),
+                    overlay.cycle_set_str.clone(),
+                ),
+            },
+            overlay,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.deps_map = __rb_0_0;
-                __rb_r.str_bindings = __rb_1_0;
-                __rb_r.cycle_set_str = __rb_2_0;
-            }
-            None => {
-                __rb_h = Rc::new(TypeEnvCache {
-                    deps_map: __rb_0_0,
-                    str_bindings: __rb_1_0,
-                    cycle_set_str: __rb_2_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -1582,30 +1515,15 @@ pub fn projection_with_declaring_identity(identity: Rc<Node>, structural: Rc<Nod
     if (identity.ident_span.clone() == std::option::Option::None) {
         structural.clone()
     } else {
-        Rc::new(crate::v1_std_core::Node {
-            occurrence_identity: structural.occurrence_identity.clone(),
-            name: structural.name.clone(),
-            ident: structural.ident.clone(),
-            span: structural.span.clone(),
-            ident_span: identity.ident_span.clone(),
-            children: structural.children.clone(),
-            connective: structural.connective.clone(),
-            params: structural.params.clone(),
-            inferred: structural.inferred.clone(),
-            return_cardinality: structural.return_cardinality.clone(),
-            uses: structural.uses.clone(),
-            body: structural.body.clone(),
-            transport: structural.transport.clone(),
-            properties: structural.properties.clone(),
-            type_annotation: structural.type_annotation.clone(),
-            is_self_recursive: structural.is_self_recursive.clone(),
-            has_non_tail_self_call: structural.has_non_tail_self_call.clone(),
-            match_pattern: structural.match_pattern.clone(),
-            module_item_kind: structural.module_item_kind.clone(),
-            declaration_marker: structural.declaration_marker.clone(),
-            declaration: structural.declaration.clone(),
-            expr_data: structural.expr_data.clone(),
-        })
+        crate::v1_std_core::node_at_source(
+            structural.clone(),
+            structural.occurrence_identity.clone(),
+            structural.name.clone(),
+            structural.ident.clone(),
+            structural.span.clone(),
+            identity.ident_span.clone(),
+            structural.return_cardinality.clone(),
+        )
     }
 }
 
@@ -1635,84 +1553,36 @@ pub fn census_refinement_rhs(decl: Rc<Node>) -> Option<Rc<Node>> {
 }
 
 pub fn projection_node_with_declaration(n: Rc<Node>, declaration: Rc<DeclarationRef>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: Some(declaration.clone()),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_declaration_identity(
+        n.clone(),
+        n.ident.clone(),
+        n.declaration_marker.clone(),
+        Some(declaration.clone()),
+    )
 }
 
 pub fn node_with_children_carried(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        n.ident.clone(),
+        children,
+        n.params.clone(),
+        n.inferred.clone(),
+        n.properties.clone(),
+    )
 }
 
 pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        n.ident.clone(),
+        n.children.clone(),
+        n.params.clone(),
+        inferred,
+        n.properties.clone(),
+    )
 }
 
 pub fn has_structural_projection(resolved: Rc<Node>) -> bool {
@@ -2239,57 +2109,27 @@ pub fn qualify_borrowed_type_names(
 }
 
 pub fn node_with_children(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        n.ident.clone(),
+        children,
+        n.params.clone(),
+        n.inferred.clone(),
+        n.properties.clone(),
+    )
 }
 
 pub fn node_with_inferred(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        n.ident.clone(),
+        n.children.clone(),
+        n.params.clone(),
+        inferred,
+        n.properties.clone(),
+    )
 }
 
 pub fn qualify_borrowed_inferred(
@@ -3147,62 +2987,30 @@ pub fn type_env_with_equality_by_target(
     by_target: Rc<HashMap<String, bool>>,
 ) -> Rc<TypeEnv> {
     {
-        let __rb_0_0 = env.module_path.clone();
-        let __rb_1_0 = env.bindings.clone();
-        let __rb_2_0 = env.str_bindings.clone();
-        let __rb_3_0 = env.ancestry_str_bindings.clone();
-        let __rb_4_0 = env.parents.clone();
-        let __rb_5_0 = env.recursive_types.clone();
-        let __rb_6_0 = env.recursive_type_set.clone();
-        let __rb_7_0 = env.inductive_fields.clone();
-        let __rb_8_0 = env.source_indices.clone();
-        let __rb_9_0 = env.intern_table.clone();
-        let __rb_10_0 = env.source_visible_names.clone();
-        let __rb_11_0 = env.authored_import_names.clone();
-        let __rb_12_0 = env.symbol_index.clone();
-        let __rb_13_0 = env.unit_variant_index.clone();
-        let __rb_14_0 = env.unit_variant_index_observed.clone();
-        let __rb_15_0 = by_target.clone();
-        let mut __rb_h = env;
+        let (__rb_next, mut __rb_h) = (
+            TypeEnv {
+                module_path: env.module_path.clone(),
+                bindings: env.bindings.clone(),
+                str_bindings: env.str_bindings.clone(),
+                ancestry_str_bindings: env.ancestry_str_bindings.clone(),
+                parents: env.parents.clone(),
+                recursive_types: env.recursive_types.clone(),
+                recursive_type_set: env.recursive_type_set.clone(),
+                inductive_fields: env.inductive_fields.clone(),
+                source_indices: env.source_indices.clone(),
+                intern_table: env.intern_table.clone(),
+                source_visible_names: env.source_visible_names.clone(),
+                authored_import_names: env.authored_import_names.clone(),
+                symbol_index: env.symbol_index.clone(),
+                unit_variant_index: env.unit_variant_index.clone(),
+                unit_variant_index_observed: env.unit_variant_index_observed.clone(),
+                equality_by_target: by_target.clone(),
+            },
+            env,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.module_path = __rb_0_0;
-                __rb_r.bindings = __rb_1_0;
-                __rb_r.str_bindings = __rb_2_0;
-                __rb_r.ancestry_str_bindings = __rb_3_0;
-                __rb_r.parents = __rb_4_0;
-                __rb_r.recursive_types = __rb_5_0;
-                __rb_r.recursive_type_set = __rb_6_0;
-                __rb_r.inductive_fields = __rb_7_0;
-                __rb_r.source_indices = __rb_8_0;
-                __rb_r.intern_table = __rb_9_0;
-                __rb_r.source_visible_names = __rb_10_0;
-                __rb_r.authored_import_names = __rb_11_0;
-                __rb_r.symbol_index = __rb_12_0;
-                __rb_r.unit_variant_index = __rb_13_0;
-                __rb_r.unit_variant_index_observed = __rb_14_0;
-                __rb_r.equality_by_target = __rb_15_0;
-            }
-            None => {
-                __rb_h = Rc::new(TypeEnv {
-                    module_path: __rb_0_0,
-                    bindings: __rb_1_0,
-                    str_bindings: __rb_2_0,
-                    ancestry_str_bindings: __rb_3_0,
-                    parents: __rb_4_0,
-                    recursive_types: __rb_5_0,
-                    recursive_type_set: __rb_6_0,
-                    inductive_fields: __rb_7_0,
-                    source_indices: __rb_8_0,
-                    intern_table: __rb_9_0,
-                    source_visible_names: __rb_10_0,
-                    authored_import_names: __rb_11_0,
-                    symbol_index: __rb_12_0,
-                    unit_variant_index: __rb_13_0,
-                    unit_variant_index_observed: __rb_14_0,
-                    equality_by_target: __rb_15_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -3215,32 +3023,14 @@ pub fn env_with_type_variable_bindings(env: Rc<TypeEnv>, tp_names: Rc<Vec<String
         .fold(env.clone(), |e: Rc<TypeEnv>, tp_name: String| {
             let tp_binding = Rc::new(TypeBinding {
                 name: tp_name.clone(),
-                resolved: Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                    name: tp_name.clone(),
-                    span: crate::v1_std_core::kernel_span(tp_name.clone()),
-                    ident_span: Some(crate::v1_std_core::kernel_span(tp_name.clone())),
-                    children: Rc::new(vec![]),
-                    connective: Connective::NoConnective,
-                    params: Rc::new(vec![]),
-                    inferred: Some(Rc::new(InferredNode::TypeVariable {
+                resolved: crate::v1_std_core::make_kernel_node(
+                    tp_name.clone(),
+                    crate::v1_std_core::kernel_span(tp_name.clone()),
+                    Rc::new(vec![]),
+                    Some(Rc::new(InferredNode::TypeVariable {
                         id: tp_name.clone(),
                     })),
-                    return_cardinality: crate::v1_std_core::Cardinality::Required,
-                    uses: Rc::new(vec![]),
-                    body: std::option::Option::None,
-                    transport: std::option::Option::None,
-                    properties: Rc::new(vec![]),
-                    type_annotation: std::option::Option::None,
-                    is_self_recursive: false,
-                    has_non_tail_self_call: false,
-                    match_pattern: std::option::Option::None,
-                    module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                    declaration_marker: DeclarationMarker::Unmarked,
-                    declaration: std::option::Option::None,
-                    expr_data: Rc::new(ExprData::NoExprData),
-                }),
+                ),
                 provenance: Rc::new(SubValueRelation::SubValueUnknown),
                 alias_rhs: std::option::Option::None,
             });
@@ -4529,32 +4319,15 @@ pub fn substitute_type_slots_mode(
                                         }
                                         __result
                                     });
-                                    Rc::new(crate::v1_std_core::Node {
-                                        ident: std::option::Option::None,
-                                        occurrence_identity: child.occurrence_identity.clone(),
-                                        name: child.name.clone(),
-                                        span: child.span.clone(),
-                                        ident_span: child.ident_span.clone(),
-                                        children: substituted_args.clone(),
-                                        connective: child.connective.clone(),
-                                        params: child.params.clone(),
-                                        inferred: child.inferred.clone(),
-                                        return_cardinality: child.return_cardinality.clone(),
-                                        uses: child.uses.clone(),
-                                        body: child.body.clone(),
-                                        transport: child.transport.clone(),
-                                        properties: child.properties.clone(),
-                                        type_annotation: child.type_annotation.clone(),
-                                        is_self_recursive: child.is_self_recursive.clone(),
-                                        has_non_tail_self_call: child
-                                            .has_non_tail_self_call
-                                            .clone(),
-                                        match_pattern: child.match_pattern.clone(),
-                                        module_item_kind: child.module_item_kind.clone(),
-                                        declaration_marker: child.declaration_marker.clone(),
-                                        declaration: child.declaration.clone(),
-                                        expr_data: child.expr_data.clone(),
-                                    })
+                                    crate::v1_std_core::node_with_type_parts(
+                                        child.clone(),
+                                        child.occurrence_identity.clone(),
+                                        std::option::Option::None,
+                                        substituted_args.clone(),
+                                        child.params.clone(),
+                                        child.inferred.clone(),
+                                        child.properties.clone(),
+                                    )
                                 }
                             } else {
                                 substitute_type_slots_mode(
@@ -4585,30 +4358,15 @@ pub fn substitute_type_slots_mode(
                     }
                     _ => n.inferred.clone(),
                 };
-                Rc::new(crate::v1_std_core::Node {
-                    ident: std::option::Option::None,
-                    occurrence_identity: n.occurrence_identity.clone(),
-                    name: n.name.clone(),
-                    span: n.span.clone(),
-                    ident_span: n.ident_span.clone(),
-                    children: new_children.clone(),
-                    connective: n.connective.clone(),
-                    params: n.params.clone(),
-                    inferred: new_inferred.clone(),
-                    return_cardinality: n.return_cardinality.clone(),
-                    uses: n.uses.clone(),
-                    body: n.body.clone(),
-                    transport: n.transport.clone(),
-                    properties: n.properties.clone(),
-                    type_annotation: n.type_annotation.clone(),
-                    is_self_recursive: n.is_self_recursive.clone(),
-                    has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                    match_pattern: n.match_pattern.clone(),
-                    module_item_kind: n.module_item_kind.clone(),
-                    declaration_marker: n.declaration_marker.clone(),
-                    declaration: n.declaration.clone(),
-                    expr_data: n.expr_data.clone(),
-                })
+                crate::v1_std_core::node_with_type_parts(
+                    n.clone(),
+                    n.occurrence_identity.clone(),
+                    std::option::Option::None,
+                    new_children,
+                    n.params.clone(),
+                    new_inferred,
+                    n.properties.clone(),
+                )
             }
         }
     })
@@ -4895,30 +4653,12 @@ pub fn alias_rhs_with_index_identity(
         let spelled = crate::v1_std_core::authored_name_at(env.source_indices.clone(), rhs.clone());
         match declaration_named_in_module(spelled, owner_module, env.clone()) {
             std::option::Option::None => std::option::Option::None,
-            Some(d) => Some(Rc::new(crate::v1_std_core::Node {
-                ident: std::option::Option::None,
-                occurrence_identity: rhs.occurrence_identity.clone(),
-                name: rhs.name.clone(),
-                span: rhs.span.clone(),
-                ident_span: rhs.ident_span.clone(),
-                children: rhs.children.clone(),
-                connective: rhs.connective.clone(),
-                params: rhs.params.clone(),
-                inferred: rhs.inferred.clone(),
-                return_cardinality: rhs.return_cardinality.clone(),
-                uses: rhs.uses.clone(),
-                body: rhs.body.clone(),
-                transport: rhs.transport.clone(),
-                properties: rhs.properties.clone(),
-                type_annotation: rhs.type_annotation.clone(),
-                is_self_recursive: rhs.is_self_recursive.clone(),
-                has_non_tail_self_call: rhs.has_non_tail_self_call.clone(),
-                match_pattern: rhs.match_pattern.clone(),
-                module_item_kind: rhs.module_item_kind.clone(),
-                declaration_marker: rhs.declaration_marker.clone(),
-                declaration: Some(d.clone()),
-                expr_data: rhs.expr_data.clone(),
-            })),
+            Some(d) => Some(crate::v1_std_core::node_with_declaration_identity(
+                rhs.clone(),
+                std::option::Option::None,
+                rhs.declaration_marker.clone(),
+                Some(d.clone()),
+            )),
         }
     }
 }

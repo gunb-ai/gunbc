@@ -37,6 +37,7 @@ use crate::std_coercion::TypeReferenceIdentity::*;
 pub use crate::std_coercion::{
     ReferenceIdentityUnavailableCause, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
+pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
@@ -181,30 +182,15 @@ pub enum InferredNode {
 }
 
 pub fn divergent_type() -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "".to_string(),
-        span: no_span(),
-        ident_span: Some(no_span()),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: Some(Rc::new(InferredNode::Divergent)),
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_syntax_node(
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        "".to_string(),
+        Some(no_span()),
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![]),
+        Some(Rc::new(InferredNode::Divergent)),
+        no_span(),
+    )
 }
 
 pub fn inferred_to_node(inferred: Rc<InferredNode>) -> Option<Rc<Node>> {
@@ -223,10 +209,6 @@ pub fn is_compiler_error(inferred: Rc<InferredNode>) -> bool {
         crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => false,
         crate::v1_std_core::InferredNode::Divergent => false,
     }
-}
-
-pub fn has_inferred(n: Rc<Node>) -> bool {
-    (n.inferred.clone() != std::option::Option::None)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1424,144 +1406,63 @@ pub fn diagnostic_frontier_occurrence_key(
     }
 }
 
+pub fn blocking_error() -> Rc<DiagnosticDisposition> {
+    Rc::new(DiagnosticDisposition {
+        severity: DiagnosticSeverity::SeverityError,
+        gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
+    })
+}
+
+pub fn advisory_typecheck_error() -> Rc<DiagnosticDisposition> {
+    Rc::new(DiagnosticDisposition {
+        severity: DiagnosticSeverity::SeverityError,
+        gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
+    })
+}
+
+pub fn typecheck_notice() -> Rc<DiagnosticDisposition> {
+    Rc::new(DiagnosticDisposition {
+        severity: DiagnosticSeverity::SeverityNonError,
+        gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
+    })
+}
+
 pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposition> {
     match (*d.as_ref()).clone() {
-    crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MissingExport { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ImportCollidesWithKernelName { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::UnresolvedType { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ArityMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::VariantNotFound { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::FieldNotFound { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MethodNotFound { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TextCrossingHasNoImplicitRoute { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::GeneratedProviderUnavailable { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MissingField { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CircularDependency { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DuplicateModule { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeAliasCycle { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DuplicateDeclaration { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::MissingAnnotation { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ParseError { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::InternalError { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MissingExport { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ImportCollidesWithKernelName { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedType { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ArityMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::VariantNotFound { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::FieldNotFound { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MethodNotFound { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::TextCrossingHasNoImplicitRoute { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::GeneratedProviderUnavailable { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MissingField { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CircularDependency { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DuplicateModule { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeAliasCycle { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DuplicateDeclaration { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::MissingAnnotation { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ParseError { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::InternalError { .. } => blocking_error(),
     crate::v1_std_core::CompilerDiagnostic::ComplexityUnknown { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateRenderedUncounted {
@@ -1569,224 +1470,62 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
 }),
 }),
     crate::v1_std_core::CompilerDiagnostic::WhereRefinementUnenforced { reason: r, .. } => if is_where_refinement_unenforced_advisory_reason(r.clone()) {
-        Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-})
+        typecheck_notice()
     } else {
-        Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-})
+        blocking_error()
     },
-    crate::v1_std_core::CompilerDiagnostic::VariantCollision { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::KernelMintShapeMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::OptionalCastNotEliminated { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CallPositionalDeficit { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EqualityOnFunctionMember { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EqualityOnInadmissibleType { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::EqualityOptionalityMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeArgumentArityMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeArgumentKindMismatch { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeParameterInValuePosition { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::OccurrenceTransportViolation { refusal: _, .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::RefinementCastRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::CastRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityError,
-    gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
-}),
-    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
-    severity: DiagnosticSeverity::SeverityNonError,
-    gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
-}),
+    crate::v1_std_core::CompilerDiagnostic::VariantCollision { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::KernelMintShapeMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::OptionalCastNotEliminated { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => advisory_typecheck_error(),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => advisory_typecheck_error(),
+    crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryAmbiguous { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CompilerPipelineEntryDriverUnrecognised { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::Stage0PartitionOwnerEmissionRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalDeficit { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnFunctionMember { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnInadmissibleType { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => typecheck_notice(),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOptionalityMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentArityMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentKindMismatch { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeParameterInValuePosition { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::OccurrenceTransportViolation { refusal: _, .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => advisory_typecheck_error(),
+    crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::RefinementCastRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::CastRealizationRefused { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { .. } => blocking_error(),
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { .. } => typecheck_notice(),
 }
 }
 
@@ -1920,8 +1659,112 @@ pub fn empty_node_list() -> Rc<Vec<Rc<Node>>> {
     Rc::new(vec![])
 }
 
-pub fn make_expr_node(
+pub fn node_with_type_parts(
+    node: Rc<Node>,
     occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    ident: Option<i64>,
+    children: Rc<Vec<Rc<Node>>>,
+    params: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+    properties: Rc<Vec<Rc<Node>>>,
+) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: occurrence_identity.clone(),
+        name: node.name.clone(),
+        ident: ident.clone(),
+        span: node.span.clone(),
+        ident_span: node.ident_span.clone(),
+        children: children.clone(),
+        connective: node.connective.clone(),
+        params: params.clone(),
+        inferred: inferred.clone(),
+        return_cardinality: node.return_cardinality.clone(),
+        uses: node.uses.clone(),
+        body: node.body.clone(),
+        transport: node.transport.clone(),
+        properties: properties.clone(),
+        type_annotation: node.type_annotation.clone(),
+        is_self_recursive: node.is_self_recursive.clone(),
+        has_non_tail_self_call: node.has_non_tail_self_call.clone(),
+        match_pattern: node.match_pattern.clone(),
+        module_item_kind: node.module_item_kind.clone(),
+        declaration_marker: node.declaration_marker.clone(),
+        declaration: node.declaration.clone(),
+        expr_data: node.expr_data.clone(),
+    })
+}
+
+pub fn node_with_declaration_identity(
+    node: Rc<Node>,
+    ident: Option<i64>,
+    declaration_marker: DeclarationMarker,
+    declaration: Option<Rc<DeclarationRef>>,
+) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: node.occurrence_identity.clone(),
+        name: node.name.clone(),
+        ident: ident.clone(),
+        span: node.span.clone(),
+        ident_span: node.ident_span.clone(),
+        children: node.children.clone(),
+        connective: node.connective.clone(),
+        params: node.params.clone(),
+        inferred: node.inferred.clone(),
+        return_cardinality: node.return_cardinality.clone(),
+        uses: node.uses.clone(),
+        body: node.body.clone(),
+        transport: node.transport.clone(),
+        properties: node.properties.clone(),
+        type_annotation: node.type_annotation.clone(),
+        is_self_recursive: node.is_self_recursive.clone(),
+        has_non_tail_self_call: node.has_non_tail_self_call.clone(),
+        match_pattern: node.match_pattern.clone(),
+        module_item_kind: node.module_item_kind.clone(),
+        declaration_marker: declaration_marker.clone(),
+        declaration: declaration.clone(),
+        expr_data: node.expr_data.clone(),
+    })
+}
+
+pub fn node_at_source(
+    node: Rc<Node>,
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    name: String,
+    ident: Option<i64>,
+    span: Rc<SourceSpan>,
+    ident_span: Option<Rc<SourceSpan>>,
+    return_cardinality: Cardinality,
+) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: occurrence_identity.clone(),
+        name: name.clone(),
+        ident: ident.clone(),
+        span: span.clone(),
+        ident_span: ident_span.clone(),
+        children: node.children.clone(),
+        connective: node.connective.clone(),
+        params: node.params.clone(),
+        inferred: node.inferred.clone(),
+        return_cardinality: return_cardinality.clone(),
+        uses: node.uses.clone(),
+        body: node.body.clone(),
+        transport: node.transport.clone(),
+        properties: node.properties.clone(),
+        type_annotation: node.type_annotation.clone(),
+        is_self_recursive: node.is_self_recursive.clone(),
+        has_non_tail_self_call: node.has_non_tail_self_call.clone(),
+        match_pattern: node.match_pattern.clone(),
+        module_item_kind: node.module_item_kind.clone(),
+        declaration_marker: node.declaration_marker.clone(),
+        declaration: node.declaration.clone(),
+        expr_data: node.expr_data.clone(),
+    })
+}
+
+pub fn make_syntax_node(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    name: String,
+    ident_span: Option<Rc<SourceSpan>>,
     expr_data: Rc<ExprData>,
     children: Rc<Vec<Rc<Node>>>,
     inferred: Option<Rc<InferredNode>>,
@@ -1930,9 +1773,9 @@ pub fn make_expr_node(
     Rc::new(Node {
         ident: std::option::Option::None,
         occurrence_identity: occurrence_identity.clone(),
-        name: "".to_string(),
+        name: name.clone(),
         span: span.clone(),
-        ident_span: std::option::Option::None,
+        ident_span: ident_span.clone(),
         children: children.clone(),
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
@@ -1953,6 +1796,41 @@ pub fn make_expr_node(
     })
 }
 
+pub fn make_kernel_node(
+    name: String,
+    span: Rc<SourceSpan>,
+    children: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+) -> Rc<Node> {
+    make_syntax_node(
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        name.clone(),
+        Some(kernel_span(name.clone())),
+        Rc::new(ExprData::NoExprData),
+        children,
+        inferred,
+        span,
+    )
+}
+
+pub fn make_expr_node(
+    occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    expr_data: Rc<ExprData>,
+    children: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+    span: Rc<SourceSpan>,
+) -> Rc<Node> {
+    make_syntax_node(
+        occurrence_identity,
+        "".to_string(),
+        std::option::Option::None,
+        expr_data,
+        children,
+        inferred,
+        span,
+    )
+}
+
 pub fn make_named_expr_node(
     occurrence_identity: Rc<NodeOccurrenceIdentity>,
     name: String,
@@ -1962,30 +1840,15 @@ pub fn make_named_expr_node(
     span: Rc<SourceSpan>,
     name_span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: name.clone(),
-        span: span.clone(),
-        ident_span: default_ident_span(name.clone(), name_span),
-        children: children.clone(),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: inferred.clone(),
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: expr_data.clone(),
-    })
+    make_syntax_node(
+        occurrence_identity,
+        name.clone(),
+        default_ident_span(name.clone(), name_span),
+        expr_data,
+        children,
+        inferred,
+        span,
+    )
 }
 
 pub fn make_pattern_binder_declaration_node(
@@ -2010,36 +1873,19 @@ pub fn make_expr_error_node(
     message: String,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: "".to_string(),
-        span: span.clone(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: Some(Rc::new(InferredNode::CompilerError {
-            message: message.clone(),
-            span: span.clone(),
-        })),
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::ExprError {
+    make_expr_node(
+        occurrence_identity,
+        Rc::new(ExprData::ExprError {
             kind: kind.clone(),
             message: message.clone(),
         }),
-    })
+        Rc::new(vec![]),
+        Some(Rc::new(InferredNode::CompilerError {
+            message: message.clone(),
+            span: span.clone(),
+        })),
+        span.clone(),
+    )
 }
 
 pub fn make_arg_node(
@@ -2054,30 +1900,15 @@ pub fn make_arg_node(
             Some(n) => n.clone(),
             std::option::Option::None => "".to_string(),
         };
-        Rc::new(Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: arg_name.clone(),
-            span: span.clone(),
-            ident_span: default_ident_span(arg_name.clone(), name_span),
-            children: Rc::new(vec![value.clone()]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        make_named_expr_node(
+            occurrence_identity,
+            arg_name,
+            Rc::new(ExprData::NoExprData),
+            Rc::new(vec![value.clone()]),
+            std::option::Option::None,
+            span,
+            name_span,
+        )
     }
 }
 
@@ -2127,30 +1958,15 @@ pub fn make_resource_use_node(
     span: Rc<SourceSpan>,
     name_span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: name.clone(),
-        span: span.clone(),
-        ident_span: default_ident_span(name.clone(), name_span),
-        children: Rc::new(vec![resource.clone()]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_named_expr_node(
+        occurrence_identity,
+        name,
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![resource.clone()]),
+        std::option::Option::None,
+        span,
+        name_span,
+    )
 }
 
 pub fn resource_use_name_at(
@@ -2179,30 +1995,15 @@ pub fn make_field_init_node(
     span: Rc<SourceSpan>,
     name_span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: name.clone(),
-        span: span.clone(),
-        ident_span: default_ident_span(name.clone(), name_span),
-        children: Rc::new(vec![value.clone()]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_named_expr_node(
+        occurrence_identity,
+        name,
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![value.clone()]),
+        std::option::Option::None,
+        span,
+        name_span,
+    )
 }
 
 pub fn make_field_binding_node(
@@ -2257,34 +2058,17 @@ pub fn make_text_part_node(
     text: String,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: "".to_string(),
-        span: span.clone(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::ExprLiteral {
+    make_expr_node(
+        occurrence_identity,
+        Rc::new(ExprData::ExprLiteral {
             value: Rc::new(LiteralValue::LitStr {
                 value: text.clone(),
             }),
         }),
-    })
+        Rc::new(vec![]),
+        std::option::Option::None,
+        span,
+    )
 }
 
 pub fn make_interp_part_node(
@@ -2292,30 +2076,13 @@ pub fn make_interp_part_node(
     expr: Rc<Node>,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: "".to_string(),
-        span: span.clone(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![expr.clone()]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_expr_node(
+        occurrence_identity,
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![expr.clone()]),
+        std::option::Option::None,
+        span,
+    )
 }
 
 pub fn make_param_node(
@@ -2331,30 +2098,15 @@ pub fn make_param_node(
             Some(dv) => Rc::new(vec![type_expr.clone(), dv.clone()]),
             std::option::Option::None => Rc::new(vec![type_expr.clone()]),
         };
-        Rc::new(Node {
-            ident: std::option::Option::None,
-            occurrence_identity: occurrence_identity.clone(),
-            name: name.clone(),
-            span: span.clone(),
-            ident_span: default_ident_span(name.clone(), name_span),
-            children: children.clone(),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        })
+        make_named_expr_node(
+            occurrence_identity,
+            name,
+            Rc::new(ExprData::NoExprData),
+            children,
+            std::option::Option::None,
+            span,
+            name_span,
+        )
     }
 }
 
@@ -2603,24 +2355,6 @@ pub fn field_from_key_property_name() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
-pub fn field_node_from_key(
-    n: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match find_property(
-        n.properties.clone(),
-        field_from_key_property_name(),
-        source_indices,
-    ) {
-        Some(p) => expr_literal_string_optional(p.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn field_node_span(n: Rc<Node>) -> Rc<SourceSpan> {
-    n.span.clone()
-}
-
 pub fn make_variant_node(
     occurrence_identity: Rc<NodeOccurrenceIdentity>,
     name: String,
@@ -2628,30 +2362,15 @@ pub fn make_variant_node(
     span: Rc<SourceSpan>,
     name_span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: name.clone(),
-        span: span.clone(),
-        ident_span: default_ident_span(name.clone(), name_span),
-        children: fields.clone(),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_named_expr_node(
+        occurrence_identity,
+        name,
+        Rc::new(ExprData::NoExprData),
+        fields,
+        std::option::Option::None,
+        span,
+        name_span,
+    )
 }
 
 pub fn variant_node_name_at(
@@ -3216,18 +2935,6 @@ pub fn expr_call_func_at(
     authored_name_at(source_indices, texpr)
 }
 
-pub fn expr_call_descent_evidence(
-    texpr: Rc<Node>,
-) -> Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>> {
-    match (*texpr.expr_data).clone() {
-        crate::v1_std_core::ExprData::ExprCall {
-            descent_evidence: de,
-            ..
-        } => de.clone(),
-        _ => std::option::Option::None,
-    }
-}
-
 pub fn method_receiver(texpr: Rc<Node>) -> Rc<Node> {
     expr_child_at(texpr, 0, "method receiver".to_string())
 }
@@ -3664,30 +3371,13 @@ pub fn shell_transport_node(
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
     {
-        let shell_marker = Rc::new(Node {
-            ident: std::option::Option::None,
-            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            name: "".to_string(),
-            span: span.clone(),
-            ident_span: std::option::Option::None,
-            children: Rc::new(vec![]),
-            connective: Connective::NoConnective,
-            params: Rc::new(vec![]),
-            inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
-            uses: Rc::new(vec![]),
-            body: std::option::Option::None,
-            transport: std::option::Option::None,
-            properties: Rc::new(vec![]),
-            type_annotation: std::option::Option::None,
-            is_self_recursive: false,
-            has_non_tail_self_call: false,
-            match_pattern: std::option::Option::None,
-            module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-            declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
-            expr_data: Rc::new(ExprData::NoExprData),
-        });
+        let shell_marker = make_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            Rc::new(ExprData::NoExprData),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            span.clone(),
+        );
         let zero_span = no_span();
         let stdin_props = match stdin.clone() {
             Some(s) => Rc::new(vec![make_field_init_node(
@@ -4209,36 +3899,21 @@ pub fn transport_env(
 }
 
 pub fn map_children(node: Rc<Node>, transform: impl Fn(Rc<Node>) -> Rc<Node> + Clone) -> Rc<Node> {
-    Rc::new(Node {
-        occurrence_identity: node.occurrence_identity.clone(),
-        name: node.name.clone(),
-        ident: node.ident.clone(),
-        span: node.span.clone(),
-        ident_span: node.ident_span.clone(),
-        children: Rc::new({
+    node_with_type_parts(
+        node.clone(),
+        node.occurrence_identity.clone(),
+        node.ident.clone(),
+        Rc::new({
             let mut __result = Vec::new();
             for child in node.children.clone().iter().cloned() {
                 __result.push(transform(child.clone()));
             }
             __result
         }),
-        connective: node.connective.clone(),
-        params: node.params.clone(),
-        inferred: node.inferred.clone(),
-        return_cardinality: node.return_cardinality.clone(),
-        uses: node.uses.clone(),
-        body: node.body.clone(),
-        transport: node.transport.clone(),
-        properties: node.properties.clone(),
-        type_annotation: node.type_annotation.clone(),
-        is_self_recursive: node.is_self_recursive.clone(),
-        has_non_tail_self_call: node.has_non_tail_self_call.clone(),
-        match_pattern: node.match_pattern.clone(),
-        module_item_kind: node.module_item_kind.clone(),
-        declaration_marker: node.declaration_marker.clone(),
-        declaration: node.declaration.clone(),
-        expr_data: node.expr_data.clone(),
-    })
+        node.params.clone(),
+        node.inferred.clone(),
+        node.properties.clone(),
+    )
 }
 
 pub fn expr_has_self_call(
@@ -4720,30 +4395,13 @@ pub fn import_node(
 ) -> Rc<Node> {
     {
         let wildcard_marker = if is_all.clone() {
-            Some(Rc::new(Node {
-                ident: std::option::Option::None,
-                occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                name: "".to_string(),
-                span: span.clone(),
-                ident_span: std::option::Option::None,
-                children: Rc::new(vec![]),
-                connective: Connective::NoConnective,
-                params: Rc::new(vec![]),
-                inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
-                uses: Rc::new(vec![]),
-                body: std::option::Option::None,
-                transport: std::option::Option::None,
-                properties: Rc::new(vec![]),
-                type_annotation: std::option::Option::None,
-                is_self_recursive: false,
-                has_non_tail_self_call: false,
-                match_pattern: std::option::Option::None,
-                module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                declaration_marker: DeclarationMarker::Unmarked,
-                declaration: std::option::Option::None,
-                expr_data: Rc::new(ExprData::NoExprData),
-            }))
+            Some(make_expr_node(
+                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                Rc::new(ExprData::NoExprData),
+                Rc::new(vec![]),
+                std::option::Option::None,
+                span.clone(),
+            ))
         } else {
             std::option::Option::None
         };
@@ -4804,30 +4462,15 @@ pub fn leaf_node_with_span(
     name: String,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: occurrence_identity.clone(),
-        name: name.clone(),
-        span: span.clone(),
-        ident_span: default_ident_span(name.clone(), span.clone()),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    make_syntax_node(
+        occurrence_identity,
+        name.clone(),
+        default_ident_span(name.clone(), span.clone()),
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![]),
+        std::option::Option::None,
+        span.clone(),
+    )
 }
 
 pub fn kernel_span(name: String) -> Rc<SourceSpan> {
@@ -5052,193 +4695,55 @@ pub fn unit_type() -> Rc<Node> {
 
 pub fn bool_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "Bool".to_string(),
-        span: kernel_span("Bool".to_string()),
-        ident_span: Some(kernel_span("Bool".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("Bool".to_string(), kernel_span("Bool".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
 pub fn string_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "String".to_string(),
-        span: kernel_span("String".to_string()),
-        ident_span: Some(kernel_span("String".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("String".to_string(), kernel_span("String".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
 pub fn symbol_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "Symbol".to_string(),
-        span: kernel_span("Symbol".to_string()),
-        ident_span: Some(kernel_span("Symbol".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("Symbol".to_string(), kernel_span("Symbol".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
 pub fn int_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "Int".to_string(),
-        span: kernel_span("Int".to_string()),
-        ident_span: Some(kernel_span("Int".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("Int".to_string(), kernel_span("Int".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
 pub fn float_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "Float".to_string(),
-        span: kernel_span("Float".to_string()),
-        ident_span: Some(kernel_span("Float".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("Float".to_string(), kernel_span("Float".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
 pub fn none_type() -> Rc<Node> {
     thread_local! {
-            static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "None".to_string(),
-        span: kernel_span("None".to_string()),
-        ident_span: Some(kernel_span("None".to_string())),
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
-            };
-        }
+        static CACHED: Rc<Node> = {
+            make_kernel_node("None".to_string(), kernel_span("None".to_string()), Rc::new(vec![]), std::option::Option::None)
+        };
+    }
     CACHED.with(|c: &Rc<Node>| c.clone())
 }
 
@@ -5254,36 +4759,13 @@ pub fn tuple_type_name() -> String {
 pub fn error_type() -> Rc<Node> {
     thread_local! {
             static CACHED: Rc<Node> = {
-                Rc::new(Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "".to_string(),
-        span: no_span(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: Some(Rc::new(InferredNode::CompilerError {
-        message: "unresolved type".to_string(),
-        span: no_span(),
-    })),
-        return_cardinality: Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::ExprError {
+                make_expr_node(Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic), Rc::new(ExprData::ExprError {
         kind: ExprErrorKind::SemanticExprError,
         message: "unresolved type".to_string(),
-    }),
-    })
+    }), Rc::new(vec![]), Some(Rc::new(InferredNode::CompilerError {
+        message: "unresolved type".to_string(),
+        span: no_span(),
+    })), no_span())
             };
         }
     CACHED.with(|c: &Rc<Node>| c.clone())
@@ -5633,26 +5115,18 @@ pub fn intern_table_with_authored_token_ordinals(
     authored_token_ordinals: Rc<AuthoredTokenOrdinalSpace>,
 ) -> Rc<InternTable> {
     {
-        let __rb_0_0 = table.strings.clone();
-        let __rb_1_0 = table.index.clone();
-        let __rb_2_0 = table.next_id.clone();
-        let __rb_3_0 = authored_token_ordinals.clone();
-        let mut __rb_h = table;
+        let (__rb_next, mut __rb_h) = (
+            InternTable {
+                strings: table.strings.clone(),
+                index: table.index.clone(),
+                next_id: table.next_id.clone(),
+                authored_token_ordinals: authored_token_ordinals.clone(),
+            },
+            table,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.strings = __rb_0_0;
-                __rb_r.index = __rb_1_0;
-                __rb_r.next_id = __rb_2_0;
-                __rb_r.authored_token_ordinals = __rb_3_0;
-            }
-            None => {
-                __rb_h = Rc::new(InternTable {
-                    strings: __rb_0_0,
-                    index: __rb_1_0,
-                    next_id: __rb_2_0,
-                    authored_token_ordinals: __rb_3_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -5693,35 +5167,6 @@ pub fn intern_find(table: Rc<InternTable>, s: String) -> Option<i64> {
     }
 }
 
-pub fn merge_intern_tables(tables: Rc<Vec<Rc<InternTable>>>) -> Rc<InternTable> {
-    tables.iter().cloned().fold(
-        empty_intern_table(),
-        |merged: Rc<InternTable>, t: Rc<InternTable>| {
-            let merged_allocator =
-                crate::std_occurrence_identity::occurrence_id_allocator_advance_to(
-                    merged.authored_token_ordinals.allocator.clone(),
-                    t.authored_token_ordinals.clone(),
-                );
-            let merged = intern_table_with_authored_token_ordinals(
-                merged.clone(),
-                crate::std_occurrence_identity::authored_token_ordinal_space_from_allocator(
-                    merged_allocator.clone(),
-                ),
-            );
-            t.strings.clone().iter().cloned().fold(
-                merged.clone(),
-                |m: Rc<InternTable>, s: String| {
-                    if (s.clone() == "".to_string()) {
-                        m
-                    } else {
-                        intern(m, s.clone()).table.clone()
-                    }
-                },
-            )
-        },
-    )
-}
-
 pub fn is_internable_token(shape: TokenShape) -> bool {
     match shape.clone() {
         crate::v1_std_core::TokenShape::ShIdent => true,
@@ -5744,57 +5189,27 @@ pub fn pre_intern_tokens(tokens: Rc<Vec<Rc<Token>>>, table: Rc<InternTable>) -> 
 }
 
 pub fn with_optional_cardinality(n: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: Cardinality::CardOptional,
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    node_at_source(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        n.name.clone(),
+        n.ident.clone(),
+        n.span.clone(),
+        n.ident_span.clone(),
+        Cardinality::CardOptional,
+    )
 }
 
 pub fn with_required_cardinality(n: Rc<Node>) -> Rc<Node> {
-    Rc::new(Node {
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        ident: n.ident.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: Cardinality::Required,
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    node_at_source(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        n.name.clone(),
+        n.ident.clone(),
+        n.span.clone(),
+        n.ident_span.clone(),
+        Cardinality::Required,
+    )
 }
 
 pub fn join_optional_cardinality(left: Cardinality, right: Cardinality) -> Cardinality {

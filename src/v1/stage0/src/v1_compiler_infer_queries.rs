@@ -287,59 +287,37 @@ pub fn extend_scope(
     provenance: Rc<SubValueRelation>,
 ) -> Rc<InferScope> {
     {
-        let __rb_0_0 = scope.type_env.clone();
-        let __rb_1_0 = scope.func_env.clone();
-        let __rb_2_0 = v1_rt::rc_map_insert(
-            scope.locals.clone(),
-            name.clone(),
-            Rc::new(crate::v1_compiler_infer_env::TypeBinding {
-                name: name.clone(),
-                resolved: resolved.clone(),
-                provenance: provenance.clone(),
-                alias_rhs: std::option::Option::None,
-            }),
+        let (__rb_next, mut __rb_h) = (
+            InferScope {
+                type_env: scope.type_env.clone(),
+                func_env: scope.func_env.clone(),
+                locals: v1_rt::rc_map_insert(
+                    scope.locals.clone(),
+                    name.clone(),
+                    Rc::new(crate::v1_compiler_infer_env::TypeBinding {
+                        name: name.clone(),
+                        resolved: resolved.clone(),
+                        provenance: provenance.clone(),
+                        alias_rhs: std::option::Option::None,
+                    }),
+                ),
+                body_locals: v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true),
+                match_bound_names: scope.match_bound_names.clone(),
+                module_name: scope.module_name.clone(),
+                service_registry: scope.service_registry.clone(),
+                item_registry: scope.item_registry.clone(),
+                caller_decl_name: scope.caller_decl_name.clone(),
+                lambda_param_provenance: scope.lambda_param_provenance.clone(),
+                in_flight_lambda_param_names: scope.in_flight_lambda_param_names.clone(),
+                enclosing_declared_type_param_names: scope
+                    .enclosing_declared_type_param_names
+                    .clone(),
+            },
+            scope,
         );
-        let __rb_3_0 = v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true);
-        let __rb_4_0 = scope.match_bound_names.clone();
-        let __rb_5_0 = scope.module_name.clone();
-        let __rb_6_0 = scope.service_registry.clone();
-        let __rb_7_0 = scope.item_registry.clone();
-        let __rb_8_0 = scope.caller_decl_name.clone();
-        let __rb_9_0 = scope.lambda_param_provenance.clone();
-        let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
-        let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
-        let mut __rb_h = scope;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.type_env = __rb_0_0;
-                __rb_r.func_env = __rb_1_0;
-                __rb_r.locals = __rb_2_0;
-                __rb_r.body_locals = __rb_3_0;
-                __rb_r.match_bound_names = __rb_4_0;
-                __rb_r.module_name = __rb_5_0;
-                __rb_r.service_registry = __rb_6_0;
-                __rb_r.item_registry = __rb_7_0;
-                __rb_r.caller_decl_name = __rb_8_0;
-                __rb_r.lambda_param_provenance = __rb_9_0;
-                __rb_r.in_flight_lambda_param_names = __rb_10_0;
-                __rb_r.enclosing_declared_type_param_names = __rb_11_0;
-            }
-            None => {
-                __rb_h = Rc::new(InferScope {
-                    type_env: __rb_0_0,
-                    func_env: __rb_1_0,
-                    locals: __rb_2_0,
-                    body_locals: __rb_3_0,
-                    match_bound_names: __rb_4_0,
-                    module_name: __rb_5_0,
-                    service_registry: __rb_6_0,
-                    item_registry: __rb_7_0,
-                    caller_decl_name: __rb_8_0,
-                    lambda_param_provenance: __rb_9_0,
-                    in_flight_lambda_param_names: __rb_10_0,
-                    enclosing_declared_type_param_names: __rb_11_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -1101,32 +1079,15 @@ pub fn substitute_generics_apply(
                         {
                             n.clone()
                         } else {
-                            Rc::new(crate::v1_std_core::Node {
-                                ident: std::option::Option::None,
-                                occurrence_identity: Rc::new(
-                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
-                                ),
-                                name: n.name.clone(),
-                                span: n.span.clone(),
-                                ident_span: n.ident_span.clone(),
-                                children: new_children.clone(),
-                                connective: n.connective.clone(),
-                                params: new_params.clone(),
-                                inferred: new_inferred.clone(),
-                                return_cardinality: n.return_cardinality.clone(),
-                                uses: n.uses.clone(),
-                                body: n.body.clone(),
-                                transport: n.transport.clone(),
-                                properties: n.properties.clone(),
-                                type_annotation: n.type_annotation.clone(),
-                                is_self_recursive: n.is_self_recursive.clone(),
-                                has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                                match_pattern: n.match_pattern.clone(),
-                                module_item_kind: n.module_item_kind.clone(),
-                                declaration_marker: n.declaration_marker.clone(),
-                                declaration: n.declaration.clone(),
-                                expr_data: n.expr_data.clone(),
-                            })
+                            crate::v1_std_core::node_with_type_parts(
+                                n.clone(),
+                                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                std::option::Option::None,
+                                new_children.clone(),
+                                new_params.clone(),
+                                new_inferred.clone(),
+                                n.properties.clone(),
+                            )
                         }
                     }
                 }

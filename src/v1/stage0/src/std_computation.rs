@@ -369,26 +369,18 @@ pub fn captured_expression() -> Rc<ExpressionProperties> {
 
 pub fn potentially_refusing(operands: Rc<ExpressionProperties>) -> Rc<ExpressionProperties> {
     {
-        let __rb_0_0 = operands.input.clone();
-        let __rb_1_0 = operands.closed_over_input.clone();
-        let __rb_2_0 = operands.effect_free.clone();
-        let __rb_3_0 = false;
-        let mut __rb_h = operands;
+        let (__rb_next, mut __rb_h) = (
+            ExpressionProperties {
+                input: operands.input.clone(),
+                closed_over_input: operands.closed_over_input.clone(),
+                effect_free: operands.effect_free.clone(),
+                total: false,
+            },
+            operands,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.input = __rb_0_0;
-                __rb_r.closed_over_input = __rb_1_0;
-                __rb_r.effect_free = __rb_2_0;
-                __rb_r.total = __rb_3_0;
-            }
-            None => {
-                __rb_h = Rc::new(ExpressionProperties {
-                    input: __rb_0_0,
-                    closed_over_input: __rb_1_0,
-                    effect_free: __rb_2_0,
-                    total: __rb_3_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -396,30 +388,22 @@ pub fn potentially_refusing(operands: Rc<ExpressionProperties>) -> Rc<Expression
 
 pub fn direct_projection(base: Rc<ExpressionProperties>) -> Rc<ExpressionProperties> {
     {
-        let __rb_0_0 = if (base.input.clone() == InputUse::InputUnused) {
-            InputUse::InputUnused
-        } else {
-            InputUse::InputProjected
-        };
-        let __rb_1_0 = base.closed_over_input.clone();
-        let __rb_2_0 = base.effect_free.clone();
-        let __rb_3_0 = base.total.clone();
-        let mut __rb_h = base;
+        let (__rb_next, mut __rb_h) = (
+            ExpressionProperties {
+                input: if (base.input.clone() == InputUse::InputUnused) {
+                    InputUse::InputUnused
+                } else {
+                    InputUse::InputProjected
+                },
+                closed_over_input: base.closed_over_input.clone(),
+                effect_free: base.effect_free.clone(),
+                total: base.total.clone(),
+            },
+            base,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.input = __rb_0_0;
-                __rb_r.closed_over_input = __rb_1_0;
-                __rb_r.effect_free = __rb_2_0;
-                __rb_r.total = __rb_3_0;
-            }
-            None => {
-                __rb_h = Rc::new(ExpressionProperties {
-                    input: __rb_0_0,
-                    closed_over_input: __rb_1_0,
-                    effect_free: __rb_2_0,
-                    total: __rb_3_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }
@@ -430,26 +414,19 @@ pub fn combine_expressions(
     right: Rc<ExpressionProperties>,
 ) -> Rc<ExpressionProperties> {
     {
-        let __rb_0_0 = combine_input_use(left.input.clone(), right.input.clone());
-        let __rb_1_0 = (left.closed_over_input.clone() && right.closed_over_input.clone());
-        let __rb_2_0 = (left.effect_free.clone() && right.effect_free.clone());
-        let __rb_3_0 = (left.total.clone() && right.total.clone());
-        let mut __rb_h = right;
+        let (__rb_next, mut __rb_h) = (
+            ExpressionProperties {
+                input: combine_input_use(left.input.clone(), right.input.clone()),
+                closed_over_input: (left.closed_over_input.clone()
+                    && right.closed_over_input.clone()),
+                effect_free: (left.effect_free.clone() && right.effect_free.clone()),
+                total: (left.total.clone() && right.total.clone()),
+            },
+            right,
+        );
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.input = __rb_0_0;
-                __rb_r.closed_over_input = __rb_1_0;
-                __rb_r.effect_free = __rb_2_0;
-                __rb_r.total = __rb_3_0;
-            }
-            None => {
-                __rb_h = Rc::new(ExpressionProperties {
-                    input: __rb_0_0,
-                    closed_over_input: __rb_1_0,
-                    effect_free: __rb_2_0,
-                    total: __rb_3_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }

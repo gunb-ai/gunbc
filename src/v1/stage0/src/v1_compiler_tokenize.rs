@@ -1610,20 +1610,16 @@ pub fn skip_spaces(source: Rc<SourceRef>, pos: Rc<TokPos>) -> Rc<TokPos> {
     {
         let p = source_skip_ws(source, pos.pos.clone());
         {
-            let __rb_0_0 = p.clone();
-            let __rb_1_0 = pos.interp_depth.clone();
-            let mut __rb_h = pos;
+            let (__rb_next, mut __rb_h) = (
+                TokPos {
+                    pos: p.clone(),
+                    interp_depth: pos.interp_depth.clone(),
+                },
+                pos,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.pos = __rb_0_0;
-                    __rb_r.interp_depth = __rb_1_0;
-                }
-                None => {
-                    __rb_h = Rc::new(TokPos {
-                        pos: __rb_0_0,
-                        interp_depth: __rb_1_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }

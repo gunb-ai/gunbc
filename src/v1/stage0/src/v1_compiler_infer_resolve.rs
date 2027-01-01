@@ -463,33 +463,18 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 }
 
 pub fn with_authored_identity(identity: Rc<Node>, structural: Rc<Node>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: structural.name.clone(),
-        ident: structural.ident.clone(),
-        span: structural.span.clone(),
-        ident_span: identity.ident_span.clone(),
-        children: structural.children.clone(),
-        connective: structural.connective.clone(),
-        params: structural.params.clone(),
-        inferred: structural.inferred.clone(),
-        return_cardinality: crate::v1_std_core::join_optional_cardinality(
+    crate::v1_std_core::node_at_source(
+        structural.clone(),
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        structural.name.clone(),
+        structural.ident.clone(),
+        structural.span.clone(),
+        identity.ident_span.clone(),
+        crate::v1_std_core::join_optional_cardinality(
             identity.return_cardinality.clone(),
             structural.return_cardinality.clone(),
         ),
-        uses: structural.uses.clone(),
-        body: structural.body.clone(),
-        transport: structural.transport.clone(),
-        properties: structural.properties.clone(),
-        type_annotation: structural.type_annotation.clone(),
-        is_self_recursive: structural.is_self_recursive.clone(),
-        has_non_tail_self_call: structural.has_non_tail_self_call.clone(),
-        match_pattern: structural.match_pattern.clone(),
-        module_item_kind: structural.module_item_kind.clone(),
-        declaration_marker: structural.declaration_marker.clone(),
-        declaration: structural.declaration.clone(),
-        expr_data: structural.expr_data.clone(),
-    })
+    )
 }
 
 pub fn is_declared_nominal_opaque(env: Rc<TypeEnv>, name: String) -> bool {
@@ -1094,6 +1079,40 @@ pub fn is_parametric_type_alias_decl(item: Rc<Node>) -> bool {
         && (item.inferred.clone() != std::option::Option::None))
 }
 
+pub fn resolved_type_node(
+    node: Rc<Node>,
+    name: String,
+    ident: Option<i64>,
+    children: Rc<Vec<Rc<Node>>>,
+    inferred: Option<Rc<InferredNode>>,
+    properties: Rc<Vec<Rc<Node>>>,
+) -> Rc<Node> {
+    Rc::new(crate::v1_std_core::Node {
+        occurrence_identity: node.occurrence_identity.clone(),
+        name: name.clone(),
+        ident: ident.clone(),
+        span: node.span.clone(),
+        ident_span: node.ident_span.clone(),
+        children: children.clone(),
+        connective: node.connective.clone(),
+        params: node.params.clone(),
+        inferred: inferred.clone(),
+        return_cardinality: node.return_cardinality.clone(),
+        uses: node.uses.clone(),
+        body: node.body.clone(),
+        transport: node.transport.clone(),
+        properties: properties.clone(),
+        type_annotation: node.type_annotation.clone(),
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: std::option::Option::None,
+        module_item_kind: node.module_item_kind.clone(),
+        declaration_marker: node.declaration_marker.clone(),
+        declaration: node.declaration.clone(),
+        expr_data: Rc::new(ExprData::NoExprData),
+    })
+}
+
 pub fn resolve_nominal_alias_rhs(
     n: Rc<Node>,
     env: Rc<TypeEnv>,
@@ -1140,30 +1159,14 @@ pub fn resolve_nominal_alias_rhs(
                     binders.clone(),
                 );
                 Rc::new(NodeResolveResult {
-                    resolved: Rc::new(crate::v1_std_core::Node {
-                        occurrence_identity: n.occurrence_identity.clone(),
-                        name: n.name.clone(),
-                        ident: n.ident.clone(),
-                        span: n.span.clone(),
-                        ident_span: n.ident_span.clone(),
-                        children: resolved_args.clone(),
-                        connective: n.connective.clone(),
-                        params: n.params.clone(),
-                        inferred: n.inferred.clone(),
-                        return_cardinality: n.return_cardinality.clone(),
-                        uses: n.uses.clone(),
-                        body: n.body.clone(),
-                        transport: n.transport.clone(),
-                        properties: n.properties.clone(),
-                        type_annotation: n.type_annotation.clone(),
-                        is_self_recursive: false,
-                        has_non_tail_self_call: false,
-                        match_pattern: std::option::Option::None,
-                        module_item_kind: n.module_item_kind.clone(),
-                        declaration_marker: n.declaration_marker.clone(),
-                        declaration: n.declaration.clone(),
-                        expr_data: Rc::new(ExprData::NoExprData),
-                    }),
+                    resolved: resolved_type_node(
+                        n.clone(),
+                        n.name.clone(),
+                        n.ident.clone(),
+                        resolved_args,
+                        n.inferred.clone(),
+                        n.properties.clone(),
+                    ),
                     diagnostics: v1_rt::concat(arg_diags.clone(), validation.diagnostics.clone()),
                 })
             }
@@ -1356,30 +1359,15 @@ pub fn resolve_node_bounded(
                     _ => Rc::new(vec![]),
                 };
                 Rc::new(NodeResolveResult {
-                    resolved: Rc::new(crate::v1_std_core::Node {
-                        ident: std::option::Option::None,
-                        occurrence_identity: n.occurrence_identity.clone(),
-                        name: n.name.clone(),
-                        span: n.span.clone(),
-                        ident_span: n.ident_span.clone(),
-                        children: n.children.clone(),
-                        connective: n.connective.clone(),
-                        params: resolved_params.clone(),
-                        inferred: resolved_inferred.clone(),
-                        return_cardinality: n.return_cardinality.clone(),
-                        uses: n.uses.clone(),
-                        body: n.body.clone(),
-                        transport: n.transport.clone(),
-                        properties: n.properties.clone(),
-                        type_annotation: n.type_annotation.clone(),
-                        is_self_recursive: n.is_self_recursive.clone(),
-                        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                        match_pattern: n.match_pattern.clone(),
-                        module_item_kind: n.module_item_kind.clone(),
-                        declaration_marker: n.declaration_marker.clone(),
-                        declaration: n.declaration.clone(),
-                        expr_data: n.expr_data.clone(),
-                    }),
+                    resolved: crate::v1_std_core::node_with_type_parts(
+                        n.clone(),
+                        n.occurrence_identity.clone(),
+                        std::option::Option::None,
+                        n.children.clone(),
+                        resolved_params,
+                        resolved_inferred,
+                        n.properties.clone(),
+                    ),
                     diagnostics: v1_rt::concat(param_diags.clone(), return_diags.clone()),
                 })
             }
@@ -1402,30 +1390,14 @@ pub fn resolve_node_bounded(
                                     let base_resolved = base_result.resolved.clone();
                                     let base_diags = base_result.diagnostics.clone();
                                     Rc::new(NodeResolveResult {
-                                        resolved: Rc::new(crate::v1_std_core::Node {
-                                            ident: std::option::Option::None,
-                                            occurrence_identity: n.occurrence_identity.clone(),
-                                            name: n.name.clone(),
-                                            span: n.span.clone(),
-                                            ident_span: n.ident_span.clone(),
-                                            children: Rc::new(vec![base_resolved.clone()]),
-                                            connective: n.connective.clone(),
-                                            params: n.params.clone(),
-                                            inferred: n.inferred.clone(),
-                                            return_cardinality: n.return_cardinality.clone(),
-                                            uses: n.uses.clone(),
-                                            body: n.body.clone(),
-                                            transport: n.transport.clone(),
-                                            properties: n.properties.clone(),
-                                            type_annotation: n.type_annotation.clone(),
-                                            is_self_recursive: false,
-                                            has_non_tail_self_call: false,
-                                            match_pattern: std::option::Option::None,
-                                            module_item_kind: n.module_item_kind.clone(),
-                                            declaration_marker: n.declaration_marker.clone(),
-                                            declaration: n.declaration.clone(),
-                                            expr_data: Rc::new(ExprData::NoExprData),
-                                        }),
+                                        resolved: resolved_type_node(
+                                            n.clone(),
+                                            n.name.clone(),
+                                            std::option::Option::None,
+                                            Rc::new(vec![base_resolved.clone()]),
+                                            n.inferred.clone(),
+                                            n.properties.clone(),
+                                        ),
                                         diagnostics: base_diags.clone(),
                                     })
                                 }
@@ -1451,32 +1423,9 @@ let rt_result = resolve_node_bounded(child_rt.clone(), env.clone(), module_name.
 let rt_resolved = rt_result.resolved.clone();
 let rt_diags = rt_result.diagnostics.clone();
 Rc::new(NodeResolveResult {
-    resolved: Rc::new(crate::v1_std_core::Node {
-    ident: std::option::Option::None,
-    occurrence_identity: child.occurrence_identity.clone(),
-    name: child.name.clone(),
-    span: child.span.clone(),
-    ident_span: child.ident_span.clone(),
-    children: child.children.clone(),
-    connective: child.connective.clone(),
-    params: child.params.clone(),
-    inferred: Some(Rc::new(InferredNode::Resolved {
+    resolved: resolved_type_node(child.clone(), child.name.clone(), std::option::Option::None, child.children.clone(), Some(Rc::new(InferredNode::Resolved {
     node: rt_resolved.clone(),
-})),
-    return_cardinality: child.return_cardinality.clone(),
-    uses: child.uses.clone(),
-    body: child.body.clone(),
-    transport: child.transport.clone(),
-    properties: v1_rt::concat(child.properties.clone(), rt_resolved.properties.clone()),
-    type_annotation: child.type_annotation.clone(),
-    is_self_recursive: false,
-    has_non_tail_self_call: false,
-    match_pattern: std::option::Option::None,
-    module_item_kind: child.module_item_kind.clone(),
-    declaration_marker: child.declaration_marker.clone(),
-    declaration: child.declaration.clone(),
-    expr_data: Rc::new(ExprData::NoExprData),
-}),
+})), v1_rt::concat(child.properties.clone(), rt_resolved.properties.clone())),
     diagnostics: rt_diags.clone(),
 })
 }
@@ -1501,30 +1450,14 @@ Rc::new(NodeResolveResult {
                                     __result
                                 });
                                 Rc::new(NodeResolveResult {
-                                    resolved: Rc::new(crate::v1_std_core::Node {
-                                        ident: std::option::Option::None,
-                                        occurrence_identity: n.occurrence_identity.clone(),
-                                        name: n.name.clone(),
-                                        span: n.span.clone(),
-                                        ident_span: n.ident_span.clone(),
-                                        children: resolved_children.clone(),
-                                        connective: n.connective.clone(),
-                                        params: n.params.clone(),
-                                        inferred: n.inferred.clone(),
-                                        return_cardinality: n.return_cardinality.clone(),
-                                        uses: n.uses.clone(),
-                                        body: n.body.clone(),
-                                        transport: n.transport.clone(),
-                                        properties: n.properties.clone(),
-                                        type_annotation: n.type_annotation.clone(),
-                                        is_self_recursive: false,
-                                        has_non_tail_self_call: false,
-                                        match_pattern: std::option::Option::None,
-                                        module_item_kind: n.module_item_kind.clone(),
-                                        declaration_marker: n.declaration_marker.clone(),
-                                        declaration: n.declaration.clone(),
-                                        expr_data: Rc::new(ExprData::NoExprData),
-                                    }),
+                                    resolved: resolved_type_node(
+                                        n.clone(),
+                                        n.name.clone(),
+                                        std::option::Option::None,
+                                        resolved_children,
+                                        n.inferred.clone(),
+                                        n.properties.clone(),
+                                    ),
                                     diagnostics: all_diags.clone(),
                                 })
                             }
@@ -1580,32 +1513,9 @@ let rt_result = if is_self_ref.clone() {
 let rt_resolved = rt_result.resolved.clone();
 let rt_diags = rt_result.diagnostics.clone();
 Rc::new(NodeResolveResult {
-    resolved: Rc::new(crate::v1_std_core::Node {
-    ident: std::option::Option::None,
-    occurrence_identity: field_child.occurrence_identity.clone(),
-    name: field_child.name.clone(),
-    span: field_child.span.clone(),
-    ident_span: field_child.ident_span.clone(),
-    children: field_child.children.clone(),
-    connective: field_child.connective.clone(),
-    params: field_child.params.clone(),
-    inferred: Some(Rc::new(InferredNode::Resolved {
+    resolved: resolved_type_node(field_child.clone(), field_child.name.clone(), std::option::Option::None, field_child.children.clone(), Some(Rc::new(InferredNode::Resolved {
     node: rt_resolved.clone(),
-})),
-    return_cardinality: field_child.return_cardinality.clone(),
-    uses: field_child.uses.clone(),
-    body: field_child.body.clone(),
-    transport: field_child.transport.clone(),
-    properties: v1_rt::concat(field_child.properties.clone(), rt_resolved.properties.clone()),
-    type_annotation: field_child.type_annotation.clone(),
-    is_self_recursive: false,
-    has_non_tail_self_call: false,
-    match_pattern: std::option::Option::None,
-    module_item_kind: field_child.module_item_kind.clone(),
-    declaration_marker: field_child.declaration_marker.clone(),
-    declaration: field_child.declaration.clone(),
-    expr_data: Rc::new(ExprData::NoExprData),
-}),
+})), v1_rt::concat(field_child.properties.clone(), rt_resolved.properties.clone())),
     diagnostics: rt_diags.clone(),
 })
 }
@@ -1613,30 +1523,7 @@ Rc::new(NodeResolveResult {
 let resolved_fields = Rc::new({ let mut __result = Vec::new(); for fr in field_results.iter() { __result.push(fr.resolved.clone()); } __result });
 let field_diags = Rc::new({ let mut __result = Vec::new(); for fr in field_results.iter() { for __item in (*fr.diagnostics.clone()).iter().cloned() { __result.push(__item); } } __result });
 Rc::new(NodeResolveResult {
-    resolved: Rc::new(crate::v1_std_core::Node {
-    ident: std::option::Option::None,
-    occurrence_identity: variant_child.occurrence_identity.clone(),
-    name: variant_child.name.clone(),
-    span: variant_child.span.clone(),
-    ident_span: variant_child.ident_span.clone(),
-    children: resolved_fields.clone(),
-    connective: variant_child.connective.clone(),
-    params: variant_child.params.clone(),
-    inferred: variant_child.inferred.clone(),
-    return_cardinality: variant_child.return_cardinality.clone(),
-    uses: variant_child.uses.clone(),
-    body: variant_child.body.clone(),
-    transport: variant_child.transport.clone(),
-    properties: variant_child.properties.clone(),
-    type_annotation: variant_child.type_annotation.clone(),
-    is_self_recursive: false,
-    has_non_tail_self_call: false,
-    match_pattern: std::option::Option::None,
-    module_item_kind: variant_child.module_item_kind.clone(),
-    declaration_marker: variant_child.declaration_marker.clone(),
-    declaration: variant_child.declaration.clone(),
-    expr_data: Rc::new(ExprData::NoExprData),
-}),
+    resolved: resolved_type_node(variant_child.clone(), variant_child.name.clone(), std::option::Option::None, resolved_fields.clone(), variant_child.inferred.clone(), variant_child.properties.clone()),
     diagnostics: field_diags.clone(),
 })
 });
@@ -1661,30 +1548,14 @@ Rc::new(NodeResolveResult {
                                         __result
                                     });
                                     Rc::new(NodeResolveResult {
-                                        resolved: Rc::new(crate::v1_std_core::Node {
-                                            ident: std::option::Option::None,
-                                            occurrence_identity: n.occurrence_identity.clone(),
-                                            name: n.name.clone(),
-                                            span: n.span.clone(),
-                                            ident_span: n.ident_span.clone(),
-                                            children: resolved_variants.clone(),
-                                            connective: n.connective.clone(),
-                                            params: n.params.clone(),
-                                            inferred: n.inferred.clone(),
-                                            return_cardinality: n.return_cardinality.clone(),
-                                            uses: n.uses.clone(),
-                                            body: n.body.clone(),
-                                            transport: n.transport.clone(),
-                                            properties: n.properties.clone(),
-                                            type_annotation: n.type_annotation.clone(),
-                                            is_self_recursive: false,
-                                            has_non_tail_self_call: false,
-                                            match_pattern: std::option::Option::None,
-                                            module_item_kind: n.module_item_kind.clone(),
-                                            declaration_marker: n.declaration_marker.clone(),
-                                            declaration: n.declaration.clone(),
-                                            expr_data: Rc::new(ExprData::NoExprData),
-                                        }),
+                                        resolved: resolved_type_node(
+                                            n.clone(),
+                                            n.name.clone(),
+                                            std::option::Option::None,
+                                            resolved_variants,
+                                            n.inferred.clone(),
+                                            n.properties.clone(),
+                                        ),
                                         diagnostics: all_diags.clone(),
                                     })
                                 }
@@ -2025,93 +1896,39 @@ Rc::new(NodeResolveResult {
                                             }
                                         }
                                     };
-                                    let resolved_key_child = Rc::new(crate::v1_std_core::Node {
-                                        ident: std::option::Option::None,
-                                        occurrence_identity: key_child_node
-                                            .occurrence_identity
-                                            .clone(),
-                                        name: key_param_name.clone(),
-                                        span: key_child_node.span.clone(),
-                                        ident_span: key_child_node.ident_span.clone(),
-                                        children: Rc::new(vec![]),
-                                        connective: Connective::NoConnective,
-                                        params: Rc::new(vec![]),
-                                        inferred: Some(Rc::new(InferredNode::Resolved {
+                                    let resolved_key_child = crate::v1_std_core::make_syntax_node(
+                                        key_child_node.occurrence_identity.clone(),
+                                        key_param_name,
+                                        key_child_node.ident_span.clone(),
+                                        Rc::new(ExprData::NoExprData),
+                                        Rc::new(vec![]),
+                                        Some(Rc::new(InferredNode::Resolved {
                                             node: key_resolved.clone(),
                                         })),
-                                        return_cardinality:
-                                            crate::v1_std_core::Cardinality::Required,
-                                        uses: Rc::new(vec![]),
-                                        body: std::option::Option::None,
-                                        transport: std::option::Option::None,
-                                        properties: Rc::new(vec![]),
-                                        type_annotation: std::option::Option::None,
-                                        is_self_recursive: false,
-                                        has_non_tail_self_call: false,
-                                        match_pattern: std::option::Option::None,
-                                        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                                        declaration_marker: DeclarationMarker::Unmarked,
-                                        declaration: std::option::Option::None,
-                                        expr_data: Rc::new(ExprData::NoExprData),
-                                    });
-                                    let resolved_val_child = Rc::new(crate::v1_std_core::Node {
-                                        ident: std::option::Option::None,
-                                        occurrence_identity: val_child_node
-                                            .occurrence_identity
-                                            .clone(),
-                                        name: val_param_name.clone(),
-                                        span: val_child_node.span.clone(),
-                                        ident_span: val_child_node.ident_span.clone(),
-                                        children: Rc::new(vec![]),
-                                        connective: Connective::NoConnective,
-                                        params: Rc::new(vec![]),
-                                        inferred: Some(Rc::new(InferredNode::Resolved {
+                                        key_child_node.span.clone(),
+                                    );
+                                    let resolved_val_child = crate::v1_std_core::make_syntax_node(
+                                        val_child_node.occurrence_identity.clone(),
+                                        val_param_name,
+                                        val_child_node.ident_span.clone(),
+                                        Rc::new(ExprData::NoExprData),
+                                        Rc::new(vec![]),
+                                        Some(Rc::new(InferredNode::Resolved {
                                             node: val_resolved.clone(),
                                         })),
-                                        return_cardinality:
-                                            crate::v1_std_core::Cardinality::Required,
-                                        uses: Rc::new(vec![]),
-                                        body: std::option::Option::None,
-                                        transport: std::option::Option::None,
-                                        properties: Rc::new(vec![]),
-                                        type_annotation: std::option::Option::None,
-                                        is_self_recursive: false,
-                                        has_non_tail_self_call: false,
-                                        match_pattern: std::option::Option::None,
-                                        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                                        declaration_marker: DeclarationMarker::Unmarked,
-                                        declaration: std::option::Option::None,
-                                        expr_data: Rc::new(ExprData::NoExprData),
-                                    });
+                                        val_child_node.span.clone(),
+                                    );
                                     Rc::new(NodeResolveResult {
-                                        resolved: stamp_kernel_collection(Rc::new(
-                                            crate::v1_std_core::Node {
-                                                ident: std::option::Option::None,
-                                                occurrence_identity: n.occurrence_identity.clone(),
-                                                name: type_name.clone(),
-                                                span: n.span.clone(),
-                                                ident_span: n.ident_span.clone(),
-                                                children: Rc::new(vec![
-                                                    resolved_key_child.clone(),
-                                                    resolved_val_child.clone(),
-                                                ]),
-                                                connective: n.connective.clone(),
-                                                params: n.params.clone(),
-                                                inferred: std::option::Option::None,
-                                                return_cardinality: n.return_cardinality.clone(),
-                                                uses: n.uses.clone(),
-                                                body: n.body.clone(),
-                                                transport: n.transport.clone(),
-                                                properties: n.properties.clone(),
-                                                type_annotation: n.type_annotation.clone(),
-                                                is_self_recursive: false,
-                                                has_non_tail_self_call: false,
-                                                match_pattern: std::option::Option::None,
-                                                module_item_kind: n.module_item_kind.clone(),
-                                                declaration_marker: n.declaration_marker.clone(),
-                                                declaration: n.declaration.clone(),
-                                                expr_data: Rc::new(ExprData::NoExprData),
-                                            },
+                                        resolved: stamp_kernel_collection(resolved_type_node(
+                                            n.clone(),
+                                            type_name.clone(),
+                                            std::option::Option::None,
+                                            Rc::new(vec![
+                                                resolved_key_child.clone(),
+                                                resolved_val_child.clone(),
+                                            ]),
+                                            std::option::Option::None,
+                                            n.properties.clone(),
                                         )),
                                         diagnostics: v1_rt::concat(
                                             key_diags.clone(),
@@ -2155,74 +1972,31 @@ Rc::new(NodeResolveResult {
     std::option::Option::None => crate::v1_compiler_infer_env::authored_name(env.clone(), child_node.clone()),
 }
                                                 };
-                                                let resolved_child = Rc::new(crate::v1_std_core::Node {
-    ident: std::option::Option::None,
-    occurrence_identity: child_node.occurrence_identity.clone(),
-    name: el_param_name.clone(),
-    span: child_node.span.clone(),
-    ident_span: child_node.ident_span.clone(),
-    children: Rc::new(vec![]),
-    connective: Connective::NoConnective,
-    params: Rc::new(vec![]),
-    inferred: Some(Rc::new(InferredNode::Resolved {
-    node: el_resolved.clone(),
-})),
-    return_cardinality: crate::v1_std_core::Cardinality::Required,
-    uses: Rc::new(vec![]),
-    body: std::option::Option::None,
-    transport: std::option::Option::None,
-    properties: Rc::new(vec![]),
-    type_annotation: std::option::Option::None,
-    is_self_recursive: false,
-    has_non_tail_self_call: false,
-    match_pattern: std::option::Option::None,
-    module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-    declaration_marker: DeclarationMarker::Unmarked,
-    declaration: std::option::Option::None,
-    expr_data: Rc::new(ExprData::NoExprData),
-});
+                                                let resolved_child =
+                                                    crate::v1_std_core::make_syntax_node(
+                                                        child_node.occurrence_identity.clone(),
+                                                        el_param_name,
+                                                        child_node.ident_span.clone(),
+                                                        Rc::new(ExprData::NoExprData),
+                                                        Rc::new(vec![]),
+                                                        Some(Rc::new(InferredNode::Resolved {
+                                                            node: el_resolved.clone(),
+                                                        })),
+                                                        child_node.span.clone(),
+                                                    );
                                                 Rc::new(NodeResolveResult {
                                                     resolved: stamp_kernel_collection(
                                                         reference_with_declaration(
-                                                            Rc::new(crate::v1_std_core::Node {
-                                                                ident: std::option::Option::None,
-                                                                occurrence_identity: n
-                                                                    .occurrence_identity
-                                                                    .clone(),
-                                                                name: type_name.clone(),
-                                                                span: n.span.clone(),
-                                                                ident_span: n.ident_span.clone(),
-                                                                children: Rc::new(vec![
-                                                                    resolved_child.clone(),
+                                                            resolved_type_node(
+                                                                n.clone(),
+                                                                type_name.clone(),
+                                                                std::option::Option::None,
+                                                                Rc::new(vec![
+                                                                    resolved_child.clone()
                                                                 ]),
-                                                                connective: n.connective.clone(),
-                                                                params: n.params.clone(),
-                                                                inferred: std::option::Option::None,
-                                                                return_cardinality: n
-                                                                    .return_cardinality
-                                                                    .clone(),
-                                                                uses: n.uses.clone(),
-                                                                body: n.body.clone(),
-                                                                transport: n.transport.clone(),
-                                                                properties: n.properties.clone(),
-                                                                type_annotation: n
-                                                                    .type_annotation
-                                                                    .clone(),
-                                                                is_self_recursive: false,
-                                                                has_non_tail_self_call: false,
-                                                                match_pattern:
-                                                                    std::option::Option::None,
-                                                                module_item_kind: n
-                                                                    .module_item_kind
-                                                                    .clone(),
-                                                                declaration_marker: n
-                                                                    .declaration_marker
-                                                                    .clone(),
-                                                                declaration: n.declaration.clone(),
-                                                                expr_data: Rc::new(
-                                                                    ExprData::NoExprData,
-                                                                ),
-                                                            }),
+                                                                std::option::Option::None,
+                                                                n.properties.clone(),
+                                                            ),
                                                             env.clone(),
                                                         ),
                                                     ),
@@ -2453,30 +2227,12 @@ pub fn resolve_optional_node(
             }),
             crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. } => {
                 Rc::new(NodeResolveResult {
-                    resolved: Rc::new(crate::v1_std_core::Node {
-                        ident: std::option::Option::None,
-                        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                        name: tv.clone(),
-                        span: crate::v1_std_core::kernel_span(tv.clone()),
-                        ident_span: Some(crate::v1_std_core::kernel_span(tv.clone())),
-                        children: Rc::new(vec![]),
-                        connective: Connective::NoConnective,
-                        params: Rc::new(vec![]),
-                        inferred: Some(Rc::new(InferredNode::TypeVariable { id: tv.clone() })),
-                        return_cardinality: crate::v1_std_core::Cardinality::Required,
-                        uses: Rc::new(vec![]),
-                        body: std::option::Option::None,
-                        transport: std::option::Option::None,
-                        properties: Rc::new(vec![]),
-                        type_annotation: std::option::Option::None,
-                        is_self_recursive: false,
-                        has_non_tail_self_call: false,
-                        match_pattern: std::option::Option::None,
-                        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-                        declaration_marker: DeclarationMarker::Unmarked,
-                        declaration: std::option::Option::None,
-                        expr_data: Rc::new(ExprData::NoExprData),
-                    }),
+                    resolved: crate::v1_std_core::make_kernel_node(
+                        tv.clone(),
+                        crate::v1_std_core::kernel_span(tv.clone()),
+                        Rc::new(vec![]),
+                        Some(Rc::new(InferredNode::TypeVariable { id: tv.clone() })),
+                    ),
                     diagnostics: Rc::new(vec![]),
                 })
             }
@@ -2546,85 +2302,40 @@ pub fn resolve_field(
 }
 
 pub fn stamp_kernel_collection(n: Rc<Node>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: std::option::Option::None,
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: Some(Rc::new(InferredNode::Resolved { node: n.clone() })),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        std::option::Option::None,
+        n.children.clone(),
+        n.params.clone(),
+        Some(Rc::new(InferredNode::Resolved { node: n.clone() })),
+        n.properties.clone(),
+    )
 }
 
 pub fn rendered_use_site_type(authored: Rc<Node>, resolved: Rc<Node>) -> Rc<Node> {
     if ((authored.children.clone().len() as i64) > 0) {
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: authored.occurrence_identity.clone(),
-            name: authored.name.clone(),
-            span: authored.span.clone(),
-            ident_span: authored.ident_span.clone(),
-            children: resolved.children.clone(),
-            connective: authored.connective.clone(),
-            params: authored.params.clone(),
-            inferred: Some(Rc::new(InferredNode::Resolved {
+        crate::v1_std_core::node_with_type_parts(
+            authored.clone(),
+            authored.occurrence_identity.clone(),
+            std::option::Option::None,
+            resolved.children.clone(),
+            authored.params.clone(),
+            Some(Rc::new(InferredNode::Resolved {
                 node: resolved.clone(),
             })),
-            return_cardinality: authored.return_cardinality.clone(),
-            uses: authored.uses.clone(),
-            body: authored.body.clone(),
-            transport: authored.transport.clone(),
-            properties: resolved.properties.clone(),
-            type_annotation: authored.type_annotation.clone(),
-            is_self_recursive: authored.is_self_recursive.clone(),
-            has_non_tail_self_call: authored.has_non_tail_self_call.clone(),
-            match_pattern: authored.match_pattern.clone(),
-            module_item_kind: authored.module_item_kind.clone(),
-            declaration_marker: authored.declaration_marker.clone(),
-            declaration: authored.declaration.clone(),
-            expr_data: authored.expr_data.clone(),
-        })
+            resolved.properties.clone(),
+        )
     } else {
-        Rc::new(crate::v1_std_core::Node {
-            ident: std::option::Option::None,
-            occurrence_identity: authored.occurrence_identity.clone(),
-            name: resolved.name.clone(),
-            span: resolved.span.clone(),
-            ident_span: resolved.ident_span.clone(),
-            children: resolved.children.clone(),
-            connective: resolved.connective.clone(),
-            params: resolved.params.clone(),
-            inferred: resolved.inferred.clone(),
-            return_cardinality: resolved.return_cardinality.clone(),
-            uses: resolved.uses.clone(),
-            body: resolved.body.clone(),
-            transport: resolved.transport.clone(),
-            properties: resolved.properties.clone(),
-            type_annotation: resolved.type_annotation.clone(),
-            is_self_recursive: resolved.is_self_recursive.clone(),
-            has_non_tail_self_call: resolved.has_non_tail_self_call.clone(),
-            match_pattern: resolved.match_pattern.clone(),
-            module_item_kind: resolved.module_item_kind.clone(),
-            declaration_marker: resolved.declaration_marker.clone(),
-            declaration: resolved.declaration.clone(),
-            expr_data: resolved.expr_data.clone(),
-        })
+        crate::v1_std_core::node_with_type_parts(
+            resolved.clone(),
+            authored.occurrence_identity.clone(),
+            std::option::Option::None,
+            resolved.children.clone(),
+            resolved.params.clone(),
+            resolved.inferred.clone(),
+            resolved.properties.clone(),
+        )
     }
 }
 
@@ -4693,30 +4404,12 @@ pub fn qualified_reference_with_declaration(
 }
 
 pub fn node_with_declaration(n: Rc<Node>, declaration: Rc<DeclarationRef>) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: n.ident.clone(),
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: n.children.clone(),
-        connective: n.connective.clone(),
-        params: n.params.clone(),
-        inferred: n.inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: Some(declaration.clone()),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_declaration_identity(
+        n.clone(),
+        n.ident.clone(),
+        n.declaration_marker.clone(),
+        Some(declaration.clone()),
+    )
 }
 
 pub fn binder_marked_type(
@@ -4882,30 +4575,15 @@ pub fn node_with_children_params_inferred(
     params: Rc<Vec<Rc<Node>>>,
     inferred: Option<Rc<InferredNode>>,
 ) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: std::option::Option::None,
-        occurrence_identity: n.occurrence_identity.clone(),
-        name: n.name.clone(),
-        span: n.span.clone(),
-        ident_span: n.ident_span.clone(),
-        children: children.clone(),
-        connective: n.connective.clone(),
-        params: params.clone(),
-        inferred: inferred.clone(),
-        return_cardinality: n.return_cardinality.clone(),
-        uses: n.uses.clone(),
-        body: n.body.clone(),
-        transport: n.transport.clone(),
-        properties: n.properties.clone(),
-        type_annotation: n.type_annotation.clone(),
-        is_self_recursive: n.is_self_recursive.clone(),
-        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-        match_pattern: n.match_pattern.clone(),
-        module_item_kind: n.module_item_kind.clone(),
-        declaration_marker: n.declaration_marker.clone(),
-        declaration: n.declaration.clone(),
-        expr_data: n.expr_data.clone(),
-    })
+    crate::v1_std_core::node_with_type_parts(
+        n.clone(),
+        n.occurrence_identity.clone(),
+        std::option::Option::None,
+        children,
+        params,
+        inferred,
+        n.properties.clone(),
+    )
 }
 
 pub fn resolve_item_types(
@@ -5182,40 +4860,24 @@ pub fn resolve_item_types(
                             ),
                         );
                         Rc::new(ItemResolveResult {
-                            item: Rc::new(crate::v1_std_core::Node {
-                                ident: std::option::Option::None,
-                                occurrence_identity: child.occurrence_identity.clone(),
-                                name: child.name.clone(),
-                                span: child.span.clone(),
-                                ident_span: child.ident_span.clone(),
-                                children: field_children_with_stamped_type(
+                            item: resolved_type_node(
+                                child.clone(),
+                                child.name.clone(),
+                                std::option::Option::None,
+                                field_children_with_stamped_type(
                                     child.clone(),
                                     env.source_indices.clone(),
                                 ),
-                                connective: child.connective.clone(),
-                                params: child.params.clone(),
-                                inferred: field_inferred_with_declaration(
+                                field_inferred_with_declaration(
                                     child.clone(),
                                     tp_names.clone(),
                                     env.clone(),
                                 ),
-                                return_cardinality: child.return_cardinality.clone(),
-                                uses: child.uses.clone(),
-                                body: child.body.clone(),
-                                transport: child.transport.clone(),
-                                properties: v1_rt::concat(
+                                v1_rt::concat(
                                     child.properties.clone(),
                                     tr.resolved.properties.clone(),
                                 ),
-                                type_annotation: child.type_annotation.clone(),
-                                is_self_recursive: false,
-                                has_non_tail_self_call: false,
-                                match_pattern: std::option::Option::None,
-                                module_item_kind: child.module_item_kind.clone(),
-                                declaration_marker: child.declaration_marker.clone(),
-                                declaration: child.declaration.clone(),
-                                expr_data: Rc::new(ExprData::NoExprData),
-                            }),
+                            ),
                             diagnostics: type_diags.clone(),
                         })
                     });
@@ -5251,46 +4913,24 @@ pub fn resolve_item_types(
                                             ),
                                         );
                                         Rc::new(ItemResolveResult {
-                                            item: Rc::new(crate::v1_std_core::Node {
-                                                ident: std::option::Option::None,
-                                                occurrence_identity: field
-                                                    .occurrence_identity
-                                                    .clone(),
-                                                name: field.name.clone(),
-                                                span: field.span.clone(),
-                                                ident_span: field.ident_span.clone(),
-                                                children: field_children_with_stamped_type(
+                                            item: resolved_type_node(
+                                                field.clone(),
+                                                field.name.clone(),
+                                                std::option::Option::None,
+                                                field_children_with_stamped_type(
                                                     field.clone(),
                                                     env.source_indices.clone(),
                                                 ),
-                                                connective: field.connective.clone(),
-                                                params: field.params.clone(),
-                                                inferred: field_inferred_with_declaration(
+                                                field_inferred_with_declaration(
                                                     field.clone(),
                                                     tp_names.clone(),
                                                     env.clone(),
                                                 ),
-                                                return_cardinality: field
-                                                    .return_cardinality
-                                                    .clone(),
-                                                uses: field.uses.clone(),
-                                                body: field.body.clone(),
-                                                transport: field.transport.clone(),
-                                                properties: v1_rt::concat(
+                                                v1_rt::concat(
                                                     field.properties.clone(),
                                                     tr.resolved.properties.clone(),
                                                 ),
-                                                type_annotation: field.type_annotation.clone(),
-                                                is_self_recursive: false,
-                                                has_non_tail_self_call: false,
-                                                match_pattern: std::option::Option::None,
-                                                module_item_kind: field.module_item_kind.clone(),
-                                                declaration_marker: field
-                                                    .declaration_marker
-                                                    .clone(),
-                                                declaration: field.declaration.clone(),
-                                                expr_data: Rc::new(ExprData::NoExprData),
-                                            }),
+                                            ),
                                             diagnostics: type_diags.clone(),
                                         })
                                     });
@@ -5314,30 +4954,14 @@ pub fn resolve_item_types(
                                 __result
                             });
                             Rc::new(ItemResolveResult {
-                                item: Rc::new(crate::v1_std_core::Node {
-                                    ident: std::option::Option::None,
-                                    occurrence_identity: variant.occurrence_identity.clone(),
-                                    name: variant.name.clone(),
-                                    span: variant.span.clone(),
-                                    ident_span: variant.ident_span.clone(),
-                                    children: resolved_fields.clone(),
-                                    connective: variant.connective.clone(),
-                                    params: variant.params.clone(),
-                                    inferred: variant.inferred.clone(),
-                                    return_cardinality: variant.return_cardinality.clone(),
-                                    uses: variant.uses.clone(),
-                                    body: variant.body.clone(),
-                                    transport: variant.transport.clone(),
-                                    properties: variant.properties.clone(),
-                                    type_annotation: variant.type_annotation.clone(),
-                                    is_self_recursive: false,
-                                    has_non_tail_self_call: false,
-                                    match_pattern: std::option::Option::None,
-                                    module_item_kind: variant.module_item_kind.clone(),
-                                    declaration_marker: variant.declaration_marker.clone(),
-                                    declaration: variant.declaration.clone(),
-                                    expr_data: Rc::new(ExprData::NoExprData),
-                                }),
+                                item: resolved_type_node(
+                                    variant.clone(),
+                                    variant.name.clone(),
+                                    std::option::Option::None,
+                                    resolved_fields.clone(),
+                                    variant.inferred.clone(),
+                                    variant.properties.clone(),
+                                ),
                                 diagnostics: field_diags.clone(),
                             })
                         });
