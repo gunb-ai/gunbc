@@ -287,6 +287,262 @@ fn network_install_completion_instant(completion: NetworkInstallCompletion) -> s
   completion.completed_at
 }
 
+type NetworkInstallAttemptEnd
+  = AttemptOpen
+  | AttemptClosedBeforePublication
+
+type NetworkInstallAttemptQuery {
+  unit: gunbc.machine_intake.subject.UnitKey
+}
+
+type NetworkInstallAttemptRecord {
+  attempt_id: std.types.NonEmptyStr
+  unit: gunbc.machine_intake.subject.UnitKey
+  card_mac: std.types.NonEmptyStr
+  disk_serial: std.types.NonEmptyStr
+  started_at: std.types.EpochMs
+  expires_at: std.types.EpochMs
+  binding_paths: std.types.List<std.types.NonEmptyStr>
+  dispatch_owner: std.types.NonEmptyStr
+  end: NetworkInstallAttemptEnd
+}
+
+type NetworkInstallAttemptReading
+  = AttemptSlotAbsent
+  | AttemptOpen { record: NetworkInstallAttemptRecord }
+  | AttemptClosedBeforePublication { record: NetworkInstallAttemptRecord }
+  | AttemptSlotUnreadable { detail: String }
+  | AttemptSlotMalformed { payload: String }
+
+data network_install_attempt_slot_prefix: std.types.NonEmptyStr = "network-install-attempt-"
+
+data network_install_attempt_join_separator: String = "\u{1f}"
+
+data network_install_attempt_field_count: Int = 11
+
+fn network_install_attempt_end_tag(end: NetworkInstallAttemptEnd) -> String =
+  match end { AttemptOpen => "o", AttemptClosedBeforePublication => "c" }
+
+fn network_install_attempt_unit_kind_tag(kind: gunbc.machine_intake.subject.UnitKeyKind) -> String =
+  match kind {
+    gunbc.machine_intake.subject.BoardUnitKey => "board"
+    gunbc.machine_intake.subject.ProviderUnitKey { provider: _ } => "provider"
+  }
+
+fn network_install_attempt_provider_blob(unit: gunbc.machine_intake.subject.UnitKey) -> String =
+  match unit.kind {
+    gunbc.machine_intake.subject.ProviderUnitKey { provider: provider } =>
+      join(
+        [
+          provider.module_path as String,
+          provider.decl_name as String,
+          match provider.field {
+            std.decl_ref.NamedField { field_name: field_name } => field_name as String
+            std.decl_ref.TypeParameter { name: name } => name as String
+            std.decl_ref.WholeDeclaration => ""
+          },
+        ],
+        network_install_attempt_join_separator,
+      )
+    gunbc.machine_intake.subject.BoardUnitKey => ""
+  }
+
+fn network_install_attempt_unit_wire(unit: gunbc.machine_intake.subject.UnitKey) -> String {
+  join(
+    [
+      std.judgment_contract.length_prefixed_encode(s: network_install_attempt_unit_kind_tag(kind: unit.kind)),
+      std.judgment_contract.length_prefixed_encode(s: unit.value as String),
+    ],
+    "",
+  )
+}
+
+fn network_install_attempt_slot_key(unit: gunbc.machine_intake.subject.UnitKey) -> std.types.NonEmptyStr {
+  join([network_install_attempt_slot_prefix, std.content_hash.sha256_hex_of_text(text: network_install_attempt_unit_wire(unit: unit))], "") as std.types.NonEmptyStr
+}
+
+fn network_install_attempt_record_fields(record: NetworkInstallAttemptRecord) -> std.types.List<String> {
+  [
+    network_install_attempt_end_tag(end: record.end),
+    network_install_attempt_unit_kind_tag(kind: record.unit.kind),
+    record.unit.value as String,
+    network_install_attempt_provider_blob(unit: record.unit),
+    record.attempt_id as String,
+    record.card_mac as String,
+    record.disk_serial as String,
+    std.integer.int_to_decimal_string(value: record.started_at),
+    std.integer.int_to_decimal_string(value: record.expires_at),
+    join(map(record.binding_paths, p => p as String), network_install_attempt_join_separator),
+    record.dispatch_owner as String,
+  ]
+}
+
+fn network_install_attempt_payload(record: NetworkInstallAttemptRecord) -> String {
+  join(map(network_install_attempt_record_fields(record: record), f => std.judgment_contract.length_prefixed_encode(s: f)), "")
+}
+
+fn network_install_attempt_all_fields(rest: String, acc: std.types.List<String>) -> std.optional.Optional<std.types.List<String>> {
+  if rest == "" {
+    std.optional.Present { value: acc }
+  } else {
+    match std.judgment_contract.length_prefixed_decode(s: rest) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: field } => network_install_attempt_all_fields(rest: field.rest, acc: std.algebra.list_append(left: acc, right: [field.value]))
+    }
+  }
+}
+
+fn network_install_attempt_non_empty(value: String) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if std.types.string_non_empty(value: value) { std.optional.Present { value: value as std.types.NonEmptyStr } } else { std.optional.Absent }
+}
+
+fn network_install_attempt_non_empty_list(values: std.types.List<String>) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  match values {
+    [] => std.optional.Present { value: [] }
+    head :: tail =>
+      match network_install_attempt_non_empty(value: head) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: kept } =>
+          match network_install_attempt_non_empty_list(values: tail) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: rest } => std.optional.Present { value: std.algebra.list_append(left: [kept], right: rest) }
+          }
+      }
+  }
+}
+
+fn network_install_attempt_paths_from_blob(blob: String) -> std.optional.Optional<std.types.List<std.types.NonEmptyStr>> {
+  if blob == "" {
+    std.optional.Present { value: [] }
+  } else {
+    network_install_attempt_non_empty_list(values: std.algebra.split(s: blob, delimiter: network_install_attempt_join_separator))
+  }
+}
+
+fn network_install_attempt_unit_from_fields(kind_tag: String, value: String, provider_blob: String) -> std.optional.Optional<gunbc.machine_intake.subject.UnitKey> {
+  match network_install_attempt_non_empty(value: value) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: unit_value } =>
+      if kind_tag == "board" {
+        std.optional.Present { value: gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: unit_value } }
+      } else if kind_tag == "provider" {
+        network_install_attempt_provider_unit(provider_blob: provider_blob, unit_value: unit_value)
+      } else {
+        std.optional.Absent
+      }
+  }
+}
+
+fn network_install_attempt_provider_unit(provider_blob: String, unit_value: std.types.NonEmptyStr) -> std.optional.Optional<gunbc.machine_intake.subject.UnitKey> {
+  let parts = std.algebra.split(s: provider_blob, delimiter: network_install_attempt_join_separator)
+  if std.algebra.length(xs: parts) != 3 {
+    std.optional.Absent
+  } else {
+    match network_install_attempt_non_empty(value: parts[0]) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: module_path } =>
+        match network_install_attempt_non_empty(value: parts[1]) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: decl_name } =>
+            std.optional.Present {
+              value: gunbc.machine_intake.subject.UnitKey {
+                kind: gunbc.machine_intake.subject.ProviderUnitKey {
+                  provider: std.decl_ref.DeclarationRef {
+                    module_path: module_path,
+                    decl_name: decl_name,
+                    field:
+                      if parts[2] == "" {
+                        std.decl_ref.WholeDeclaration
+                      } else {
+                        match network_install_attempt_non_empty(value: parts[2]) {
+                          std.optional.Absent => std.decl_ref.WholeDeclaration
+                          std.optional.Present { value: field_name } => std.decl_ref.NamedField { field_name: field_name }
+                        }
+                      },
+                  },
+                },
+                value: unit_value,
+              },
+            }
+        }
+    }
+  }
+}
+
+fn network_install_attempt_record_of_fields(fields: std.types.List<String>) -> std.optional.Optional<NetworkInstallAttemptRecord> {
+  if std.algebra.length(xs: fields) != network_install_attempt_field_count {
+    std.optional.Absent
+  } else {
+    match network_install_attempt_unit_from_fields(kind_tag: fields[1], value: fields[2], provider_blob: fields[3]) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: unit } =>
+        match network_install_attempt_non_empty(value: fields[4]) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: attempt_id } =>
+            match network_install_attempt_non_empty(value: fields[5]) {
+              std.optional.Absent => std.optional.Absent
+              std.optional.Present { value: card_mac } =>
+                match network_install_attempt_non_empty(value: fields[6]) {
+                  std.optional.Absent => std.optional.Absent
+                  std.optional.Present { value: disk_serial } =>
+                    match network_install_attempt_non_empty(value: fields[10]) {
+                      std.optional.Absent => std.optional.Absent
+                      std.optional.Present { value: dispatch_owner } =>
+                        match std.durable_cas_file_store.cas_generation_of_digits(s: fields[7]) {
+                          std.optional.Absent => std.optional.Absent
+                          std.optional.Present { value: started_at } =>
+                            match std.durable_cas_file_store.cas_generation_of_digits(s: fields[8]) {
+                              std.optional.Absent => std.optional.Absent
+                              std.optional.Present { value: expires_at } =>
+                                match network_install_attempt_paths_from_blob(blob: fields[9]) {
+                                  std.optional.Absent => std.optional.Absent
+                                  std.optional.Present { value: paths } =>
+                                    std.optional.Present {
+                                      value: NetworkInstallAttemptRecord {
+                                        attempt_id: attempt_id,
+                                        unit: unit,
+                                        card_mac: card_mac,
+                                        disk_serial: disk_serial,
+                                        started_at: started_at,
+                                        expires_at: expires_at,
+                                        binding_paths: paths,
+                                        dispatch_owner: dispatch_owner,
+                                        end: network_install_attempt_end_of_tag(tag: fields[0]),
+                                      },
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+  }
+}
+
+fn network_install_attempt_end_of_tag(tag: String) -> NetworkInstallAttemptEnd =
+  if tag == "c" { AttemptClosedBeforePublication } else { AttemptOpen }
+
+fn network_install_attempt_reading(payload: std.optional.Optional<String>) -> NetworkInstallAttemptReading {
+  match payload {
+    std.optional.Absent => AttemptSlotAbsent
+    std.optional.Present { value: text } =>
+      match network_install_attempt_all_fields(rest: text, acc: []) {
+        std.optional.Absent => AttemptSlotMalformed { payload: text }
+        std.optional.Present { value: fields } =>
+          match network_install_attempt_record_of_fields(fields: fields) {
+            std.optional.Absent => AttemptSlotMalformed { payload: text }
+            std.optional.Present { value: record } =>
+              match record.end {
+                AttemptOpen => AttemptOpen { record: record }
+                AttemptClosedBeforePublication => AttemptClosedBeforePublication { record: record }
+              }
+          }
+      }
+  }
+}
+
 type NetworkInstallHoldReading
   = HoldFree
   | HoldAcquired { fence: std.durable_fence.Fence }
