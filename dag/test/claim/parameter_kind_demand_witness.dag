@@ -51,6 +51,10 @@ data kind_width_stray_program: String = "module kind.width_stray_row\ntype Stray
 data kind_fullpath_stray_program: String = "module kind.fullpath_stray_row\ntype Stray\n\ntype FullPathStrayGen<bits: std.machine_constraints.WidthResolution>\n\ntype FullPathStrayHolder { gauge: FullPathStrayGen<Stray> }\n"
 data kind_imported_stray_program: String = "module kind.imported_stray_row\ntype Stray\n\ntype ImportedStrayHolder { gauge: test.fixture.imported_width_kind_owner.KindGen<Stray> }\n"
 
+data kind_variant_program: String = "module kind.variant_row\ntype MachineUser { width: std.machine_constraints.MachineWidth<16> }\n\ntype GenV<bits: std.machine_constraints.WidthResolution.StaticWidthIndex>\n\ntype HoldV { gauge: GenV<8> }\n"
+
+data kind_shortvariant_program: String = "module kind.shortvariant_row\ntype MachineUser { width: std.machine_constraints.MachineWidth<16> }\n\ntype GenSv<bits: std.machine_constraints.StaticWidthIndex>\n\ntype HoldSv { gauge: GenSv<8> }\n"
+
 fn single(program: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(program))
 }
@@ -210,4 +214,20 @@ test data a_width_generic_of_another_module_with_a_full_path_kind_refuses_a_stra
     test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_imported_stray_program),
     "src/kind_imported_stray_row.rs",
     [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeArgumentKindMismatch", subject: "test.fixture.imported_width_kind_owner.KindGen")]
+  )
+
+test data a_variant_of_the_width_kind_is_no_width_kind: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_variant_program),
+    "src/kind_variant_row.rs",
+    ["GenV<compile_error!(\"width type argument has no Rust type identity"],
+    ["StaticWidthIndex<8>"]
+  )
+
+test data a_short_variant_of_the_width_kind_is_no_width_kind: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    test.claim.parameter_kind_demand_witness.single(test.claim.parameter_kind_demand_witness.kind_shortvariant_program),
+    "src/kind_shortvariant_row.rs",
+    ["GenSv<compile_error!(\"width type argument has no Rust type identity"],
+    ["StaticWidthIndex<8>"]
   )
