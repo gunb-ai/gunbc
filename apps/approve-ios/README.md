@@ -61,7 +61,6 @@ for an environment the server refuses. A TestFlight build needs that verifier se
 To put the app on a phone, run the command above, then open `apps/approve-ios/Approve.xcodeproj` and run it on the
 device. App Attest does not work in the Simulator, and the app refuses enrolment there.
 
-
 ## Flow
 
 - **Sign in**: refuse unless App Attest is supported → create the enclave key and the App Attest key → fix the
