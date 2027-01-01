@@ -25,42 +25,6 @@ pub use v1_stage0_std_core::*;
 #[path = "../../stage0/src/std_kernel_spelling.rs"]
 pub mod std_kernel_spelling;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_keyed_row.rs"]
-pub mod std_keyed_row;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_keyed_roster.rs"]
-pub mod std_keyed_roster;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_roster_frontier.rs"]
-pub mod std_roster_frontier;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_float.rs"]
-pub mod std_float;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_constructors.rs"]
-pub mod std_constructors;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_node.rs"]
-pub mod std_node;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_graph.rs"]
-pub mod std_graph;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_unicode_scalar.rs"]
-pub mod std_unicode_scalar;
-#[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_posix_clock_gettime.rs"]
-pub mod extdeps_posix_clock_gettime;
-#[rustfmt::skip]
-#[path = "../../stage0/src/std_list.rs"]
-pub mod std_list;
-#[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_linux_cgroup_v2_memory.rs"]
-pub mod extdeps_linux_cgroup_v2_memory;
-#[rustfmt::skip]
-#[path = "../../stage0/src/extdeps_container_oci_digest.rs"]
-pub mod extdeps_container_oci_digest;
-#[rustfmt::skip]
 #[path = "../../stage0/src/std_occurrence_identity.rs"]
 pub mod std_occurrence_identity;
 #[rustfmt::skip]
@@ -73,14 +37,5 @@ pub mod std_source_annotation;
 #[path = "../../stage0/src/std_operator_realization.rs"]
 pub mod std_operator_realization;
 #[rustfmt::skip]
-#[path = "../../stage0/src/std_import_statement.rs"]
-pub mod std_import_statement;
-#[rustfmt::skip]
 #[path = "../../stage0/src/v1_std_core.rs"]
 pub mod v1_std_core;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_rust_emitted_edge.rs"]
-pub mod gunbc_rust_emitted_edge;
-#[rustfmt::skip]
-#[path = "../../stage0/src/gunbc_rust_emitted_crate.rs"]
-pub mod gunbc_rust_emitted_crate;

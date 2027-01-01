@@ -28,18 +28,30 @@ fn account_state_of(
   board: extdeps.board_authority.BoardAuthorityRef,
   accessor: extdeps.cloud.gcp.secret_ref.SecretRef,
   managed_account: std.types.NonEmptyStr,
-  controller_network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork,
   capture_binding: gunbc.machine_intake.mtjade1_access_observation.ManagerCaptureBinding,
-  manager_capture_path: std.types.NonEmptyStr,
-  manager_capture_sha256: std.types.NonEmptyStr,
+  manager_evidence: gunbc.provider_wire_evidence.PrivateEvidenceRef,
   manager_resource: std.types.NonEmptyStr,
   record: AccountStateTexts,
 ) -> AccountStateDerivation
-  uses fs: std.resources.Filesystem
   admit_callers: [
     std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_run", decl_name: "arrival_wet_prefix_record"),
   ]
 {
+  let this_run_network_gap = gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: record.lan_print_text, asked: endpoint)
+  if match this_run_network_gap {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkObserved { network: _ } => false
+    _ => true
+  } {
+    return AccountStateRefused { reason: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: this_run_network_gap) }
+  }
+  let this_run_network = match this_run_network_gap {
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkObserved { network: network } => network
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldAbsent { label: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "absent field" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldMalformed { label: _, reported: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "malformed field" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkFieldStandingTwice { label: _, count: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "field standing twice" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkNamesAnotherAddress { asked: _, observed: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "another address" as std.types.NonEmptyStr }
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkSourceUnusable { source: _, reported: _ } => gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "unusable address source" as std.types.NonEmptyStr }
+  }
                 match gunbc.machine_intake.bmc_account_state_parsers.arrival_named_census_read(text: record.census_text, channel: record.census_channel) {
                   gunbc.machine_intake.bmc_account_state_parsers.IpmiNamedCensusAuthenticationRefused { detail: detail } =>
                     AccountStateRefused { reason: concat("the census was authenticated-refused (bad credentials): ", detail as String) as std.types.NonEmptyStr }
@@ -54,23 +66,18 @@ fn account_state_of(
                       Present { value: managed_row } => managed_row
                       Absent => AccountStateRefused { reason: "unreachable: the managed census match was checked to be exactly one" as std.types.NonEmptyStr }
                     }
-                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.current_manager_read_of(
+                    let manager_read = gunbc.machine_intake.mtjade1_access_observation.fresh_manager_answer_of(
                       content: record.manager_body,
-                      expected_sha256: manager_capture_sha256,
                       subject: unit as std.types.NonEmptyStr,
                       resource: manager_resource,
-                      endpoint: controller_network,
+                      endpoint: this_run_network,
                       binding: capture_binding,
-                      capture_path: manager_capture_path,
+                      capture_path: gunbc.provider_wire_evidence.private_evidence_object_path(root: manager_evidence.root, hex: manager_evidence.content_address_hex) as std.types.NonEmptyStr,
                     )
-                    let decoded_manager = match manager_read.identity.decoded {
-                      RecordedManagerDecoded { observation: observed_manager } => Present { value: observed_manager }
-                      RecordedManagerRefused { gap: g } => Absent
-                    }
-                    match decoded_manager {
-                      Absent =>
-                        AccountStateRefused { reason: "this run's AccessDiscover refused: the committed Manager capture did not decode, so there is no carrier for the firmware fact and the door refuses rather than row a firmware value" as std.types.NonEmptyStr }
-                      Present { value: observed_manager } => {
+                    match manager_read.identity.decoded {
+                      RecordedManagerRefused { gap: g } =>
+                        AccountStateRefused { reason: gunbc.machine_intake.mtjade1_access_observation.manager_answer_refusal_reason(gap: g) }
+                      RecordedManagerDecoded { observation: observed_manager } => {
                         let family_standing = gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: observed_manager))
                         match family_standing {
                           gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: discriminator } =>
@@ -116,7 +123,7 @@ fn account_state_of(
                                   served_surfaces: served_surfaces,
                                   captures: (gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
                                     channel: record.census_channel,
-                                    channel_members: account_state_lan_members(controller_network: controller_network, channel: record.census_channel),
+                                    channel_members: account_state_lan_members(controller_network: this_run_network, channel: record.census_channel),
                                     redfish_census: (gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: account_state_account_entries(verdicts: account_verdicts) }),
                                     census_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-user-list", response: record.census_text),
                                     redfish_accounts_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-accounts-collection", response: record.accounts_collection_body),

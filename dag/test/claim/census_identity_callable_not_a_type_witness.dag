@@ -7,7 +7,9 @@ data decoy_identity_callable: String = "module kmfx.ident_decoy\n\ntype ProcessE
 
 data probe_identity_and_ctor: String = "module kmfx.ident_probe\n\nimport kmfx.ident_decoy { ProcessExit, ExitSuccess, ProbeBox }\n\nfn pick(flag: Bool) -> ProcessExit {\n  if flag { ExitSuccess } else { census_exit(\"x\") }\n}\n\nfn boxed() -> ProbeBox { ProbeBox { n: 1 } }\n"
 
-data probe_missing_callee: String = "module kmfx.ident_probe\n\nfn broken() -> Int { definitely_not_a_callee(1) }\n"
+data probe_missing_callee: String = "module kmfx.ident_probe\n\nfn kept(n: Int) -> Int { n }\n\nfn broken() -> Int { definitely_not_a_callee(1) }\n"
+
+data probe_missing_callee_twin: String = "module kmfx.ident_probe\n\nfn kept(n: Int) -> Int { n }\n\nfn broken() -> Int { kept(1) }\n"
 
 fn run_with_decoy(probe: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
@@ -23,7 +25,12 @@ test data a_census_identity_exit_call_inhabits_process_exit: gunbc.instruments.m
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 test data a_missing_census_identity_callee_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: run_with_decoy(probe: probe_missing_callee),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.census_identity_callable_not_a_type_witness.probe_missing_callee)), rendered_path: "src/kmfx_ident_probe.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:definitely_not_a_callee"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'definitely_not_a_callee' in kmfx.ident_pr…")])
+
+test data the_missing_callee_replaced_by_a_local_call_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.census_identity_callable_not_a_type_witness.probe_missing_callee_twin)), paths: ["src/kmfx_ident_probe.rs"])
+
+data probe_identity_and_ctor_full_path: String = "module kmfx.ident_probe\n\nimport kmfx.ident_decoy { ProcessExit, ExitSuccess, ProbeBox }\n\nfn pick(flag: Bool) -> ProcessExit {\n  if flag { ExitSuccess } else { kmfx.ident_decoy.census_exit(\"x\") }\n}\n\nfn boxed() -> ProbeBox { ProbeBox { n: 1 } }\n"
+
+test data the_census_identity_exit_call_written_by_full_path_completes_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.census_identity_callable_not_a_type_witness.run_with_decoy(probe: test.claim.census_identity_callable_not_a_type_witness.probe_identity_and_ctor_full_path)), gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: test.claim.census_identity_callable_not_a_type_witness.run_with_decoy(probe: test.claim.census_identity_callable_not_a_type_witness.probe_identity_and_ctor_full_path), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 2)])

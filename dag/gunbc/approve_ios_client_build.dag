@@ -123,13 +123,16 @@ fn project_sources_verdict(root: String, inputs: std.types.List<ClientInput>) ->
   })
 }
 
-fn generate_xcode_project(root: String) -> std.process.ProcessExit {
+fn generate_xcode_project(root: String, run: fn(extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome) -> std.process.ProcessExit {
   let spec = client_input_path(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
-  match gunbc.command_runner.run_shell_command_capture(command: extdeps.xcodegen.generate_command.xcodegen_generate_command(spec_path: spec), transport: extdeps.exec.command.LocalExec) {
-    extdeps.shell.exec.ProcessRefused { exit_code, stderr } => std.process.exit_failure(
-      reason: join(["XcodeGenFailed: xcodegen generate --spec ", spec, " exited ", std.integer.int_to_decimal_string(exit_code), ": ", stderr], "")
-    )
-    _ => std.process.ExitSuccess
+  match run(extdeps.xcodegen.generate_command.xcodegen_generate_command(spec_path: spec)) {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => std.process.exit_failure(reason: concat("XcodeGenFailed: xcodegen could not run: ", cause as String))
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code == 0 {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: join(["XcodeGenFailed: xcodegen generate --spec ", spec, " exited ", to_string(o.exit_code), ": ", o.stderr], ""))
+      }
   }
 }
 
@@ -144,5 +147,105 @@ fn client_project_from(root: String, inputs: std.types.List<ClientInput>, xcodeg
 }
 
 fn generate_project() -> std.process.ProcessExit {
-  client_project_from(root: "", inputs: approve_ios_client_inputs(), xcodegen: generate_xcode_project)
+  client_project_from(root: "", inputs: approve_ios_client_inputs(), xcodegen: fn(r) { generate_xcode_project(root: r, run: locally) })
+}
+
+type ToolPresence
+  = ToolPresent
+  | ToolMissing { cause: String }
+
+fn xcodegen_presence(outcome: extdeps.shell.exec.ProcessRunOutcome) -> ToolPresence {
+  match outcome {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => ToolMissing { cause: cause as String }
+    extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { ToolPresent } else { ToolMissing { cause: concat("xcodegen --version failed: ", o.stderr) } }
+  }
+}
+
+fn locally(command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome {
+  gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec)
+}
+
+fn xcodegen_converged(run: fn(extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome) -> std.process.ProcessExit {
+  match xcodegen_presence(outcome: run(extdeps.xcodegen.generate_command.xcodegen_version_command())) {
+    ToolPresent => std.process.ExitSuccess
+    ToolMissing { cause: _ } => match run(extdeps.package_managers.brew.brew_install_command(formula: extdeps.package_managers.brew.formula_xcodegen)) {
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => std.process.exit_failure(reason: join(["XcodeGenMissing: xcodegen is not installed and brew could not run (", cause as String, "). Install Homebrew from ", extdeps.package_managers.brew.brew_install_url as String], ""))
+      extdeps.shell.exec.ProcessRan { observation: installed } => match xcodegen_presence(outcome: run(extdeps.xcodegen.generate_command.xcodegen_version_command())) {
+        ToolPresent => std.process.ExitSuccess
+        ToolMissing { cause } => std.process.exit_failure(reason: join(["XcodeGenMissing: after brew install xcodegen exited ", to_string(installed.exit_code), ": ", cause, ": ", installed.stderr], ""))
+      }
+    }
+  }
+}
+
+fn minimum_ios_runtime() -> extdeps.apple.simctl.IosRuntimeVersion {
+  fold(gunbc.approve_ios_project.approve_project_options.deployment_targets, init: extdeps.apple.simctl.IosRuntimeVersion { major: 0, minor: 0 }, f: fn(acc, d) {
+    match d.platform {
+      extdeps.xcodegen.project_spec.IosPlatform => extdeps.apple.simctl.IosRuntimeVersion { major: d.version.major, minor: d.version.minor }
+      _ => acc
+    }
+  })
+}
+
+type SimulatorChoice
+  = SimulatorChosen { simulator: extdeps.apple.simctl.IphoneSimulator }
+  | SimulatorRefused { reason: String }
+
+fn simulator_choice(outcome: extdeps.shell.exec.ProcessRunOutcome, floor: extdeps.apple.simctl.IosRuntimeVersion) -> SimulatorChoice {
+  match outcome {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => SimulatorRefused { reason: join(["XcodeMissing: xcrun could not run (", cause as String, "). Xcode is installed from the App Store"], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code != 0 {
+        SimulatorRefused { reason: join(["SimulatorsUnlisted: xcrun simctl exited ", to_string(o.exit_code), ": ", o.stderr], "") }
+      } else {
+        match extdeps.apple.simctl.iphone_simulators_listed(text: o.stdout) {
+          extdeps.apple.simctl.IphoneSimulatorsUnreadable { cause } => SimulatorRefused { reason: concat("SimulatorsUnreadable: ", cause) }
+          extdeps.apple.simctl.IphoneSimulatorsListed { simulators } => match extdeps.apple.simctl.newest_iphone_simulator(simulators: simulators, floor: floor) {
+            std.optional.Present { value: s } => SimulatorChosen { simulator: s }
+            std.optional.Absent => SimulatorRefused { reason: join(["SimulatorMissing: no iPhone simulator runs iOS ", to_string(floor.major), ".", to_string(floor.minor), " or later. xcodebuild -downloadPlatform iOS installs one"], "") }
+          }
+        }
+      }
+  }
+}
+
+fn xcode_project_path(root: String) -> String {
+  join([root, gunbc.generated_artifact.artifact_directory(a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact), "/", gunbc.approve_ios_project.approve_ios_project_name, ".xcodeproj"], "")
+}
+
+fn client_tests_answer(simulator: extdeps.apple.simctl.IphoneSimulator, outcome: extdeps.shell.exec.ProcessRunOutcome) -> gunbc.cli_wire.CliWireResponse {
+  let on = join([simulator.name, ", iOS ", to_string(simulator.runtime.major), ".", to_string(simulator.runtime.minor)], "")
+  match outcome {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause } => client_tests_refused(reason: concat("XcodeMissing: xcodebuild could not run: ", cause as String))
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code == 0 {
+        gunbc.cli_wire.CliWirePrintable { bytes: join(["approve-ios: built and tested on ", on, "\n"], ""), exit: std.process.ExitSuccess }
+      } else {
+        gunbc.cli_wire.CliWirePrintable { bytes: concat(o.stdout, "\n"), exit: std.process.exit_failure(reason: join(["ApproveTestsFailed: xcodebuild test exited ", to_string(o.exit_code), " on ", on, ": ", o.stderr], "")) }
+      }
+  }
+}
+
+fn client_tests_refused(reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: reason) }
+}
+
+fn client_tests_from(root: String, inputs: std.types.List<ClientInput>, run: fn(extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome) -> gunbc.cli_wire.CliWireResponse {
+  match simulator_choice(outcome: run(extdeps.apple.simctl.simctl_available_devices_command()), floor: minimum_ios_runtime()) {
+    SimulatorRefused { reason } => client_tests_refused(reason: reason)
+    SimulatorChosen { simulator } => match xcodegen_converged(run: run) {
+      std.process.ExitFailure { code: _, reason } => client_tests_refused(reason: reason)
+      std.process.ExitSuccess => match client_project_from(root: root, inputs: inputs, xcodegen: fn(r) { generate_xcode_project(root: r, run: run) }) {
+        std.process.ExitFailure { code: _, reason } => client_tests_refused(reason: reason)
+        std.process.ExitSuccess => client_tests_answer(
+          simulator: simulator,
+          outcome: run(extdeps.apple.xcodebuild.xcodebuild_simulator_test_command(project_path: xcode_project_path(root: root), scheme: gunbc.approve_ios_project.approve_ios_app_target_name, simulator_udid: simulator.udid))
+        )
+      }
+    }
+  }
+}
+
+fn client_tests_wire() -> gunbc.cli_wire.CliWireResponse {
+  client_tests_from(root: "", inputs: approve_ios_client_inputs(), run: locally)
 }

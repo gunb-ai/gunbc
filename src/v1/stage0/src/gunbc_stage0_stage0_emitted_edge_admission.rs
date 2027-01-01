@@ -7,7 +7,7 @@ use self::Stage0LibRsDeclarationOwners::*;
 use self::Stage0PartitionModuleOwner::*;
 use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::*;
 pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance};
-pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -17,11 +17,17 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stage0EmittedTreePackages {
-    pub rows: Rc<
-        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
-    >,
+    pub rows: Rc<Vec<Rc<crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow>>>,
     pub host_shell_package_name: String,
     pub host_shell_dependencies: Rc<Vec<String>>,
+}
+
+pub fn stage0_emitted_tree_packages() -> Rc<Stage0EmittedTreePackages> {
+    Rc::new(Stage0EmittedTreePackages {
+    rows: crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
+    host_shell_package_name: crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_package_name(),
+    host_shell_dependencies: crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(),
+})
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -35,13 +41,6 @@ pub enum Stage0EmittedModuleOwner {
         module_basename: String,
         packages: Rc<Vec<String>>,
     },
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Stage0PartitionOwnerRow {
-    pub package_name: String,
-    pub kind: crate::gunbc_stage0_stage0_partition_package_graph::Stage0PartitionKind,
-    pub modules: Rc<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -100,7 +99,7 @@ pub enum Stage0EmittedEdgeAdmission {
 
 pub fn stage0_partition_module_owner_package_name(
     module_basename: String,
-    rows: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0PartitionModuleOwner> {
     {
         let owners = Rc::new({
@@ -141,33 +140,11 @@ pub fn stage0_partition_module_owner_package_name(
     }
 }
 
-pub fn stage0_generated_partition_row_to_owner_input(
-    row: Rc<GeneratedPartitionCrateRow>,
-) -> Rc<Stage0PartitionOwnerRow> {
-    Rc::new(Stage0PartitionOwnerRow {
-    package_name: row.package_name.clone(),
-    kind: crate::gunbc_stage0_stage0_partition_package_graph::stage0_partition_kind_of_generated_crate_kind(row.kind.clone()),
-    modules: row.modules.clone(),
-})
-}
-
-pub fn stage0_generated_partition_rows_to_owner_inputs(
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
-) -> Rc<Vec<Rc<Stage0PartitionOwnerRow>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for row in rows.iter().cloned() {
-            __result.push(stage0_generated_partition_row_to_owner_input(row.clone()));
-        }
-        __result
-    })
-}
-
 pub fn stage0_emitted_module_owner(
     module_basename: String,
     host_shell_modules: Rc<Vec<String>>,
     host_shell_package_name: String,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0EmittedModuleOwner> {
     match (*stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs)).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: package_name, .. } => Rc::new(Stage0EmittedModuleOwner::Stage0EmittedModuleOwned {
@@ -220,7 +197,7 @@ pub fn stage0_package_reachable(
 ) -> Rc<Vec<String>> {
     packages.rows.clone().iter().cloned().fold(
         Rc::new(vec![package_name.clone()]),
-        |reached: Rc<Vec<String>>, _row: Rc<GeneratedPartitionCrateRow>| {
+        |reached: Rc<Vec<String>>, _row: Rc<Stage0PartitionCrateRow>| {
             v1_rt::concat(
                 reached.clone(),
                 Rc::new({
@@ -340,7 +317,7 @@ pub fn stage0_emitted_edge_uncovered(
     edge: Rc<EmittedEdge>,
     host_shell_modules: Rc<Vec<String>>,
     host_shell_package_name: String,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Vec<Rc<Stage0EmittedEdgeUncovered>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -369,7 +346,7 @@ pub fn stage0_emitted_edge_crossing(
     edge: Rc<EmittedEdge>,
     host_shell_modules: Rc<Vec<String>>,
     host_shell_package_name: String,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
     reach: Rc<Vec<Rc<Stage0PackageReach>>>,
 ) -> Rc<Vec<Rc<Stage0EmittedEdgeCrossing>>> {
     Rc::new({
@@ -404,7 +381,7 @@ pub fn stage0_emitted_edge_crossing(
 
 pub fn stage0_emitted_edge_partition_ambiguous(
     edge: Rc<EmittedEdge>,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Vec<Rc<Stage0EmittedEdgePartitionAmbiguous>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -430,7 +407,7 @@ pub fn stage0_emitted_edge_partition_ambiguous(
 
 pub fn stage0_host_shell_module_names(
     declared_modules: Rc<Vec<String>>,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Vec<String>> {
     stage0_partition_missing_module_names(stage0_partition_module_owners(
         declared_modules,
@@ -440,7 +417,7 @@ pub fn stage0_host_shell_module_names(
 
 pub fn stage0_partition_module_owners(
     names: Rc<Vec<String>>,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Vec<Rc<Stage0PartitionModuleOwner>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -484,7 +461,10 @@ pub enum Stage0LibRsDeclarationOwners {
 
 pub fn stage0_lib_rs_fixed_block_module_basenames(count_block: bool) -> Rc<Vec<String>> {
     if count_block.clone() {
-        v1_rt::concat(crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_basenames(), crate::gunbc_stage0_stage0_crate_layout_generated::generated_macro_use_pub_mod_basenames())
+        v1_rt::concat(
+            crate::gunbc_stage0_stage0_crate_layout::stage0_plain_pub_mod_basenames(),
+            crate::gunbc_stage0_stage0_crate_layout::stage0_macro_use_pub_mod_basenames(),
+        )
     } else {
         Rc::new(vec![])
     }
@@ -495,7 +475,7 @@ pub fn stage0_lib_rs_declaration_owners(
     written_names: Rc<Vec<String>>,
     has_compiler_tests: bool,
     standalone: bool,
-    owner_inputs: Rc<Vec<Rc<Stage0PartitionOwnerRow>>>,
+    owner_inputs: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0LibRsDeclarationOwners> {
     {
         let names = crate::std_list::distinct_by_key(
@@ -564,14 +544,13 @@ pub fn stage0_emitted_edge_admission(
     packages: Rc<Stage0EmittedTreePackages>,
 ) -> Rc<Stage0EmittedEdgeAdmission> {
     {
-        let owner_inputs = stage0_generated_partition_rows_to_owner_inputs(packages.rows.clone());
         let host_shell_modules =
-            stage0_host_shell_module_names(emitted_population, owner_inputs.clone());
+            stage0_host_shell_module_names(emitted_population, packages.rows.clone());
         let ambiguous = Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
                 for __item in
-                    (*stage0_emitted_edge_partition_ambiguous(edge.clone(), owner_inputs.clone()))
+                    (*stage0_emitted_edge_partition_ambiguous(edge.clone(), packages.rows.clone()))
                         .iter()
                         .cloned()
                 {
@@ -587,7 +566,7 @@ pub fn stage0_emitted_edge_admission(
                     edge.clone(),
                     host_shell_modules.clone(),
                     packages.host_shell_package_name.clone(),
-                    owner_inputs.clone(),
+                    packages.rows.clone(),
                 ))
                 .iter()
                 .cloned()
@@ -605,7 +584,7 @@ pub fn stage0_emitted_edge_admission(
                     edge.clone(),
                     host_shell_modules.clone(),
                     packages.host_shell_package_name.clone(),
-                    owner_inputs.clone(),
+                    packages.rows.clone(),
                     reach.clone(),
                 ))
                 .iter()

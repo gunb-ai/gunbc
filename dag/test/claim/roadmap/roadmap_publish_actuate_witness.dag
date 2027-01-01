@@ -13,15 +13,24 @@ test fn the_attempt_refspec_pushes_the_branch_to_its_own_remote_name() -> Bool {
 }
 
 test fn the_push_environment_names_a_private_home_and_not_a_token() -> Bool {
-  let prefix = extdeps.git.git_isolated_home_env_argv(home: "/tmp/publication-home" as std.types.FilePath)
+  let home = "/tmp/publication-home" as std.types.FilePath
+  let prefix = extdeps.git.git_isolated_home_env_argv(home: home)
   let argv = extdeps.git.git_push_ref_in_repo_argv(
     repo: "/tmp/mirror.git" as std.types.FilePath,
     remote: "https://github.com/gunb-ai/gunbc.git",
     refspec: "dispatch/n1-aabc:refs/heads/dispatch/n1-aabc",
-    home: "/tmp/publication-home" as std.types.FilePath,
+    home: home,
   )
-  prefix == ["env", "HOME=/tmp/publication-home", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"]
+  prefix == concat(
+    ["env"],
+    concat(
+      test.claim.git_inherited_repository_env_wet_witness.held_unset_words(),
+      ["HOME=/tmp/publication-home", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"],
+    ),
+  )
     && argv == concat(prefix, ["git", "-C", "/tmp/mirror.git", "push", "--quiet", "https://github.com/gunb-ai/gunbc.git", "dispatch/n1-aabc:refs/heads/dispatch/n1-aabc"])
+    && !any(xs: prefix, predicate: w => string_contains(s: w as String, pattern: "TOKEN="))
+    && !any(xs: argv, predicate: w => string_contains(s: w as String, pattern: "TOKEN="))
 }
 
 test fn the_isolated_home_holds_netrc_and_not_a_gitconfig() -> Bool {

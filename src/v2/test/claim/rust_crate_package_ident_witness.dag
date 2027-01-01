@@ -56,11 +56,11 @@ test fn the_collision_message_names_both_packages() -> Bool {
 
 test fn the_live_stage0_package_names_are_admitted() -> Bool {
   match gunbc.rust_crate_package_ident.rust_crate_package_idents(
-    package_names: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows |> map(row => row.package_name)
+    package_names: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows() |> map(row => row.package_name)
   ) {
     gunbc.rust_crate_package_ident.PackageIdentSetRefused { cause: _ } => false
     gunbc.rust_crate_package_ident.PackageIdentSetOk { bindings: bindings } =>
-      gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows |> fold(init: true, f: fn(ok, row) {
+      gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows() |> fold(init: true, f: fn(ok, row) {
         ok && match gunbc.rust_crate_package_ident.package_ident_bound(bindings: bindings, package_name: row.package_name) {
           Present { value: _ } => true
           Absent => false

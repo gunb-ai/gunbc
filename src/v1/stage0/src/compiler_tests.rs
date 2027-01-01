@@ -7801,7 +7801,6 @@ mod compiler_tests {
                     source_indices.clone(),
                     intern_table.clone(),
                     crate::v1_compiler_infer_env::empty_symbol_index(),
-                    crate::v1_rt::rc_empty_map(),
                     equality_by_target.clone(),
                 );
                 let full_elapsed = t_full.elapsed();

@@ -242,3 +242,83 @@ fn ipmitool_sel_elist_rows(stdout: String) -> std.types.List<IpmitoolSelRow>? {
     SelRowsRead { rows: rs } => std.optional.Present { value: rs }
   }
 }
+
+type IpmiLanPrintField
+  = IpAddressSource
+  | IpAddress
+  | SubnetMask
+  | MacAddress
+  | DefaultGatewayIp
+
+fn ipmitool_lan_print_field_label(field: IpmiLanPrintField) -> std.types.NonEmptyStr {
+  match field {
+    IpAddressSource => "IP Address Source"
+    IpAddress => "IP Address"
+    SubnetMask => "Subnet Mask"
+    MacAddress => "MAC Address"
+    DefaultGatewayIp => "Default Gateway IP"
+  }
+}
+
+type IpmiLabelledFieldValue
+  = LabelledFieldValueRead { text: std.types.NonEmptyStr }
+  | LabelledFieldAbsent
+  | LabelledFieldStandingTwice { label: std.types.NonEmptyStr, count: Int }
+
+fn ipmitool_labelled_field_values(stdout: String, label: String) -> std.types.List<String> {
+  flat_map(split(s: stdout, delimiter: "\n"), l => labelled_cells(line: l, label: label))
+}
+
+fn ipmitool_labelled_field(stdout: String, label: String) -> IpmiLabelledFieldValue {
+  let values = ipmitool_labelled_field_values(stdout: stdout, label: label)
+  if std.algebra.length(values) == 0 {
+    LabelledFieldAbsent
+  } else if std.algebra.length(values) == 1 {
+    match first(values) {
+      std.optional.Present { value: head } =>
+        if head == "" { LabelledFieldAbsent } else { LabelledFieldValueRead { text: head as std.types.NonEmptyStr } }
+      std.optional.Absent => LabelledFieldAbsent
+    }
+  } else {
+    LabelledFieldStandingTwice { label: label as std.types.NonEmptyStr, count: std.algebra.length(values) }
+  }
+}
+
+fn ipmitool_lan_print_required_field(stdout: String, field: IpmiLanPrintField) -> IpmiLabelledFieldValue {
+  ipmitool_labelled_field(stdout: stdout, label: ipmitool_lan_print_field_label(field: field) as String)
+}
+
+type IpmiLanPrintAddressSource
+  = AddressSourceUnspecified
+  | AddressSourceStatic
+  | AddressSourceDhcp
+  | AddressSourceBiosAssigned
+  | AddressSourceOther
+  | AddressSourceNotPrintedByThisTool
+
+fn ipmitool_lan_print_address_source_name(source: IpmiLanPrintAddressSource) -> std.types.NonEmptyStr {
+  match source {
+    AddressSourceUnspecified => "Unspecified"
+    AddressSourceStatic => "Static Address"
+    AddressSourceDhcp => "DHCP Address"
+    AddressSourceBiosAssigned => "BIOS Assigned Address"
+    AddressSourceOther => "Other"
+    AddressSourceNotPrintedByThisTool => "not a source this tool prints"
+  }
+}
+
+fn ipmitool_lan_print_address_source(text: std.types.NonEmptyStr) -> IpmiLanPrintAddressSource {
+  if (text as String) == "Unspecified" {
+    AddressSourceUnspecified
+  } else if (text as String) == "Static Address" {
+    AddressSourceStatic
+  } else if (text as String) == "DHCP Address" {
+    AddressSourceDhcp
+  } else if (text as String) == "BIOS Assigned Address" {
+    AddressSourceBiosAssigned
+  } else if (text as String) == "Other" {
+    AddressSourceOther
+  } else {
+    AddressSourceNotPrintedByThisTool
+  }
+}
