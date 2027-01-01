@@ -134,6 +134,13 @@ pub fn generated_partition_crate_rows() -> Rc<Vec<Rc<GeneratedPartitionCrateRow>
         reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-semantics".to_string(), "v1-stage0-v1-emit-support".to_string()]),
         carries_non_empty_wrappers: false,
     }), Rc::new(GeneratedPartitionCrateRow {
+        package_name: "v1-stage0-v1-host-support".to_string(),
+        crate_dir: "src/v1/stage0_v1_host_support".to_string(),
+        kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+        modules: Rc::new(vec!["extdeps_bazel_bazel".to_string(), "extdeps_bazel_label".to_string(), "extdeps_bazel_target_pattern".to_string(), "extdeps_process_posix_exit".to_string(), "gunbc_cli_diagnostic".to_string(), "gunbc_crate_partition".to_string(), "gunbc_emitted_crate_workspace".to_string(), "gunbc_host_memory_policy".to_string(), "gunbc_instruments_multi_module_compile_fixture".to_string(), "gunbc_invocation_termination".to_string(), "gunbc_native_claim_program".to_string(), "gunbc_native_hit_evidence".to_string(), "gunbc_rust_crate_package_ident".to_string(), "gunbc_stage0_stage0_cargo_manifest".to_string(), "gunbc_test_operands".to_string(), "std_process".to_string(), "std_serialization".to_string(), "v1_compiler_annotation_bind".to_string(), "v1_compiler_dag_collect".to_string(), "v1_compiler_emit_go".to_string(), "v1_compiler_emit_python".to_string(), "v1_compiler_emitted_workspace".to_string(), "v1_compiler_runtime_go".to_string(), "v1_compiler_seed_host_policy".to_string(), "v1_compiler_stage0_crates".to_string()]),
+        reexport_packages: Rc::new(vec!["v1-stage0-runtime".to_string(), "v1-stage0-v1-parse".to_string(), "v1-stage0-v1-emit".to_string(), "v1-stage0-v1-rust-render".to_string()]),
+        carries_non_empty_wrappers: false,
+    }), Rc::new(GeneratedPartitionCrateRow {
         package_name: "v1-stage0-v1-emit-rust".to_string(),
         crate_dir: "src/v1/stage0_v1_emit_rust".to_string(),
         kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
