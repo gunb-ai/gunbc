@@ -89,104 +89,33 @@ fn assert_literal_refuses(body: &str) {
 
 #[test]
 fn escape_decode_table() {
-    // The recognized escape vocabulary, exactly as `process_escapes_loop` declares it.
-    assert_eq!(
-        decode_literal(r"a\nb"),
-        "a\nb",
-        "\\n must decode to line feed"
-    );
-    assert_eq!(decode_literal(r"a\tb"), "a\tb", "\\t must decode to tab");
-    assert_eq!(
-        decode_literal(r"a\rb"),
-        "a\rb",
-        "\\r must decode to carriage return"
-    );
-    assert_eq!(decode_literal(r"a\0b"), "a\0b", "\\0 must decode to NUL");
-    assert_eq!(
-        decode_literal(r"a\\b"),
-        r"a\b",
-        "\\\\ must decode to one backslash"
-    );
-    assert_eq!(
-        decode_literal(r"a\{b"),
-        "a{b",
-        "escaped open brace must decode literally, not interpolate"
-    );
-    assert_eq!(
-        decode_literal(r"a\}b"),
-        "a}b",
-        "escaped close brace must decode literally"
-    );
+    for (spelling, decoded) in [
+        (r"a\nb", "a\nb"),
+        (r"a\tb", "a\tb"),
+        (r"a\rb", "a\rb"),
+        (r"a\0b", "a\0b"),
+        (r"a\\b", r"a\b"),
+        (r"a\{b", "a{b"),
+        (r"a\}b", "a}b"),
+        (r"\x1b[0m", "\u{1b}[0m"),
+        (r"\x41", "A"),
+        (r"\x00", "\u{0}"),
+        (r"\x0d", "\r"),
+        (r"\u{000d}", "\r"),
+        (r"\u{0000}", "\u{0}"),
+        (r"\u{0080}", "\u{80}"),
+        (r"\u{009f}", "\u{9f}"),
+        (r"\u{A7}", "§"),
+        (r"\u{1f642}", "🙂"),
+        (r"\\u{000d}", r"\u{000d}"),
+        ("héllo—🟡", "héllo—🟡"),
+        (r"é\n—\x41🟡", "é\n—A🟡"),
+    ] {
+        assert_eq!(decode_literal(spelling), decoded, "literal {spelling:?}");
+    }
 
-    assert_eq!(
-        decode_literal(r"\x1b[0m"),
-        "\u{1b}[0m",
-        "\\x1b must decode to ESC"
-    );
-    assert_eq!(decode_literal(r"\x41"), "A", "\\x41 must decode to 'A'");
-    assert_eq!(decode_literal(r"\x00"), "\u{0}", "\\x00 must decode to NUL");
-    assert_eq!(
-        decode_literal(r"\x0d"),
-        "\r",
-        "\\x0d must decode to carriage return"
-    );
-
-    // \u{H...}. Unlike \xNN this spans the full Unicode scalar range. The carriage-return pair
-    // is deliberately redundant across the two forms: it exposes an implementation that changes
-    // only the assertion, or regresses the already-working \x arm.
-    assert_eq!(
-        decode_literal(r"\u{000d}"),
-        "\r",
-        "\\u{{000d}} must decode to one carriage return"
-    );
-    assert_eq!(
-        decode_literal(r"\u{0000}"),
-        "\u{0}",
-        "Unicode NUL must decode to the actual scalar"
-    );
-    assert_eq!(
-        decode_literal(r"\u{000d}"),
-        decode_literal(r"\x0d"),
-        "Unicode and byte spellings of carriage return must agree"
-    );
-    assert_eq!(
-        decode_literal(r"\u{0080}"),
-        char::from_u32(0x80).unwrap().to_string(),
-        "C1 U+0080 must retain scalar identity"
-    );
-    assert_eq!(
-        decode_literal(r"\u{009f}"),
-        char::from_u32(0x9f).unwrap().to_string(),
-        "C1 U+009F must retain scalar identity"
-    );
-    assert_eq!(
-        decode_literal(r"\u{A7}"),
-        "§",
-        "an A-F-leading body must remain part of the escape, not start interpolation"
-    );
-    assert_eq!(
-        decode_literal(r"\u{1f642}"),
-        "🙂",
-        "a non-BMP Unicode scalar must retain scalar identity"
-    );
-    assert_eq!(
-        decode_literal(r"\\u{000d}"),
-        r"\u{000d}",
-        "a doubled backslash must leave literal backslash-u text"
-    );
-
-    // Non-ASCII passes through untouched, and -- the point of the migration -- mixing it with
-    // escapes decodes identically to the pure-ASCII case.
-    assert_eq!(
-        decode_literal("héllo—🟡"),
-        "héllo—🟡",
-        "non-ASCII must pass through"
-    );
-    assert_eq!(
-        decode_literal(r"é\n—\x41🟡"),
-        "é\n—A🟡",
-        "escapes must decode the same way when non-ASCII shares the literal"
-    );
+    // Exercise both ways of writing a carriage return on the same input.
+    assert_eq!(decode_literal(r"\u{000d}"), decode_literal(r"\x0d"));
 }
 
 /// The `\xNN` arm decodes only when BOTH digits are hex; malformed forms refuse the complete
