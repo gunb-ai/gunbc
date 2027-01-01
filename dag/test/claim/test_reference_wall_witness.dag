@@ -21,6 +21,22 @@ data default_call_source: String = "module wall.fixture.default_call\nimport std
 
 data qualified_default_call_source: String = "module wall.fixture.qualified_default_call\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn helper(x: Bool = wall.fixture.qualified_default_call.leaf()) -> Bool { x }\n"
 
+data rollup_call_lawful_source: String = "module wall.fixture.rollup_call\nimport std.types { Bool }\nfn leaf() -> Bool { true }\ntest fn rollup() -> Bool { leaf() }\n"
+
+data serving_call_lawful_source: String = "module wall.fixture.serving_call\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn helper() -> Bool { leaf() }\n"
+
+data function_value_lawful_source: String = "module wall.fixture.value\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn pick() -> fn() -> Bool { leaf }\n"
+
+data default_value_lawful_source: String = "module wall.fixture.default\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn helper(cb: fn() -> Bool = leaf) -> Bool { cb() }\n"
+
+data qualified_value_lawful_source: String = "module wall.fixture.qualified\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn pick() -> fn() -> Bool { wall.fixture.qualified.leaf }\n"
+
+data qualified_default_lawful_source: String = "module wall.fixture.qualified_default\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn helper(cb: fn() -> Bool = wall.fixture.qualified_default.leaf) -> Bool { cb() }\n"
+
+data default_call_lawful_source: String = "module wall.fixture.default_call\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn helper(x: Bool = leaf()) -> Bool { x }\n"
+
+data qualified_default_call_lawful_source: String = "module wall.fixture.qualified_default_call\nimport std.types { Bool }\nfn leaf() -> Bool { true }\nfn helper(x: Bool = wall.fixture.qualified_default_call.leaf()) -> Bool { x }\n"
+
 fn wall_refused(source: String, rendered_path: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
@@ -29,15 +45,39 @@ fn wall_refused(source: String, rendered_path: String, subject: String) -> gunbc
 }
 
 test fn a_test_calling_a_test_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.rollup_call_source, "src/wall_fixture_rollup_call.rs", "wall.fixture.rollup_call.rollup")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.rollup_call_source, "src/wall_fixture_rollup_call.rs", "wall.fixture.rollup_call.rollup"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.rollup_call_lawful_source)),
+      emitted_file: "src/wall_fixture_rollup_call.rs",
+      includes: ["fn leaf"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn serving_code_calling_a_test_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.serving_call_source, "src/wall_fixture_serving_call.rs", "wall.fixture.serving_call.helper")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.serving_call_source, "src/wall_fixture_serving_call.rs", "wall.fixture.serving_call.helper"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.serving_call_lawful_source)),
+      emitted_file: "src/wall_fixture_serving_call.rs",
+      includes: ["fn helper"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_test_used_as_a_value_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.function_value_source, "src/wall_fixture_value.rs", "wall.fixture.value.pick")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.function_value_source, "src/wall_fixture_value.rs", "wall.fixture.value.pick"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.function_value_lawful_source)),
+      emitted_file: "src/wall_fixture_value.rs",
+      includes: ["fn pick"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_test_calling_an_ordinary_fn_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -47,21 +87,61 @@ test fn a_test_calling_an_ordinary_fn_is_admitted() -> gunbc.instruments.multi_m
 }
 
 test fn a_test_as_a_parameter_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.default_value_source, "src/wall_fixture_default.rs", "wall.fixture.default.helper")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.default_value_source, "src/wall_fixture_default.rs", "wall.fixture.default.helper"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.default_value_lawful_source)),
+      emitted_file: "src/wall_fixture_default.rs",
+      includes: ["fn helper"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_qualified_test_value_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_value_source, "src/wall_fixture_qualified.rs", "wall.fixture.qualified.pick")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_value_source, "src/wall_fixture_qualified.rs", "wall.fixture.qualified.pick"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.qualified_value_lawful_source)),
+      emitted_file: "src/wall_fixture_qualified.rs",
+      includes: ["fn pick"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_qualified_test_as_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_default_source, "src/wall_fixture_qualified_default.rs", "wall.fixture.qualified_default.helper")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_default_source, "src/wall_fixture_qualified_default.rs", "wall.fixture.qualified_default.helper"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.qualified_default_lawful_source)),
+      emitted_file: "src/wall_fixture_qualified_default.rs",
+      includes: ["fn helper"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_test_called_in_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.default_call_source, "src/wall_fixture_default_call.rs", "wall.fixture.default_call.helper")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.default_call_source, "src/wall_fixture_default_call.rs", "wall.fixture.default_call.helper"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.default_call_lawful_source)),
+      emitted_file: "src/wall_fixture_default_call.rs",
+      includes: ["fn helper"],
+      excludes: [],
+    ),
+  ])
 }
 
 test fn a_qualified_test_called_in_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_default_call_source, "src/wall_fixture_qualified_default_call.rs", "wall.fixture.qualified_default_call.helper")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.test_reference_wall_witness.wall_refused(test.claim.test_reference_wall_witness.qualified_default_call_source, "src/wall_fixture_qualified_default_call.rs", "wall.fixture.qualified_default_call.helper"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.test_reference_wall_witness.qualified_default_call_lawful_source)),
+      emitted_file: "src/wall_fixture_qualified_default_call.rs",
+      includes: ["fn helper"],
+      excludes: [],
+    ),
+  ])
 }
