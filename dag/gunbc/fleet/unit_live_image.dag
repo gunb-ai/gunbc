@@ -1,49 +1,38 @@
 module gunbc.fleet.unit_live_image
 
-data unit_live_image_console_kernel_key: std.types.NonEmptyStr = "console"
-data unit_live_image_console_speed_field: std.types.NonEmptyStr = "console_serial_baud"
-data unit_live_image_speed_read_prefix: std.types.NonEmptyStr = " is not a row: read the serial-over-LAN terminal speed from the board's baseboard controller and record it as "
-data unit_live_image_speed_read_suffix: std.types.NonEmptyStr = "; no default is taken"
-data unit_live_image_console_speed_separator: std.types.NonEmptyStr = ","
-data unit_live_image_not_built_text: std.types.NonEmptyStr = "not built yet"
-data unit_live_image_room_prefix: std.types.NonEmptyStr = "free bytes on the edge: "
-data unit_live_image_room_unreadable_text: std.types.NonEmptyStr = "the free room on the edge is unreadable"
-data unit_live_image_would_stage_prefix: std.types.NonEmptyStr = "staging would place "
-data unit_live_image_digest_prefix: std.types.NonEmptyStr = "digest="
-data unit_live_image_other_unit_prefix: std.types.NonEmptyStr = "the standing image was built for another unit: build_key="
-data unit_live_image_diverged_prefix: std.types.NonEmptyStr = "the record says "
-data unit_live_image_diverged_middle: std.types.NonEmptyStr = " and the file answers "
-
-type UnitLiveImageUnit {
-  machine: std.types.NonEmptyStr
-  architecture: extdeps.toolchain.types.Architecture
-  console_device: std.types.NonEmptyStr
-  console_serial_baud: std.types.NonEmptyStr?
+type UnitLiveImageConsoleSpeed sole_constructor {
+  baud: std.nat.Nat
 }
 
-type UnitLiveImageObservation
-  = UnitLiveImageConsoleSpeedMissing { read_to_do: String }
-  | UnitLiveImageStanding { digest_text: String, would_stage_text: String }
-  | UnitLiveImageNotBuilt { room_text: String }
-  | UnitLiveImageAnotherUnit { build_key_text: String }
-  | UnitLiveImageUnobservable { reason: String }
-
-fn unit_live_image_console_speed_refusal(unit: UnitLiveImageUnit) -> String? {
-  match unit.console_serial_baud {
-    std.optional.Absent => std.optional.Present {
-      value: join([unit.machine as String, unit_live_image_speed_read_prefix as String, unit_live_image_console_speed_field as String, unit_live_image_speed_read_suffix as String], ""),
-    }
-    std.optional.Present { value: _ } => std.optional.Absent
+fn unit_live_image_console_speed_of(reading: std.types.NonEmptyStr) -> UnitLiveImageConsoleSpeed? {
+  match parse_int(s: reading as String) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } =>
+      if n <= 0 {
+        std.optional.Absent
+      } else {
+        match std.checked_arithmetic.checked_int_magnitude(a: n) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => std.optional.Absent
+          std.checked_arithmetic.CheckedNatReady { value: v } => std.optional.Present { value: UnitLiveImageConsoleSpeed { baud: v } }
+        }
+      }
   }
 }
 
+type UnitLiveImageUnit {
+  machine: product.host_identity.HostIdentity
+  architecture: extdeps.toolchain.types.Architecture
+  console_device: std.types.NonEmptyStr
+  console_speed: UnitLiveImageConsoleSpeed?
+}
+
 fn unit_live_image_console_kernel_arg(unit: UnitLiveImageUnit) -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg? {
-  match unit.console_serial_baud {
+  match unit.console_speed {
     std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: baud } => std.optional.Present {
+    std.optional.Present { value: speed } => std.optional.Present {
       value: extdeps.firmware.kernel_cmdline.KernelKeyValue {
-        key: unit_live_image_console_kernel_key,
-        value: join([unit.console_device as String, unit_live_image_console_speed_separator as String, baud as String], ""),
+        key: "console" as std.types.NonEmptyStr,
+        value: join([unit.console_device as String, ",", to_string(speed.baud)], ""),
       },
     }
   }
@@ -63,53 +52,149 @@ fn unit_live_image_runner_host_row(unit: UnitLiveImageUnit) -> gunbc.runner.runn
   }
 }
 
-fn unit_live_image_digest_text(digest_hex: std.types.NonEmptyStr) -> String {
-  concat(unit_live_image_digest_prefix as String, digest_hex as String)
-}
+type UnitLiveImageObservation
+  = ConsoleSpeedMissing { unit: UnitLiveImageUnit }
+  | StandingImage { unit: UnitLiveImageUnit, built: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt, path: std.types.NonEmptyStr, size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize }
+  | AnotherUnitImage { unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, found: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuilt }
+  | NotBuiltYet { unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace }
+  | RecordedImageGone { unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, path: std.types.NonEmptyStr, recorded: extdeps.crypto.hash.Digest }
+  | RecordDisagrees { unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, path: std.types.NonEmptyStr, recorded: extdeps.crypto.hash.Digest, observed: extdeps.crypto.hash.Digest }
+  | CannotSee { unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, reason: String }
 
-fn unit_live_image_would_stage_text(digest_hex: std.types.NonEmptyStr) -> String {
-  join([unit_live_image_would_stage_prefix as String, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_image_name as String, " for ", unit_live_image_digest_text(digest_hex: digest_hex)], "")
-}
-
-fn unit_live_image_room_text(room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> String {
-  match room {
-    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: a } => concat(unit_live_image_room_prefix as String, gunbc.fleet.site_pxe_edge_live_staging.site_pxe_edge_live_staging_size_text(s: a))
-    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: r } => concat(unit_live_image_room_unreadable_text as String, ": ", r)
+fn unit_live_image_recorded_digest(text: std.types.NonEmptyStr) -> extdeps.crypto.hash.Digest? {
+  match std.content_hash.sha256_hex_digest(hex: text as String) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } => std.optional.Present { value: extdeps.crypto.hash.sha256_digest(hex: text) }
   }
 }
 
-fn unit_live_image_observe(unit: UnitLiveImageUnit, expected_key: std.types.NonEmptyStr, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> UnitLiveImageObservation {
-  match unit_live_image_console_speed_refusal(unit: unit) {
-    std.optional.Present { value: r } => UnitLiveImageConsoleSpeedMissing { read_to_do: r }
-    std.optional.Absent =>
+fn unit_live_image_observe(unit: UnitLiveImageUnit, asked_build_key: std.types.NonEmptyStr, resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution, standing_size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> UnitLiveImageObservation {
+  match unit.console_speed {
+    std.optional.Absent => ConsoleSpeedMissing { unit: unit }
+    std.optional.Present { value: _ } =>
       match resolution {
-        gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: _ } =>
-          if b.build_key == expected_key {
-            UnitLiveImageStanding {
-              digest_text: unit_live_image_digest_text(digest_hex: b.output_digest.hex),
-              would_stage_text: unit_live_image_would_stage_text(digest_hex: b.output_digest.hex),
-            }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } =>
+          if b.build_key == asked_build_key {
+            StandingImage { unit: unit, built: b, path: p, size: standing_size }
           } else {
-            UnitLiveImageAnotherUnit { build_key_text: concat(unit_live_image_other_unit_prefix as String, b.build_key as String) }
+            AnotherUnitImage { unit: unit, asked_build_key: asked_build_key, found: b }
           }
         gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: _ } =>
-          UnitLiveImageNotBuilt { room_text: unit_live_image_room_text(room: room) }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: _, recorded: _ } =>
-          UnitLiveImageNotBuilt { room_text: unit_live_image_room_text(room: room) }
-        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: _, recorded: r, observed: o } =>
-          UnitLiveImageUnobservable { reason: join([unit_live_image_diverged_prefix as String, r as String, unit_live_image_diverged_middle as String, o as String], "") }
+          NotBuiltYet { unit: unit, asked_build_key: asked_build_key, room: room }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: p, recorded: r } =>
+          match unit_live_image_recorded_digest(text: r) {
+            std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, reason: join(["the record for ", asked_build_key as String, " names <", r as String, ">, which is not a SHA-256 digest"], "") }
+            std.optional.Present { value: d } => RecordedImageGone { unit: unit, asked_build_key: asked_build_key, path: p, recorded: d }
+          }
+        gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: p, recorded: r, observed: o } =>
+          match unit_live_image_recorded_digest(text: r) {
+            std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, reason: join(["the record for ", asked_build_key as String, " names <", r as String, ">, which is not a SHA-256 digest"], "") }
+            std.optional.Present { value: dr } =>
+              match unit_live_image_recorded_digest(text: o) {
+                std.optional.Absent => CannotSee { unit: unit, asked_build_key: asked_build_key, reason: join(["the file behind the record for ", asked_build_key as String, " answers <", o as String, ">, which is not a SHA-256 digest"], "") }
+                std.optional.Present { value: dov } => RecordDisagrees { unit: unit, asked_build_key: asked_build_key, path: p, recorded: dr, observed: dov }
+              }
+          }
         gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: r } =>
-          UnitLiveImageUnobservable { reason: r }
+          CannotSee { unit: unit, asked_build_key: asked_build_key, reason: r }
       }
+  }
+}
+
+fn unit_live_image_digest_sentence(digest: extdeps.crypto.hash.Digest) -> String {
+  join(["image sha256-", digest.hex as String], "")
+}
+
+fn unit_live_image_size_sentence(size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize, at: std.types.NonEmptyStr) -> String {
+  match size {
+    gunbc.provisioning.seeded_install_media_publish.SizeMeasured { measured: m } =>
+      if m.path == at {
+        join(["measured at ", to_string(std.measure.byte_size_count(b: m.size)), " bytes"], "")
+      } else {
+        join(["its size was measured at another file than the published one", ""], "")
+      }
+    gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: r } =>
+      join(["its size could not be read: ", r], "")
+  }
+}
+
+fn unit_live_image_room_sentence(room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace) -> String {
+  match room {
+    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceRead { available: a } =>
+      join(["the staging folder on the edge has ", to_string(std.measure.byte_size_count(b: a)), " bytes free", ""], "")
+    gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: r } =>
+      join(["the free room of the staging folder on the edge could not be read: ", r], "")
   }
 }
 
 fn unit_live_image_observation_text(observation: UnitLiveImageObservation) -> String {
   match observation {
-    UnitLiveImageConsoleSpeedMissing { read_to_do: r } => r
-    UnitLiveImageStanding { digest_text: d, would_stage_text: w } => join([d, "; ", w], "")
-    UnitLiveImageNotBuilt { room_text: r } => join([unit_live_image_not_built_text as String, "; ", r], "")
-    UnitLiveImageAnotherUnit { build_key_text: b } => b
-    UnitLiveImageUnobservable { reason: r } => r
+    ConsoleSpeedMissing { unit: u } =>
+      join([
+        u.machine as String,
+        " has no console serial speed on its row: read it from the serial-over-LAN settings of the board management controller with `",
+        gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read as String,
+        "`, or, without a root login on ",
+        u.machine as String,
+        ", read the serial console redirection table (SPCR) that its firmware publishes. No default is taken, and nothing is built, copied or admitted until the speed is a row.",
+      ], "")
+    StandingImage { unit: u, built: b, path: p, size: s } =>
+      join([
+        u.machine as String,
+        ": image with build key ",
+        b.build_key as String,
+        " stands, ",
+        unit_live_image_digest_sentence(digest: extdeps.crypto.hash.sha256_digest(hex: b.output_digest.hex)),
+        ", ",
+        unit_live_image_size_sentence(size: s, at: p),
+        "; it is admitted by digest, and no location is needed.",
+      ], "")
+    AnotherUnitImage { unit: u, asked_build_key: a, found: f } =>
+      join([
+        u.machine as String,
+        ": the standing image was built for another unit: asked build key ",
+        a as String,
+        ", the file answers build key ",
+        f.build_key as String,
+        ". Nothing is admitted.",
+      ], "")
+    NotBuiltYet { unit: u, asked_build_key: a, room: r } =>
+      join([
+        u.machine as String,
+        ": no image with build key ",
+        a as String,
+        " has been built yet; ",
+        unit_live_image_room_sentence(room: r),
+        ". Nothing was written.",
+      ], "")
+    RecordedImageGone { unit: u, asked_build_key: a, recorded: d } =>
+      join([
+        u.machine as String,
+        ": the record for build key ",
+        a as String,
+        " stands and names the ",
+        unit_live_image_digest_sentence(digest: d),
+        ", but no such file is where the record points. Nothing was rebuilt and nothing is admitted.",
+      ], "")
+    RecordDisagrees { unit: u, asked_build_key: a, recorded: r, observed: o } =>
+      join([
+        u.machine as String,
+        ": the record for build key ",
+        a as String,
+        " names the ",
+        unit_live_image_digest_sentence(digest: r),
+        " and the file there answers the ",
+        unit_live_image_digest_sentence(digest: o),
+        ". Nothing is admitted.",
+      ], "")
+    CannotSee { unit: u, asked_build_key: a, reason: r } =>
+      join([
+        u.machine as String,
+        ": the standing image for build key ",
+        a as String,
+        " could not be read: ",
+        r,
+        ". Nothing is admitted.",
+      ], "")
   }
 }
