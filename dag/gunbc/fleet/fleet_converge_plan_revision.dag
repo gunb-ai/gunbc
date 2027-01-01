@@ -52,7 +52,7 @@ fn plan_revision_admission_text(a: PlanRevisionAdmission) -> String {
 type CheckoutHeadAdmission
   = CheckoutHeadAdmitted { revision: String }
   | CheckoutHeadMismatch { expected: String, observed: String }
-  | CheckoutHeadUnreadable { cause: String }
+  | CheckoutHeadUnreadable { exit_code: Int }
 
 fn admit_checkout_head(expected: String, observed: String) -> CheckoutHeadAdmission {
   if observed == expected {
@@ -66,14 +66,14 @@ fn checkout_head_admission_text(a: CheckoutHeadAdmission) -> String {
   match a {
     CheckoutHeadAdmitted { revision: r } => join(["checkout at ", r], "")
     CheckoutHeadMismatch { expected: e, observed: o } => join(["CheckoutHeadMismatch — the plan ran at ", e, " but the checkout is at ", o], "")
-    CheckoutHeadUnreadable { cause: c } => join(["CheckoutHeadUnreadable — ", c], "")
+    gunbc.fleet.fleet_converge_plan_revision.CheckoutHeadUnreadable { exit_code: code } => join(["CheckoutHeadUnreadable — git rev-parse HEAD could not be read (rc=", std.integer.int_to_decimal_string(value: code), "); refusing (fail_closed, never widen on an unreadable read)"], "")
   }
 }
 
 fn observe_checkout_head() -> CheckoutHeadAdmission {
   let head = extdeps.git.git.Core.RevParseInRepo(repo: "." as std.types.FilePath, target: "HEAD" as std.types.GitRef)
   if head.exit_code != 0 {
-    CheckoutHeadUnreadable { cause: head.stderr }
+    gunbc.fleet.fleet_converge_plan_revision.CheckoutHeadUnreadable { exit_code: head.exit_code }
   } else {
     CheckoutHeadAdmitted { revision: std.algebra.trim(s: head.revision) }
   }
@@ -83,7 +83,7 @@ fn admit_checkout_at(expected: String) -> CheckoutHeadAdmission {
   match observe_checkout_head() {
     CheckoutHeadAdmitted { revision: observed } => admit_checkout_head(expected: expected, observed: observed)
     CheckoutHeadMismatch { expected: e, observed: o } => CheckoutHeadMismatch { expected: e, observed: o }
-    CheckoutHeadUnreadable { cause: c } => CheckoutHeadUnreadable { cause: c }
+    gunbc.fleet.fleet_converge_plan_revision.CheckoutHeadUnreadable { exit_code: c } => gunbc.fleet.fleet_converge_plan_revision.CheckoutHeadUnreadable { exit_code: c }
   }
 }
 
@@ -170,7 +170,7 @@ fn decide_descending_main_reuse(
     right: dispatch_tip as std.types.GitRef,
   )
   if !mb.success {
-    DescendingMainUnobservable { failure: MergeBaseUnreadable { exit_code: mb.exit_code, stderr: mb.stderr } }
+    gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: mb.exit_code } }
   } else {
     let diff = extdeps.git.git.Core.DiffNameOnlyMerge(
       base: plan_revision as std.types.GitRef,
@@ -202,7 +202,7 @@ fn decide_descending_main_reuse(
 type DescendingMainObservationFailure
   = DispatchTipAbsent
   | ReceiptUnreadable { reason: String }
-  | MergeBaseUnreadable { exit_code: Int, stderr: String }
+  | MergeBaseUnreadable { exit_code: Int }
   | DiffUnreadable
   | EntryUnderived
 
@@ -220,8 +220,8 @@ fn descending_main_verdict_text(v: DescendingMainVerdict) -> String {
         "GITHUB_SHA is absent or not a 40-digit lower-hex revision, so the descending case cannot be proven and refuses (fail_closed)"
       ReceiptUnreadable { reason: r } =>
         join(["the plan receipt is unreadable: ", r], "")
-      MergeBaseUnreadable { exit_code: code, stderr: err } =>
-        join(["git merge-base failed (rc=", std.integer.int_to_decimal_string(value: code), "): ", err, "; refusing (fail_closed, never widen on a failed read)"], "")
+      gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: code } =>
+        join(["git merge-base could not be read (rc=", std.integer.int_to_decimal_string(value: code), "); refusing (fail_closed, never widen on a failed read)"], "")
       DiffUnreadable =>
         "git diff --name-only failed; refusing (fail_closed, never widen on a silent default)"
       EntryUnderived =>
@@ -257,8 +257,6 @@ fn verify_descending_main_at_plan_revision() -> std.process.ProcessExit {
     gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let plan_rev = receipt.run.run_revision
       match admit_checkout_at(expected: plan_rev) {
-        CheckoutHeadUnreadable { cause: c } =>
-          std.process.exit_failure(reason: join(["fleet_converge_plan_revision: checkout HEAD unreadable: ", c], ""))
         CheckoutHeadAdmitted { revision: _ } => match dispatch_tip_revision() {
           std.optional.Absent => std.process.exit_failure(reason: join(["fleet_converge_plan_revision: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })], ""))
           std.optional.Present { value: dispatch_tip } =>
