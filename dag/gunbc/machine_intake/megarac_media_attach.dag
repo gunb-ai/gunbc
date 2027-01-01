@@ -877,6 +877,7 @@ fn megarac_listing_step(success: Bool, body: String, image_name: std.types.NonEm
       gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.ListingStops { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageListingUnparseable }
       gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.ListingStops { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageListingEmpty }
       gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.ListingReenumerates
+      gunbc.machine_intake.megarac_media_attach.ImagesListingUnread => gunbc.machine_intake.megarac_media_attach.ListingReenumerates
       gunbc.machine_intake.megarac_media_attach.ImagesListingOffers { image_index: idx } => gunbc.machine_intake.megarac_media_attach.ListingStarts { image_index: idx }
       gunbc.machine_intake.megarac_media_attach.ImagesListingOffersAmbiguously { image_indices: ids } => gunbc.machine_intake.megarac_media_attach.ListingStops { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacImageOfferedAmbiguously { image_name: image_name, image_indices: ids } }
     }
@@ -1451,6 +1452,7 @@ fn megarac_listing_reading_step(
     gunbc.machine_intake.megarac_media_attach.ImagesListingOffersAmbiguously { image_indices: ids } => gunbc.machine_intake.megarac_media_attach.ListedEnumerationDone { result: gunbc.machine_intake.megarac_media_attach.EnumerationAmbiguous { image_indices: ids } }
     gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
     gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnread => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
     gunbc.machine_intake.megarac_media_attach.ImagesListingOffers { image_index: _ } => gunbc.machine_intake.megarac_media_attach.megarac_listed_enumeration_step(body: body, reading: reading, now: now, window: window, observations: observations, remaining: remaining)
   }
 }
@@ -1471,7 +1473,7 @@ fn megarac_await_enumeration(
     csrf_header_file: csrf_header_file,
     max_time: megarac_media_read_max_time_operand(),
   )
-  let reading = if images.success { images_listing_reading(body: images.body, image_name: image_name) } else { ImagesListingLacks }
+  let reading = gunbc.machine_intake.megarac_media_attach.images_listing_reading_choice(success: images.success, body: images.body, image_name: image_name)
   match extdeps.clock.clock_unix_millis_read() {
     extdeps.clock.ClockUnixMillisRefused { detail: _ } => gunbc.machine_intake.megarac_media_attach.EnumerationClockUnreadable
     extdeps.clock.ClockUnixMillisObserved { millis: now } => {
@@ -1536,6 +1538,7 @@ fn enumeration_decision(standing: gunbc.machine_intake.mount_establishment.Remot
         gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
         gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
         gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
+        gunbc.machine_intake.megarac_media_attach.ImagesListingUnread => gunbc.machine_intake.megarac_media_attach.EnumerationDecided { result: gunbc.machine_intake.megarac_media_attach.NotEnumeratedAfterRefresh { standing: standing, offered: offered, cause: gunbc.machine_intake.megarac_media_attach.listing_offer_evidence(reading: reading) } }
         ImagesListingOffersAmbiguously { image_indices: ids } => EnumerationDecided { result: EnumerationAmbiguous { image_indices: ids } }
       }
     gunbc.machine_intake.mount_establishment.MountRequested { window: _ } =>
@@ -1547,13 +1550,14 @@ fn enumeration_decision(standing: gunbc.machine_intake.mount_establishment.Remot
   }
 }
 
-fn listing_offer_evidence(reading: ImagesListingReading) -> NotEnumeratedCause {
+fn listing_offer_evidence(reading: gunbc.machine_intake.megarac_media_attach.ImagesListingReading) -> gunbc.machine_intake.megarac_media_attach.NotEnumeratedCause {
   match reading {
-    ImagesListingEmpty => ReadListings
-    ImagesListingLacks => ReadListings
-    ImagesListingUnparseable => CouldNotEstablish
-    ImagesListingOffers { image_index: _ } => CouldNotEstablish
-    ImagesListingOffersAmbiguously { image_indices: _ } => CouldNotEstablish
+    gunbc.machine_intake.megarac_media_attach.ImagesListingEmpty => gunbc.machine_intake.megarac_media_attach.ReadListings
+    gunbc.machine_intake.megarac_media_attach.ImagesListingLacks => gunbc.machine_intake.megarac_media_attach.ReadListings
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnread => gunbc.machine_intake.megarac_media_attach.CouldNotEstablish
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.megarac_media_attach.CouldNotEstablish
+    gunbc.machine_intake.megarac_media_attach.ImagesListingOffers { image_index: _ } => gunbc.machine_intake.megarac_media_attach.CouldNotEstablish
+    gunbc.machine_intake.megarac_media_attach.ImagesListingOffersAmbiguously { image_indices: _ } => gunbc.machine_intake.megarac_media_attach.CouldNotEstablish
   }
 }
 
@@ -1561,6 +1565,7 @@ type ImagesListingReading
   = ImagesListingUnparseable
   | ImagesListingEmpty
   | ImagesListingLacks
+  | ImagesListingUnread
   | ImagesListingOffers { image_index: String }
   | ImagesListingOffersAmbiguously { image_indices: std.types.List<String> }
 
@@ -1585,12 +1590,21 @@ fn images_listing_reading(body: String, image_name: std.types.NonEmptyStr) -> Im
   }
 }
 
+fn images_listing_reading_choice(success: Bool, body: String, image_name: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_media_attach.ImagesListingReading {
+  if !success {
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnread
+  } else {
+    gunbc.machine_intake.megarac_media_attach.images_listing_reading(body: body, image_name: image_name)
+  }
+}
+
 fn images_listing_presence(reading: ImagesListingReading) -> gunbc.machine_intake.mount_establishment.RemoteMediaListing {
   match reading {
     ImagesListingOffers { image_index: _ } => gunbc.machine_intake.mount_establishment.MediaImageListed
     gunbc.machine_intake.megarac_media_attach.ImagesListingUnparseable => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
     ImagesListingEmpty => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
     ImagesListingLacks => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
+    gunbc.machine_intake.megarac_media_attach.ImagesListingUnread => gunbc.machine_intake.mount_establishment.MediaImageAbsentFromListing
     ImagesListingOffersAmbiguously { image_indices: _ } => gunbc.machine_intake.mount_establishment.MediaImageListed
   }
 }
