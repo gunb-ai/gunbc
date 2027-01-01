@@ -267,14 +267,37 @@ fn ipmitool_lan_print_field(stdout: String, field: IpmiLanPrintField) -> std.typ
   }
 }
 
-type IpmiLanPrintAddressSource = AddressSourceDhcp | AddressSourceStatic
+type IpmiLanPrintAddressSource
+  = AddressSourceUnspecified
+  | AddressSourceStatic
+  | AddressSourceDhcp
+  | AddressSourceBiosAssigned
+  | AddressSourceOther
+  | AddressSourceNotPrintedByThisTool
 
-fn ipmitool_lan_print_address_source(text: std.types.NonEmptyStr) -> IpmiLanPrintAddressSource? {
-  if (text as String) == "DHCP Address" {
-    std.optional.Present { value: AddressSourceDhcp }
+fn ipmitool_lan_print_address_source_name(source: IpmiLanPrintAddressSource) -> std.types.NonEmptyStr {
+  match source {
+    AddressSourceUnspecified => "Unspecified"
+    AddressSourceStatic => "Static Address"
+    AddressSourceDhcp => "DHCP Address"
+    AddressSourceBiosAssigned => "BIOS Assigned Address"
+    AddressSourceOther => "Other"
+    AddressSourceNotPrintedByThisTool => "not a source this tool prints"
+  }
+}
+
+fn ipmitool_lan_print_address_source(text: std.types.NonEmptyStr) -> IpmiLanPrintAddressSource {
+  if (text as String) == "Unspecified" {
+    AddressSourceUnspecified
   } else if (text as String) == "Static Address" {
-    std.optional.Present { value: AddressSourceStatic }
+    AddressSourceStatic
+  } else if (text as String) == "DHCP Address" {
+    AddressSourceDhcp
+  } else if (text as String) == "BIOS Assigned Address" {
+    AddressSourceBiosAssigned
+  } else if (text as String) == "Other" {
+    AddressSourceOther
   } else {
-    std.optional.Absent
+    AddressSourceNotPrintedByThisTool
   }
 }

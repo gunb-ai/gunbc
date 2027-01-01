@@ -583,7 +583,25 @@ data witness_recorded_lan_print_without_subnet_mask: String = witness_lan_print_
 
 data witness_recorded_lan_print_without_gateway: String = witness_lan_print_line_removed(text: witness_arrival_lan_print, field: extdeps.bmc.ipmitool_print_read.DefaultGatewayIp)
 
-data witness_recorded_lan_print_with_an_unknown_source: String = witness_lan_print_line_replaced(
+data witness_recorded_lan_print_with_a_bios_assigned_source: String = witness_lan_print_line_replaced(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddressSource,
+  line: "IP Address Source       : BIOS Assigned Address",
+)
+
+data witness_recorded_lan_print_with_an_unspecified_source: String = witness_lan_print_line_replaced(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddressSource,
+  line: "IP Address Source       : Unspecified",
+)
+
+data witness_recorded_lan_print_with_an_other_source: String = witness_lan_print_line_replaced(
+  text: witness_arrival_lan_print,
+  field: extdeps.bmc.ipmitool_print_read.IpAddressSource,
+  line: "IP Address Source       : Other",
+)
+
+data witness_recorded_lan_print_with_a_source_not_from_this_tool: String = witness_lan_print_line_replaced(
   text: witness_arrival_lan_print,
   field: extdeps.bmc.ipmitool_print_read.IpAddressSource,
   line: "IP Address Source       : BIOS Assigned",
@@ -665,14 +683,64 @@ test fn a_lan_print_without_the_gateway_line_still_answers_with_the_lease() -> B
   }
 }
 
-test fn an_address_source_the_tool_does_not_print_is_refused_by_its_text() -> Bool {
-  let gap = gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: witness_recorded_lan_print_with_an_unknown_source, asked: witness_arrival_endpoint())
+fn a_source_answer_refuses(lan_print: String, naming: std.types.NonEmptyStr, sentence: std.types.NonEmptyStr) -> Bool {
+  let gap = gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network(lan_print: lan_print, asked: witness_arrival_endpoint())
   match gap {
-    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkSourceRefused { source: source } =>
-      (source as String) == "BIOS Assigned"
-        && std.algebra.string_contains(s: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: gap) as String, pattern: "BIOS Assigned")
+    gunbc.machine_intake.mtjade1_factory_network.ThisRunControllerNetworkSourceUnusable { source: source, reported: reported } =>
+      (reported as String) == (naming as String)
+        && match source {
+          extdeps.bmc.ipmitool_print_read.AddressSourceNotPrintedByThisTool => (sentence as String) == "not a source this tool prints"
+          _ => (sentence as String) == "does not accept"
+        }
+        && std.algebra.string_contains(s: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: gap) as String, pattern: naming as String)
+        && std.algebra.string_contains(s: gunbc.machine_intake.mtjade1_factory_network.this_run_controller_network_refusal(gap: gap) as String, pattern: sentence as String)
     _ => false
   }
+}
+
+test fn the_bios_assigned_address_source_is_refused_by_its_own_name() -> Bool {
+  a_source_answer_refuses(
+    lan_print: witness_recorded_lan_print_with_a_bios_assigned_source,
+    naming: "BIOS Assigned Address" as std.types.NonEmptyStr,
+    sentence: "does not accept" as std.types.NonEmptyStr,
+  )
+}
+
+test fn the_unspecified_address_source_is_refused_by_its_own_name() -> Bool {
+  a_source_answer_refuses(
+    lan_print: witness_recorded_lan_print_with_an_unspecified_source,
+    naming: "Unspecified" as std.types.NonEmptyStr,
+    sentence: "does not accept" as std.types.NonEmptyStr,
+  )
+}
+
+test fn the_other_address_source_is_refused_by_its_own_name() -> Bool {
+  a_source_answer_refuses(
+    lan_print: witness_recorded_lan_print_with_an_other_source,
+    naming: "Other" as std.types.NonEmptyStr,
+    sentence: "does not accept" as std.types.NonEmptyStr,
+  )
+}
+
+test fn an_address_source_outside_the_five_this_tool_prints_is_refused_as_foreign() -> Bool {
+  a_source_answer_refuses(
+    lan_print: witness_recorded_lan_print_with_a_source_not_from_this_tool,
+    naming: "BIOS Assigned" as std.types.NonEmptyStr,
+    sentence: "not a source this tool prints" as std.types.NonEmptyStr,
+  )
+}
+
+data witness_recorded_lan_print_with_a_source_not_from_this_tool_without_subnet_mask: String = witness_lan_print_line_removed(
+  text: witness_recorded_lan_print_with_a_source_not_from_this_tool,
+  field: extdeps.bmc.ipmitool_print_read.SubnetMask,
+)
+
+test fn a_foreign_address_source_is_refused_before_the_prints_fields_are_read() -> Bool {
+  a_source_answer_refuses(
+    lan_print: witness_recorded_lan_print_with_a_source_not_from_this_tool_without_subnet_mask,
+    naming: "BIOS Assigned" as std.types.NonEmptyStr,
+    sentence: "not a source this tool prints" as std.types.NonEmptyStr,
+  )
 }
 
 test fn a_static_address_source_is_read_as_the_static_standing() -> Bool {
