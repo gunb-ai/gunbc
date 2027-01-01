@@ -127,6 +127,17 @@ fn seeded_image_byte_count_command(path: std.types.NonEmptyStr) -> extdeps.exec.
   )
 }
 
+fn seeded_image_byte_count_as_root_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_command(command: extdeps.exec.command.argv_words(command: seeded_image_byte_count_command(path: path)))
+}
+
+fn seeded_image_size_of_as_root_on(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
+  match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_as_root_command(path: path)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
+    other => SizeUnreadable { reason: join(["wc as root of ", path as String, ": ", gunbc.host_command_binding.host_command_outcome_text(e: other)], "") }
+  }
+}
+
 fn seeded_image_size_of(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> SeededImageSize {
   match gunbc.host_command_binding.host_command(host: host, command: seeded_image_byte_count_command(path: path)) {
     gunbc.host_command_binding.HostCommandDone { stdout: o } => seeded_image_size_of_wc_answer(answer: o, path: path)
