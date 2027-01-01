@@ -99,8 +99,6 @@ fn close_inputs(node: String) -> gunbc.roadmap.roadmap_operator_acceptance.Opera
       executed_on: "2026-11-03" as std.types.NonEmptyStr,
       observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    first_artifact: "commit 01234567" as std.types.NonEmptyStr,
-    further_artifacts: ["pr 14189" as std.types.NonEmptyStr],
     at: 1793692800,
   }
 }
@@ -462,10 +460,9 @@ test fn the_same_close_replays_the_first_recording_and_other_content_refuses() -
       instance: instance,
       inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
         node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
-        accepted_by: base.accepted_by, accepted_on: base.accepted_on,
+        accepted_by: base.accepted_by,
         red_control: base.red_control,
-        first_artifact: "a DIFFERENT artifact" as std.types.NonEmptyStr,
-        further_artifacts: base.further_artifacts, at: base.at,
+        accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 4 }, at: base.at,
       }, readback: merged_readback(14189), standing: ready_standing())
     let e4 = match conflicting {
       gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: r } => match r { gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: _ } => claim("other content cannot duplicate or reopen a closed node", true) _ => claim("the differing close refused with the wrong kind", false) }
@@ -1147,8 +1144,8 @@ fn evidence_of(body: String) -> gunbc.roadmap.roadmap_serve.CloseEvidence {
 
 test fn a_close_by_note_is_read_as_an_attestation_and_needs_the_note() -> Bool {
   let noted = match evidence_of(body: "basis=note&repo=gunb-ai/gunbc&pr=14189&note=I%20used%20it") {
-    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note }, first_artifact } =>
-      (note as String) == "I used it" && first_artifact == "https://github.com/gunb-ai/gunbc/pull/14189"
+    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note } } =>
+      (note as String) == "I used it"
     _ => false
   }
   let blank = match evidence_of(body: "basis=note&repo=gunb-ai/gunbc&pr=14189&note=%20&red_kind=on_main") {
@@ -1156,7 +1153,7 @@ test fn a_close_by_note_is_read_as_an_attestation_and_needs_the_note() -> Bool {
     _ => false
   }
   let tested = match evidence_of(body: close_body_ready) {
-    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ }, first_artifact: _ } => true
+    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } } => true
     _ => false
   }
   noted && blank && tested
@@ -1211,4 +1208,234 @@ test fn a_return_names_its_choice_and_a_send_back_says_why() -> Bool {
     gunbc.roadmap.roadmap_serve.ReturnRefused { why: w } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a return with no choice says why: " + w, w == "choose back or again")
   }
   again && again_blank && back && blank && no_choice
+}
+
+fn bad_head_readback() -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
+    number: 14189,
+    state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
+    merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
+    head_sha: ("abc123" as std.types.NonEmptyStr), head_branch: none
+  } ] }
+}
+
+fn bad_head_standing() -> gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding {
+  gunbc.roadmap.roadmap_event_log.NodeReadyForReview {
+    by: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
+    pr: ("briansrls/gunbc#14189" as std.types.NonEmptyStr),
+    head: ("abc123" as std.types.NonEmptyStr),
+  }
+}
+
+fn capital_head_readback() -> gunbc.roadmap.roadmap_operator_acceptance.OperatorPrReadback {
+  gunbc.roadmap.roadmap_operator_acceptance.PrRoster { rows: [ gunbc.roadmap.roadmap_operator_acceptance.OperatorPrRow {
+    number: 14189,
+    state: std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged },
+    merged_at: ("2026-11-03T04:15:00Z" as std.types.NonEmptyStr),
+    head_sha: ("ABCDEF0123456789abcdef0123456789abcdef01" as std.types.NonEmptyStr), head_branch: none
+  } ] }
+}
+
+fn capital_head_standing() -> gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding {
+  gunbc.roadmap.roadmap_event_log.NodeReadyForReview {
+    by: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
+    pr: ("briansrls/gunbc#14189" as std.types.NonEmptyStr),
+    head: ("ABCDEF0123456789abcdef0123456789abcdef01" as std.types.NonEmptyStr),
+  }
+}
+
+test fn a_read_back_head_that_is_no_full_commit_sha_is_refused_where_it_is_read() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    let short_refused = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-head-not-a-sha"),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.bad_head_readback(),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.bad_head_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseHeadNotACommitSha {} } =>
+        test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a head that is no full commit sha is refused where it is read, and nothing is written", test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the close refused, but not as the read-back head refusal", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an acceptance was recorded on a head that is no full commit sha", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a fresh node replayed unexpectedly", false)
+    }
+    let capital_refused = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-head-capital-sha"),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.capital_head_readback(),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.capital_head_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseHeadNotACommitSha {} } =>
+        test.claim.roadmap.roadmap_operator_close_retire_witness.claim("forty characters with a capital letter in them are no commit sha either, and nothing is written", test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the capital head refused, but not as the read-back head refusal", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("an acceptance was recorded on a head with a capital letter in it", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the capital node replayed unexpectedly", false)
+    }
+    short_refused && capital_refused
+  })
+}
+
+fn recorded_acceptance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt> {
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close_history(layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance)) {
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { replay: replay } => map(filter(replay.events, e => match e {
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => true
+      gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => false
+    }), e => match e {
+      gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: rec } => rec
+      gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt(node: "not-a-recorded-event")
+    })
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: _ } => [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>
+  }
+}
+
+fn recorded_evidences(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence> {
+  match test.claim.roadmap.roadmap_operator_close_retire_witness.all_written(instance: instance) {
+    std.optional.Present { value: envs } => map(filter(envs, e => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
+      _ => false
+    }), e => match e.event.kind {
+      gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: _, evidence: ev } => ev
+      _ => gunbc.roadmap.roadmap_event_log.NoPullRequest
+    })
+    std.optional.Absent => [] as std.types.List<gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence>
+  }
+}
+
+fn all_written(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
+  match test.claim.roadmap.roadmap_operator_close_retire_witness.closes_read_all(instance: instance) {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => std.optional.Present { value: envelopes }
+    _ => std.optional.Absent
+  }
+}
+
+fn closes_read_all(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
+  gunbc.roadmap.roadmap_operator_acceptance.roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance)))
+}
+
+test fn the_close_hands_back_the_pull_request_and_the_head_it_read_back() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-typed-handback"),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => {
+        let facts = test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()
+        match test.claim.roadmap.roadmap_operator_close_retire_witness.recorded_acceptance(instance: instance).first() {
+          std.optional.Present { value: rec } => match rec.handback {
+            gunbc.roadmap.roadmap_status.HandbackOnPullRequest { pr_url: handed_pr, head_sha: handed_head } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the handback names the very pull request and head that were read back", (handed_pr as String) == (facts.url as String) && (handed_head as String) == (facts.head as String))
+            _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the handback is free text although the close read back a pull request head", false)
+          }
+          std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the written close left no acceptance on reload", false)
+        }
+      }
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the typed-handback close refused", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a fresh node replayed unexpectedly", false)
+    }
+  })
+}
+
+test fn the_close_records_its_evidence_whole_as_the_head_it_accepted() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-typed-evidence"),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => match test.claim.roadmap.roadmap_operator_close_retire_witness.recorded_evidences(instance: instance).first() {
+        std.optional.Present { value: ev } => match ev {
+          gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: proved_pr, head_sha: proved_head } => {
+            let facts = test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()
+            test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the evidence proves the same pull request and head the handback names, and no merge time", (proved_pr as String) == (facts.url as String) && (proved_head as String) == (facts.head as String))
+          }
+          _ => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a new acceptance named its evidence in another form than the head it was accepted on", false)
+        }
+        std.optional.Absent => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the written close left no evidence on reload", false)
+      }
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the typed-evidence close refused", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a fresh node replayed unexpectedly", false)
+    }
+  })
+}
+
+test fn a_red_standing_never_ran_and_not_attested_refuses_the_close() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    let base = test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs("node-tree-unrecorded")
+    let refused = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
+        node: base.node, identity: base.identity, ticket: base.ticket, repo: base.repo, pr_number: base.pr_number,
+        accepted_by: base.accepted_by, accepted_on: base.accepted_on,
+        red_control: gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded {
+          witness_module: "test.claim.roadmap.roadmap_red_control_tree_witness" as std.types.NonEmptyStr,
+          witness_fn: "fixture" as std.types.NonEmptyStr,
+          executed_on: "2026-11-03" as std.types.NonEmptyStr,
+        },
+        at: base.at,
+      },
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseEvidenceMissing { field } } =>
+        test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a red standing that never ran and is no operator attestation is refused by name: " + (field as String), (field as String) == "red_control/handback")
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a close was written on a red standing that never ran and nobody attested", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a fresh node replayed unexpectedly", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the unrecorded red standing refused, but not as the record of what it owes", false)
+    }
+    let kept = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("nothing was written for the standing that never ran", test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 0)
+    refused && kept
+  })
+}
+
+test fn a_standing_written_in_the_old_forms_is_refused_the_repeat_and_the_log_keeps_it() -> Bool {
+  test.claim.roadmap.roadmap_operator_close_retire_witness.wet(fn_with: fn(instance) {
+    let node = "node-old-forms"
+    let planted = match gunbc.roadmap.roadmap_issue_command.issue_command_apply(
+      layout: test.claim.roadmap.roadmap_operator_close_retire_witness.close_layout(instance),
+      command: (gunbc.roadmap.roadmap_issue_command.AcceptNode {
+        subject: (gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
+          identity: test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: node),
+          author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
+          operation: "op-old-forms" as std.types.NonEmptyStr, expected: none }),
+        receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt(node: node),
+        evidence: test.claim.roadmap.roadmap_operator_close_retire_witness.earned(test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set()) }),
+      recorded_at: "2026-11-03T04:15:00Z", mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: gunbc.roadmap.roadmap_event_carrier.EventAppended { id: _, published_as: _ }, close: _ } => true
+      gunbc.roadmap.roadmap_event_carrier.CarrierClosed { result: _, close: _ } => false
+    }
+    let e0 = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the old-form standing was planted", planted)
+    let again = match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_close(
+      instance: instance,
+      inputs: test.claim.roadmap.roadmap_operator_close_retire_witness.close_inputs(node: node),
+      readback: test.claim.roadmap.roadmap_operator_close_retire_witness.merged_readback(14189),
+      standing: test.claim.roadmap.roadmap_operator_close_retire_witness.ready_standing(),
+      mode: gunbc.roadmap.piece_switch.WorkspaceDecides) {
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyClosed { node: refused_node } } =>
+        test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the same close sent again against a standing written with free-text handback and a merge time is refused as already closed", (refused_node as String) == node)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseAlreadyRecorded { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the old-form standing matched the new-form close as its own twin, which its handback and merge time forbid", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseWritten { event_id: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("a second acceptance was written beside the old-form standing", false)
+      gunbc.roadmap.roadmap_operator_acceptance.CloseRefused { reason: _ } => test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the old-form repeat refused with another reason", false)
+    }
+    let kept = test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the log still holds exactly the one acceptance it held before the repeat", test.claim.roadmap.roadmap_operator_close_retire_witness.close_row_count(instance) == 1)
+    e0 && again && kept
+  })
+}
+
+test fn an_acceptance_history_whose_chains_do_not_order_refuses() -> Bool {
+  let other = test.claim.roadmap.roadmap_operator_close_retire_witness.fixture_identity(node: "node-unordered")
+  let evidence = test.claim.roadmap.roadmap_operator_close_retire_witness.earned(test.claim.roadmap.roadmap_operator_close_retire_witness.fact_set())
+  let root_one = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: other, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(), parent: none,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt(node: "node-unordered"), evidence: evidence }, recorded_at: "2026-11-04T08:00:00Z" })
+  let dangling = gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+    identity: other, author: test.claim.roadmap.roadmap_operator_close_retire_witness.opr_principal(),
+    parent: std.optional.Present { value: "ffffffffffffffff" as gunbc.roadmap.roadmap_event_log.RoadmapEventId },
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: test.claim.roadmap.roadmap_operator_close_retire_witness.sample_receipt_again(node: "node-unordered"), evidence: evidence }, recorded_at: "2026-11-04T08:00:01Z" })
+  match gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of(envelopes: [root_one, dangling]) {
+    gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryRefused { detail: d } =>
+      test.claim.roadmap.roadmap_operator_close_retire_witness.claim("one node's events that do not order into one line after another refuse the whole history: " + d, std.algebra.string_contains(s: d, pattern: "do not order"))
+    gunbc.roadmap.roadmap_operator_acceptance.OperatorAcceptanceHistoryLoaded { replay: _, rows: _ } =>
+      test.claim.roadmap.roadmap_operator_close_retire_witness.claim("the history loaded although one node's events do not chain", false)
+  }
 }

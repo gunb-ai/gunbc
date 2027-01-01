@@ -743,7 +743,7 @@ fn serve_issue_close_response_over(
                   let day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: ms))
                   match serve_close_evidence(get: get, day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: day)) {
                     CloseEvidenceRefused { why } => serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", why, "\n"], ""))
-                    CloseEvidenceNamed { red_control, first_artifact } => match serve_node_identity(node_id: node_id) { Absent => serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: serve_unminted_node_body(node_id: node_id)) Present { value: identity } => serve_close_answer(
+                    gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control } => match gunbc.roadmap.roadmap_serve.serve_node_identity(node_id: node_id) { Absent => gunbc.roadmap.roadmap_serve.serve_text_response(status: 404, content_type: extdeps.http.server.text_plain_utf8, body: gunbc.roadmap.roadmap_serve.serve_unminted_node_body(node_id: node_id)) Present { value: identity } => gunbc.roadmap.roadmap_serve.serve_close_answer(
                   instance: instance,
                   node_id: node_id,
                   inputs: gunbc.roadmap.roadmap_operator_acceptance.OperatorCloseInputs {
@@ -755,11 +755,6 @@ fn serve_issue_close_response_over(
                     accepted_by: gunbc.principal_projection.principal_ref_label(p: author) as std.types.NonEmptyStr,
                     accepted_on: day,
                     red_control: red_control,
-                    first_artifact: first_artifact as std.types.NonEmptyStr,
-                    further_artifacts: filter(
-                      map(split(s: get("further_artifacts"), delimiter: ","), a => std.algebra.trim(a) as std.types.NonEmptyStr),
-                      a => (a as String) != ""
-                    ),
                     at: extdeps.clock.epoch_secs_of_millis(millis: ms),
                   },
                   readback: read(repo, pr_number),
@@ -783,22 +778,20 @@ fn note_revision(body: String) -> String? {
 }
 
 type CloseEvidence
-  = CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlEvidence, first_artifact: String }
+  = CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.RedControlEvidence }
   | CloseEvidenceRefused { why: String }
 
 fn serve_close_evidence(get: fn(String) -> String, day: std.types.NonEmptyStr) -> CloseEvidence {
   if get("basis") == "note" {
     if std.algebra.trim(s: get("note")) == "" { CloseEvidenceRefused { why: "accepting on your word needs a note saying what you checked" } }
-    else { CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: get("note") as std.types.NonEmptyStr },
-      first_artifact: join(["https://github.com/", get("repo"), "/pull/", get("pr")], "") } }
+    else { gunbc.roadmap.roadmap_serve.CloseEvidenceNamed { red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: get("note") as std.types.NonEmptyStr } } }
   } else {
     match gunbc.roadmap.roadmap_status.red_kind_parse(word: get("red_kind")) {
       gunbc.roadmap.roadmap_status.KindUnrecognized { given: g } => CloseEvidenceRefused { why: join(["the close form names its red standing — red_kind is exactly on_main or probe; ", g, " is neither, and an unnamed or misspelled arm is refused, never read as a probe"], "") }
       gunbc.roadmap.roadmap_status.KindNamed { kind: k } => match gunbc.roadmap.roadmap_status.red_observation_validate(kind: k, red_at: get("red_at"), green_at: get("green_at"), red_base: get("red_base"), probe_ref: get("probe_ref")) {
         gunbc.roadmap.roadmap_status.RedObsRefused { cause: c } => CloseEvidenceRefused { why: serve_cause_words(cause: c) }
         gunbc.roadmap.roadmap_status.RedObsBuilt { observation } => CloseEvidenceNamed {
-          red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: get("witness_module") as std.types.NonEmptyStr, witness_fn: get("witness_fn") as std.types.NonEmptyStr, executed_on: day, observation: observation },
-          first_artifact: get("first_artifact") }
+          red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: get("witness_module") as std.types.NonEmptyStr, witness_fn: get("witness_fn") as std.types.NonEmptyStr, executed_on: day, observation: observation } }
       }
     }
   }
@@ -858,6 +851,7 @@ fn serve_close_refusal_response(node_id: String, reason: gunbc.roadmap.roadmap_o
     CloseCapacityFull { budget: b } => serve_text_response(status: 507, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: the acceptance log is at its read budget (", to_string(value: b), ")\n"], ""))
     CloseLogBusy => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: other pieces kept writing to the event log; nothing was recorded, send it again\n")
     CloseStaleHead => serve_text_response(status: 409, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the piece changed after this page was loaded; reload it and decide again\n")
+    CloseHeadNotACommitSha => gunbc.roadmap.roadmap_serve.serve_text_response(status: 422, content_type: extdeps.http.server.text_plain_utf8, body: "close refused: the head read back from GitHub is not a full commit sha\n")
     CloseAttestationRefused { reason: r } => serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: ", r, "\n"], ""))
     CloseChainWriteRefused { step: st, reason: r } => serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["close refused: acceptance write refused at ", st, ": ", r, "\n"], ""))
   }
@@ -1226,8 +1220,6 @@ fn serve_session_note(
               accepted_by: gunbc.principal_projection.principal_ref_label(p: who) as std.types.NonEmptyStr,
               accepted_on: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: millis)),
               red_control: gunbc.roadmap.roadmap_status.OperatorAttested { note: note as std.types.NonEmptyStr },
-              first_artifact: join(["https://github.com/", get("repo"), "/pull/", get("pr")], "") as std.types.NonEmptyStr,
-              further_artifacts: [],
               at: extdeps.clock.epoch_secs_of_millis(millis: millis),
             },
             readback: read(get("repo"), number),
