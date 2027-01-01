@@ -1754,7 +1754,7 @@ fn bmc_fold_row_readings(rows: std.types.List<BmcCaptureManifestRow>, index: Int
 fn bmc_read_row(row: BmcCaptureManifestRow) -> BmcRowReading uses fs: std.resources.Filesystem {
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: row.path as String)
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: error } => RowFailed { failure: BmcAcquisitionFailure { path: row.path, cause: concat("no file at the path this manifest row pins (", concat(error, "): the capture was never committed")) } }
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.machine_intake.bmc_first_contact_reading.RowFailed { failure: gunbc.machine_intake.bmc_first_contact_reading.BmcAcquisitionFailure { path: row.path, cause: concat("the file this manifest row pins could not be read (", concat(extdeps.filesystem.filesystem_io.filesystem_failure_kind_text(observed: read.error_kind), ")")) } }
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: contents } =>
       if std.content_hash.sha256_hex_of_text(text: contents) == (row.digest as String) {
         match bmc_intake_observation(body: contents, key: row.intake_key) {
@@ -2334,7 +2334,7 @@ fn bmc_reading_acquisition_refused(controller: std.types.NonEmptyStr, observed_a
     controller: controller,
     observed_at: observed_at,
     source: CommittedCaptureSet { controller: controller, manifest: [] },
-    family: gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: concat("the capture set could not be acquired, so the Managers resource that gates the family was never read (", concat(path as String, ")")) as std.types.NonEmptyStr },
+    family: gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: concat("the capture set could not be acquired, so the family gate was not evaluated (", concat(path as String, ")")) as std.types.NonEmptyStr },
     firmware: reading_refused(named),
     capabilities: gunbc.machine_intake.bmc_first_contact_reading.CapabilitiesOwed { obligation: concat("capabilities: ", named as String) as std.types.NonEmptyStr },
     sensor_typing: reading_refused(named),
