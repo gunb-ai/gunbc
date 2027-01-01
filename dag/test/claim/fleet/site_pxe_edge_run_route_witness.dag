@@ -906,16 +906,16 @@ test fn the_removals_and_the_second_reading_come_after_the_gate_reads() -> Bool 
   let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
   let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
   let first_remove = edge_first_index(run: run, category: "file-remove")
+  let first_reading = edge_first_index(run: run, category: "tree-list")
   let second_reading = edge_nth_index(run: run, category: "tree-list", n: 1)
   let first_write = edge_first_index(run: run, category: "file-stage")
   edge_cause(run: run) == ""
     && first_remove > edge_last_index(run: run, category: "member-digest")
     && first_remove > edge_last_index(run: run, category: "dnsmasq-executable")
     && first_remove > edge_last_index(run: run, category: "package-status")
-    && first_remove > edge_last_index(run: run, category: "tree-list")
+    && first_remove > first_reading
     && second_reading > first_remove
     && first_write > second_reading
-    && first_write > edge_last_index(run: run, category: "tree-list")
 }
 
 test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool {
