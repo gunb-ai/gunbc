@@ -1,4 +1,4 @@
-module v2.test.claim.self_host.stage0_executable_assembly
+module test.claim.stage0_executable_assembly_witness
 
 
 
@@ -277,7 +277,6 @@ test fn w_live_partition_and_retained_surfaces_are_disjoint() -> Bool {
 
 test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_compiler_tests_rust"
-  let host_shell_lib = filesystem_read(path: "src/v1/stage0/src/lib.rs").content
   let census = v2.compiler.self_host.stage0_executable_assembly.stage0_live_assembly_ownership_census(
     declared_modules: [module_basename],
     emitted_module_basenames: [module_basename]
@@ -299,15 +298,17 @@ test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -
       declared_modules: [module_basename],
       partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
-    && !string_contains(
-      s: host_shell_lib,
-      pattern: "pub mod v1_compiler_compiler_tests_rust;"
-    )
+    && (match test.claim.stage0_executable_assembly_witness.host_shell_lib_text() {
+      std.optional.Absent => false
+      std.optional.Present { value: host_shell_lib } => !string_contains(
+        s: host_shell_lib,
+        pattern: "pub mod v1_compiler_compiler_tests_rust;"
+      )
+    })
 }
 
 test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool {
   let module_basename = "v1_compiler_infer_resolve"
-  let host_shell_lib = filesystem_read(path: "src/v1/stage0/src/lib.rs").content
   let census = v2.compiler.self_host.stage0_executable_assembly.stage0_live_assembly_ownership_census(
     declared_modules: [module_basename],
     emitted_module_basenames: [module_basename]
@@ -329,10 +330,13 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
       declared_modules: [module_basename],
       partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
-    && !string_contains(
-      s: host_shell_lib,
-      pattern: "pub mod v1_compiler_infer_resolve;"
-    )
+    && (match test.claim.stage0_executable_assembly_witness.host_shell_lib_text() {
+      std.optional.Absent => false
+      std.optional.Present { value: host_shell_lib } => !string_contains(
+        s: host_shell_lib,
+        pattern: "pub mod v1_compiler_infer_resolve;"
+      )
+    })
 }
 
 test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
@@ -353,7 +357,11 @@ test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
   let execution_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [execution], rows: rows)
   let languages_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: ["v1-stage0-extdeps-languages"], rows: rows)
   let analysis_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [analysis], rows: rows)
-  (std.algebra.length(xs: deps) == 3)
+  let support = "v1-stage0-v1-host-support"
+  let support_closure = gunbc.stage0.stage0_executable_assembly_emit.linked_partition_packages(deps: [support], rows: rows)
+  (std.algebra.length(xs: deps) == 4)
+    && any(xs: deps, predicate: fn(p) { p == support })
+    && !any(xs: support_closure, predicate: fn(p) { p == emitter || p == inference || p == execution })
     && any(xs: deps, predicate: fn(p) { p == inference })
     && any(xs: deps, predicate: fn(p) { p == execution })
     && any(xs: execution_closure, predicate: fn(p) { p == analysis })
@@ -554,16 +562,91 @@ test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
        )
 }
 
+fn probe_route_is_macro_use(route: v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute) -> Bool {
+  test.claim.stage0_executable_assembly_witness.probe_route_name(route: route) == "MacroUsePubModSpliced"
+}
+
+fn probe_wet_registration_with_route(
+  rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  basename: String,
+  macro_use_expected: Bool
+) -> Bool {
+  any(xs: rows, predicate: fn(row) { (row.basename == basename) && (test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) == macro_use_expected) })
+}
+
+fn host_shell_lib_read() -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "src/v1/stage0/src/lib.rs")
+  extdeps.filesystem.filesystem_io.filesystem_exact_read(
+    path: "src/v1/stage0/src/lib.rs",
+    content: read.content,
+    success: read.success,
+    error: read.error,
+    error_kind: read.error_kind
+  )
+}
+
+fn host_shell_lib_text() -> std.optional.Optional<String> {
+  let text = match test.claim.stage0_executable_assembly_witness.host_shell_lib_read() {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => concat("\n", content)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: _ } => ""
+  }
+  if any(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations(), predicate: fn(row) {
+    string_contains(s: text, pattern: concat("\npub mod ", row.basename, ";"))
+  }) { std.optional.Present { value: text } } else { std.optional.Absent }
+}
+
+fn probe_carried_by_host_shell_lib(text: String, basename: String, macro_use_expected: Bool) -> Bool {
+  (std.algebra.length(xs: split(s: text, delimiter: concat("\npub mod ", basename, ";"))) == 2)
+    && (macro_use_expected == string_contains(s: text, pattern: concat("\n#[macro_use]\npub mod ", basename, ";")))
+}
+
+fn probe_registration_sits_in_its_route_artifact(
+  row: v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration,
+  artifact_plain: std.types.List<String>,
+  artifact_macro_use: std.types.List<String>
+) -> Bool {
+  let macro_use_route = test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route)
+  (any(xs: artifact_macro_use, predicate: fn(name) { name == row.basename }) == macro_use_route)
+    && (any(xs: artifact_plain, predicate: fn(name) { name == row.basename }) == (!macro_use_route))
+}
+
+fn probe_carries_both_routes(
+  text: String,
+  rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  hand: std.types.List<String>,
+  artifact_plain: std.types.List<String>,
+  artifact_macro_use: std.types.List<String>
+) -> Bool {
+  (std.algebra.length(xs: split(s: text, delimiter: "macro_use")) - 1 == std.algebra.length(xs: artifact_macro_use))
+    && fold(rows, init: true, f: fn(acc, row) {
+    acc
+      && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: row.basename, macro_use_expected: test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route))
+      && test.claim.stage0_executable_assembly_witness.probe_registration_sits_in_its_route_artifact(row: row, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
+  })
+    && any(xs: rows, predicate: fn(row) { test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
+    && any(xs: rows, predicate: fn(row) { !test.claim.stage0_executable_assembly_witness.probe_route_is_macro_use(route: row.declaration_route) })
+    && fold(artifact_plain, init: true, f: fn(acc, basename) {
+         acc
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: basename, macro_use_expected: false)
+           && (any(xs: hand, predicate: fn(name) { name == basename }) || test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: false))
+       })
+    && fold(artifact_macro_use, init: true, f: fn(acc, basename) {
+         acc
+           && test.claim.stage0_executable_assembly_witness.probe_carried_by_host_shell_lib(text: text, basename: basename, macro_use_expected: true)
+           && test.claim.stage0_executable_assembly_witness.probe_wet_registration_with_route(rows: rows, basename: basename, macro_use_expected: true)
+       })
+}
+
 test fn w_live_wet_population_carries_both_declaration_routes() -> Bool {
+  let host_shell_lib = test.claim.stage0_executable_assembly_witness.host_shell_lib_text()
   let rows = v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations()
-  let named = [
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "v1_interpreter_dispatch_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "evaluation_budget_consequence_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "gunbc_file_transport_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "release_locus_seed_constants_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "native_route_seed_boundary_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "instrument_registry_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }
-  ]
-  !any(xs: rows, predicate: fn(r) { !any(xs: named, predicate: fn(n) { (n.basename == r.basename) && (probe_route_name(route: n.declaration_route) == probe_route_name(route: r.declaration_route)) }) })
-    && !any(xs: named, predicate: fn(n) { !any(xs: rows, predicate: fn(r) { (n.basename == r.basename) && (probe_route_name(route: n.declaration_route) == probe_route_name(route: r.declaration_route)) }) })
+  let hand = v2.compiler.self_host.stage0_crate_layout.hand_maintained_pub_mod_basenames()
+  let artifact_plain = gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
+  let artifact_macro_use = gunbc.stage0.stage0_crate_layout_generated.generated_macro_use_pub_mod_basenames
+  match host_shell_lib {
+    std.optional.Absent => false
+    std.optional.Present { value: text } => !string_contains(s: text, pattern: "/*") && test.claim.stage0_executable_assembly_witness.probe_carries_both_routes(text: text, rows: rows, hand: hand, artifact_plain: artifact_plain, artifact_macro_use: artifact_macro_use)
+  }
 }

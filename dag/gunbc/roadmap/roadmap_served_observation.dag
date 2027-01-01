@@ -183,6 +183,19 @@ type ServedAttemptViews {
   profiles: std.types.List<gunbc.auth.profile_projection.PrincipalProfile>
 }
 
+fn served_workflow_attempts(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
+  scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptScope,
+  refs: gunbc.roadmap.roadmap_belt_actuate.BeltAttempts,
+  sessions: gunbc.roadmap.roadmap_session_placement.SessionSlotSnapshot,
+) -> gunbc.roadmap.roadmap_belt_actuate.BeltWorkflowAttempts {
+  gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_from_refs(
+    instance: instance, scope: scope, refs: refs,
+    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow { plan: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_of(plan: plan), slots: sessions },
+  )
+}
+
 fn served_attempt_views(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, observed: gunbc.roadmap.roadmap_belt_actuate.BeltWorkflowAttempts, launch: gunbc.roadmap.roadmap_launch_admission.LaunchHostStanding) -> ServedAttemptViews {
   let stale_nodes = match observed {
     gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsObserved { attempts } => gunbc.roadmap.roadmap_presentation.stale_attempt_nodes(
@@ -501,10 +514,8 @@ fn served_observation_snapshot_observe_over(
   let plan = gunbc.roadmap.roadmap_authority.roadmap_authority_projection_with(render: render, runtime: [])
   let refs = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observe_for_instance(instance: instance)
   let sessions = gunbc.roadmap.roadmap_session_placement.session_slot_snapshot_for_instance(instance: instance)
-  let observed = gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempts_from_refs(
-    instance: instance, scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsAllNodes, refs: refs,
-    workflow_observation: gunbc.roadmap.roadmap_belt_actuate.ObserveServedWorkflow { plan: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_plan_of(plan: plan), slots: sessions },
-  )
+  let observed = served_workflow_attempts(instance: instance, plan: plan, refs: refs, sessions: sessions,
+    scope: gunbc.roadmap.roadmap_belt_actuate.WorkflowAttemptsAllNodes)
   let launch = gunbc.roadmap.roadmap_belt_actuate.belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
   let views = served_attempt_views(instance: instance, observed: observed, launch: launch)
   let workspace = served_workspace_projection(plan: plan, views: views, launch: launch, standings: account.standings,

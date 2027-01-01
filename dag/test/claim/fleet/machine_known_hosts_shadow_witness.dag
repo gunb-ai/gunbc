@@ -9,11 +9,11 @@ fn same_pin(a: gunbc.fleet.fleet_host_keys.KnownHostKeyRow, b: gunbc.fleet.fleet
     && gunbc.fleet.fleet_host_keys.known_host_row_field(k: a) != gunbc.fleet.fleet_host_keys.known_host_row_field(k: b)
 }
 
-test fn first_rename_preserves_the_current_pin_and_adds_one_new_address() -> Bool {
+test fn first_rename_preserves_the_current_pins_and_adds_one_address_for_each() -> Bool {
   let prior = filter(gunbc.fleet.fleet_host_keys.fleet_host_key_enrollments, row => row.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match gunbc.fleet.machine_known_hosts_shadow.plan_known_hosts_shadow(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
     gunbc.fleet.machine_known_hosts_shadow.KnownHostsShadowReady { additions: added, fragment: text } =>
-      count(added) == 1 && count(prior) > 0
+      count(added) == count(prior) && count(prior) > 0
         && all(prior, row => std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_keys.known_hosts_line(k: row)))
         && all(added, row => std.algebra.string_contains(s: text, pattern: gunbc.fleet.fleet_host_keys.known_hosts_line(k: row))
           && any(prior, old => same_pin(a: old, b: row)))

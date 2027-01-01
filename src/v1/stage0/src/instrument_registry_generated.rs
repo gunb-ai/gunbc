@@ -640,6 +640,16 @@ pub fn instrument_registry_rows() -> Vec<(Rc<Label>, TargetProducer)> {
         ),
         (
             Rc::new(Label {
+                package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["apps".to_string(), "approve-ios".to_string()].into()) }),
+                target: Rc::new(TargetName { name: "tests".to_string() }),
+            }),
+            TargetProducer::CliWireProgram {
+                entry: "dag/gunbc/approve_ios_client_build.dag",
+                function: "client_tests_wire",
+            },
+        ),
+        (
+            Rc::new(Label {
                 package: Rc::new(PackageName::PackagePath { segments: Rc::new(vec!["gunbc".to_string(), "instruments".to_string()].into()) }),
                 target: Rc::new(TargetName { name: "clippy".to_string() }),
             }),

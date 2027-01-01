@@ -22,10 +22,10 @@ fn printer_fits_plate_cycler(inventory: std.types.List<product.placement_supply.
 type PlateCyclerPairing = PlateCyclerPaired | PlateCyclerMismatch { cause: std.types.NonEmptyStr }
 
 fn pair_recipe_with_printer(readings: std.types.List<PlateCyclerReading>, inventory: std.types.List<product.placement_supply.PhysicalAsset>, recipe: product.printing.print_recipe.PrintRecipe, printer: product.placement_supply.PhysicalAssetIdentity) -> PlateCyclerPairing {
-  if printer_carries_plate_cycler(readings: readings, printer: printer) && !printer_fits_plate_cycler(inventory: inventory, printer: printer) {
+  let carries = gunbc.fleet.printer_plate_cycler.printer_carries_plate_cycler(readings: readings, printer: printer)
+  if carries && !gunbc.fleet.printer_plate_cycler.printer_fits_plate_cycler(inventory: inventory, printer: printer) {
     return PlateCyclerMismatch { cause: "A PlateCycler C1M is declared on a printer that is not an A1 mini in the printer roster" }
   }
-  let carries = printer_carries_plate_cycler(readings: readings, printer: printer)
   let needs = product.printing.print_recipe.recipe_needs_plate_cycler(r: recipe)
   if needs && !carries { return PlateCyclerMismatch { cause: "The recipe ends each plate with the PlateCycler swap, and no PlateCycler is declared on this printer" } }
   if carries && !needs { return PlateCyclerMismatch { cause: "This printer carries a PlateCycler, and the recipe's stock start G-code is not the cycler's; use the recipe's platecycler variant" } }

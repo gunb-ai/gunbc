@@ -1,0 +1,49 @@
+module extdeps.firmware.acpi_source_language
+
+
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "uefi.org/specs/ACPI/6.5/19_ASL_Reference.html"
+  }
+}
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.firmware.acpi_source_language",
+      decl_name: "table_header_bytes",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+data table_header_bytes: Int = 36
+
+fn zeros(count: Int) -> String { if count <= 0 { "" } else { concat("0", zeros(count: count - 1)) } }
+
+fn hex_padded(n: Int, digits: Int) -> String {
+  let text = extdeps.numeric.base16.int_to_upper_hex(n: n)
+  concat("0x", zeros(count: digits - text.length()), text)
+}
+
+fn data_table_region(region: std.types.NonEmptyStr, signature: std.types.NonEmptyStr) -> String {
+  concat("DataTableRegion (", region as String, ", \"", signature as String, "\", \"\", \"\")")
+}
+
+fn field_offset(bytes: Int) -> String { concat("Offset (", hex_padded(n: bytes, digits: 2), "), ") }
+
+fn prefetchable_bus_memory(first: Int, last: Int, indent: String) -> std.types.List<String> {
+  let inner = concat(indent, "    ")
+  [
+    concat(indent, "QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed, Prefetchable, ReadWrite,"),
+    concat(inner, hex_padded(n: 0, digits: 16), ","),
+    concat(inner, hex_padded(n: first, digits: 16), ","),
+    concat(inner, hex_padded(n: last, digits: 16), ","),
+    concat(inner, hex_padded(n: 0, digits: 16), ","),
+    concat(inner, hex_padded(n: last - first + 1, digits: 16), ","),
+    concat(inner, ",, , AddressRangeMemory, TypeStatic)"),
+  ]
+}

@@ -43,13 +43,22 @@ fn recording_xcodegen(root: String) -> std.process.ProcessExit {
   }
 }
 
-fn xcodegen_was_called(root: String) -> Bool {
-  any(split(s: extdeps.filesystem.filesystem_io.Filesystem.List(path: root).entries, delimiter: "\n"), e => e == marker_name)
+fn xcodegen_call(root: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  extdeps.filesystem.filesystem_io.listed_entry_presence(directory: root, name: marker_name)
 }
 
-fn listing_sees_the_app(root: String) -> Bool {
-  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
-  listed.success && any(split(s: listed.entries, delimiter: "\n"), e => e == "apps")
+fn xcodegen_was_called(root: String) -> Bool {
+  match xcodegen_call(root: root) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => true
+    _ => false
+  }
+}
+
+fn xcodegen_was_not_called(root: String) -> Bool {
+  match xcodegen_call(root: root) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => true
+    _ => false
+  }
 }
 
 fn path_in(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
@@ -91,7 +100,7 @@ test fn stale_inputs_are_replaced_and_then_xcodegen_runs_by_real_execution() -> 
   in_scratch(body: fn(root) {
     plant(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
       && plant(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact)
-      && !xcodegen_was_called(root: root)
+      && xcodegen_was_not_called(root: root)
       && built(root: root, generate: current_generated) == std.process.ExitSuccess
       && holds(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact, content: current_text)
       && holds(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, content: current_text)
@@ -104,8 +113,7 @@ test fn a_refusal_after_an_earlier_write_never_reaches_xcodegen_by_real_executio
     plant(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
       && refused_with(outcome: built(root: root, generate: planted_refusal), prefix: "ApproveIosInputRefused: ")
       && holds(root: root, a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, content: current_text)
-      && listing_sees_the_app(root: root)
-      && !xcodegen_was_called(root: root)
+      && xcodegen_was_not_called(root: root)
   })
 }
 
@@ -115,8 +123,7 @@ test fn a_swift_file_left_by_another_revision_is_kept_and_never_reaches_xcodegen
     gunbc.generated_artifact_write.write_generated_artifact(a: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, path: former, content: stale_text) == std.process.ExitSuccess
       && refused_with(outcome: built(root: root, generate: current_generated), prefix: "ApproveIosSourceUnaccounted: apps/approve-ios/Approve/Nested/Former.swift")
       && extdeps.filesystem.filesystem_io.Filesystem.Read(path: former).content == stale_text
-      && listing_sees_the_app(root: root)
-      && !xcodegen_was_called(root: root)
+      && xcodegen_was_not_called(root: root)
   })
 }
 
