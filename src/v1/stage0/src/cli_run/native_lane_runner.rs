@@ -429,7 +429,10 @@ fn prepare_emitted_compiler_for_entry(
     source_roots: &[String],
     entry: &str,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
-    prepare_native_program(source_roots, entry, EntryContract::Instrument)
+    let workspace = super::process_workspace_root();
+    let admitted = super::admit_entry(entry, &workspace)
+        .map_err(|refusal| PreparationRefusal::emission(&refusal.phase, &refusal.text))?;
+    prepare_native_program(source_roots, &admitted, EntryContract::Instrument)
 }
 
 #[derive(PartialEq)]
@@ -442,11 +445,13 @@ enum EntryContract {
 /// stdout is byte-exact and interactive programs do not wait on a pipe.
 pub(super) fn run_native_cli_entry(
     source_roots: &[String],
-    entry: &str,
+    spelling: &str,
     args: &[String],
 ) -> Result<i32, String> {
-    let entry = super::workspace_relative_entry_path(entry);
-    let prepared = prepare_native_program(source_roots, &entry, EntryContract::NativeCli)?;
+    let workspace = super::process_workspace_root();
+    let admitted = super::admit_entry(spelling, &workspace).map_err(|refusal| refusal.text)?;
+    let entry = admitted.identity.as_str();
+    let prepared = prepare_native_program(source_roots, &admitted, EntryContract::NativeCli)?;
     if let Some(reason) =
         native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prepared)
     {
@@ -467,10 +472,11 @@ pub(super) fn run_native_cli_entry(
 
 fn prepare_native_program(
     source_roots: &[String],
-    entry: &str,
+    admitted: &super::AdmittedEntry,
     contract: EntryContract,
 ) -> Result<EmittedPreparation, PreparationRefusal> {
     let workspace = super::process_workspace_root();
+    let entry = admitted.identity.as_str();
     // A root PRIVATE TO THIS RUN, created under the declared execution environment's base
     // (per-job runner temp in CI, system temp locally): `emitted_closure_compile_host`
     // `PrivateProbeRoot`. No other run can name it, so nothing here needs excluding a peer.
@@ -509,7 +515,7 @@ fn prepare_native_program(
     };
     let request = super::CompileRequest::entry(
         source_roots,
-        entry,
+        &admitted.read,
         true,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         // BOTH NATIVE ENTRIES (self-host and v2-native-cli) are emitted HERE and realized as their
@@ -534,7 +540,7 @@ fn prepare_native_program(
             &workspace,
             &build_location,
             source_roots,
-            entry,
+            admitted,
         )
     });
     // A product from another consumer does not establish that this
@@ -553,7 +559,7 @@ fn prepare_native_program(
             (resolve(), None)
         };
         let prepared = prepared
-            .map_err(|stopped| PreparationRefusal::emission(stopped.phase, &stopped.cause))?;
+            .map_err(|stopped| PreparationRefusal::emission(&stopped.phase, &stopped.cause))?;
         let native_cli = prepared.resolved.graph.as_ref().is_some_and(|graph| {
             crate::v1_compiler_rust_render::native_cli_declared_at_entry(
                 graph.modules.clone(),
@@ -578,7 +584,7 @@ fn prepare_native_program(
                     root,
                     &workspace,
                     source_roots,
-                    entry,
+                    admitted,
                     key,
                     &prepared,
                     &reads,
@@ -6301,6 +6307,8 @@ mod native_served_fixture {
             Err(_) => panic!("seed preparation"),
         };
         let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
+        let admitted = super::super::admit_entry(entry, &workspace).expect("seed admission");
+        let entry = admitted.identity.as_str();
         let build_location =
             super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
         std::fs::create_dir_all(&build_location).expect("seed build location");
@@ -6312,7 +6320,7 @@ mod native_served_fixture {
         )
         .expect("seed key");
         let inputs = super::super::native_product_cache::capture_entry_inputs(
-            &root, &workspace, roots, entry, &key, &prepared, &reads,
+            &root, &workspace, roots, &admitted, &key, &prepared, &reads,
         )
         .expect("native entry read set");
         let run = prepared.emit();
@@ -6376,7 +6384,7 @@ mod native_served_fixture {
             &workspace,
             &build_location,
             roots,
-            entry,
+            &admitted,
         )
         .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);

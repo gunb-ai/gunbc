@@ -367,12 +367,13 @@ pub(super) fn capture_entry_inputs(
     root: &Path,
     workspace: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AdmittedEntry,
     key: &ProductKey,
     prepared: &super::emission::PreparedEmission<'_>,
     reads: &super::demand_acquire::AcquiredReads,
 ) -> Option<EntryInputs> {
     use super::resolved_program_store::{manifest_text, observe_read_set};
+    let entry = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry).or_else(|| {
         eprintln!("v2-native-route: entry reuse unavailable for {entry}: scope not admitted");
         None
@@ -470,8 +471,9 @@ pub(super) fn probe_entry(
     workspace: &Path,
     build_location: &Path,
     roots: &[String],
-    entry: &str,
+    entry: &super::AdmittedEntry,
 ) -> Option<EntryProbe> {
+    let entry = entry.identity.as_str();
     let scope = entry_scope(root, workspace, roots, entry)?;
     // Only a local writer leaves the inputs of the crate writer. A transferred
     // product still requires this run to acquire and emit its own subject.
@@ -871,6 +873,9 @@ pub(super) fn manifest_for(key: &ProductKey, bytes: &[u8]) -> Manifest {
 
 #[cfg(test)]
 mod tests {
+    fn admit(entry: &str, workspace: &std::path::Path) -> super::super::AdmittedEntry {
+        super::super::admit_entry(entry, workspace).expect("the spelling admits")
+    }
     use super::*;
     use crate::cli_run::{create_private_probe_root, test_directory, PrivateProbeRoot};
 
@@ -971,11 +976,14 @@ mod tests {
         let key = |sources: &[_]| derive_key(sources, entry, &workspace, &build).unwrap();
         let before = key(&first.sources);
         let store = test_directory();
-        let scope = entry_scope(&store, &workspace, &roots, entry).unwrap();
+        let admitted = admit(entry, &workspace);
+        let scope = entry_scope(&store, &workspace, &roots, admitted.identity.as_str()).unwrap();
         let mut manifest = manifest_for(&before, b"product");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &before, &first, &reads)
-                .expect("the generated provider is part of discovery"),
+            capture_entry_inputs(
+                &store, &workspace, &roots, &admitted, &before, &first, &reads,
+            )
+            .expect("the generated provider is part of discovery"),
         );
         assert!(validate_entry_inputs(&workspace, &build, &scope, entry, &manifest).is_some());
 
@@ -1862,9 +1870,10 @@ mod tests {
                 .unwrap_or_else(|failure| panic!("{}: {}", failure.phase, failure.cause))
         });
         let k = derive_key(&prepared.sources, entry, &workspace, &build).unwrap();
+        let admitted = admit(entry, &workspace);
         let mut manifest = manifest_for(&k, b"exe");
         manifest.inputs = Some(
-            capture_entry_inputs(&store, &workspace, &roots, entry, &k, &prepared, &reads)
+            capture_entry_inputs(&store, &workspace, &roots, &admitted, &k, &prepared, &reads)
                 .expect("the entry and its dependency must be observed"),
         );
         let run = prepared.emit();
@@ -1876,7 +1885,7 @@ mod tests {
         let write = |m: &Manifest| {
             std::fs::write(product.join(MANIFEST), serde_json::to_vec(m).unwrap()).unwrap()
         };
-        let probe = || probe_entry(&store, &workspace, &build, &roots, entry);
+        let probe = || probe_entry(&store, &workspace, &build, &roots, &admitted);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
         assert_eq!(hit.reads, *reads);
@@ -1927,8 +1936,14 @@ mod tests {
         std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
         assert!(probe().is_none());
         std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
-        assert!(probe_entry(&store, &workspace, &build, &roots, "another.dag").is_none());
-        assert!(probe_entry(&store, &workspace, &build, &[], entry).is_none());
+        let dependency = provider.strip_prefix(&workspace).unwrap().to_str().unwrap();
+        let second = admit(dependency, &workspace);
+        assert!(
+            probe_entry(&store, &workspace, &build, &roots, &second).is_none(),
+            "a file the run read, named as an entry with no product of its own, is a miss"
+        );
+        assert!(probe().is_some(), "the first entry's own product stands");
+        assert!(probe_entry(&store, &workspace, &build, &[], &admitted).is_none());
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();
         assert!(probe().is_some());
         std::fs::write(&provider, definition.replace("42", "43")).unwrap();

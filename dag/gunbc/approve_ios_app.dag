@@ -23,6 +23,12 @@ data approve_ios_device_keys_retained: std.roster_frontier.FrontierRow = std.ros
   dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple binds the CryptoKit Secure Enclave, DCAppAttestService and Keychain call shapes (extdeps.apple.secure_enclave and app_attest model the verified artifacts, not the calling API) and the Swift target prints the custody calls from them, SUFFICIENT FOR a drifted call shape to be refused by the drift gate"),
 )
 
+data approve_ios_google_sign_in_retained: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
+  path: "apps/approve-ios/Approve/GoogleSignInFlow.swift",
+  reason: "Google sign-in glue: GIDSignIn, GIDConfiguration and the presenting UIViewController are GoogleSignIn-iOS and UIKit call shapes executed on the phone",
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN extdeps models the GoogleSignIn-iOS sign-in call (presenter, nonce, ID token result) and the Swift target prints the call from it, SUFFICIENT FOR a drifted sign-in argument to be refused before the app is built"),
+)
+
 data approve_ios_enrolment_state_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
   std.roster_frontier.frontier_row_path(
     path: "apps/approve-ios/Approve/EnrolmentState.swift",
@@ -43,7 +49,7 @@ data approve_ios_garden_retained: std.roster_frontier.FrontierRow = std.roster_f
 )
 
 data approve_ios_retained_swift_rows: std.types.List<std.roster_frontier.FrontierRow> = concat(
-  [approve_ios_views_retained, approve_ios_app_entry_retained, approve_ios_device_keys_retained, approve_ios_garden_retained],
+  [approve_ios_views_retained, approve_ios_app_entry_retained, approve_ios_device_keys_retained, approve_ios_garden_retained, approve_ios_google_sign_in_retained],
   approve_ios_enrolment_state_frontier
 )
 

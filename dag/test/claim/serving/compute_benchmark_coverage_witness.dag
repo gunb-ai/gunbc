@@ -9,11 +9,15 @@ fn row(phase: String, round: std.nat.Nat, active: std.nat.Nat, session: std.nat.
     ".0, \"prompt_tokens\": ", to_string(prompt), ", \"completion_tokens\": ", to_string(limit), ", \"cached_tokens\": ", if cold { "0" } else { to_string(prompt) }, ", \"status\": \"ok\", \"error\": null, \"engine_cpu_usage_usec_start\": null, \"engine_cpu_usage_usec_end\": null, \"engine_memory_current_start\": null, \"engine_memory_current_end\": null, \"engine_memory_peak\": null}"], "")
 }
 
-fn rows(prompt: std.nat.Nat, cold: std.nat.Nat, active: std.nat.Nat, limit: std.nat.Nat) -> std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> {
+fn row_lines(prompt: std.nat.Nat, cold: std.nat.Nat, active: std.nat.Nat, limit: std.nat.Nat) -> String {
   let sessions = [0, 1, 2, 3]
   let first_round = map(sessions.take(n: cold), s => row(phase: "prime", round: 0, active: cold, session: s, limit: 16, added: 0, prompt: prompt))
   let rounds = flat_map([1, 2, 3, 4], n => map(sessions.take(n: active), s => row(phase: "warm", round: n, active: active, session: s, limit: limit, added: if n > 2 { 2000 } else { 0 }, prompt: prompt)))
-  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: join(concat(first_round, rounds), "\n")) {
+  join(concat(first_round, rounds), "\n")
+}
+
+fn rows(prompt: std.nat.Nat, cold: std.nat.Nat, active: std.nat.Nat, limit: std.nat.Nat) -> std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: row_lines(prompt: prompt, cold: cold, active: active, limit: limit)) {
     extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
     extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
   }
@@ -119,11 +123,11 @@ test fn the_middle_prompt_is_owed_only_when_the_ends_differ_by_a_tenth() -> Bool
 
 test fn an_unplanned_cell_is_not_owed() -> Bool {
   let cells = gunbc.serving.compute_benchmark_coverage.setup_coverage(saved: [], setup: gunbc.serving.compute_benchmark_coverage.srv3_ada, workload: gunbc.serving.compute_benchmark_coverage.speed_workload_v1, runs: [])
-  count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun)) == 4 && count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellNotNeeded)) == 4
+  count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellAwaitsRun)) == 2 && count(filter(cells, c => c.standing == gunbc.serving.compute_benchmark_coverage.CellNotNeeded)) == 2
 }
 
 fn srv4_at(limit: std.nat.Nat) -> gunbc.serving.compute_benchmark_coverage.ServingSetup {
-  gunbc.serving.compute_benchmark_coverage.qwen4_setup(named: gunbc.serving.compute_benchmark_coverage.SetupName { key: gunbc.serving.compute_benchmark_coverage.srv4_ada.key, name: gunbc.serving.compute_benchmark_coverage.srv4_ada.name }, memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 2, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)
+  gunbc.serving.compute_benchmark_coverage.qwen4_setup(named: gunbc.serving.compute_benchmark_coverage.SetupName { key: gunbc.serving.compute_benchmark_coverage.srv4_ada.key, name: gunbc.serving.compute_benchmark_coverage.srv4_ada.name }, memory: gunbc.serving.compute_benchmark_coverage.memory_unread(name: "fixture"), seats: 1, power_limit: limit, access: gunbc.serving.compute_benchmark_coverage.AccessGranted)
 }
 
 test fn a_changed_setup_no_longer_owns_its_saved_runs() -> Bool {
@@ -358,4 +362,29 @@ test fn no_published_count_contradicts_its_setup_except_the_batch_trial_that_nev
     _ => false
   }) }
   !any(setups, s => wrong(s)) && wrong(gunbc.serving.compute_benchmark_coverage.ken_batch_drafts) && !wrong(gunbc.serving.compute_benchmark_coverage.ken_no_drafts) && !wrong(gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced)
+}
+
+fn counted_by_the_engine(offered: fn(std.nat.Nat) -> std.nat.Nat) -> String {
+  let reply = fn(round) { join(["\{\"projection\": null, \"time\": ", to_string(1005 + round * 100), ".25, \"prompt_tokens\": 6300, \"output_tokens\": 512, \"drafts_offered\": ", to_string(offered(round)), ", \"drafts_accepted\": 0}"], "") }
+  join(concat(["\{\"requests\": ["], concat(flat_map([1, 2, 3, 4], n => [reply(n), reply(n)]), ["]}"])), "")
+}
+
+test fn each_published_group_of_requests_is_checked_on_its_own() -> Bool {
+  let found = fn(offered) { gunbc.serving.compute_benchmark_records.run_contradiction(declared: gunbc.serving.compute_benchmark_coverage.DraftsInBatches, width: 2, engine: counted_by_the_engine(offered: offered), records: row_lines(prompt: 6300, cold: 2, active: 2, limit: 512)) }
+  found(n => 50) == std.optional.Absent && found(n => 0) != std.optional.Absent
+    && found(n => if n > 2 { 50 } else { 0 }) != std.optional.Absent && found(n => if n > 2 { 0 } else { 50 }) != std.optional.Absent
+}
+
+fn slowed(rows: std.types.List<String>) -> std.nat.Nat? {
+  match gunbc.serving.compute_benchmark_records.card_readings(dmon: join(rows, "\n"), heat: "clocks_event_reasons.sw_thermal_slowdown\nNot Active\nNot Active\n", cards_expected: 1, reading_windows: [], decoding_windows: []) {
+    std.optional.Present { value: r } => r.heat_limited_percent
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+test fn a_busy_card_whose_memory_clock_fell_was_slowed_though_no_flag_says_so() -> Bool {
+  let second = fn(busy, clock) { join([" 20261231    11:22:22       0     48     82      -    ", busy, "     66      0      0      0      0    ", clock, "    645      0      0  12803      5      0"], "") }
+  slowed(rows: [second("100", "6300"), second("100", "405"), second("100", "405"), second("100", "405")]) == std.optional.Present { value: 75 }
+    && slowed(rows: [second("100", "6300"), second("0", "405")]) == std.optional.Present { value: 0 }
+    && slowed(rows: [second("100", "877"), second("100", "877")]) == std.optional.Present { value: 0 }
 }

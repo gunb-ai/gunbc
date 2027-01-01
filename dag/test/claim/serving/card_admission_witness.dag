@@ -1,0 +1,90 @@
+module test.claim.serving.card_admission_witness
+
+
+fn board(celsius: std.nat.Nat, busy: std.nat.Nat, allowed: std.nat.Nat) -> gunbc.serving.card_admission.BoardReading {
+  gunbc.serving.card_admission.BoardReading { peak: std.optional.Present { value: gunbc.serving.card_temperature.BoardPeak { board: "a board", celsius: celsius, busy_seconds: busy } }, allowed: std.optional.Present { value: allowed } }
+}
+
+fn refused(settled: std.nat.Nat, in_speed_table: std.nat.Nat, boards: std.types.List<gunbc.serving.card_admission.BoardReading>) -> std.nat.Nat {
+  count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.CardReading {
+    settled: settled, in_speed_table: in_speed_table, setup_peak: fold(boards, init: 0, f: (most, b) => match b.peak { std.optional.Present { value: p } => std.nat.nat_max(a: most, b: p.celsius), std.optional.Absent => most }), boards: boards,
+  }))
+}
+
+fn of_john(p100: std.nat.Nat) -> std.types.List<gunbc.serving.card_admission.BoardReading> { [board(celsius: 65, busy: 300, allowed: 83), board(celsius: p100, busy: 300, allowed: 80), board(celsius: 83, busy: 300, allowed: 83)] }
+
+test fn each_card_is_held_to_its_own_limit() -> Bool { refused(settled: 1, in_speed_table: 83, boards: of_john(p100: 80)) == 0 && refused(settled: 1, in_speed_table: 83, boards: of_john(p100: 81)) == 1 }
+
+test fn a_card_without_a_settled_number_does_not_serve() -> Bool { refused(settled: 0, in_speed_table: 0, boards: of_john(p100: 60)) == 1 }
+
+test fn an_unread_or_barely_worked_card_does_not_pass() -> Bool {
+  let unread = gunbc.serving.card_admission.BoardReading { peak: std.optional.Absent, allowed: std.optional.Present { value: 87 } }
+  let unlimited = gunbc.serving.card_admission.BoardReading { peak: board(celsius: 60, busy: 300, allowed: 87).peak, allowed: std.optional.Absent }
+  refused(settled: 1, in_speed_table: 0, boards: [unread]) == 1 && refused(settled: 1, in_speed_table: 0, boards: [unlimited]) == 1 && refused(settled: 1, in_speed_table: 0, boards: [board(celsius: 60, busy: 299, allowed: 87)]) == 1
+}
+
+test fn peaks_older_than_a_hotter_benchmark_do_not_pass() -> Bool { refused(settled: 1, in_speed_table: 84, boards: of_john(p100: 72)) == 1 }
+
+fn named(name: String) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> { filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.deployment_name(d: d) == name) }
+
+fn refused_without(board: String, name: String) -> Bool {
+  let peaks = filter(gunbc.serving.card_temperature_20261231.peaks, p => p.board != board)
+  any(named(name: name), d => count(gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.reading_from(d: d, peaks: peaks))) > 0)
+}
+
+test fn one_card_is_not_admitted_on_its_neighbours_reading() -> Bool {
+  refused_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_18 as String, name: "srv3-1") && !refused_without(board: gunbc.fleet.fleet_asset_identity.gpu_board_18 as String, name: "srv3-0")
+}
+
+test fn a_hotter_benchmark_than_any_card_of_its_setup_refuses_them_all() -> Bool {
+  let hot = fn(name) { flat_map(named(name: name), d => map([gunbc.serving.card_admission.reading_from(d: d, peaks: [gunbc.serving.card_temperature.BoardPeak { board: "gpu-board-17", celsius: 1, busy_seconds: 300 }, gunbc.serving.card_temperature.BoardPeak { board: "gpu-board-18", celsius: 1, busy_seconds: 300 }])], r => count(gunbc.serving.card_admission.objections(r: r)))) }
+  hot("srv3-0") == [1] && hot("srv3-1") == [1]
+}
+
+fn second_at(time: String, card: String, celsius: String, busy: String) -> String { join([" 20261231    ", time, "       ", card, "     48     ", celsius, "      -    ", busy, "     66      0      0      0      0    6300    645      0      0  12803      5      0"], "") }
+
+fn second(card: String, celsius: String, busy: String) -> String { second_at(time: "11:22:22", card: card, celsius: celsius, busy: busy) }
+
+data three_cards: std.types.List<gunbc.serving.card_temperature.NamedCard> = [gunbc.serving.card_temperature.NamedCard { card: 0, board: "gpu-board-17" }, gunbc.serving.card_temperature.NamedCard { card: 1, board: "gpu-board-18" }, gunbc.serving.card_temperature.NamedCard { card: 2, board: "gpu-board-05" }]
+
+fn recorded(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<gunbc.serving.card_temperature.Recording> {
+  match gunbc.serving.card_temperature.recording_of(text: gunbc.serving.card_temperature.with_boards(cards: three_cards.take(n: cards), text: join(concat(["#Date Time gpu"], rows), "\n"))) { std.optional.Present { value: r } => [r], std.optional.Absent => [] }
+}
+
+fn peaks(rows: std.types.List<String>, cards: std.nat.Nat) -> std.types.List<std.nat.Nat> { flat_map(recorded(rows: rows, cards: cards), r => flat_map(r.peaks, p => [p.celsius, p.busy_seconds])) }
+
+fn named_as(first_line: String) -> std.types.List<String> {
+  let text = join([first_line, second("0", "60", "100"), second("1", "97", "100")], "\n")
+  match gunbc.serving.card_temperature.recording_of(text: text) { std.optional.Present { value: r } => flat_map(r.peaks, p => [p.board, to_string(p.celsius)]), std.optional.Absent => [] }
+}
+
+test fn a_recording_gives_each_position_to_the_card_named_for_it() -> Bool {
+  named_as(first_line: "#boards 0=a 1=b") == ["a", "60", "b", "97"] && named_as(first_line: "#boards 1=a 0=b") == ["a", "97", "b", "60"]
+}
+
+test fn a_recording_without_one_clear_name_for_each_card_gives_nothing() -> Bool {
+  all(["", "#boards ", "#boards a b", "#boards 0=a", "#boards 0=a 1=a", "#boards 0=a 0=b", "#boards 0=a 1=b 2=c", "#boards 0=a 2=b", "#boards 0=a 1=", "#boards 0=a 1=b\n#boards 0=a 1=b"], l => count(named_as(first_line: l)) == 0)
+}
+
+test fn the_peak_of_each_card_counts_busy_or_not() -> Bool { peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "88", "31"), second("1", "71", "0")], cards: 2) == [88, 1, 71, 1] }
+
+test fn a_second_counts_once() -> Bool {
+  let a = recorded(rows: [second_at("11:22:22", "0", "60", "100"), second_at("11:22:22", "0", "61", "100"), second_at("11:22:23", "0", "60", "100")], cards: 1)
+  let b = recorded(rows: [second_at("11:22:24", "0", "60", "100")], cards: 1)
+  flat_map(a, r => map(r.peaks, p => p.busy_seconds)) == [2] && count(a) == 1 && count(b) == 1
+    && gunbc.serving.card_temperature.overlapping(recordings: concat(a, a)) && !gunbc.serving.card_temperature.overlapping(recordings: concat(a, b))
+    && gunbc.serving.card_temperature.overlapping(recordings: concat(a, recorded(rows: [second_at("11:22:23", "0", "60", "100"), second_at("11:22:25", "0", "60", "100")], cards: 1)))
+    && map(gunbc.serving.card_temperature.joined(recordings: concat(a, b), board: "gpu-board-17"), p => p.busy_seconds) == [3]
+}
+
+test fn a_recording_with_an_unread_or_missing_card_gives_no_peaks() -> Bool {
+  let a = second("0", "60", "100")
+  let b = second("1", "60", "100")
+  peaks(rows: [a, second("1", "-", "100")], cards: 2) == [] && peaks(rows: [a], cards: 2) == [] && peaks(rows: [a, a, a, b], cards: 2) == []
+    && peaks(rows: [a, b, b, b, b, b, b, second("2", "60", "100")], cards: 3) == [] && peaks(rows: [], cards: 1) == [] && peaks(rows: [second("0", "0", "100")], cards: 1) == []
+}
+
+test fn a_cut_off_last_line_counts_when_its_temperature_is_whole_and_refuses_when_that_is_unclear() -> Bool {
+  let ends = fn(line) { peaks(rows: [second("0", "60", "100"), second("1", "70", "100"), second("0", "61", "100"), line], cards: 2) }
+  ends(" 20261231 11:22:23 1 44 88 - 9") == [61, 1, 88, 1] && ends(" 20261231 11:22:23 1 44 8") == [] && ends(" 20261231 11:22:23 1 4") == [61, 1, 70, 1]
+}
