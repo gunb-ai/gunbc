@@ -89,42 +89,94 @@ test fn an_executor_whose_host_is_unobserved_refuses() -> Bool {
   }
 }
 
-data forged_approval_routes_source: String = "module probe_forged_approval_routes\nimport gunbc.auth.approval_request_client { mint_dialable_approval_origin, DialableApprovalOrigin, approval_origin_admission_here, ApprovalOriginAdmission }\nimport gunbc.auth.approval_gate { approval_file_stored_request_at, ApprovalFiling }\nimport gunbc.auth.approval_decision_store { StoredApprovalRequest }\nimport std.measure { Second }\nfn forge_by_mint() -> DialableApprovalOrigin { mint_dialable_approval_origin(host: \"srv1\", origin: \"http://127.0.0.1:8085\") }\nfn forge_by_literal() -> DialableApprovalOrigin { DialableApprovalOrigin { host: \"srv1\", origin: \"http://127.0.0.1:8085\" } }\nfn obtain_admission() -> ApprovalOriginAdmission { approval_origin_admission_here() }\nfn bypass_filing(d: DialableApprovalOrigin, s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request_at(dial: d, stored: s, body_file_name: \"x\", submit_timeout: t) }\n"
+data forged_mint_source: String = "module probe_forged_approval_mint\nimport gunbc.auth.approval_request_client { mint_dialable_approval_origin, DialableApprovalOrigin }\nfn forge_by_mint() -> DialableApprovalOrigin { mint_dialable_approval_origin(host: "srv1", origin: "http://127.0.0.1:8085") }\n"
+data forged_mint_handed_source: String = "module probe_forged_approval_mint_handed\nimport gunbc.auth.approval_request_client { DialableApprovalOrigin }\nfn pass_origin(d: DialableApprovalOrigin) -> DialableApprovalOrigin { d }\n"
+data forged_literal_source: String = "module probe_forged_approval_literal\nimport gunbc.auth.approval_request_client { DialableApprovalOrigin }\nfn forge_by_literal() -> DialableApprovalOrigin { DialableApprovalOrigin { host: "srv1", origin: "http://127.0.0.1:8085" } }\n"
+data forged_literal_handed_source: String = "module probe_forged_approval_literal_handed\nimport gunbc.auth.approval_request_client { DialableApprovalOrigin }\nfn pass_origin(d: DialableApprovalOrigin) -> DialableApprovalOrigin { d }\n"
+data forged_admission_source: String = "module probe_forged_approval_admission\nimport gunbc.auth.approval_request_client { approval_origin_admission_here, ApprovalOriginAdmission }\nfn obtain_admission() -> ApprovalOriginAdmission { approval_origin_admission_here() }\n"
+data forged_admission_handed_source: String = "module probe_forged_approval_admission_handed\nimport gunbc.auth.approval_request_client { ApprovalOriginAdmission }\nfn pass_admission(a: ApprovalOriginAdmission) -> ApprovalOriginAdmission { a }\n"
+data forged_filing_source: String = "module probe_forged_approval_filing\nimport gunbc.auth.approval_request_client { DialableApprovalOrigin }
+import gunbc.auth.approval_gate { approval_file_stored_request_at, ApprovalFiling }
+import gunbc.auth.approval_decision_store { StoredApprovalRequest }
+import std.measure { Second }\nfn bypass_filing(d: DialableApprovalOrigin, s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request_at(dial: d, stored: s, body_file_name: "x", submit_timeout: t) }\n"
+data forged_filing_canonical_source: String = "module probe_forged_approval_filing_canonical\nimport gunbc.auth.approval_gate { approval_file_stored_request, ApprovalFiling }
+import gunbc.auth.approval_decision_store { StoredApprovalRequest }
+import std.measure { Second }\nfn file_filing(s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request(stored: s, body_file_name: "x", submit_timeout: t) }\n"
 
 data canonical_approval_routes_source: String = "module probe_canonical_approval_routes\nimport gunbc.auth.approval_gate { approval_file_stored_request, approval_standing_read, ApprovalFiling, ApprovalStandingRead }\nimport gunbc.auth.approval_decision_store { StoredApprovalRequest }\nimport std.measure { Second }\nimport std.types { Timestamp, NonEmptyStr }\nfn file(s: StoredApprovalRequest, t: Second) -> ApprovalFiling { approval_file_stored_request(stored: s, body_file_name: \"x\", submit_timeout: t) }\nfn read(e: NonEmptyStr, x: Timestamp) -> ApprovalStandingRead { approval_standing_read(escalation_id: e, expires_at: x) }\n"
 
-fn forged_route_refusal(class: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_approval_routes_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: class, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
 
 test fn no_outside_module_can_mint_a_dial_token_through_the_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "mint_dialable_approval_origin")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_mint_source)),
+        rendered_path: "src/probe_forged_approval_mint.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "mint_dialable_approval_origin")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_mint_handed_source)),
+        emitted_file: "src/probe_forged_approval_mint_handed.rs",
+        includes: ["fn pass_origin"],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
 test fn no_outside_module_can_write_a_dial_token_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  forged_route_refusal(class: "SoleConstructorViolation", subject: "DialableApprovalOrigin")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_literal_source)),
+        rendered_path: "src/probe_forged_approval_literal.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "DialableApprovalOrigin")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_literal_handed_source)),
+        emitted_file: "src/probe_forged_approval_literal_handed.rs",
+        includes: ["fn pass_origin"],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
 test fn no_outside_module_can_call_the_live_origin_admission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_origin_admission_here")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_admission_source)),
+        rendered_path: "src/probe_forged_approval_admission.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "approval_origin_admission_here")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_admission_handed_source)),
+        emitted_file: "src/probe_forged_approval_admission_handed.rs",
+        includes: ["fn pass_admission"],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
 test fn no_outside_module_can_call_the_filing_step() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  forged_route_refusal(class: "ConstructorCallAdmissionRefused", subject: "approval_file_stored_request_at")
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+        gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_filing_source)),
+        rendered_path: "src/probe_forged_approval_filing.rs",
+        rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "approval_file_stored_request_at")],
+      ),
+        gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+        fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_filing_canonical_source)),
+        emitted_file: "src/probe_forged_approval_filing_canonical.rs",
+        includes: ["fn file_filing"],
+        excludes: ["compile_error!("],
+      ),
+  ])
 }
 
 test fn the_canonical_filing_and_standing_read_routes_compile() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: canonical_approval_routes_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    emitted_file: "src/probe_canonical_approval_routes.rs",
+    includes: ["fn file"],
+    excludes: ["compile_error!("],
+  )
 }
 
 test fn the_live_origin_is_the_declared_writers() -> Bool {
