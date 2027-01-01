@@ -40,8 +40,9 @@ RUSTC_WRAPPER= CARGO_TARGET_DIR=$PWD/target cargo build --release --bin gunbc
 target/release/gunbc test //apps/approve-ios:tests
 ```
 
-The second command does the rest (`gunbc.approve_ios_client_build` `client_tests_wire`), so run it after every
-`git pull` or branch switch:
+Run both after every `git pull` or branch switch: the target and its programs are compiled into gunbc. Close
+`Approve.xcodeproj` first if it is open and reopen it afterwards, because Xcode can keep showing the old project.
+The second command (`gunbc.approve_ios_client_build` `client_tests_wire`):
 
 1. picks the newest installed iPhone simulator that runs the app's minimum iOS version;
 2. installs XcodeGen with Homebrew if it is missing;
