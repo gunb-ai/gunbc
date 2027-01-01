@@ -25,11 +25,11 @@ pub mod extdeps_languages_string_literal {
 }
 
 pub mod gunbc_rust_emitted_crate {
-    pub use v1_stage0_std_nodes::gunbc_rust_emitted_crate::*;
+    pub use v1_stage0_std_surface::gunbc_rust_emitted_crate::*;
 }
 
 pub mod gunbc_rust_emitted_edge {
-    pub use v1_stage0_std_nodes::gunbc_rust_emitted_edge::*;
+    pub use v1_stage0_std_surface::gunbc_rust_emitted_edge::*;
 }
 
 pub mod std_induction {
@@ -41,7 +41,7 @@ pub mod std_syntax {
 }
 
 pub mod std_unicode_scalar {
-    pub use v1_stage0_std_nodes::std_unicode_scalar::*;
+    pub use v1_stage0_std_surface::std_unicode_scalar::*;
 }
 
 pub mod v1_compiler_artifact {

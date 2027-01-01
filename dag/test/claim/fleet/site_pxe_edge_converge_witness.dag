@@ -19,8 +19,8 @@ data observed_lan_route_stdout: String = "default via 192.168.0.1 dev eno1 proto
 data observed_lan_addr_stdout: String = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eno1    inet 192.168.0.27/24 metric 100 brd 192.168.0.255 scope global dynamic eno1\\       valid_lft 85211sec preferred_lft 85211sec\n5: tailscale0    inet 100.121.208.89/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n"
 data observed_lan: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLanBinding = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: observed_lan_route_stdout, addr_stdout: observed_lan_addr_stdout)
 
-fn live_files_without_unit_are_empty(serves: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveServe>) -> Bool {
-  length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_files_without_unit(serves: serves, bind: edge_server)) == 0
+fn live_files_are_empty(serves: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveServe>) -> Bool {
+  length(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_files(serves: serves, bind: edge_server)) == 0
 }
 
 fn landed_embedded() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeEmbeddedRevision {
@@ -193,7 +193,7 @@ fn arm_chain(pin: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderPin) 
 fn roster_of_chains(chains: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedChain>) -> gunbc.site_pxe_edge.SiteEdgeRoster? {
   match chains.first() {
     Absent => Absent
-    Present { value: h } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: h, tail: std.algebra.skip(xs: chains, n: 1) }, known_client_macs: known_macs(), install_client_macs: [], tftp_server_address: edge_server)
+    Present { value: h } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: h, tail: std.algebra.skip(xs: chains, n: 1) }, known_client_macs: known_macs(), install_client_macs: [], permanent_client_macs: [], tftp_server_address: edge_server)
   }
 }
 
@@ -217,10 +217,357 @@ test fn desired_config_boots_only_known_arm64_from_the_edge_tftp_root() -> Bool 
   }
 }
 
+data started_machines: std.types.List<gunbc.host.board_network_start.NetworkStartedMachine> = gunbc.host.board_network_start.network_started_machines
+
+fn permanent_pin() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPin { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_chain_pin(loader: gunbc.host.board_network_start.network_start_loader) }
+
+fn permanent_files() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile> {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [], live_serves: [], permanent: started_machines, bind: edge_server)
+}
+
+test fn an_apply_keeps_the_machines_that_start_from_the_edge() -> Bool {
+  match roster_with_started_machines() {
+    Absent => false
+    Present { value: r } => {
+      let config = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_config_file(roster: r, network: segment).content
+      let menus = filter(permanent_files(), f => starts_with(s: f.path as String, prefix: "/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/"))
+      contains(config, "\ndhcp-match=set:bios-x86,option:client-arch,0\n")
+        && contains(config, "\npxe-service=tag:bios-x86,tag:network-start,0,\"gunbc bios-x86 start\",lpxelinux.0,192.168.1.196\n")
+        && contains(config, "\ndhcp-host=0c:c4:7a:45:1b:24,set:network-start\n")
+        && contains(config, "\ndhcp-host=0c:c4:7a:45:1b:25,set:network-start\n")
+        && map(menus, f => f.path as String) == ["/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/01-0c-c4-7a-45-1b-24", "/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg/01-0c-c4-7a-45-1b-25"]
+        && all(menus, f => contains(f.content, "KERNEL http://192.168.1.196:8080/lionel-disk/vmlinuz"))
+    }
+  }
+}
+
+fn roster_with_started_machines() -> gunbc.site_pxe_edge.SiteEdgeRoster? {
+  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_chains(pins: [permanent_pin()]).first() {
+    Absent => Absent
+    Present { value: chain } =>
+      gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: chain, tail: arm_chain(pin: pinned(digest: digest_a)) }, known_client_macs: known_macs(), install_client_macs: [], permanent_client_macs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_macs(machines: started_machines), tftp_server_address: edge_server)
+  }
+}
+
+test fn only_a_declared_machine_starts_through_legacy_bios() -> Bool {
+  match roster_with_started_machines() {
+    Absent => false
+    Present { value: r } => {
+      let own = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_macs(machines: started_machines)
+      let served = (client, mac) => match gunbc.site_pxe_edge.site_edge_chain_for_client(roster: r, client: client, mac: mac) { Absent => "" Present { value: c } => c.members.head.member.served_path as String }
+      own.length() == 2 && known_macs().length() > 0
+        && all(own, m => gunbc.site_pxe_edge.client_is_known(roster: r, mac: m) && served(extdeps.provisioning.dhcp_client_arch.BiosX86, m) == "lpxelinux.0" && served(extdeps.provisioning.dhcp_client_arch.UefiX86_64, m) == "" && served(extdeps.provisioning.dhcp_client_arch.UefiArm64, m) == "")
+        && all(known_macs(), m => served(extdeps.provisioning.dhcp_client_arch.BiosX86, m) == "" && served(extdeps.provisioning.dhcp_client_arch.UefiArm64, m) != "")
+    }
+  }
+}
+
+fn apply_run_with_http(http: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeHttpLeg) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files,
+    stale_install_files: base.stale_install_files, leftovers: base.leftovers, serving: base.serving, serving_refusal: base.serving_refusal, activation: base.activation,
+    unit_active: base.unit_active, post_activation: base.post_activation, http: http, live_evidence: base.live_evidence,
+  }
+}
+
+test fn a_permanent_machine_needs_the_http_service_without_any_installer() -> Bool {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_is_needed(serves: [], live_serves: [], permanent: started_machines)
+    && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_is_needed(serves: [], live_serves: [], permanent: [])
+    && filter(permanent_files(), f => f.path == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_unit_path).length() == 1
+    && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [], live_serves: [], permanent: [], bind: edge_server).length() == 0
+}
+
+test fn an_apply_with_the_http_service_down_is_no_success() -> Bool {
+  let held = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld
+  let succeeded = http => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: apply_run_with_http(http: http))
+  succeeded(gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: held, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: held, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenAbsent, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: held, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenOtherAddress { local: "192.168.1.27:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "restart exit=1" }, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenAbsent, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.HttpLegNotRead { reason: "the edge unit did not activate" })
+}
+
+fn good_digest(file: gunbc.host.board_network_start.StartFile) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+  match std.content_hash.sha256_hex_digest(hex: file.digest as String) {
+    Absent => gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "the pin is no digest" }
+    Present { value: d } => gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: std.content_hash.Sha256Hash(d) }
+  }
+}
+
+fn start_files() -> std.types.List<gunbc.host.board_network_start.StartFile> { flat_map(started_machines, m => gunbc.host.board_network_start.network_start_files(machine: m)) }
+
+fn good_observations() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation> {
+  map(start_files(), f => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation { path: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_start_file_path(file: f), digest: good_digest(file: f) })
+}
+
+fn loader_standing(change: std.types.NonEmptyStr) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding> {
+  let members = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_blob_members(pins: [permanent_pin()])
+  let observations = map(members, m => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeMemberObservation {
+    served_path: m.member.served_path,
+    digest: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: if (m.member.served_path as String) == (change as String) { digest_a } else { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_member_digest(m: m) } },
+  })
+  [gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing(pin: permanent_pin(), observations: observations)]
+}
+
+fn permanent_causes(standings: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainStanding>, observations: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation>, other_macs: std.types.List<extdeps.network.mac.Eui48Address>) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePermanentCause> {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_causes(machines: started_machines, standings: standings, observations: observations, other_macs: other_macs)
+}
+
+test fn a_permanent_machine_with_every_file_in_place_closes_no_gate() -> Bool {
+  start_files().length() == 8 && permanent_causes(standings: loader_standing(change: "none"), observations: good_observations(), other_macs: known_macs()).length() == 0
+}
+
+test fn each_start_file_that_is_missing_or_changed_is_named() -> Bool {
+  all(good_observations(), changed => {
+    let missing = permanent_causes(standings: loader_standing(change: "none"), observations: filter(good_observations(), o => o.path != changed.path), other_macs: [])
+    let other = map(good_observations(), o => if o.path == changed.path { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation { path: o.path, digest: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: digest_a } } } else { o })
+    let differs = permanent_causes(standings: loader_standing(change: "none"), observations: other, other_macs: [])
+    missing.length() == 1 && differs.length() == 1
+      && (match missing.first() { Present { value: gunbc.fleet.site_pxe_edge_converge.PermanentFileUnread { host: _, path: p, reason: _ } } => p == changed.path _ => false })
+      && (match differs.first() { Present { value: gunbc.fleet.site_pxe_edge_converge.PermanentFileDiffers { host: _, path: p, observed: _, pinned: _ } } => p == changed.path _ => false })
+  })
+}
+
+test fn a_changed_loader_file_withholds_the_permanent_start() -> Bool {
+  all(["lpxelinux.0", "ldlinux.c32"], name => match permanent_causes(standings: loader_standing(change: name as std.types.NonEmptyStr), observations: good_observations(), other_macs: []).first() {
+    Present { value: gunbc.fleet.site_pxe_edge_converge.PermanentLoaderWithheld { cause: gunbc.fleet.site_pxe_edge_converge.MemberDigestMismatch { served_path: p, observed: _, pinned: _ } } } => (p as String) == name
+    _ => false
+  })
+}
+
+test fn one_network_address_belongs_to_one_machine() -> Bool {
+  let causes = ms => filter(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_causes(machines: ms, standings: loader_standing(change: "none"), observations: good_observations(), other_macs: []), c => match c { gunbc.fleet.site_pxe_edge_converge.PermanentClientClaimedTwice { mac: _ } => true _ => false })
+  let with_request = filter(permanent_causes(standings: loader_standing(change: "none"), observations: good_observations(), other_macs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_macs(machines: started_machines).take(n: 1)), c => match c { gunbc.fleet.site_pxe_edge_converge.PermanentClientClaimedTwice { mac: _ } => true _ => false })
+  causes(started_machines).length() == 0 && causes(started_machines + started_machines).length() == 4 && with_request.length() == 1
+}
+
+test fn nothing_is_replaced_while_a_permanent_machine_is_unverified() -> Bool {
+  let cause = gunbc.fleet.site_pxe_edge_converge.PermanentStartUnverified { cause: gunbc.fleet.site_pxe_edge_converge.PermanentFileUnread { host: gunbc.fleet.fleet_host_identity.operator_host_c33c42, path: "/srv/gunbc-site-pxe-edge/http/lionel-disk/initrd", reason: "sha256sum exit=1" } }
+  let open = causes => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_writes_permitted(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, gate_causes: causes, permissions: serving_of(standing: gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone))
+  open([]) && !open([cause]) && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_gate_cause_text(cause: cause), "lionel-disk/initrd could not be read")
+}
+
+test fn a_link_or_folder_in_place_of_a_start_file_stops_the_run() -> Bool {
+  let paths = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_paths(machines: started_machines)
+  let folder_at = p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_occupied_client_file(entries: [gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeListingEntry { kind: "d", path: p }])
+  paths.length() == 12
+    && all(paths, p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_link_is_refused(path: p) && folder_at(p) != Absent)
+    && all(["/srv/gunbc-site-pxe-edge/tftp/pxelinux.cfg", "/srv/gunbc-site-pxe-edge/http/lionel-disk", "/srv/gunbc-site-pxe-edge/http/live-bios/seed"], p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_link_is_refused(path: p) && folder_at(p) == Absent)
+    && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_link_is_refused(path: "/srv/gunbc-site-pxe-edge/http/unrelated")
+}
+
+fn first_part(text: String, delimiter: String) -> String {
+  match split(s: text, delimiter: delimiter).first() {
+    Present { value: p } => p
+    Absent => ""
+  }
+}
+
+fn served_paths_in(menu: String) -> std.types.List<String> {
+  map(std.algebra.skip(xs: split(s: menu, delimiter: "http://192.168.1.196:8080/"), n: 1), rest => fold([" ", ",", "\n"], init: rest, f: (acc, d) => first_part(text: acc, delimiter: d)))
+}
+
+test fn no_cleanup_reaches_what_a_machine_starts_from() -> Bool {
+  let paths = flat_map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_menu_files(machines: started_machines, bind: edge_server), f => served_paths_in(menu: f.content))
+  let cleaned = p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_served_path_is_cleanup_owned(served_path: p as std.types.NonEmptyStr)
+  any(paths, p => p == "lionel-disk/table.cpio") && any(paths, p => p == "live-bios/seed/") && !any(paths, cleaned) && cleaned("seed/h8dg6-live/")
+}
+
+data old_backup_files: std.types.List<String> = [
+  "/srv/gunbc-site-pxe-edge/http/seed/h8dg6-live/user-data",
+  "/srv/gunbc-site-pxe-edge/http/seed/h8dg6-live/meta-data",
+  "/srv/gunbc-site-pxe-edge/staging/pxelinux-lionel.bak",
+]
+
+fn start_files_without(name: String) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation> {
+  map(good_observations(), o => if contains(o.path as String, name) { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStartFileObservation { path: o.path, digest: gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "sha256sum exit=1" } } } else { o })
+}
+
+type TransitionEnd {
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun
+  kept: std.types.List<String>
+  route: std.types.List<String>
+}
+
+type ServerAfterRun {
+  run: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun
+  reading: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeTreeReading
+}
+
+fn transition(base: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun, stop_before_writes: Bool, name: String) -> TransitionEnd? {
+  let remover = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_remover_of(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, admitted: [], gate_causes: base.gate_causes)
+  let wanted = gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: permanent_files() }
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: stale_tree_frame(files_records: map(old_backup_files + filter(map(permanent_files(), f => f.path as String), p => starts_with(s: p, prefix: stale_edge_root)), p => stale_record(kind: "f", path: p)), dirs_records: [], appearing_records: [], raw_records: [], appearing_from_call: stale_tree_unreachable_call, unreadable_from_call: stale_tree_unreachable_call, name: name),
+    subject: fn(_scope) {
+      let legs = stale_tree_legs(file_answer: stale_removed_answer(), failing_file: std.optional.Absent, dir_answer: stale_removed_answer(), keep_files: [], keep_dirs: [], refused_dirs: [])
+      let before = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_cleanup_before_writes(reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs), mode: base.mode, desired_set: wanted, remover: remover, legs: legs)
+      let run = run_with_stale(base: base, standing: before.standing)
+      let ended = if stop_before_writes { run } else { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_with_retirement(run: run, reading: before.reading, root_absent: false, desired_set: wanted, remover: remover, legs: legs) }
+      ServerAfterRun { run: ended, reading: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_tree_reading(legs: legs) }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value, route: route } => Present { value: TransitionEnd {
+      run: value.run,
+      kept: filter(old_backup_files, p => any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_reading_entries(reading: value.reading), e => e.path == p)),
+      route: live_read_route(route: route),
+    } }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => Absent
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } => Absent
+  }
+}
+
+type RunFault
+  = NoFault
+  | FaultyGate
+  | FaultyPackage
+  | FaultyPlacement
+  | FaultyFile
+  | FaultyActivation
+  | UnitInactive
+  | UnitStateUnread
+  | FaultyMember
+  | FaultyServing
+
+fn run_with_fault(fault: RunFault) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+  let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
+  let held = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun {
+    mode: base.mode,
+    package: if fault == FaultyPackage { gunbc.fleet.site_pxe_edge_converge.PackageUndecidable { reason: "dpkg-query exited 255" } } else { base.package },
+    chains: base.chains,
+    gate_causes: if fault == FaultyGate { gate_without_the_table() } else { [] },
+    installs: base.installs,
+    placement: if fault == FaultyPlacement { gunbc.fleet.site_pxe_edge_converge.PlacementRefused { step: "fetch", reason: "exit=100" } } else { base.placement },
+    files: map(permanent_files(), f => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFileResult { file: f, before: gunbc.fleet.site_pxe_edge_converge.EdgeFileDiffers, outcome: if fault == FaultyFile { gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: "install", reason: "exit=1" } } else { gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack } }),
+    leftovers: [], stale_install_files: base.stale_install_files,
+    serving: base.serving,
+    serving_refusal: base.serving_refusal,
+    activation: if fault == FaultyActivation { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "restart exit=1" } } else { held },
+    unit_active: if fault == UnitInactive { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeObservedNegative { reason: "ActiveState=failed" } } else if fault == UnitStateUnread { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeUnobservable { reason: "systemctl show ran past its limit" } } else { held },
+    post_activation: if fault == FaultyMember { gunbc.fleet.site_pxe_edge_converge.PostActivationUnobservable { reason: "timeout" } } else { base.post_activation },
+    http: http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: if fault == FaultyServing { [gunbc.fleet.site_pxe_edge_converge.ServedBytesUnread { uri: "http://192.168.1.196:8080/lionel-disk/table.cpio", reason: "curl exit=22" }] } else { [] } }),
+    live_evidence: base.live_evidence,
+  }
+}
+
+fn gate_without_the_table() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeGateCause> {
+  map(causes_without_the_table(), c => gunbc.fleet.site_pxe_edge_converge.PermanentStartUnverified { cause: c })
+}
+
+fn causes_without_the_table() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePermanentCause> {
+  permanent_causes(standings: loader_standing(change: "none"), observations: start_files_without(name: "lionel-disk/table.cpio"), other_macs: known_macs())
+}
+
+fn http_leg_serving(served: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedReading) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeHttpLeg {
+  gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: served }
+}
+
+fn keeps_every_backup(fault: RunFault, name: String) -> Bool {
+  match transition(base: run_with_fault(fault: fault), stop_before_writes: false, name: name) {
+    Absent => false
+    Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete")) && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: e.run)
+  }
+}
+
+test fn a_missing_new_file_leaves_every_old_backup_file_and_changes_nothing() -> Bool {
+  let change_mode = causes => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_change_mode(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, permanent_causes: causes)
+  causes_without_the_table().length() == 1
+    && change_mode(causes_without_the_table()) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly
+    && change_mode([]) == gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply
+    && keeps_every_backup(fault: FaultyGate, name: "transition-gate")
+}
+
+test fn old_backup_files_stay_when_the_restarted_service_is_not_seen_running() -> Bool {
+  keeps_every_backup(fault: UnitInactive, name: "transition-inactive") && keeps_every_backup(fault: UnitStateUnread, name: "transition-state-unread")
+}
+
+test fn old_backup_files_stay_when_a_change_was_refused() -> Bool {
+  keeps_every_backup(fault: FaultyPackage, name: "transition-package") && keeps_every_backup(fault: FaultyPlacement, name: "transition-placement") && keeps_every_backup(fault: FaultyFile, name: "transition-file")
+}
+
+test fn old_backup_files_stay_when_the_replacement_is_not_served() -> Bool {
+  keeps_every_backup(fault: FaultyActivation, name: "transition-activation") && keeps_every_backup(fault: FaultyMember, name: "transition-member") && keeps_every_backup(fault: FaultyServing, name: "transition-serving")
+}
+
+test fn old_backup_files_go_only_after_the_replacement_is_verified() -> Bool {
+  let end = stop => transition(base: run_with_fault(fault: NoFault), stop_before_writes: stop, name: "transition-complete")
+  (match end(true) { Absent => false Present { value: e } => e.kept == old_backup_files && !any(e.route, o => contains(o, "Delete")) })
+    && (match end(false) {
+      Absent => false
+      Present { value: e } => e.kept == [] && filter(e.route, o => contains(o, "Delete")).length() >= old_backup_files.length() && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: e.run)
+    })
+}
+
+fn expectations() -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeServedExpectation> { gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_expectations(machines: started_machines, bind: edge_server) }
+
+fn bytes_pinned_for(uri: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
+  match std.list.first_where(xs: expectations(), keep: e => e.uri == uri) {
+    Absent => gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "the address is not expected" }
+    Present { value: e } => good_digest(file: gunbc.host.board_network_start.StartFile { path: e.uri, digest: e.digest })
+  }
+}
+
+test fn what_the_servers_hand_out_is_compared_for_every_menu_and_file() -> Bool {
+  let uris = map(expectations(), e => e.uri as String)
+  let causes = f => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_served_causes(expected: expectations(), fetched: f)
+  uris.length() == 12
+    && all(["tftp://192.168.1.196/pxelinux.cfg/01-0c-c4-7a-45-1b-24", "tftp://192.168.1.196/pxelinux.cfg/01-0c-c4-7a-45-1b-25", "tftp://192.168.1.196/lpxelinux.0", "tftp://192.168.1.196/ldlinux.c32", "http://192.168.1.196:8080/lionel-disk/table.cpio"], u => any(uris, x => x == u))
+    && causes(u => bytes_pinned_for(uri: u)).length() == 0
+    && all(expectations(), e => {
+      let refused = causes(u => if u == e.uri { gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: "curl exit=22" } } else { bytes_pinned_for(uri: u) })
+      let other = causes(u => if u == e.uri { gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: digest_a } } else { bytes_pinned_for(uri: u) })
+      refused.length() == 1 && (match refused.first() { Present { value: gunbc.fleet.site_pxe_edge_converge.ServedBytesUnread { uri: u, reason: _ } } => u == e.uri _ => false })
+        && other.length() == 1 && (match other.first() { Present { value: gunbc.fleet.site_pxe_edge_converge.ServedBytesDiffer { uri: u, observed: _, expected: _ } } => u == e.uri _ => false })
+    })
+}
+
+test fn an_apply_that_serves_other_bytes_is_no_success() -> Bool {
+  let succeeded = served => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: apply_run_with_http(http: http_leg_serving(served: served)))
+  let uri = "http://192.168.1.196:8080/lionel-disk/vmlinuz" as std.types.NonEmptyStr
+  succeeded(gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [gunbc.fleet.site_pxe_edge_converge.ServedBytesDiffer { uri: uri, observed: digest_a, expected: digest_a }] })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [gunbc.fleet.site_pxe_edge_converge.ServedBytesUnread { uri: uri, reason: "curl exit=22" }] })
+    && !succeeded(gunbc.fleet.site_pxe_edge_converge.ServedNotRead { reason: "the HTTP service does not listen on the edge's address" })
+}
+
+test fn both_servers_run_as_the_identity_the_files_are_read_with() -> Bool {
+  let user = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_serving_user as String
+  let http_units = filter(permanent_files(), f => f.path == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_unit_path)
+  contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_unit_file().content, join([" --user=", user, " "], ""))
+    && http_units.length() == 1 && all(http_units, f => contains(f.content, join(["\nUser=", user, "\n"], "")))
+}
+
+test fn a_permanent_machine_needs_exactly_one_registered_loader() -> Bool {
+  let loaders_found = standings => match permanent_causes(standings: standings, observations: good_observations(), other_macs: []).first() {
+    Present { value: gunbc.fleet.site_pxe_edge_converge.PermanentLoaderNotOne { found: n } } => n
+    _ => 0 - 1
+  }
+  let one = loader_standing(change: "none")
+  let registered = filter(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, p => match p {
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } => c.audience == permanent_audience()
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: a, obligation: _ } => a == permanent_audience()
+  })
+  loaders_found([]) == 0 && loaders_found(one + one) == 2 && loaders_found(one) == 0 - 1 && registered.length() == 1
+}
+
+fn permanent_audience() -> gunbc.site_pxe_edge.SiteEdgeChainAudience { gunbc.site_pxe_edge.PermanentClients { client: gunbc.host.board_network_start.network_start_client_class } }
+
+test fn a_permanent_machine_shares_no_address_with_the_known_clients() -> Bool {
+  let own = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_permanent_macs(machines: started_machines)
+  let others = (known, requests) => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_other_client_macs(known: known, request_macs: requests, live: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_sources)
+  let twice = macs => filter(permanent_causes(standings: loader_standing(change: "none"), observations: good_observations(), other_macs: macs), c => match c { gunbc.fleet.site_pxe_edge_converge.PermanentClientClaimedTwice { mac: _ } => true _ => false }).length()
+  let known = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_known_client_observations
+  others(known, []).length() >= known.length() && twice(others(known, [])) == 0
+    && twice(others(known + map(own.take(n: 1), m => extdeps.network.mac.MacParsed { address: m }), [])) == 1
+    && twice(others(known, own)) == 2
+}
+
 test fn unit_runs_dnsmasq_on_the_edge_config() -> Bool {
   let u = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_unit_file()
   u.path == "/etc/systemd/system/gunbc-site-pxe-edge.service"
-    && contains(u.content, "ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/gunbc-site-pxe-edge.dnsmasq.conf")
+    && contains(u.content, "ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --user=nobody --conf-file=/etc/gunbc-site-pxe-edge.dnsmasq.conf")
     && contains(u.content, "WantedBy=multi-user.target")
 }
 
@@ -604,6 +951,7 @@ test fn the_landed_amd64_row_is_pinned_on_the_fallback_configuration() -> Bool {
       Present { value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: c } } =>
         c.architecture == extdeps.toolchain.types.X86_64
           && any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_pinned_members(chain: c), m => (m.member.served_path as String) == "grub/grub.cfg" && match m.source {
+            gunbc.fleet.site_pxe_edge_converge.PackageFileSource { package: _, version: _, digest: _ } => false
             gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: body, digest: _ } => body == gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_fallback_grub_cfg && contains(body, "exit") && !contains(body, "autoinstall") && !contains(body, "linux")
             gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: _ } => false
             gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: _, source: _, pin: _, digest: _ } => false
@@ -715,7 +1063,7 @@ fn with_binding(mac: extdeps.network.mac.Eui48Address, claim: fn(gunbc.fleet.sit
 fn x86_roster(macs: std.types.List<extdeps.network.mac.Eui48Address>) -> gunbc.site_pxe_edge.SiteEdgeRoster? {
   match amd64_chain() {
     Absent => Absent
-    Present { value: c } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: c, tail: [] }, known_client_macs: macs, install_client_macs: [], tftp_server_address: edge_server)
+    Present { value: c } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_roster(chains: std.algebra.FreeSemigroup { head: c, tail: [] }, known_client_macs: macs, install_client_macs: [], permanent_client_macs: [], tftp_server_address: edge_server)
   }
 }
 
@@ -735,11 +1083,11 @@ fn grub_of(b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding) -> S
 
 fn install_files_of(b: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallBinding, image: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeImageStanding) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeFile> {
   match x86_install() {
-    Absent => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_files(serves: [], bind: edge_server)
+    Absent => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [], live_serves: [], permanent: [], bind: edge_server)
     Present { value: ic } => match image {
-      gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_files(serves: [gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallServe { binding: b, install: ic }], bind: edge_server)
-      gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_files(serves: [], bind: edge_server)
-      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_install_files(serves: [], bind: edge_server)
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageServable { image: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallServe { binding: b, install: ic }], live_serves: [], permanent: [], bind: edge_server)
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageUnplaced { reason: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [], live_serves: [], permanent: [], bind: edge_server)
+      gunbc.fleet.site_pxe_edge_converge.InstallerImageDigestMismatch { observed: _, pinned: _ } => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_rendered_boot_files(serves: [], live_serves: [], permanent: [], bind: edge_server)
     }
     }
 }
@@ -1272,10 +1620,10 @@ test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
   let wildcard = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
     serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenWildcard { local: "0.0.0.0:8080" } }, live_evidence: base.live_evidence }
+    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenWildcard { local: "0.0.0.0:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   let bound = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
     serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
+    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: wildcard) && gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: bound)
 }
 
@@ -1283,7 +1631,7 @@ test fn an_unobservable_listener_probe_is_its_own_arm_and_not_converged() -> Boo
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
   let blind = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
     serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenUnobservable { reason: "ss -ltnH exit=127 ss: not found" } }, live_evidence: base.live_evidence }
+    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenUnobservable { reason: "ss -ltnH exit=127 ss: not found" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: blind) && gunbc.fleet.site_pxe_edge_converge.HttpListenUnobservable { reason: "x" } != gunbc.fleet.site_pxe_edge_converge.HttpListenAbsent
 }
 
@@ -1291,12 +1639,12 @@ test fn the_receipt_renders_the_http_leg_that_decided_the_verdict() -> Bool {
   let base = apply_run(post: gunbc.fleet.site_pxe_edge_converge.PostActivationDigestHeld)
   let other = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
     serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenOtherAddress { local: "127.0.0.1:8080" } }, live_evidence: base.live_evidence }
+    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenOtherAddress { local: "127.0.0.1:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
   let bound = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, leftovers: [], stale_install_files: base.stale_install_files,
     serving: serving_of(standing: base.stale_install_files),
-    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
-  contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: other, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: other)), "\nhttp=activation held listen OTHER-ADDRESS 127.0.0.1:8080\nterminal=REFUSED\n")
-    && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: bound, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: bound)), "\nhttp=activation held listen bound 192.168.1.196:8080\nterminal=succeeded\n")
+    serving_refusal: serving_refusal_of(standing: base.stale_install_files), activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: gunbc.fleet.site_pxe_edge_converge.HttpLegActivation { activation: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeProbeHeld, listen: gunbc.fleet.site_pxe_edge_converge.HttpListenBoundTo { address: "192.168.1.196:8080" }, served: gunbc.fleet.site_pxe_edge_converge.ServedRead { causes: [] } }, live_evidence: base.live_evidence }
+  contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: other, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: other)), "\nhttp=activation held listen OTHER-ADDRESS 127.0.0.1:8080 served held\nterminal=REFUSED\n")
+    && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: bound, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: bound)), "\nhttp=activation held listen bound 192.168.1.196:8080 served held\nterminal=succeeded\n")
     && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: base, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: base)), "\nhttp=not-needed\n")
     && contains(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_text(run: base, overall_succeeded: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_run_succeeded(run: base)), gunbc.fleet.site_pxe_edge_live_receipt.site_pxe_edge_live_receipt_summary(readings: base.live_evidence))
 }
@@ -1370,6 +1718,7 @@ test fn a_chain_mixing_two_isos_has_no_image() -> Bool {
             gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: _, source: src, pin: pn, digest: d } => if (m.member.served_path as String) == "vmlinuz" { gunbc.fleet.site_pxe_edge_converge.SitePxeEdgePinnedMember { member: m.member, source: gunbc.fleet.site_pxe_edge_converge.VerifiedMediaSource { media: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_5_live_server_arm64, source: src, pin: pn, digest: d } } } else { m }
             gunbc.fleet.site_pxe_edge_converge.IpxeBuildSource { build: _ } => m
             gunbc.fleet.site_pxe_edge_converge.RenderedSource { content: _, digest: _ } => m
+            gunbc.fleet.site_pxe_edge_converge.PackageFileSource { package: _, version: _, digest: _ } => m
           }),
         },
         citation: c.citation,
@@ -4746,7 +5095,7 @@ test fn a_refused_initrd_after_a_published_kernel_serves_no_client() -> Bool {
         gunbc.fleet.site_pxe_edge_live_evidence.LiveEvidenceUnread { reason: r } => {
           let admission = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_unread_admission(mac: x86_mac, reason: r)
           let serves = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_serves(admissions: [admission], request_macs: [x86_mac], edge: std.optional.Present { value: edge_server })
-          string_contains(s: r, pattern: "could not be placed") && ok_stays_present && length(serves) == 0 && live_files_without_unit_are_empty(serves: serves)
+          string_contains(s: r, pattern: "could not be placed") && ok_stays_present && length(serves) == 0 && live_files_are_empty(serves: serves)
         }
         _ => false
       }
