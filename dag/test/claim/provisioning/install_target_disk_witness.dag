@@ -871,3 +871,88 @@ test fn the_answer_whose_id_serial_carries_another_namespaces_short_withholds_th
     }
   }
 }
+
+fn answer_with_number(number: std.optional.Optional<String>, model: String, sn: String, id_serial: String) -> extdeps.storage.installer_disk_serial.InstallerUdevDiskCapture {
+  test.fixture.installer_udev_answer.answer_stating(
+    device: device_name(),
+    devpath: test.fixture.installer_udev_answer.device_path_for(device: device_name()),
+    device_type: std.optional.Present { value: "disk" },
+    id_serial: std.optional.Present { value: id_serial },
+    id_serial_short: std.optional.Present { value: sn },
+    id_model: std.optional.Present { value: model },
+    id_nsid: number,
+    udev_version: image_udev_version,
+  )
+}
+
+test fn the_answer_whose_namespace_number_is_not_a_number_withholds_the_install() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.namespace_number_that_is_not_a_number_answer as std.types.NonEmptyStr))
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: "ABC123", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdNotANumber { id_nsid: id_nsid } => id_nsid == "X_2"
+            _ => false
+          }
+      _ => false
+    }
+  }
+}
+
+test fn the_answer_of_the_disk_the_number_belonged_to_is_admitted_by_the_admission() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.namespace_of_the_numbered_disk_answer as std.types.NonEmptyStr))
+  match admitted_target(reading: reading_with_answer(answer: answer, sn: "ABC123_X", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } => pin_serial_text(target: target) == "MODEL_ABC123_X_2"
+  }
+}
+
+test fn an_answer_without_a_namespace_number_withholds_the_install() -> Bool {
+  let answer = test.fixture.installer_udev_answer.written_answer(text: (test.fixture.installer_udev_answer.namespace_number_unrecorded_answer as std.types.NonEmptyStr))
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: "ABC123_2", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdMissing { device: device } =>
+              (device as String) == (device_name() as String)
+            _ => false
+          }
+      _ => false
+    }
+  }
+}
+
+test fn a_namespace_number_of_zero_withholds_the_install_though_the_name_composes() -> Bool {
+  let answer = answer_with_number(number: std.optional.Present { value: "0" }, model: "MODEL", sn: "ABC123", id_serial: "MODEL_ABC123_0")
+  match withheld_cause(reading: reading_with_answer(answer: answer, sn: "ABC123", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused { device: asked, cause: inner } =>
+        (asked as String) == (device_name() as String)
+          && match inner {
+            extdeps.storage.installer_disk_serial.AnswerNvmeNamespaceIdNotANumber { id_nsid: id_nsid } => id_nsid == "0"
+            _ => false
+          }
+      _ => false
+    }
+  }
+}
+
+test fn the_short_serial_with_an_inner_space_is_admitted_and_the_seed_carries_the_name_udev_composed_for_it() -> Bool {
+  let answer = answer_with_number(number: std.optional.Present { value: "1" }, model: "MODEL", sn: "SAMSUNG PT02", id_serial: "MODEL_SAMSUNG_PT02_1")
+  match admitted_target(reading: reading_with_answer(answer: answer, sn: "SAMSUNG PT02", reported_model_text: std.optional.Absent)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      extdeps.storage.device_identification.device_identification_token_text(
+        token: gunbc.provisioning.install_target_disk.install_target_disk_serial(disk: target)
+      ) == "SAMSUNG PT02"
+        && match rendered_match_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)) {
+          std.optional.Present { value: rendered } => rendered == "MODEL_SAMSUNG_PT02_1"
+          std.optional.Absent => false
+        }
+  }
+}
