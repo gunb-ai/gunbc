@@ -1907,6 +1907,53 @@ test fn an_answer_refused_installer_view_reports_what_was_wrong_with_the_answer(
     && mixed != foreign
 }
 
+test fn an_answer_about_a_partition_names_the_device_and_the_type_it_found() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1p1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceTypeNotDisk {
+        device: "nvme0n1p1" as std.types.NonEmptyStr,
+        device_type: "partition",
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1p1")
+    && std.algebra.string_contains(s: text, pattern: "describes DEVTYPE partition")
+    && std.algebra.string_contains(s: text, pattern: "not a whole disk")
+}
+
+test fn an_answer_without_a_device_type_says_a_whole_disk_cannot_be_shown() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerDeviceTypeMissing {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "records no DEVTYPE")
+    && std.algebra.string_contains(s: text, pattern: "whole disk")
+}
+
+test fn an_answer_with_the_version_line_among_the_properties_names_the_version() -> Bool {
+  let text = gunbc.host.network_install.network_install_disk_cause_text(
+    cause: gunbc.provisioning.install_target_disk.InstallerViewAnswerRefused {
+      host: install_unit,
+      device: "nvme0n1" as std.types.NonEmptyStr,
+      cause: extdeps.storage.installer_disk_serial.AnswerUdevVersionLineNotLast {
+        device: "nvme0n1" as std.types.NonEmptyStr,
+        version: "255.4-1ubuntu8.6",
+      },
+    }
+  )
+  std.algebra.string_contains(s: text, pattern: "nvme0n1")
+    && std.algebra.string_contains(s: text, pattern: "carries the udev package version 255.4-1ubuntu8.6")
+    && std.algebra.string_contains(s: text, pattern: "before the properties end")
+}
+
 test fn an_unusable_installer_id_model_names_the_spelling_it_rejected() -> Bool {
   let text = gunbc.host.network_install.network_install_disk_cause_text(
     cause: gunbc.provisioning.install_target_disk.InstallerViewIdModelUnusable {
