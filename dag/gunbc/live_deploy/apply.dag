@@ -913,7 +913,7 @@ fn live_deploy_prod_role_apply_selection_under(selected: gunbc.live_deploy.desir
 
 data live_deploy_srv1_root_mutation_job_approval: gunbc.live_deploy.apply_warrant.RouteApproval = gunbc.live_deploy.apply_warrant.RouteHoldsApproval {
   route: "the srv1 root-mutation CI job",
-  approval: "the job-filed approval (gunbc.design_ruling srv1_root_mutation_approval_is_filed_by_the_job)",
+  approval: "the job-filed approval (gunbc.design_ruling.srv1_root_mutation_approval_is_filed_by_the_job)",
 }
 
 fn live_deploy_apply_prod_role_wet() -> std.process.ProcessExit {
@@ -1230,7 +1230,13 @@ fn live_deploy_receipted_with_candidate(
   }
 }
 
-fn live_deploy_transaction_admitted(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess, run: gunbc.actions_run_binding.ActionsRunBinding, expected: String, provenance: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance) -> std.process.ProcessExit {
+fn live_deploy_no_plan_reuse(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.actions_run_binding.PlanRevisionNotReusable { cause: "live_deploy transaction: no descending plan is asked here" }
+}
+
+fn live_deploy_transaction_admitted(deployment: gunbc.live_deploy.desired.DesiredDeployment, access: gunbc.ci.ci_deploy_access.DeployAccess, admitted: gunbc.actions_run_binding.AdmittedRunRevision, provenance: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance) -> std.process.ProcessExit {
+  let run = admitted.binding
+  let expected = admitted.revision
   match gunbc.live_deploy.candidate.observe_candidate_release() {
     gunbc.live_deploy.candidate.CandidateUnobservable { cause: why } =>
       live_deploy_transaction_refused(
@@ -1294,12 +1300,15 @@ fn live_deploy_transaction_admitted_wet_with_access(deployment: gunbc.live_deplo
       live_deploy_transaction_refused(deployment: deployment, arm: "RunUnbound", detail: why, exit: std.process.exit_failure(reason: why))
     }
     gunbc.actions_run_binding.ActionsRunBound { binding: run } =>
-      match gunbc.actions_run_binding.admit_optional_expected_revision(binding: run) {
-            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } => {
+      match gunbc.actions_run_binding.admit_optional_expected_revision(
+        binding: run,
+        descending: fn(dispatch_tip, plan_revision) { gunbc.live_deploy.apply.live_deploy_no_plan_reuse(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+      ) {
+            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } => {
               let why = join(["live_deploy transaction: RunRevisionNotExpected — this run executes ", o, " but R is ", e], "")
               live_deploy_transaction_refused(deployment: deployment, arm: "RunRevisionNotExpected", detail: why, exit: std.process.exit_failure(reason: why))
             }
-            gunbc.actions_run_binding.RunRevisionAdmitted { revision: admitted } =>
+            gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
               match gunbc.live_deploy.apply_receipt.read_live_deploy_fleet_provenance() {
                 gunbc.live_deploy.apply_receipt.FleetProvenanceAbsent { variable: v, detail: d } => {
                   let why = join(["live_deploy transaction: FleetProvenanceAbsent — ", v, " ", d], "")
@@ -1335,7 +1344,7 @@ fn live_deploy_transaction_admitted_wet_with_access(deployment: gunbc.live_deplo
                     plan_receipt_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan_receipt),
                     apply_receipt_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: fleet_apply_receipt),
                   }
-                  live_deploy_transaction_admitted(deployment: deployment, access: access, run: run, expected: admitted, provenance: provenance)
+                  gunbc.live_deploy.apply.live_deploy_transaction_admitted(deployment: deployment, access: access, admitted: admitted, provenance: provenance)
                   }
                   }
                   }

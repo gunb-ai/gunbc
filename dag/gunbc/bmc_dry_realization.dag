@@ -355,6 +355,14 @@ fn body_member_int(call: v2.std.operation_realization.OperationCall, key: String
   }
 }
 
+fn megarac_fan_info_row(slot: Int, pwm: Int) -> String {
+  join(["{\"id\":", to_string(slot), ",\"fan_number\":", to_string(slot), ",\"fan_speed\":0,\"fan_pwm\":", to_string(pwm), "}"], "")
+}
+
+fn megarac_fan_info_body(pwm: Int) -> String {
+  join(["[", join(concat(map([1, 2, 3, 4], slot => megarac_fan_info_row(slot: slot, pwm: 0)), map([5, 6], slot => megarac_fan_info_row(slot: slot, pwm: pwm))), ","), "]"], "")
+}
+
 fn megarac_bindings<S>(get: fn(S) -> gunbc.megarac_media_model.MegaRacMediaWorld, put: fn(S, gunbc.megarac_media_model.MegaRacMediaWorld) -> S, fs: fn(S) -> gunbc.filesystem_model.ModeledFilesystem, cwd: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
   [
     v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "OpenSession"), handler: fn(state, call) {
@@ -369,6 +377,27 @@ fn megarac_bindings<S>(get: fn(S) -> gunbc.megarac_media_model.MegaRacMediaWorld
     v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetMediaGeneral"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       let m = get(state)
       curl_answer(state: state, exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_media_general_body(server: m.share.server, source_path: m.share.source_path, share_type: m.share.share_type, mount_cd: m.mount_cd, cd_error_code: m.cd_error_code), stderr: "")
+    }) },
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetFanManagerStatus"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+      curl_answer(state: state, exit_code: 0, stdout: join(["{\"manager_disabled\":", to_string(get(state).fans.manager_disabled), "}"], ""), stderr: "")
+    }) },
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetFanInfo"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+      curl_answer(state: state, exit_code: 0, stdout: megarac_fan_info_body(pwm: get(state).fans.pwm), stderr: "")
+    }) },
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "SetFanManagerStatus"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+      match body_member_int(call: call, key: "manager_disabled") {
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "set_manager_status was dispatched without a readable manager_disabled" as std.types.NonEmptyStr }
+        Present { value: m } => curl_answer(state: put(state, gunbc.megarac_media_model.megarac_set_fan_manager(world: get(state), manager_disabled: m)), exit_code: 0, stdout: "{}", stderr: "")
+      }
+    }) },
+    v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "SetFanSpeed"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
+      match body_member_text(call: call, key: "fan_pwm_all") {
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "set_fan_speed was dispatched without a readable fan_pwm_all" as std.types.NonEmptyStr }
+        Present { value: text } => match parse_int(s: text) {
+          Absent => v2.std.operation_realization.OperationHarnessFault { reason: "set_fan_speed was dispatched with a duty that is no number" as std.types.NonEmptyStr }
+          Present { value: pwm } => curl_answer(state: put(state, gunbc.megarac_media_model.megarac_set_fan_pwm(world: get(state), pwm: pwm)), exit_code: 0, stdout: "{}", stderr: "")
+        }
+      }
     }) },
     v2.std.operation_realization.OperationBinding { at: megarac_operation(operation: "GetRemoteConfigurations"), handler: megarac_authenticated(get: get, fs: fs, cwd: cwd, render: fn(state, call) {
       curl_answer(state: state, exit_code: 0, stdout: megarac_configurations_body(media: get(state)), stderr: "")

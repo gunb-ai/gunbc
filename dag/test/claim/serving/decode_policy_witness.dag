@@ -1,0 +1,109 @@
+module test.claim.serving.decode_policy_witness
+
+
+data policy: gunbc.serving.decode_policy.DecodePolicy = gunbc.serving.decode_policy.DecodePolicy { improvement: std.measure.permille(count: 50), reply: gunbc.serving.reply_limit.ReplyLimit { longest: std.measure.token_count(count: 1000), cut_off_after: std.measure.second(count: 100) } }
+
+type Guessing {
+  name: String
+  requests: std.nat.Nat
+  accepted: std.types.List<std.nat.Nat>
+  step_us: std.nat.Nat
+}
+
+fn written(g: Guessing) -> std.nat.Nat {
+  gunbc.serving.decode_policy.rate(r: gunbc.serving.decode_policy.step_rate(requests: g.requests, accepted: map(g.accepted, p => std.measure.permille(count: p)), step: std.measure.microsecond(count: g.step_us)))
+}
+
+fn point(name: String, requests: std.nat.Nat, together: std.nat.Nat, turns: std.nat.Nat, watts: std.nat.Nat?, tested: Bool) -> gunbc.serving.decode_policy.OperatingPoint {
+  gunbc.serving.decode_policy.OperatingPoint { setup: name as std.types.NonEmptyStr, requests: requests, together: std.measure.milli_tokens_per_second(count: together), slowest: std.measure.milli_tokens_per_second(count: together / requests), reading: std.measure.microsecond(count: 0), turns_per_hour: turns, watts: watts, tested: tested }
+}
+
+fn measured(name: String, requests: std.nat.Nat, together: std.nat.Nat) -> gunbc.serving.decode_policy.OperatingPoint { point(name: name, requests: requests, together: together, turns: together / 100, watts: std.optional.Absent, tested: true) }
+
+fn name_of(p: gunbc.serving.decode_policy.OperatingPoint?) -> String { match p { std.optional.Present { value: b } => join([b.setup as String, " ", to_string(b.requests)], ""), std.optional.Absent => "none" } }
+
+fn best(gs: std.types.List<Guessing>) -> String { name_of(p: gunbc.serving.decode_policy.confirmed(points: map(gs, g => measured(name: g.name, requests: g.requests, together: written(g: g))), policy: policy)) }
+
+data right_60: std.types.List<std.nat.Nat> = [600, 360, 216, 129]
+
+fn depths(requests: std.nat.Nat, pass_us: std.nat.Nat, guess_us: std.nat.Nat) -> std.types.List<Guessing> {
+  map([0, 1, 2, 3, 4], k => Guessing { name: join(["guess", to_string(k)], " "), requests: requests, accepted: right_60.take(n: k), step_us: pass_us + k * guess_us })
+}
+
+test fn a_pass_writes_one_token_and_the_guesses_that_were_right() -> Bool {
+  map(depths(requests: 1, pass_us: 10000, guess_us: 2000), g => written(g: g) / 1000) == [100, 133, 140, 136, 128]
+    && written(g: Guessing { name: "four", requests: 4, accepted: [], step_us: 40000 }) == 100000
+}
+
+test fn a_guess_pays_only_while_it_adds_more_text_than_time() -> Bool {
+  let added = fn(k) { std.measure.permille_count(p: gunbc.serving.decode_policy.added_by_last_guess(accepted: map(right_60.take(n: k), p => std.measure.permille(count: p)))) }
+  added(0) == 0 && added(1) == 600 && added(2) == 225 && added(3) == 110
+}
+
+test fn the_same_guesses_help_an_expensive_pass_and_hurt_a_cheap_one() -> Bool {
+  best(gs: depths(requests: 1, pass_us: 10000, guess_us: 800)) == "guess 2 1"
+    && best(gs: depths(requests: 1, pass_us: 1000, guess_us: 800)) == "guess 0 1"
+}
+
+test fn the_most_accurate_guesser_can_lose() -> Bool {
+  best(gs: [
+    Guessing { name: "accurate", requests: 1, accepted: [900, 810], step_us: 20000 },
+    Guessing { name: "quick", requests: 1, accepted: [600, 360], step_us: 12000 },
+  ]) == "quick 1"
+}
+
+test fn guessing_can_pay_alone_and_lose_in_a_full_batch() -> Bool {
+  best(gs: [Guessing { name: "plain", requests: 1, accepted: [], step_us: 10000 }, Guessing { name: "guessing", requests: 1, accepted: [600, 360], step_us: 14000 }]) == "guessing 1"
+    && best(gs: [Guessing { name: "plain", requests: 8, accepted: [], step_us: 20000 }, Guessing { name: "guessing", requests: 8, accepted: [600, 360], step_us: 48000 }]) == "plain 8"
+}
+
+test fn a_guesser_whose_memory_costs_a_conversation_can_lose_overall() -> Bool {
+  best(gs: [
+    Guessing { name: "plain", requests: 1, accepted: [], step_us: 20000 }, Guessing { name: "guessing", requests: 1, accepted: [600], step_us: 22000 },
+    Guessing { name: "plain", requests: 2, accepted: [], step_us: 22000 },
+  ]) == "plain 2"
+}
+
+test fn a_small_gain_is_not_worth_more_requests() -> Bool {
+  let pick = fn(more) { name_of(p: gunbc.serving.decode_policy.confirmed(points: [measured(name: "a", requests: 1, together: 40000), measured(name: "a", requests: 2, together: more)], policy: policy)) }
+  pick(42000) == "a 1" && pick(42100) == "a 2"
+}
+
+test fn equal_text_is_settled_by_finished_turns_then_by_energy() -> Bool {
+  let pick = fn(turns, first_watts, second_watts) { name_of(p: gunbc.serving.decode_policy.confirmed(points: [
+    point(name: "a", requests: 1, together: 40000, turns: 100, watts: first_watts, tested: true),
+    point(name: "b", requests: 2, together: 40000, turns: turns, watts: second_watts, tested: true),
+  ], policy: policy)) }
+  let watts = fn(n) { std.optional.Present { value: n } }
+  pick(120, watts(100), watts(200)) == "b 2" && pick(100, watts(200), watts(100)) == "b 2" && pick(100, watts(100), watts(200)) == "a 1" && pick(100, watts(200), std.optional.Absent) == "a 1"
+}
+
+test fn the_slowest_reply_limits_the_choice_and_says_what_it_costs() -> Bool {
+  let points = [measured(name: "a", requests: 1, together: 13000), measured(name: "a", requests: 2, together: 18000)]
+  name_of(p: gunbc.serving.decode_policy.confirmed(points: points, policy: policy)) == "a 1"
+    && name_of(p: gunbc.serving.decode_policy.held_back(points: points, policy: policy)) == "a 2"
+    && name_of(p: gunbc.serving.decode_policy.held_back(points: [measured(name: "a", requests: 1, together: 40000), measured(name: "a", requests: 2, together: 60000)], policy: policy)) == "none"
+}
+
+test fn a_calculated_number_is_tested_only_when_it_could_win_and_is_never_confirmed() -> Bool {
+  let with = fn(calculated) { [measured(name: "a", requests: 4, together: 300000), point(name: "a", requests: 6, together: calculated, turns: calculated / 100, watts: std.optional.Absent, tested: false)] }
+  let test_next = fn(calculated) { name_of(p: gunbc.serving.decode_policy.worth_testing(points: with(calculated), policy: policy)) }
+  test_next(400000) == "a 6" && test_next(310000) == "none" && name_of(p: gunbc.serving.decode_policy.confirmed(points: with(400000), policy: policy)) == "a 4"
+}
+
+test fn the_deployed_setup_stays_until_another_is_clearly_better() -> Bool {
+  let after = fn(other) { name_of(p: gunbc.serving.decode_policy.deployed_or_better(deployed: std.optional.Present { value: measured(name: "now", requests: 1, together: 40000) }, other: other, policy: policy)) }
+  let trial = fn(together) { std.optional.Present { value: measured(name: "trial", requests: 1, together: together) } }
+  after(trial(41000)) == "now 1" && after(trial(43000)) == "trial 1" && after(std.optional.Absent) == "now 1"
+}
+
+test fn one_slow_reply_is_enough_to_refuse_a_number() -> Bool {
+  let p = measured(name: "a", requests: 1, together: 11196)
+  let uneven = gunbc.serving.decode_policy.OperatingPoint { setup: p.setup, requests: 1, together: p.together, slowest: std.measure.milli_tokens_per_second(count: 8605), reading: p.reading, turns_per_hour: p.turns_per_hour, watts: p.watts, tested: true }
+  name_of(p: gunbc.serving.decode_policy.confirmed(points: [p], policy: policy)) == "a 1" && name_of(p: gunbc.serving.decode_policy.confirmed(points: [uneven], policy: policy)) == "none"
+}
+
+test fn a_long_reply_must_end_before_the_request_is_cut_off() -> Bool {
+  let ends = fn(requests, read_s, slowest) { gunbc.serving.reply_limit.finishes(requests: requests, reading: std.measure.microsecond(count: read_s * 1000000), slowest: std.measure.milli_tokens_per_second(count: slowest), limit: policy.reply) }
+  ends(1, 0, 10000) && !ends(1, 0, 9999) && ends(1, 50, 20000) && !ends(1, 51, 20000) && ends(2, 25, 20000) && !ends(3, 25, 20000) && !ends(1, 0, 0)
+}

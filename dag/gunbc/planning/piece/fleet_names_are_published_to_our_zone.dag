@@ -1,0 +1,20 @@
+module gunbc.planning.piece.fleet_names_are_published_to_our_zone
+
+
+data fleet_names_are_published_to_our_zone_zone_name_converge_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.cloudflare.zone_name_converge")
+data fleet_names_are_published_to_our_zone_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.cloudflare_zone_name_converge_witness")
+
+data fleet_names_are_published_to_our_zone: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "fleet-names-are-published-to-our-zone"),
+  identity: gunbc.planning.piece.minted(s: "rn_YTA6YFA2HDMTJKYJ6F7QHWBEF1"),
+  owner: gunbc.planning.piece.FleetOwner,
+  name: "Fleet names are written to our zone and read back; other records are kept",
+  produces: [
+    gunbc.planning.piece.creates(module_path: fleet_names_are_published_to_our_zone_zone_name_converge_module),
+    gunbc.planning.piece.creates(module_path: fleet_names_are_published_to_our_zone_witness_module),
+    gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_endpoint", decl_name: "service_endpoint_identity"),
+  ],
+  delivers: [],
+  needs: [gunbc.planning.piece.the_fleet_reads_its_own_dns_zone.the_fleet_reads_its_own_dns_zone.id, gunbc.planning.piece.a_fleet_name_is_bound_apart_from_its_network.a_fleet_name_is_bound_apart_from_its_network.id],
+  checks: [gunbc.planning.piece.owed_tests(module_path: fleet_names_are_published_to_our_zone_witness_module)],
+}

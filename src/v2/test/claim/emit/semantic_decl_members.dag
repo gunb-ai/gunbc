@@ -68,7 +68,7 @@ fn sdm_text(members: List<v2.std.compilers.semantic_decl_emission.TargetSemantic
 }
 
 fn sdm_rust_golden() -> String {
-  concat(extdeps.languages.rust.emit.rust_struct_derives, "\nstruct Point { x: i32 } impl Point { pub const VERSION: &str = \"V1\"; }")
+  concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Point { pub x: i32 } impl Point { pub const VERSION: &str = \"V1\"; }")
 }
 
 test fn rust_member_prints_in_an_associated_impl_of_the_same_emission() -> Bool {
@@ -84,21 +84,21 @@ fn sdm_rust_member_text(lexeme: String) -> v2.std.diagnostic.Outcome<String> {
 
 test fn rust_member_literal_bare_cr_prints_as_the_escape() -> Bool {
   match sdm_rust_member_text(lexeme: "a\rb") {
-    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\nstruct Point { x: i32 } impl Point { pub const NOTE: &str = \"a\\rb\"; }")
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Point { pub x: i32 } impl Point { pub const NOTE: &str = \"a\\rb\"; }")
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-test fn rust_member_literal_crlf_keeps_the_cr_as_the_escape() -> Bool {
+test fn rust_member_literal_crlf_escapes_both() -> Bool {
   match sdm_rust_member_text(lexeme: "a\r\nb") {
-    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\nstruct Point { x: i32 } impl Point { pub const NOTE: &str = \"a\\r\nb\"; }")
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Point { pub x: i32 } impl Point { pub const NOTE: &str = \"a\\r\\nb\"; }")
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn rust_without_members_prints_no_impl() -> Bool {
   match sdm_text(members: [], target: v2.extdeps.languages.rust_fixtures.rust_semantic_decl_target_model_staging()) {
-    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\nstruct Point { x: i32 }")
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == concat(extdeps.languages.rust.emit.rust_struct_derives, "\npub struct Point { pub x: i32 }")
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

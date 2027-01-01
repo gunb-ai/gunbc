@@ -276,7 +276,7 @@ type RunnerHostSudoersDesired
   | SudoersFileWithheld { withheld: RunnerHostFileWithheld }
 
 fn runner_host_sudoers_desired(host: product.host_identity.HostIdentity) -> RunnerHostSudoersDesired {
-  match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host }))) {
+  match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.runner_host_sudoers_artifact(host: host))) {
     gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: c } =>
       SudoersFileDesired {
         file: FleetHostFileDesired {
@@ -4027,9 +4027,10 @@ fn run_runner_host_files_admitted(
     ResidueUnobservable { cause: _ } => false
   })
   let early_population = observe_runner_slot_population(subject: subject, context: context, expect: early_expect)
+  let withdrawal = gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing_over(target: subject.target, context: context, host: subject.host)
   let cap_phase = match mode {
     FleetHostFilesObserveOnly => observe_runner_host_cap_phase(subject: subject, context: context, population: early_population)
-    FleetHostFilesApply => run_runner_host_cap_phase(subject: subject, context: context, mode: mode, privilege: privilege, population: early_population, trees: trees, withdrawal: gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing(host: subject.host))
+    FleetHostFilesApply => run_runner_host_cap_phase(subject: subject, context: context, mode: mode, privilege: privilege, population: early_population, trees: trees, withdrawal: withdrawal)
   }
   let reload_barred = runner_host_cap_phase_bars_reload(phase: cap_phase)
   let unit_files = filter(files, f => (f.path as String) != (gunbc.host.host_converge.gunbc_runner_per_slot_cpu_dropin_path as String))
@@ -4053,7 +4054,7 @@ fn run_runner_host_files_admitted(
     }
   }
   let actuations = match admission {
-    ActuationAdmitted => runner_host_slot_actuations(subject: subject, context: context, mode: mode, privilege: privilege, trees: trees, population: early_population, retirement: retirement, withdrawal: gunbc.runner.runner_host_withdraw_record.runner_host_withdrawal_standing(host: subject.host))
+    ActuationAdmitted => runner_host_slot_actuations(subject: subject, context: context, mode: mode, privilege: privilege, trees: trees, population: early_population, retirement: retirement, withdrawal: withdrawal)
     ActuationSkipped { cause: _ } => []
   }
   let gated = runner_host_cpu_dropin_gate(files: files, withheld: withheld, actuations: actuations, admission: admission)
@@ -4237,7 +4238,7 @@ fn runner_host_file_ci_wet(
       },
       retirement: retirement,
     )
-    FleetHostFilesApply => match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read() {
+    FleetHostFilesApply => match gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_read_by_declared_rule() {
       gunbc.fleet.fleet_converge_executor_subject_split.SplitRefused { reason: why } => std.process.exit_failure(reason: gunbc.fleet.fleet_converge_executor_subject_split.fleet_converge_split_refusal_line(reason: why))
       gunbc.fleet.fleet_converge_executor_subject_split.SplitOk { executor_runner_name: _, subject_host: subject } =>
         runner_host_file_ci_wet_hosted(

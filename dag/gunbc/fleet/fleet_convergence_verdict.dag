@@ -63,6 +63,7 @@ type HostConvergenceStanding {
   host: product.host_identity.HostIdentity
   knob: HostKnobStanding
   cells: std.types.List<RequiredCellStanding>
+  unmet: std.types.List<gunbc.host.bringup_dependency.UnmetBringupNeed>
 }
 
 fn host_convergence_standing(
@@ -73,11 +74,13 @@ fn host_convergence_standing(
     host: intent.host,
     knob: host_knob_standing(host: intent.host, receipts: receipts),
     cells: map(gunbc.host.host_phase_status.host_phase_cells_for_enrollment(intent: intent), c => required_cell_standing(c: c)),
+    unmet: gunbc.host.host_assimilation_program.assimilation_program_for(intent: intent).unmet,
   }
 }
 
 fn host_standing_is_converged(s: HostConvergenceStanding) -> Bool {
   host_knob_standing_is_converged(s: s.knob)
+    && std.algebra.length(s.unmet) == 0
     && fold(s.cells, init: true, f: fn(acc, c) { acc && cell_standing_is_converged(s: c) })
 }
 

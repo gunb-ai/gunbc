@@ -33,21 +33,26 @@ pub fn vej_expected(cp: i64) -> String {
                     if (cp.clone() == 13) {
                         "\\r".to_string()
                     } else {
-                        v1_rt::concat(
-                            "\\u00".to_string(),
-                            v1_rt::concat(
-                                v1_rt::substring(
+                        [
+                            "\\u00",
+                            ([
+                                (v1_rt::substring(
                                     &vej_hex(),
                                     v1_rt::int_div(cp.clone(), 16),
                                     v1_rt::int_add(v1_rt::int_div(cp.clone(), 16), 1),
-                                ),
-                                v1_rt::substring(
+                                ))
+                                .as_str(),
+                                (v1_rt::substring(
                                     &vej_hex(),
                                     v1_rt::int_rem(cp.clone(), 16),
                                     v1_rt::int_add(v1_rt::int_rem(cp.clone(), 16), 1),
-                                ),
-                            ),
-                        )
+                                ))
+                                .as_str(),
+                            ]
+                            .concat())
+                            .as_str(),
+                        ]
+                        .concat()
                     }
                 }
             }
@@ -58,13 +63,13 @@ pub fn vej_expected(cp: i64) -> String {
 pub fn vej_agrees(cp: i64) -> bool {
     match (*crate::std_unicode_scalar::from_code_point(cp.clone())).clone() {
         crate::std_error_primitives::Result::Ok { value: t, .. } => {
-            (crate::v1_compiler_emit_core_support::escape_json_string(v1_rt::concat(
-                "a".to_string(),
-                v1_rt::concat(t.clone(), "b".to_string()),
-            )) == v1_rt::concat(
-                "a".to_string(),
-                v1_rt::concat(vej_expected(cp.clone()), "b".to_string()),
-            ))
+            (crate::v1_compiler_emit_core_support::escape_json_string(
+                ["a", ([(t).as_str(), "b"].concat()).as_str()].concat(),
+            ) == [
+                "a",
+                ([(vej_expected(cp.clone())).as_str(), "b"].concat()).as_str(),
+            ]
+            .concat())
         }
         crate::std_error_primitives::Result::Err { value: _, .. } => false,
     }

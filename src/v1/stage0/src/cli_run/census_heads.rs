@@ -1,48 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 9 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::clone_on_copy,  // 6
-    clippy::type_complexity,  // 1
-    dead_code,  // 2
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::disallowed_macros,
-    clippy::doc_lazy_continuation,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::redundant_closure,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::unnecessary_to_owned,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use crate::v1_compiler_compile;
 use crate::v1_compiler_parse;
 use crate::v1_compiler_tokenize;
@@ -61,6 +16,7 @@ use std::rc::Rc;
 ///
 /// Both readings start from the SAME intern-table snapshot and neither writes back, so the
 /// sides are symmetric — a difference is the reading, never the order they ran in.
+#[allow(clippy::type_complexity)]
 pub(crate) fn census_heads_both_readings(
     table: &Rc<crate::v1_std_core::InternTable>,
     source: &Rc<v1_compiler_compile::SourceFile>,

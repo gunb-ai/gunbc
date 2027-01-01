@@ -91,3 +91,25 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
+
+data dynatron_a13_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "dynatron-corporation.blogspot.com/2021/11/dynatron-air-cooler-a13.html" }
+}
+
+data dynatron_a13_fan_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
+  model: "A13 Side-Blower 60x60x25mm PWM fan",
+  manufacturer: extdeps.vendor.dynatron.dynatron,
+  frame_size: std.measure.millimeter(60),
+  bearing: extdeps.fans.types.DoubleBallBearing,
+  pwm_controlled: true,
+  published_points: [
+    extdeps.fans.types.FanPublishedOperatingPoint { duty: std.measure.percent(20), speed: std.measure.rpm(1600), sound_pressure: Present { value: extdeps.units.iec_61672.tenths_dba(169) } },
+    extdeps.fans.types.FanPublishedOperatingPoint { duty: std.measure.percent(50), speed: std.measure.rpm(4000), sound_pressure: Present { value: extdeps.units.iec_61672.tenths_dba(359) } },
+    extdeps.fans.types.FanPublishedOperatingPoint { duty: std.measure.percent(100), speed: std.measure.rpm(8000), sound_pressure: Present { value: extdeps.units.iec_61672.tenths_dba(510) } },
+  ],
+  published_speed_range: extdeps.fans.types.FanSpeedRangeUnpublished,
+  published_stop_behavior: extdeps.fans.types.FanStopBehaviorUnpublished,
+  free_air_flow: extdeps.fans.types.FreeAirFlowUnread { read_obligation: "Dynatron's A13 page prints 8.85 / 21.88 / 43.75 CFM at 20 / 50 / 100 % duty without saying whether that is free-air flow, and does not name the fan's part number; read the fan's own datasheet and convert the flow to mL/s." },
+}
+
+data dynatron_a13_fan_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: dynatron_a13_page_authority }

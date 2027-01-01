@@ -1,0 +1,189 @@
+module test.claim.emit.rust_sequence_storage_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn private_buffers_and_published_sequences_have_distinct_storage() -> Bool {
+  extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustImmediateTraversal) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSortWorkspace) == extdeps.languages.rust.emit.RustOwnedBuffer
+    && extdeps.languages.rust.emit.rust_sequence_storage(demand: extdeps.languages.rust.emit.RustSequenceValue) == extdeps.languages.rust.emit.RustTargetVector
+}
+
+test data immediate_maps_are_eager_and_consumed_by_value: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.consumed\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> map(x => x + 1) |> filter(x => x > 0) |> fold(init: 0, f: (a, x) => a + x) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_consumed.rs",
+    includes: ["let mut __result = std::vec::Vec::new()", ".into_iter()", ".fold("],
+    excludes: ["let mut __result = Vec::new()", "\{buffer\}"]
+  )
+
+test data returned_maps_keep_the_target_vector: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.retained\nimport std.types { List, Int }\nfn keep(xs: List<Int>) -> List<Int> { xs |> map(x => x + 1) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_retained.rs",
+    includes: ["let mut __result = Vec::new()", "Rc::new("],
+    excludes: ["std::vec::Vec::new()", ".into_iter()"]
+  )
+
+fn uses_published_vector(spellings: std.types.Map<v2.std.node.Symbol, String>) -> Bool {
+  let surface = v2.extdeps.languages.rust.rust_free_monoid_collection_primary_choice().form.apply.surface
+  match std.algebra.map_lookup(m: spellings, key: surface) {
+    std.optional.Present { value: spelling } => spelling == "Vec"
+    std.optional.Absent => false
+  }
+}
+
+test fn both_v2_rust_targets_publish_the_same_vector() -> Bool {
+  uses_published_vector(spellings: v2.extdeps.languages.rust.rust_binding_spellings())
+    && uses_published_vector(spellings: v2.extdeps.languages.rust.rust_sg2_binding_spellings())
+}
+
+test data named_intermediate_survives_multiple_traversals: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.reused\nimport std.types { List, Int }\nfn twice(xs: List<Int>) -> Int {\n  let ys = xs |> map(x => x + 1)\n  let first_sum = ys |> fold(init: 0, f: (a, x) => a + x)\n  ys |> fold(init: first_sum, f: (a, x) => a + x)\n}\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_reused.rs",
+    includes: ["let mut __result = Vec::new()", "ys.iter().cloned()"],
+    excludes: ["ys.into_iter()", "std::vec::Vec::new()"]
+  )
+
+test data immediate_enumeration_streams_into_fold: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.indexed\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> enumerate |> fold(init: 0, f: (a, pair) => a + pair.first + pair.second) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_indexed.rs",
+    includes: [".enumerate()", "(i as i64, v)", ".fold("],
+    excludes: [".collect::<", ".into_iter()"]
+  )
+
+test data named_enumeration_is_reusable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.pairs\nimport std.types { List, Int }\nfn reuse(xs: List<Int>) -> Int {\n  let pairs = xs |> enumerate\n  pairs |> fold(init: count(pairs), f: (a, pair) => a + pair.first)\n}\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_pairs.rs",
+    includes: [".enumerate()", ".collect::<Vec<_>>()", ".fold("],
+    excludes: ["pairs.into_iter()"]
+  )
+
+test data count_tracks_each_match_without_a_list: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.matches\nimport std.types { List, Int }\nfn positives(xs: List<Int>) -> Int { xs |> filter(x => x > 0) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_matches.rs",
+    includes: ["let mut __result = 0i64", "__result += 1"],
+    excludes: ["__result.push(", "break;"]
+  )
+
+test data first_keeps_eager_callback_order: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.heads\nimport std.types { List, Int }\nfn mapped(xs: List<Int>) -> Int? { xs |> map(x => 10 / x) |> first }\nfn filtered(xs: List<Int>) -> Int? { xs |> filter(x => 10 / x > 0) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_heads.rs",
+    includes: ["__result.or(std::option::Option::Some(", "int_div("],
+    excludes: ["__result.push(", "break;", ".find(", ".next()", ".or_else("]
+  )
+
+test data expanded_values_keep_the_first_output: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.expanded\nimport std.types { List, Int }\nfn head(xs: List<List<Int>>) -> Int? { xs |> flat_map(row => row) |> first }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_expanded.rs",
+    includes: ["for __item in", "__result.or(std::option::Option::Some(__item))"],
+    excludes: ["__result.extend(", ".collect::<", "break;"]
+  )
+
+test data counting_mapped_values_still_evaluates_the_body: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.eager_count\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Int { xs |> map(x => 10 / x) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_eager_count.rs",
+    includes: ["int_div(", "__result += 1"],
+    excludes: ["__result.push(", ".len()"]
+  )
+
+test data named_expansion_consumes_shared_lists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.rows\nimport std.types { List, Int }\nfn expand(x: Int) -> List<Int> { [x, x + 1] }\nfn head(xs: List<Int>) -> Int? { xs |> flat_map(expand) |> first }\nfn size(xs: List<Int>) -> Int { xs |> flat_map(expand) |> count }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_rows.rs",
+    includes: [".map(expand).flat_map(v1_rt::take_owned)", ".count() as i64", ".fold(std::option::Option::None"],
+    excludes: [".flat_map(expand)", ".collect::<"]
+  )
+test data projected_traversal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.projected\nimport std.types { List, Int }\ntype Point { value: Int }\nfn total(xs: List<Point>) -> Int { xs |> map(p => p.value) |> filter(x => x > 0) |> fold(init: 0, f: (a, x) => a + x) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_projected.rs",
+    includes: [".iter().map(", ".filter_map(", ".fold("],
+    excludes: ["std::vec::Vec::new()", ".iter().cloned()"]
+  )
+
+test data flattened_traversal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.flattened\nimport std.types { List, Int }\nfn total(xs: List<List<Int>>) -> Int { xs |> flat_map(row => row) |> fold(init: 0, f: (a, x) => a + x) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_flattened.rs",
+    includes: [".flat_map(v1_rt::take_owned)", ".fold("],
+    excludes: ["std::vec::Vec::new()"]
+  )
+
+test data captured_traversal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.captured\nimport std.types { List, Int }\nfn total(xs: List<Int>, limit: Int) -> Bool { xs |> filter(x => x > limit) |> any(x => x > 0) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_captured.rs",
+    includes: ["std::vec::Vec::new()", ".into_iter()"],
+    excludes: [".filter_map("]
+  )
+
+test data division_traversal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.division\nimport std.types { List, Int }\nfn total(xs: List<Int>) -> Bool { xs |> map(x => 10 / x) |> any(x => x > 0) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_division.rs",
+    includes: ["std::vec::Vec::new()", ".into_iter()"],
+    excludes: [".map(|x|"]
+  )

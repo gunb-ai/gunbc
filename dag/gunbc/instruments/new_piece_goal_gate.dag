@@ -1,0 +1,71 @@
+module gunbc.instruments.new_piece_goal_gate
+
+
+data piece_folder: String = "dag/gunbc/planning/piece/"
+
+type NewPieceVerdict
+  = EveryNewPieceLeadsToAResult
+  | NewPiecesLeadNowhere { pieces: std.types.List<String> }
+  | NewPiecesStandAlone { pieces: std.types.List<String> }
+  | NewPieceFilesUnmatched { paths: std.types.List<String> }
+  | NewPiecesUnobserved { reason: String }
+
+fn piece_path(id: gunbc.planning.piece.PieceId) -> String {
+  join([gunbc.instruments.new_piece_goal_gate.piece_folder, std.host_text.replace(s: id as String, from: "-", to: "_"), ".dag"], "")
+}
+
+data user_free_namespaces: std.types.List<String> = ["test.", "v2.test.", "gunbc.planning.", "extdeps."]
+
+data test_and_plan_namespaces: std.types.List<String> = ["test.", "v2.test.", "gunbc.planning."]
+
+fn lies_in(module_path: String, namespaces: std.types.List<String>) -> Bool { any(namespaces, prefix => starts_with(module_path, prefix)) }
+
+fn stands_alone(p: gunbc.planning.piece.Piece) -> Bool {
+  let creates_code = any(p.produces, made => match made {
+    gunbc.planning.piece.Creates { module_path } => !gunbc.instruments.new_piece_goal_gate.lies_in(module_path: module_path as String, namespaces: gunbc.instruments.new_piece_goal_gate.user_free_namespaces)
+    gunbc.planning.piece.Changes { declaration: _ } => false
+  })
+  let changes_code = any(p.produces, made => match made {
+    gunbc.planning.piece.Creates { module_path: _ } => false
+    gunbc.planning.piece.Changes { declaration } => !gunbc.instruments.new_piece_goal_gate.lies_in(module_path: declaration.module_path as String, namespaces: gunbc.instruments.new_piece_goal_gate.test_and_plan_namespaces)
+  })
+  creates_code && !changes_code
+}
+
+fn new_piece_verdict(plan: gunbc.planning.piece.Plan, added: std.types.List<String>) -> gunbc.instruments.new_piece_goal_gate.NewPieceVerdict {
+  let files = filter(added, path => starts_with(path, gunbc.instruments.new_piece_goal_gate.piece_folder))
+  let named = fold(plan.pieces, init: empty_set(), f: (acc, p) => set_insert(acc, gunbc.instruments.new_piece_goal_gate.piece_path(id: p.id)))
+  let unmatched = filter(files, path => !set_contains(named, path))
+  let new_files = fold(files, init: empty_set(), f: (acc, path) => set_insert(acc, path))
+  let nowhere = filter(gunbc.planning.result.pieces_leading_nowhere(plan: plan), id => set_contains(new_files, gunbc.instruments.new_piece_goal_gate.piece_path(id: id)))
+  let alone = filter(plan.pieces, p => set_contains(new_files, gunbc.instruments.new_piece_goal_gate.piece_path(id: p.id)) && gunbc.instruments.new_piece_goal_gate.stands_alone(p: p))
+  if count(unmatched) > 0 { gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths: unmatched } }
+  else if count(nowhere) > 0 { gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces: map(nowhere, id => id as String) } }
+  else if count(alone) > 0 { gunbc.instruments.new_piece_goal_gate.NewPiecesStandAlone { pieces: map(alone, p => p.id as String) } }
+  else { gunbc.instruments.new_piece_goal_gate.EveryNewPieceLeadsToAResult }
+}
+
+fn observed_verdict(plan: gunbc.planning.piece.Plan, observation: gunbc.extdeps_scope_frontier.DiffAddedObservation) -> gunbc.instruments.new_piece_goal_gate.NewPieceVerdict {
+  match observation {
+    gunbc.extdeps_scope_frontier.DiffObserveFailed => gunbc.instruments.new_piece_goal_gate.NewPiecesUnobserved { reason: "git could not compare this change with origin/main" }
+    gunbc.extdeps_scope_frontier.DiffParseTruncated => gunbc.instruments.new_piece_goal_gate.NewPiecesUnobserved { reason: "the list of changed files is cut off" }
+    gunbc.extdeps_scope_frontier.AddedPathsObserved { paths } => gunbc.instruments.new_piece_goal_gate.new_piece_verdict(plan: plan, added: map(paths, path => path as String))
+  }
+}
+
+fn verdict_exit(verdict: gunbc.instruments.new_piece_goal_gate.NewPieceVerdict) -> std.process.ProcessExit {
+  match verdict {
+    gunbc.instruments.new_piece_goal_gate.EveryNewPieceLeadsToAResult => std.process.ExitSuccess
+    gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces } => std.process.exit_failure(reason: concat("New pieces lead to no result. Add each one to the needs of the piece it blocks. If it blocks nothing, it is not a piece: bundle the change with the work at hand, or record it in gunbc.recurring_failure_mode or gunbc.integration_concern. Refused: ", join(pieces, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPiecesStandAlone { pieces } => std.process.exit_failure(reason: concat("New pieces create code that nothing existing uses. Add the existing declaration that will use it to the piece's produces as a change, so the code and its first user land together, or put the code in the piece that has that user. A command run by hand changes the table that registers it. Refused: ", join(pieces, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths } => std.process.exit_failure(reason: concat("New piece files are not named after a piece in the plan. Name the file after the piece's id: ", join(paths, ", ")))
+    gunbc.instruments.new_piece_goal_gate.NewPiecesUnobserved { reason } => std.process.exit_failure(reason: concat("New pieces could not be checked: ", reason))
+  }
+}
+
+fn run_new_piece_goal_gate() -> std.process.ProcessExit {
+  gunbc.instruments.new_piece_goal_gate.verdict_exit(verdict: gunbc.instruments.new_piece_goal_gate.observed_verdict(
+    plan: gunbc.planning.plan.plan,
+    observation: gunbc.instruments.extdeps_scope_placement_gate.scope_placement_change_added_paths(),
+  ))
+}

@@ -154,6 +154,7 @@ fn staging_residue_text(s: gunbc.cloudflare.r2_staged_transfer.R2StagingCustody)
     gunbc.cloudflare.r2_staged_transfer.R2StagingNotCreated => ""
     gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved => ""
     gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: p } => "the origin fetch's staging directory was not removed: " + (p as String)
+    gunbc.cloudflare.r2_staged_transfer.R2ReadCredentialLeft { staging: s } => join([gunbc.cloudflare.r2_staged_transfer.read_credential_residue_cause as String, match s { std.optional.Present { value: p } => join(["; the origin fetch's staging directory was not removed either: ", p as String], "")  std.optional.Absent => "" }], "")
   }
 }
 
@@ -171,6 +172,6 @@ fn process_exit_with_credential_custody(ending: gunbc.fabric.fabric_m0_job_endin
     gunbc.fabric.fabric_m0_job_ending.process_exit_of_job_ending(ending: ending)
   } else {
     let joined = join(residue, "; ")
-    std.process.exit_failure(reason: "residue remains and requires cleanup (" + joined + "); publication: " + gunbc.fabric.fabric_m0_job_ending.publication_exit_reason(publication: ending.publication))
+    std.process.exit_failure(reason: "the clean up of residue did not succeed; residue may remain and requires cleanup (" + joined + "); publication: " + gunbc.fabric.fabric_m0_job_ending.publication_exit_reason(publication: ending.publication))
   }
 }

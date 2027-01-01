@@ -365,6 +365,20 @@ test fn w_extern_valid_flag_is_entry() -> Bool {
   }
 }
 
+test fn w_reversed_flags_are_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 lladdr 02:aa:bb:cc:dd:ee proxy router REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
+test fn w_repeated_flags_are_undecodable() -> Bool {
+  match parse_first(output: "192.168.1.5 lladdr 02:aa:bb:cc:dd:ee router router REACHABLE") {
+    std.optional.Present { value: extdeps.iproute2.ip_neigh.UndecodableLine { line: _ } } => true
+    _ => false
+  }
+}
+
 test fn w_offload_router_proxy_flags_are_entry() -> Bool {
   match parse_first(output: "192.168.1.5 lladdr 02:aa:bb:cc:dd:ee router proxy offload REACHABLE") {
     std.optional.Present { value: extdeps.iproute2.ip_neigh.NeighbourEntryLine { entry: _ } } => true

@@ -3919,24 +3919,15 @@ fn status_expr_to_str(expr: v1.std.core.Node, source_indices: Map<String, v1.std
 }
 
 fn int_to_string(value: Int) -> String {
-  if value == 0 { "0" }
-  else {
-    let digits = int_to_string_acc(value: value, acc: [])
-    join(digits, separator: "")
-  }
+  if value >= 0 { v1.std.core.integer_text(value: value) }
+  else { negative_literal_digits(value: value, acc: "") }
 }
 
-fn int_to_string_acc(value: Int, acc: List<String>) -> List<String> {
-  if value == 0 { acc }
-  else {
+fn negative_literal_digits(value: Int, acc: String) -> String {
+  if value == 0 { acc } else {
     let rest = value / 10
-    let digit = value - (rest * 10)
-    let digit_chars = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
-    let ch = match digit_chars |> enumerate |> filter(p => p.first == digit) |> first {
-      Present { value: p } => p.second
-      Absent => "?"
-    }
-    int_to_string_acc(value: rest, acc: concat([ch], acc))
+    let ch = if value == rest * 10 { "0" } else { "?" }
+    negative_literal_digits(value: rest, acc: concat(ch, acc))
   }
 }
 

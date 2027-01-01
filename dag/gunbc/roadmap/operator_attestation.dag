@@ -17,6 +17,55 @@ fn recorded_merges(events: std.types.List<gunbc.roadmap.roadmap_event_log.Roadma
   })
 }
 
+fn referred_merges(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  let judged = gunbc.roadmap.piece_history.strings(doc: gunbc.roadmap.piece_history.history(events: events).finish, key: "merges")
+  fold(events, init: [], f: (acc, e) => match e.event.kind {
+    gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } => if any(judged, sha => sha == (merge.merge_sha as String)) { concat(acc, [merge.pr_url as String]) } else { acc }
+    _ => acc
+  })
+}
+
+fn written_by_session(vouched: String, author: gunbc.roadmap.roadmap_event_log.EventPrincipal, accepted_by: String) -> Bool {
+  match gunbc.roadmap.session_attestation.session_principal(session: vouched) {
+    Absent => false
+    Present { value: who } => accepted_by == gunbc.principal_projection.principal_ref_label(p: who) && match author {
+      gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref } => gunbc.principal_projection.principal_ref_eq(a: ref, b: who)
+      gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: _, authentication_unestablished: _ } => false
+    }
+  }
+}
+
+fn pulls_recorded_on(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, sha: String) -> std.types.List<String> {
+  fold(events, init: [], f: (acc, e) => match e.event.kind {
+    gunbc.roadmap.roadmap_event_log.PullRequestMergedEvent { merge } =>
+      if (merge.merge_sha as String) != sha || any(acc, u => u == (merge.pr_url as String)) { acc } else { concat(acc, [merge.pr_url as String]) }
+    _ => acc
+  })
+}
+
+fn unrecorded_deliveries(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> std.types.List<String> {
+  let judged = gunbc.roadmap.piece_history.strings(doc: gunbc.roadmap.piece_history.history(events: events).finish, key: "merges")
+  filter(judged, sha => count(pulls_recorded_on(events: events, sha: sha)) != count(filter(judged, j => j == sha)))
+}
+
+data requirements_changed: String = "the piece's requirements changed after the acceptor referred it; have it checked again"
+
+fn names_the_referred_requirements(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, key: String, value: String) -> Bool {
+  value != "" && gunbc.roadmap.piece_history.text(doc: gunbc.roadmap.piece_history.history(events: events).saved, key: key) == value
+}
+
+fn shows_the_referred_requirements(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, shown: gunbc.roadmap.roadmap_status.TicketFields?) -> Bool {
+  match shown {
+    Absent => false
+    Present { value: ticket } => names_the_referred_requirements(events: events, key: "name", value: ticket.headline as String)
+      && names_the_referred_requirements(events: events, key: "requirements_digest", value: std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: ticket))) as String)
+  }
+}
+
+fn digest_text(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: receipt.criteria_digest)) as String
+}
+
 type OperatorDecision
   = NotOperatorDecision
   | OperatorRefused { reason: String }
@@ -24,6 +73,12 @@ type OperatorDecision
 
 fn referred(events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> Bool {
   gunbc.roadmap.piece_history.history(events: events).state == "cannot_tell"
+}
+
+fn shown_to_operator(viewer: String) -> Bool { viewer == gunbc.principal_projection.principal_ref_label(p: operator()) }
+
+fn note_awaited(viewer: String, mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, shown: gunbc.roadmap.roadmap_status.TicketFields?) -> Bool {
+  shown_to_operator(viewer: viewer) && notes && (!gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || (referred(events: events) && shows_the_referred_requirements(events: events, shown: shown)))
 }
 
 fn returns_a_piece(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> Bool {
@@ -50,30 +105,32 @@ fn return_names_no_reason(event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -
   }
 }
 
-fn decision(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> OperatorDecision {
+fn decision(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, vouched: String = "") -> OperatorDecision {
   if returns_a_piece(event: event) {
     if !gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) { OperatorRefused { reason: "automatic acceptance is off, so no piece is waiting on the operator" } }
     else if !referred(events: events) { OperatorRefused { reason: "the acceptor has not referred this piece to the operator" } }
     else if return_names_no_reason(event: event) { OperatorRefused { reason: "sending a piece back needs a reason" } }
     else { OperatorAdmitted }
-  } else { match refusal(mode: mode, notes: notes, events: events, event: event) {
+  } else { match refusal(mode: mode, notes: notes, events: events, event: event, vouched: vouched) {
     Present { value: why } => OperatorRefused { reason: why }
     Absent => NotOperatorDecision
   } }
 }
 
-fn refusal(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> String? {
+fn refusal(mode: gunbc.roadmap.piece_switch.Mode, notes: Bool, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent, vouched: String = "") -> String? {
   match event.kind {
     gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt, evidence } =>
       if !gunbc.roadmap.roadmap_status.acceptance_is_attested(e: receipt.red_control) { none }
       else {
-        let merges = recorded_merges(events: events)
+        let judged = gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) || vouched != ""
+        let merges = if judged { referred_merges(events: events) } else { recorded_merges(events: events) }
         let url = gunbc.roadmap.roadmap_event_log.roadmap_acceptance_pr_evidence_url(evidence: evidence)
         if !notes { Present { value: gunbc.roadmap.piece_switch.notes_held } }
-        else if !written_by_operator(author: event.author) || (receipt.accepted_by as String) != gunbc.principal_projection.principal_ref_label(p: operator()) { Present { value: "only the operator can accept work on a written note" } }
+        else if (!written_by_operator(author: event.author) || (receipt.accepted_by as String) != gunbc.principal_projection.principal_ref_label(p: operator())) && !written_by_session(vouched: vouched, author: event.author, accepted_by: receipt.accepted_by as String) { Present { value: "only the operator, or a session whose authority over the work was checked, can accept work on a written note" } }
         else if !gunbc.roadmap.roadmap_status.red_control_evidence_satisfied(e: receipt.red_control) { Present { value: "the note is empty" } }
-        else if gunbc.roadmap.piece_switch.owns_verdicts(mode: mode) && !referred(events: events) { Present { value: "the acceptor has not referred this piece to the operator" } }
-        else if count(merges) > 0 && !any(merges, m => m == url) { Present { value: "the pull request is not one recorded as delivering this piece" } }
+        else if judged && !referred(events: events) { Present { value: "the acceptor has not referred this piece to the operator" } }
+        else if judged && !names_the_referred_requirements(events: events, key: "requirements_digest", value: digest_text(receipt: receipt)) { Present { value: requirements_changed } }
+        else if (judged || count(merges) > 0) && !any(merges, m => m == url) { Present { value: "the pull request is not one recorded as delivering this piece" } }
         else { none }
       }
     _ => none

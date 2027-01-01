@@ -2,12 +2,13 @@ use super::demand_acquire::{
     read_set_collect_begin, read_set_collect_take, with_read_facts, CustomRootDuplicate,
     DemandAcquisition,
 };
+use super::{create_exclusive_probe_root, test_directory, test_source_tree, PrivateProbeRoot};
 use super::{
-    load_program, run_claim_route, witness_layer_roots, workspace_root, ClaimMemberOutcome,
+    load_program, run_claims, witness_layer_roots, workspace_root, ClaimMemberOutcome,
     ClaimOutcome, ClaimSelectionScope, EntrySession, LoadRoute, LoadedProgram, ProgramEntry,
 };
 use crate::v1_compiler_compile::SourceFile;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -16,9 +17,9 @@ static FIXTURE: AtomicUsize = AtomicUsize::new(0);
 static COLLECTOR: Mutex<()> = Mutex::new(());
 
 struct Package {
-    dir: PathBuf,
+    dir: PrivateProbeRoot,
     module: String,
-    store: PathBuf,
+    store: PrivateProbeRoot,
 }
 
 impl Package {
@@ -29,9 +30,8 @@ impl Package {
             FIXTURE.fetch_add(1, Ordering::Relaxed)
         );
         let dir = workspace_root().join("dag/test/claim").join(&name);
-        std::fs::create_dir(&dir).expect("fixture package");
-        let store = std::env::temp_dir().join(format!("gunbc-load-route-{name}"));
-        std::fs::create_dir_all(&store).expect("fixture store");
+        let dir = create_exclusive_probe_root(dir).expect("fixture package");
+        let store = test_directory();
         Package {
             dir,
             module: format!("test.claim.{name}"),
@@ -85,13 +85,6 @@ impl Package {
     }
 }
 
-impl Drop for Package {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-        let _ = std::fs::remove_dir_all(&self.store);
-    }
-}
-
 fn enter_workspace() -> Vec<String> {
     std::env::set_current_dir(workspace_root()).expect("enter workspace");
     witness_layer_roots()
@@ -129,7 +122,7 @@ fn a_cold_and_a_warm_load_name_one_subject_on_both_commands() {
     let package = Package::create("zz_load_subject");
     package.shared(7);
     package.consumer("a");
-    let store = Some(package.store.as_path());
+    let store = Some(package.store.path());
 
     let first = DemandAcquisition::for_claims(&roots).expect("claim session");
     let cold = load_in(&EntrySession::shared(&first), &package, "a", store);
@@ -178,7 +171,7 @@ fn an_edit_to_a_shared_dependency_invalidates_every_entry_that_reads_it() {
     package.shared(7);
     package.consumer("a");
     package.consumer("b");
-    let store = Some(package.store.as_path());
+    let store = Some(package.store.path());
 
     let cold = DemandAcquisition::for_claims(&roots).expect("claim session");
     let session = EntrySession::shared(&cold);
@@ -256,14 +249,14 @@ fn an_entry_that_does_not_resolve_keeps_its_own_refusal_cold_and_warm() {
         beneath: true,
     };
     let outcomes = || {
-        let mut members = run_claim_route(
-            &roots,
+        let mut members = run_claims(
+            &DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
             std::slice::from_ref(&scope),
             &|_| true,
             &|_, _| true,
             crate::v1_interpreter::ExecutionMode::Hermetic,
             None,
-            Some(package.store.as_path()),
+            Some(package.store.path()),
         )
         .expect("the route reaches every entry");
         members.sort_by(|x, y| x.function.cmp(&y.function));
@@ -301,7 +294,7 @@ fn a_warm_load_records_what_the_cold_load_of_its_program_read() {
             package.module, provider.module
         ),
     );
-    let store = Some(package.store.as_path());
+    let store = Some(package.store.path());
 
     let first = DemandAcquisition::for_claims(&roots).expect("claim session");
     let (cold, cold_reads) =
@@ -344,25 +337,17 @@ fn a_census_that_moves_after_its_session_read_it_is_not_published(
     let package = Package::create(&format!("zz_load_{label}"));
     package.shared(7);
     package.consumer("a");
-    let custom_rel = format!(
-        "target/zz_load_{label}_custom_{}_{}",
-        std::process::id(),
-        FIXTURE.fetch_add(1, Ordering::Relaxed)
-    );
-    let custom = workspace_root().join(&custom_rel);
-    std::fs::create_dir_all(&custom).expect("custom root");
-    struct Remove(PathBuf);
-    impl Drop for Remove {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _custom = Remove(custom.clone());
+    let custom = test_source_tree(&workspace_root(), &[]);
+    let custom_rel = custom
+        .strip_prefix(workspace_root())
+        .unwrap()
+        .display()
+        .to_string();
     if let Some(before) = before {
         std::fs::write(custom.join(moved), before).expect("unrelated module");
     }
     roots.push(custom_rel);
-    let store = Some(package.store.as_path());
+    let store = Some(package.store.path());
 
     let session =
         DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).expect("run session");
@@ -403,20 +388,12 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
     let package = Package::create("zz_load_referent");
     package.shared(7);
     package.consumer("a");
-    let custom_rel = format!(
-        "target/zz_load_referent_custom_{}_{}",
-        std::process::id(),
-        FIXTURE.fetch_add(1, Ordering::Relaxed)
-    );
-    let custom = workspace_root().join(&custom_rel);
-    std::fs::create_dir_all(&custom).expect("custom root");
-    struct Remove(PathBuf);
-    impl Drop for Remove {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-    let _custom = Remove(custom.clone());
+    let custom = test_source_tree(&workspace_root(), &[]);
+    let custom_rel = custom
+        .strip_prefix(workspace_root())
+        .unwrap()
+        .display()
+        .to_string();
     std::fs::write(
         custom.join("shadow.txt"),
         "module zz_load_referent_unrelated.shadow\n\nfn other() -> Int { 1 }\n",
@@ -424,7 +401,7 @@ fn a_rewritten_referent_of_a_linked_source_is_not_served_from_the_store() {
     .expect("referent");
     std::os::unix::fs::symlink("shadow.txt", custom.join("shadow.dag")).expect("link");
     roots.push(custom_rel);
-    let store = Some(package.store.as_path());
+    let store = Some(package.store.path());
 
     let load = |roots: &[String]| {
         load_program(

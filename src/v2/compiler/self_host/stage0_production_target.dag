@@ -4,59 +4,17 @@ module v2.compiler.self_host.stage0_production_target
 
 data stage0_production_int_spelling: String = "i64"
 
-fn stage0_production_signature_segments() -> std.types.List<v2.std.compilers.target_model.ProducedDeclSignatureSegment> {
-  std.algebra.list_append(
-    left: [v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^rust_token_kw_pub }],
-    right: v2.extdeps.languages.rust.rust_produced_decl_render_rows.signature
-  )
-}
-
-fn stage0_production_render_rows() -> v2.std.compilers.target_model.ProducedDeclRenderRows {
-  v2.std.compilers.target_model.ProducedDeclRenderRows {
-    signature: stage0_production_signature_segments(),
-    param_layout: v2.extdeps.languages.rust.rust_produced_decl_render_rows.param_layout,
-    param_separator: v2.extdeps.languages.rust.rust_produced_decl_render_rows.param_separator,
-    type_ref_token_class: v2.extdeps.languages.rust.rust_produced_decl_render_rows.type_ref_token_class,
-    block_close: v2.extdeps.languages.rust.rust_produced_decl_render_rows.block_close,
-    block_evaluation_mode: v2.extdeps.languages.rust.rust_produced_decl_render_rows.block_evaluation_mode,
-    function_type_realizations: v2.extdeps.languages.rust.rust_produced_decl_render_rows.function_type_realizations,
-    host_seam_stop_body: v2.extdeps.languages.rust.rust_produced_decl_render_rows.host_seam_stop_body
-  }
-}
-
-fn stage0_production_decl_support(base: v2.std.compilers.target_model.ProducedDeclSupport) -> v2.std.compilers.target_model.ProducedDeclSupport {
-  match base {
-    v2.std.compilers.target_model.ProducedDeclUnwired => v2.std.compilers.target_model.ProducedDeclUnwired
-    v2.std.compilers.target_model.ProducedDeclWired {
-      render_rows: _,
-      scaffold_relation_rule_name: rule_name,
-      scaffold_base_row: base_row
-    } =>
-      v2.std.compilers.target_model.ProducedDeclWired {
-        render_rows: stage0_production_render_rows(),
-        scaffold_relation_rule_name: rule_name,
-        scaffold_base_row: base_row
-      }
-  }
-}
-
 fn stage0_production_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
   std.algebra.map_insert(v2.extdeps.languages.rust.rust_binding_spellings(), ^dag_binding_type_int, stage0_production_int_spelling)
-}
-
-fn stage0_production_lex() -> v2.std.compilers.lexing.LexRules {
-  v2.std.compilers.lexing.ModeledLexRules {
-    root: v2.extdeps.languages.rust.rust_production_lex_rules_with(extra: [v2.extdeps.languages.rust.rust_visibility_public_lex_rule()])
-  }
 }
 
 fn stage0_production_target_model() -> v2.std.compilers.target_model.TargetModel {
   let base = v2.extdeps.languages.rust.rust_target_model()
   v2.std.compilers.target_model.TargetModel {
     primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
-    produced_decl_support: stage0_production_decl_support(base: base.produced_decl_support),
+    produced_decl_support: base.produced_decl_support,
     bundle: base.bundle,
-    lex: stage0_production_lex(),
+    lex: base.lex,
     binding_spellings: stage0_production_binding_spellings(),
     token_class_emit_transforms: base.token_class_emit_transforms,
     authority_source_text: base.authority_source_text,

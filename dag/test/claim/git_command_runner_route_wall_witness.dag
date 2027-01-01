@@ -10,13 +10,80 @@ fn argv_bare_add() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.ar
 fn argv_bare_status() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_bare(), arguments: extdeps.git.shape_git_status_porcelain_nul_args())
 fn argv_inrepo_commit() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_bare(), arguments: ["-C", "/tmp", "commit", "--allow-empty", "-m", "x"])
 fn argv_absolute_commit() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_absolute(), arguments: extdeps.git.shape_git_commit_allow_empty_args(message: "x"))
-fn argv_absolute_add() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_absolute(), arguments: extdeps.git.shape_git_add_all_args())
 fn argv_absolute_inrepo_revparse() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_absolute(), arguments: ["-C", "/tmp", "rev-parse", "HEAD"])
 fn argv_deep_add() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: witness_git_identity_deep(), arguments: extdeps.git.shape_git_add_all_args())
 fn argv_ls() -> extdeps.exec.command.ArgvCommand = extdeps.exec.command.argv_command(program: extdeps.tools.ls.ls_program(), arguments: ["-la"])
 
+data wall_realization_identity: std.types.NonEmptyStr = "git-command-runner-wall" as std.types.NonEmptyStr
 
-fn test_is_git_program_classifies_all_spellings() -> Bool {
+fn wall_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_grant.Grant {
+  std.effect_grant.Grant { verb: verb, root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: service }, path: [] }, binding: std.effect_grant.ModeledRealization { realization: wall_realization_identity as String }, lifecycle: std.effect_grant.LifecycleByConstruction }
+}
+
+fn wall_success_handler(state: Bool, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<Bool> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "wall frame answers", stderr: "" } },
+    state: state,
+    elapsed: std.measure.second(count: 0),
+  }
+}
+
+fn wall_realization() -> v2.std.operation_realization.OperationRealization<Bool> {
+  v2.std.operation_realization.OperationRealization {
+    identity: wall_realization_identity,
+    initial: true,
+    epoch: v2.std.operation_realization.virtual_clock_origin(),
+    bindings: [
+      v2.std.operation_realization.OperationBinding { at: gunbc.host_command_model.shell_exec_run_argv_operation, handler: wall_success_handler },
+      v2.std.operation_realization.OperationBinding { at: gunbc.host_command_model.shell_exec_run_argv_stdin_operation, handler: wall_success_handler },
+      v2.std.operation_realization.OperationBinding { at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation, handler: wall_success_handler },
+    ],
+    advance: fn(s, _dt) { s },
+  }
+}
+
+fn wall_frame() -> v2.std.witness_evaluation.WitnessEvaluationFrame<Bool> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "git-command-runner-wall", kind: std.materialization_ladder.SharedStateFrame }
+      grants: concat(map(["shell.Exec"], s => wall_grant(service: s, verb: std.effect_grant.Read)), map(["shell.Exec"], s => wall_grant(service: s, verb: std.effect_grant.Write)))
+    }
+    rest_fixtures: []
+    realization: std.optional.Present { value: wall_realization() }
+  }
+}
+
+type WallAnswer<A>
+  = WallRan { value: A, dispatched: Int }
+  | WallFrameRefused
+  | WallFrameInterrupted
+
+fn wall_answer<A>(subject: fn(Bool) -> A) -> WallAnswer<A> {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: wall_frame(), subject: subject) {
+    v2.std.witness_evaluation.WitnessReturned { value: v, route: r, state: _ } => WallRan { value: v, dispatched: count(r) }
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _, route: _, state: _ } => WallFrameRefused
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _, now: _ } => WallFrameInterrupted
+  }
+}
+
+fn outcome_is_wall_not_spawned(o: extdeps.shell.exec.ProcessRunOutcome, dispatched: Int, program: std.types.NonEmptyStr) -> Bool {
+  dispatched == 0
+    && match o {
+      extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => p == program && std.algebra.string_contains(s: c, pattern: "git route wall")
+      extdeps.shell.exec.ProcessRan { observation: _ } => false
+    }
+}
+
+fn exit_is_wall_refusal_without_dispatch(r: std.process.ProcessExit, dispatched: Int) -> Bool {
+  dispatched == 0
+    && match r {
+      std.process.ExitFailure { code: _, reason: reason } => std.algebra.string_contains(s: reason, pattern: "git route wall: bare mutating argv refused")
+      std.process.ExitSuccess => false
+    }
+}
+
+
+test fn is_git_program_classifies_all_spellings() -> Bool {
   extdeps.git.is_git_program(invocation: "git")
     && extdeps.git.is_git_program(invocation: "/usr/bin/git")
     && extdeps.git.is_git_program(invocation: "/usr/local/bin/git")
@@ -26,83 +93,35 @@ fn test_is_git_program_classifies_all_spellings() -> Bool {
     && !extdeps.git.is_git_program(invocation: "git-lfs")
 }
 
-fn test_refused_bare_mutating_local() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_bare_commit(),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
+test fn refused_bare_mutating_local() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: argv_bare_commit(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: o, dispatched: d } => outcome_is_wall_not_spawned(o: o, dispatched: d, program: "git" as std.types.NonEmptyStr)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
   }
 }
 
-fn test_refused_bare_mutating_local_add() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_bare_add(),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
+test fn refused_bare_mutating_local_add() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: argv_bare_add(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: o, dispatched: d } => outcome_is_wall_not_spawned(o: o, dispatched: d, program: "git" as std.types.NonEmptyStr)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
   }
 }
 
-fn test_refused_absolute_path_local() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_absolute_commit(),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-        && p == "/usr/bin/git" as std.types.NonEmptyStr
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
+test fn refused_absolute_path_local() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: argv_absolute_commit(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: o, dispatched: d } => outcome_is_wall_not_spawned(o: o, dispatched: d, program: "/usr/bin/git" as std.types.NonEmptyStr)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
   }
 }
 
-fn test_refused_deep_absolute_path_local() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_deep_add(),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-        && p == "/opt/local/libexec/git-core/git" as std.types.NonEmptyStr
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
-  }
-}
-
-data test_ssh_transport: extdeps.exec.command.CommandTransport = extdeps.exec.command.SshExec {
-  ssh_target: "testhost.invalid" as std.types.NonEmptyStr,
-  interpretation: gunbc.remote_shell_command.openssh_login_shell_interpretation,
-}
-
-fn test_refused_bare_mutating_ssh() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_bare_commit(),
-    transport: test_ssh_transport,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
-  }
-}
-
-fn test_refused_bare_mutating_ssh_absolute() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_absolute_add(),
-    transport: test_ssh_transport,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall")
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
-  }
-}
-
-fn process_exit_is_wall_refusal(result: std.process.ProcessExit) -> Bool {
-  match result {
-    std.process.ExitFailure { code: _, reason: r } => std.algebra.string_contains(s: r, pattern: "git route wall: bare mutating argv refused")
-    std.process.ExitSuccess => false
+test fn refused_deep_absolute_path_local() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command_observe_outcome(command: argv_deep_add(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: o, dispatched: d } => outcome_is_wall_not_spawned(o: o, dispatched: d, program: "/opt/local/libexec/git-core/git" as std.types.NonEmptyStr)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
   }
 }
 
@@ -110,45 +129,57 @@ fn witness_stdin_command(command: extdeps.exec.command.ArgvCommand) -> std.proce
   gunbc.command_runner.run_shell_command_stdin_local(command: command, stdin_payload: "")
 }
 
-fn test_refused_bare_mutating_run_shell_command() -> Bool {
-  process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_bare_commit(), transport: extdeps.exec.command.LocalExec))
+test fn refused_bare_mutating_run_shell_command() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command(command: argv_bare_commit(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
+  }
 }
 
-fn test_refused_absolute_run_shell_command() -> Bool {
-  process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_absolute_commit(), transport: extdeps.exec.command.LocalExec))
+test fn refused_absolute_run_shell_command() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command(command: argv_absolute_commit(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
+  }
 }
 
-fn test_refused_bare_mutating_run_shell_command_ssh() -> Bool {
-  process_exit_is_wall_refusal(result: gunbc.command_runner.run_shell_command(command: argv_bare_commit(), transport: test_ssh_transport))
+test fn refused_bare_mutating_stdin_local() -> Bool {
+  match wall_answer(fn(_s) { witness_stdin_command(command: argv_bare_commit()) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
+  }
 }
 
-fn test_refused_bare_mutating_stdin_local() -> Bool {
-  process_exit_is_wall_refusal(result: witness_stdin_command(command: argv_bare_commit()))
+test fn refused_absolute_stdin_local() -> Bool {
+  match wall_answer(fn(_s) { witness_stdin_command(command: argv_absolute_commit()) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
+  }
 }
 
-fn test_refused_absolute_stdin_local() -> Bool {
-  process_exit_is_wall_refusal(result: witness_stdin_command(command: argv_absolute_commit()))
-}
-
-fn test_admitted_read_only_passes_gate() -> Bool {
+test fn admitted_read_only_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_bare_status(),
   )
 }
 
-fn test_admitted_in_repo_passes_gate() -> Bool {
+test fn admitted_in_repo_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_inrepo_commit(),
   )
 }
 
-fn test_admitted_in_repo_absolute_passes_gate() -> Bool {
+test fn admitted_in_repo_absolute_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_absolute_inrepo_revparse(),
   )
 }
 
-fn test_admitted_commit_snapshot_builder_passes_gate() -> Bool {
+test fn admitted_commit_snapshot_builder_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: extdeps.git.git_commit_snapshot_command(
       repository_dir: "/tmp/seed-repo", identity_name: "w", identity_email: "w@e", message: "seed",
@@ -156,24 +187,21 @@ fn test_admitted_commit_snapshot_builder_passes_gate() -> Bool {
   )
 }
 
-fn test_non_git_passes_gate() -> Bool {
+test fn non_git_passes_gate() -> Bool {
   gunbc.command_runner.git_route_wall_admits(
     command: argv_ls(),
   )
 }
 
-fn test_bare_mutating_git_yields_the_single_not_spawned_arm() -> Bool {
-  match gunbc.command_runner.run_shell_command_observe_outcome(
-    command: argv_bare_add(),
-    transport: extdeps.exec.command.LocalExec,
-  ) {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "git route wall") && std.filesystem.path_basename(path: p) == "git"
-    extdeps.shell.exec.ProcessRan { observation: _ } => false
+test fn bare_add_over_run_shell_command_yields_the_single_not_spawned_arm() -> Bool {
+  match wall_answer(fn(_s) { gunbc.command_runner.run_shell_command(command: argv_bare_add(), transport: extdeps.exec.command.LocalExec) }) {
+    WallRan { value: r, dispatched: d } => exit_is_wall_refusal_without_dispatch(r: r, dispatched: d)
+    WallFrameRefused => false
+    WallFrameInterrupted => false
   }
 }
 
-fn test_path_basename_correctness() -> Bool {
+test fn path_basename_correctness() -> Bool {
   std.filesystem.path_basename(path: "/usr/bin/git") == "git"
     && std.filesystem.path_basename(path: "git") == "git"
     && std.filesystem.path_basename(path: "/opt/local/libexec/git-core/git") == "git"
@@ -182,7 +210,7 @@ fn test_path_basename_correctness() -> Bool {
     && std.filesystem.path_basename(path: "") == ""
 }
 
-fn test_nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
+test fn nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
   let o = extdeps.shell.exec.process_observation(exit_code: 1, stdout: "100700 sticky_dir\n", stderr: "find: permission denied\n")
   match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: o) {
     extdeps.shell.exec.ProcessRefused { exit_code: e, stderr: _ } => e == 1
@@ -191,7 +219,7 @@ fn test_nonzero_exit_with_plausible_stdout_is_refused_not_present() -> Bool {
   }
 }
 
-fn test_zero_exit_with_stdout_is_present() -> Bool {
+test fn zero_exit_with_stdout_is_present() -> Bool {
   let o = extdeps.shell.exec.process_observation(exit_code: 0, stdout: "abc123def\n", stderr: "")
   match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: o) {
     extdeps.shell.exec.ProcessOutputPresent { text: t } => t == "abc123def\n"

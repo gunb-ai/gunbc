@@ -66,7 +66,7 @@ const FAULT_EXPERIMENT_SKIP_VALUE: &str = "skip_pull_request";
 /// THE PRODUCT-REUSE INPUT, joined to `gunbc.emitted_subject_build_gate`
 /// `native_product_reuse_env_name` / `native_product_reuse_fresh_value` by the same witness.
 /// `fresh` (operator ruling 2026-10-09, whose standing for the required job was withdrawn by
-/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01: naming `fresh` still
+/// gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01: naming `fresh` still
 /// refuses to serve; the required job is no longer required to name it)
 /// means the native product store is NOT consulted for serving: the closure is emitted and built
 /// here, and a run that binds a store root while asking for `fresh` is REFUSED rather than served
@@ -115,132 +115,38 @@ const MALFORMED_MATERIALIZED_PATH: &str =
 /// satisfy it.
 const MALFORMED_SPECIMEN_KEY: &str = "dag:gunbc/malformed_specimen.dag";
 
-/// THE TWO DOORS' CONTROL INPUTS, AS THE THREE FACTS THEIR ARGV IS BUILT FROM.
-///
-/// The root is named for its PROPERTY and not for one of its readers, because both walks use it:
-/// the CLI door emits this subject, and the eval driver's accepting control censuses it. A
-/// `CLI_DOOR_` prefix would have been a fact about which caller was written first.
-///
-/// The source root is a directory of its own, named for the governed tree it stands for (`dag`),
-/// because a root is recognised by the tree directory it ends in and never by what it contains.
-/// The door reads only the modules the entry's closure requests, so a sibling file would not be
-/// compiled; the directory still holds one file, because the census control enumerates the declared
-/// namespaces under it and a second module there would change what that control observes.
-/// The subject is the module that directory's one file declares, stored where its name puts it.
-///
-/// `CLI_DOOR_EMITTED_WITNESS` AND `CLI_DOOR_EMITTED_VALUE` ARE WHAT AN EMISSION MUST CARRY, and the
-/// NAME ALONE WAS AN OVER-CLAIM. On 2026-09-23 this arm was flipped to admit exit 0 plus the
-/// declaration's name, and the door's text was a record rendering with the member printed as its
-/// type -- `native_cli_door_probe_value: ( {  }) -> (i32) -> i32` -- the value `606060` absent and
-/// the text not Rust (gunbc.recurring_failure_mode closure_emit_renders_an_arrow_without_its_body).
-/// So an exit 0 now has to carry the declaration's NAME and its VALUE in text a Rust compiler
-/// ACCEPTS; anything less is that class returning, not an emission.
+// One governed file serves both the eval driver and the CLI. A name can
+// survive a missing body, so require the value and a rustc-accepted member.
 const WELL_FORMED_CONTROL_ROOT: &str = "fixtures/native_cli_door/dag";
 const NATIVE_INGEST_COPIED_SINGLE_ROOT: &str = "fixtures/native_ingest_copied_single_root";
 const LAYOUT_CHECK_MISPLACED_ROOT: &str = "fixtures/layout_check_misplaced/dag";
 const NATIVE_INGEST_TWO_ROOTS_DAG: &str = "fixtures/native_ingest_two_roots/dag";
 const NATIVE_INGEST_TWO_ROOTS_V2: &str = "fixtures/native_ingest_two_roots/src/v2";
 const CLI_DOOR_ENTRY_MODULE: &str = "gunbc.native_cli_door_probe";
-/// THE ACQUISITION-PROJECTION CONTROLS' SUBJECT: one committed tree, `dag`-rooted, holding two entries and
-/// the module `product.y` that one of them spells as a field projection and the other names for real. The
-/// two scratch trees the walk derives from it differ from it in that module alone.
 const NATIVE_PROJECTION_ROOT: &str = "fixtures/native_acquisition_projection/dag";
 const NATIVE_PROJECTION_SAME_NAMED_FILE: &str = "product/y.dag";
 const NATIVE_PROJECTION_PROJECTED_ENTRY: &str = "test.fixture.native_projection_projected";
-/// The module the projection entry spells as a field access and the qualified entry names for real: the
-/// closure the door reports holds it for one entry and must not hold it for the other.
 const NATIVE_PROJECTION_SAME_NAMED_MODULE: &str = "product.y";
 const NATIVE_PROJECTION_QUALIFIED_ENTRY: &str = "test.fixture.native_projection_qualified";
-/// The declaration the same-named module emits, present in the carrier's arm for that module when it is read.
 const NATIVE_PROJECTION_SAME_NAMED_WITNESS: &str = "projection_same_named_value";
 const CLI_DOOR_EMITTED_WITNESS: &str = "native_cli_door_probe_value";
 const CLI_DOOR_EMITTED_VALUE: &str = "606060";
 
-/// THE REFUSAL THE EMIT PROBE PINNED UNTIL THE RENDERING LANDED, NOW THE REGRESSION IT NAMES
-/// (gunbc.design_argument::guarantee_ladder (dissolution on climb)). From gunbc#12207 the door's translate refused the fixture's member body at
-/// the type-expression projection (`v2.compiler.translate` `translate_type_expression_arrow_project`)
-/// rather than dropping it, and the probe expected that refusal by name. The door now renders the
-/// module member by member through the Rust target's declared rows (`v2.compiler.emit_produced`
-/// `emit_produced_module`, routed from `v2.compiler.program_partition`), so an exit 0 carrying the
-/// name, the value and Rust the compiler accepts is the admitting arm, and a refusal with THIS
-/// determining reason is reported as `NativeCliDoorBodyRefusalReturned`.
+// Old failure modes still have distinct diagnoses. Neither counts as a pass.
 const CLI_DOOR_EMIT_BODY_REFUSAL: &str = "translate_arrow_body_not_a_type_expression";
-
-/// THE LIMITATION THE EMIT PROBE USED TO PIN, NOW THE REGRESSION IT NAMES.
-///
-/// SUPERSEDED AS THE PIN 2026-09-23 (gunbc.design_argument::guarantee_ladder (dissolution on climb)): once v2 lowered and grounded a `data`
-/// declaration the door got past this refusal (it then stopped at `CLI_DOOR_EMIT_BODY_REFUSAL`, and now emits), so
-/// a refusal with THIS determining reason is reported as `NativeCliDoorGroundingLimitationReturned`. What the rest of this paragraph records
-/// is why the constant exists and what the refusal looked like while it held.
-///
-/// The built door COULD NOT EMIT A CLOSURE. Measured on the artifact this preparation produced:
-/// over the fixture root it refuses with a chain of `infer_grounding_not_derived` ADVISORIES whose
-/// LAST link -- the fatal -- is `translate_rejected_grounding_not_derived`; over
-/// the real corpus it answers a LOCATED `parse_g0_tokens_remain` at
-/// `dag/extdeps/access/posix_effective_principal_read_op.dag`, whose bytes at that offset are the
-/// `service ... { operation ... }` form. Those are COMPILER LIMITATIONS in the emitted front end,
-/// not defects in this instrument, and `v2.cli.compile_cli` already records the same shape measured
-/// at gunbc#11507 on three different entries.
-///
-/// SO THE PROBE EXPECTS RED, AND IT IS ENROLLED RATHER THAN DELETED (gunbc.design_argument::guarantee_ladder (dissolution on climb)). A probe
-/// that is removed because its subject cannot pass yet leaves nothing to notice when the subject
-/// starts passing. This one pins the limitation by its CAUSE, so the day the door can ground a
-/// closure the probe stops matching and this instrument REFUSES -- which is the signal to flip it
-/// into a permanent regression control asserting the door emits. It is deliberately NOT satisfied
-/// by any non-zero exit: a door that refused for some other reason, or crashed, would establish
-/// nothing about the limitation this row pins.
-/// THIS CONSTANT PINNED THE ADVISORY UNTIL 2026-09-21, AND THE SUBSTRING DECODER HID IT. It read
-/// `infer_grounding_not_derived` -- what the chain is FULL of, and never the fatal. The original
-/// measurement printed only the chain's HEAD, so the tail was never seen: exactly the error
-/// `v2.cli.compile_cli`'s own annotation warns about ("the head is not the cause"), kept invisible
-/// by a `contains()` that matched the advisory anywhere in the line. Decoding the LAST link
-/// surfaced it on the first real run against the built binary. The corpus already held the answer:
-/// `v2.test.claim.translate_underived_refusal` `translate_refused_canonical_grounding` asserts BOTH
-/// halves -- the fatal is `translate_rejected_grounding_not_derived`, and it is NOT the advisory.
 const CLI_DOOR_EMIT_LIMITATION: &str = "translate_rejected_grounding_not_derived";
-
-/// THE EXACT STATUS A CLI REFUSAL TAKES, AND ANY-NONZERO IS NOT IT.
-///
-/// `v2.cli.compile_cli` `v2_cli_exit` maps every `CliRunRefused` through `std.process`
-/// `exit_failure`, which is `ExitFailure { code: exit_code_general_error }` -- and
-/// `extdeps.process.posix_exit` declares that as `1`. So a refusal this harness pins takes exactly
-/// 1. Accepting any non-zero admitted `101` (a Rust panic's status) beside plausible stderr, which
-/// is a crash wearing a refusal's clothes. The emit arm compares against this; the no-entry
-/// control is a parse refusal and compares against `CLI_DOOR_USAGE_REFUSAL_EXIT`.
+// Command errors return 1, usage errors 2. The no-entry control requires
+// the whole detail and usage on one refusal line.
 const CLI_DOOR_REFUSAL_EXIT: i32 = 1;
-
-/// THE STATUS A PARSE REFUSAL TAKES, WHICH IS NOT THE EMIT REFUSAL'S. `v2_cli_exit` maps a
-/// `CliUsageRefused` -- a command line that was not usable, decided before any walk -- to
-/// `extdeps.process.gnu_bash_exit` `exit_code_misuse`, which is `2`, the same split
-/// `v2.compiler.source_root_eval` `native_driver_plan_exit` makes. The no-entry control is such a refusal.
 const CLI_DOOR_USAGE_REFUSAL_EXIT: i32 = 2;
-
-/// THE THREE MARKERS OF THE CLI'S REFUSAL RECORD, named so each is required rather than sought.
-/// The rendered main prints `REFUSED: <reason>`; for an emit refusal that reason is
-/// `v2.cli.compile_cli`'s `the closure did not emit; diagnostic chain: <links> | FATAL AT <locus>`.
 const CLI_REFUSAL_PREFIX: &str = "REFUSED: ";
-
-/// THE NO-ENTRY DETAIL'S OTHER TWO PARTS. `v2.cli.compile_cli` `cli_parse_finish` renders
-/// `concat("emit needs the module to resolve as its subject -- ", cli_usage)`, so the record is the
-/// detail, a ` -- ` boundary, and the module's DECLARED usage line -- not the detail alone.
 const CLI_DETAIL_USAGE_BOUNDARY: &str = " -- ";
 const CLI_DOOR_DECLARED_USAGE: &str =
     "usage: <binary> emit --entry <module.path> --source-root <dir> [--source-root <dir>]... [--target <target>]";
 const CLI_EMIT_REFUSAL_HEAD: &str = "the closure did not emit; diagnostic chain: ";
 const CLI_FATAL_AT_MARKER: &str = " | FATAL AT ";
-
-/// The refusal control's expected cause, quoted from `v2.cli.compile_cli` `cli_parse_finish`'s
-/// `cli_no_entry` arm. It is the DETAIL and not the reason symbol because the rendered main prints
-/// the `ProcessExit` reason string and nothing else, so the detail is the only part of the refusal
-/// that crosses the process boundary — the gap `compile_cli`'s own annotation records having been
-/// measured on a built binary. Matching the sentence therefore establishes that the arm the door
-/// took is the one this control asked for; matching only "REFUSED" would be satisfied by every
-/// other refusal the door has.
 const CLI_DOOR_REFUSAL_DETAIL: &str = "emit needs the module to resolve as its subject";
 
-/// What one spawn of the built CLI observed. Returned rather than adjudicated so the step that
-/// knows which control it was running decides what the observation means — the same split
-/// `run_self_host` and `run_v2_native_cli` make against the instrument seam.
 struct CliDoorRun {
     status: Option<i32>,
     stdout: String,
@@ -636,8 +542,7 @@ fn prepare_native_program(
     let early =
         early.filter(|probe| contract != EntryContract::NativeCli || probe.emission.native_cli);
     let prepare = || {
-        let resolve =
-            || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
+        let resolve = || super::emission::prepare(&request);
         let (prepared, reads) = if store.is_some()
             && super::native_product_cache::event_may_publish(
                 std::env::var("GITHUB_EVENT_NAME").ok().as_deref(),
@@ -770,7 +675,6 @@ fn prepare_native_program(
             }
             match looked {
                 super::native_product_cache::Lookup::Hit {
-                    executable: _,
                     verified_bytes,
                     manifest,
                 } => {
@@ -1441,40 +1345,21 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         at.get(name)
             .ok_or_else(|| format!("{variant} carries no {name}: {at}"))
     };
-    let numbered = |name: &str| -> Result<u64, String> {
-        match field(name)?.as_u64() {
-            Some(0) => Err(format!(
-                "{variant} field {name} is not a positive whole number"
-            )),
-            Some(n) => Ok(n),
-            None => Err(format!("{variant} field {name} is not a whole number")),
-        }
+    let branded = |name: &str| {
+        field(name)?
+            .get("value")
+            .ok_or_else(|| format!("{variant} field {name} carries no value"))
     };
-    let column = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(0) => Err(format!(
-                    "{variant} field {name} value is not a positive whole number"
-                )),
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
+    let number = |name: &str, value: &serde_json::Value, positive: bool| match value.as_u64() {
+        Some(0) if positive => Err(format!(
+            "{variant} field {name} is not a positive whole number"
+        )),
+        Some(n) => Ok(n),
+        None => Err(format!("{variant} field {name} is not a whole number")),
     };
-    let counted = |name: &str| -> Result<u64, String> {
-        match field(name)?.get("value") {
-            None => Err(format!("{variant} field {name} carries no value")),
-            Some(value) => match value.as_u64() {
-                Some(n) => Ok(n),
-                None => Err(format!(
-                    "{variant} field {name} value is not a whole number"
-                )),
-            },
-        }
-    };
+    let line = || number("line", field("line")?, true);
+    let column = || number("byte_column value", branded("byte_column")?, true);
+    let occurrence = || number("occurrence value", branded("occurrence")?, false);
     let named = |name: &str, what: &str| -> Result<String, String> {
         let value = field(name)?;
         if value.is_string() {
@@ -1484,14 +1369,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
     };
     Ok(match variant {
-        "FileRefusalAtLine" => format!("{}:{}", numbered("line")?, column("byte_column")?),
+        "FileRefusalAtLine" => format!("{}:{}", line()?, column()?),
         "FileRefusalAtWholeFile" => "<whole-file>".to_string(),
         "FileRefusalAtOtherFile" => format!("<other-file {}>", named("file", "a file name")?),
         "FileRefusalAtOtherFileLine" => format!(
             "<other-file {} at {}:{}>",
             named("file", "a file name")?,
-            numbered("line")?,
-            column("byte_column")?
+            line()?,
+            column()?
         ),
         "FileRefusalAtInvariant" => format!("<invariant {}>", named("invariant", "a name")?),
         "FileRefusalAtDeclaration" => {
@@ -1510,14 +1395,14 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
         }
         "FileRefusalAtOccurrenceSynthetic" => "<occurrence-synthetic>".to_string(),
         "FileRefusalAtOccurrenceUnowned" => {
-            format!("<occurrence-unowned {}>", counted("occurrence")?)
+            format!("<occurrence-unowned {}>", occurrence()?)
         }
         "FileRefusalAtFileNotAbsorbed" => {
             format!("<file-not-absorbed {}>", named("file", "a file name")?)
         }
         "FileRefusalAtSpanNotRecorded" => format!(
             "<span-not-recorded {} in {}>",
-            counted("occurrence")?,
+            occurrence()?,
             named("file", "a file name")?
         ),
         "FileRefusalAtUnresolvedNode" => "<unresolved-node>".to_string(),
@@ -1525,21 +1410,22 @@ fn file_refusal_at_text(at: &serde_json::Value) -> Result<String, String> {
     })
 }
 
-fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
-    // First-seen order, one map probe per refusal (gunbc.design_argument::how_to_work bare minimum cost: no linear
-    // scan per row, whatever the cause count is today).
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_cause: Vec<(&str, usize)> = Vec::new();
-    for refusal in refusals {
-        let cause = refusal.fatal_reason.as_str();
-        match slot.get(cause) {
-            Some(&i) => by_cause[i].1 += 1,
-            None => {
-                slot.insert(cause, by_cause.len());
-                by_cause.push((cause, 1));
-            }
-        }
+// The summaries list each reason at its first occurrence, in input order.
+fn reason_counts<'a>(reasons: impl Iterator<Item = &'a str>) -> Vec<(&'a str, usize)> {
+    let mut slots = std::collections::HashMap::new();
+    let mut counts = Vec::new();
+    for reason in reasons {
+        let i = slots.entry(reason).or_insert_with(|| {
+            counts.push((reason, 0));
+            counts.len() - 1
+        });
+        counts[*i].1 += 1;
     }
+    counts
+}
+
+fn native_file_refusal_summary(refusals: &[NativeFileRefusalObserved]) -> String {
+    let by_cause = reason_counts(refusals.iter().map(|r| r.fatal_reason.as_str()));
     let mut out = format!(
         "v2-native-route: refused files={} distinct_fatal_causes={}",
         refusals.len(),
@@ -1574,21 +1460,13 @@ struct NativeFileAdvisoriesObserved {
 /// every module shows here as one reason whose count equals the number of advised files -- which
 /// is the measurement the advisory program's later steps are judged against.
 fn native_file_advisories_summary(advised: &[NativeFileAdvisoriesObserved]) -> String {
-    let mut slot: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    let mut by_reason: Vec<(&str, usize)> = Vec::new();
-    let mut total = 0usize;
-    for file in advised {
-        for reason in &file.reasons {
-            total += 1;
-            match slot.get(reason.as_str()) {
-                Some(&i) => by_reason[i].1 += 1,
-                None => {
-                    slot.insert(reason.as_str(), by_reason.len());
-                    by_reason.push((reason.as_str(), 1));
-                }
-            }
-        }
-    }
+    let by_reason = reason_counts(
+        advised
+            .iter()
+            .flat_map(|file| &file.reasons)
+            .map(String::as_str),
+    );
+    let total: usize = by_reason.iter().map(|(_, count)| count).sum();
     let mut out = format!(
         "v2-native-route: accepted files with advisories={} advisories={} distinct_advisory_reasons={}",
         advised.len(),
@@ -2386,313 +2264,151 @@ pub fn run_self_host(source_roots: &[String]) -> Result<SelfHostHeld, String> {
     })
 }
 
-/// What the v2-native CLI generation observed, as the fields a caller renders. It is deliberately
-/// the SAME shape as `SelfHostHeld`: both instruments ask one question -- can the seed emit this
-/// entry's closure and build it clean -- about two different entries, and giving them two shapes
-/// would make the difference look semantic when it is only which closure was compiled.
+/// Evidence returned only after the fresh binary has passed its controls.
 pub struct V2NativeCliHeld {
     pub closure_identity: String,
     pub binary_identity: String,
     pub seed_identity: String,
     pub exit_status: i64,
     pub warning_count: i64,
-    /// The warning header lines behind `warning_count`, so the seam can name them.
     pub warning_headers: Vec<String>,
-    /// The status the built binary itself took on the EMIT PROBE, and the length of what it wrote on
-    /// stdout. Carried rather than folded into a Bool because a receipt that says only "the probe
-    /// held" cannot be read afterwards for what the door actually did — the flattening
-    /// `run_native_binary`'s annotation records paying for once already.
-    ///
-    /// THE ADMITTING ARM IS THE EMISSION, so the status is a confirmation (0) and the byte count is a
-    /// measurement of the Rust the door wrote: `walk_cli_door` builds a receipt only from
-    /// `EmissionHolds`, which requires the declaration's name, its value and the compiler's
-    /// acceptance. (From 2026-09-23 until gunbc#12207 the arm admitted exit 0 plus the name alone,
-    /// over an emission that had dropped the value; until this flip it pinned the body refusal, 1 and
-    /// 0.) They are recorded so the receipt states what the door was OBSERVED to do.
     pub door_exit_status: i64,
     pub door_emitted_bytes: i64,
-    /// The status the same binary took when `--entry` was removed from the emit probe's argv.
-    ///
-    /// THIS IS THE ARM THAT ESTABLISHES THE ENTRYPOINT EXECUTES, and it is recorded beside the emit
-    /// probe's status because the PAIR is the evidence: one argument differs between the two spawns,
-    /// and they reach DIFFERENT located causes, which is what distinguishes a door that decides from
-    /// one that fails uniformly. An earlier version of this doc called the emit arm "the green" and
-    /// spoke of "the one argument the positive control supplies" -- both wrong since that arm became
-    /// an expecting-red probe, and corrected rather than left standing (review 69621).
     pub door_refusal_exit_status: i64,
-    /// Where the generation-one executable was kept (`keep_generation_one_executable`), named by
-    /// its own sha256, carried so the instrument's receipt names the file generation two invokes.
     pub generation_one_executable: String,
 }
 
-/// THE V2-EXCLUSIVE CLI, EMITTED AND BUILT. This is the door the self-host step stops in front of.
-///
-/// `//gunbc/instruments:self-host` establishes that the seed can emit and build
-/// `v2.compiler.source_root_eval`; what it explicitly does NOT establish is the second generation, because
-/// that entry declares `SourceRootEvalDriver`, whose rendered main answers `census` and `adjudicate`
-/// and has no compile mode. `v2.cli.compile_cli` is the entry that does have one, and this producer
-/// is the question "does that door exist as a built binary today" asked the same way its sibling
-/// asks its own.
-///
-/// WHY IT IS A SEPARATE INSTRUMENT AND NOT A PHASE OF THE SELF-HOST ONE. They compile DIFFERENT
-/// CLOSURES, and different is the operative word rather than smaller: the two are close in size,
-/// neither contains the other's `compiler_pipeline_entry` declaration, and this one reaches modules
-/// the compiler entry's does not (`v2.extdeps.languages.rust` among them). So a green here and a
-/// green there are two facts about two compilations, and collapsing them would let one subject's
-/// regression be reported under the other's name.
-///
-/// WHAT A GREEN ESTABLISHES, CORRECTED BY THIS CHANGE RATHER THAN RESTATED. The paragraph here
-/// used to end "a green here plus those witnesses is 'the decisions hold and the door compiles',
-/// not 'the door has been walked through'" — an accurate description of an instrument that stopped
-/// at cargo. It no longer stops there: `walk_cli_door` below spawns the binary this preparation
-/// produced, twice, and admits it only on a refusal whose determining reason is pinned and a refusal that
-/// names its cause. So the door IS walked through, on a fixture closure.
-///
-/// WHAT IS STILL NOT CLAIMED, and the distinction is the whole reason the door exists. This is not
-/// the second generation: that is this binary emitting the COMPILER'S OWN closure, and the subject
-/// walked here is `gunbc.native_cli_door_probe`, a single import-free module. What the walk
-/// establishes is that argv parsing, the source-root read, ingest, resolution, emission and the
-/// process exit all execute in the built artifact — the inhabitance obligation beside
-/// `v2.test.claim.cli.v2_native_cli`, whose rows supply their argv and their ingest and are claims about
-/// the folds rather than about the program.
-/// SPAWN THE BUILT CLI ONCE, BY EXPLICIT PATH, AND CARRY WHAT IT DID.
-///
-/// IT IS NOT `run_native_binary`, AND THE DIFFERENCE IS THE PROTOCOL RATHER THAN THE PROCESS. That
-/// function decodes the SourceRootEvalDriver's stdout — population rows and a terminal marker —
-/// and every check it performs is about that stream. The CLI driver's rendered main prints the
-/// EMITTED TEXT on stdout and `REFUSED: <reason>` on stderr, so handing its output to that parser
-/// would report a working door as an unparseable one. Two drivers, two stdout contracts; sharing
-/// the reader would be a fork of the contract, not a saving.
-///
-/// BOTH STREAMS ARE CHECKED UTF-8, on the rule `run_native_binary` already states: a lossy decode
-/// substitutes U+FFFD and would let this harness assert about bytes the child did not write.
-///
-/// AN EARLIER VERSION OF THIS PARAGRAPH SAID STDERR WAS "diagnostic relay rather than a subject"
-/// AND DECODED IT LOSSILY. That is false about which stream carries the claim: both door arms read
-/// their ENTIRE verdict out of stderr -- the located chain, the determining reason, the no-entry
-/// frame. The safety consequence was small (U+FFFD cannot fabricate the pinned ASCII, so a mangled
-/// stream would refuse rather than pass) but the stated REASON was wrong about the subject, in a
-/// change whose whole business is retracting annotations that describe what the code does not do
-/// (review 69687). Corrected by making the DECODE match the claim, not by rewriting the sentence:
-/// the sibling's own words are "a receipt surface cannot transform its own subject".
-fn run_cli_door(binary: &Path, args: &[String]) -> Result<CliDoorRun, String> {
-    let output = Command::new(binary).args(args).output().map_err(|e| {
-        format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorSpawnFailed — spawning {} {args:?}: {e}",
-            binary.display()
-        )
+/// Both streams are evidence. A signal has no exit code, and neither stream
+/// may be repaired by a lossy decode.
+fn run_cli_door(
+    binary: &Path,
+    verb: &str,
+    entry: Option<&str>,
+    roots: &[&Path],
+) -> Result<CliDoorRun, String> {
+    let mut command = Command::new(binary);
+    command.arg(verb);
+    if let Some(entry) = entry {
+        command.args(["--entry", entry]);
+    }
+    for root in roots {
+        command.arg("--source-root").arg(root);
+    }
+    let output = command.output().map_err(|e| {
+        format!("V2-NATIVE REFUSAL cause=NativeCliDoorSpawnFailed — {command:?}: {e}")
     })?;
-    let stdout = String::from_utf8(output.stdout.clone()).map_err(|cause| {
-        format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorStdoutNotUtf8 — {} {args:?} wrote {} byte(s) that are not valid UTF-8: {cause}",
-            binary.display(),
-            output.stdout.len()
-        )
-    })?;
-    // STDERR IS CHECKED TOO, BECAUSE STDERR IS THIS DOOR'S SUBJECT. Both arms read their entire
-    // verdict out of it -- `cli_refusal_determining_reason` decodes the located chain from it and
-    // `cli_no_entry_refusal_framed` reads its frame -- so `run_native_binary`'s rule applies here
-    // verbatim, and a lossy decode would substitute U+FFFD into the very bytes those functions
-    // adjudicate.
-    let stderr = String::from_utf8(output.stderr.clone()).map_err(|cause| {
-        format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorStderrNotUtf8 — {} {args:?} wrote {} stderr byte(s) that are not valid UTF-8: {cause}",
-            binary.display(),
-            output.stderr.len()
-        )
-    })?;
+    let decode = |stream: &str, bytes| {
+        String::from_utf8(bytes).map_err(|e| {
+            format!("V2-NATIVE REFUSAL cause=NativeCliDoor{stream}NotUtf8 — {command:?}: {e}")
+        })
+    };
     Ok(CliDoorRun {
         status: output.status.code(),
-        stdout,
-        stderr,
+        stdout: decode("Stdout", output.stdout)?,
+        stderr: decode("Stderr", output.stderr)?,
     })
 }
 
-/// WHAT THE EMIT PROBE OBSERVED, as a closed partition rather than a chain of early returns.
-///
-/// IT IS A SEPARATE PURE FUNCTION SO ITS ARMS CAN BE DISCRIMINATED WITHOUT A BUILT COMPILER. The
-/// probe's subject is a process TERMINATION plus a rendered refusal, and both are values; running a
-/// ten-minute emit to find out whether a signal is admitted would make the arms untestable in
-/// practice, which is how the first cut of this probe shipped with a hole in it.
 #[derive(Debug)]
 enum CliEmitProbeVerdict {
-    /// The one admitting arm: exit 0, and the text names the declaration, carries its value, and a
-    /// Rust compiler accepts it. The door rendered the fixture's module and its member's body.
-    EmissionHolds { stdout_bytes: usize },
-    /// The door refused with the body refusal this probe pinned before the rendering landed: the
-    /// module or its member is being refused at the type-expression projection again.
-    BodyRefusalReturned { locus: String },
-    /// Exit 0 without all three of name, value and valid Rust. Emitting SOMETHING is not emitting
-    /// this subject: an empty program exits 0, and so did the record rendering that dropped the value.
+    EmissionHolds {
+        stdout_bytes: usize,
+    },
     EmittedWithoutSubstance {
         stdout_bytes: usize,
         names_declaration: bool,
         carries_value: bool,
         rust_verdict: Result<(), String>,
     },
-    /// The door refused with the limitation this probe used to pin. The grounding frontier is back
-    /// in front of the fixture.
-    GroundingLimitationReturned { locus: String },
-    /// A non-zero status that is not the one a CLI refusal takes -- 101 for a panic, say.
-    UnexpectedExitCode { status: i32 },
-    /// No exit status at all: killed by a signal. NOT a refusal, and the reason this partition
-    /// exists -- the previous cut compared `status == Some(0)`, so a signal fell through to the
-    /// stderr test, and `unwrap_or_default()` then recorded the run as `exit 0`. A process killed
-    /// after printing its diagnostic would have been admitted as the expected red AND filed under a
-    /// status it never took.
+    UnexpectedExitCode {
+        status: i32,
+    },
     TerminatedBySignal,
-    /// A fully rendered refusal for any other determining reason.
-    DeterminingReasonDiffers { determining: String, locus: String },
-    /// Non-zero, but nothing matching the CLI's refusal contract reached stderr.
+    BodyRefusalReturned {
+        locus: String,
+    },
+    GroundingLimitationReturned {
+        locus: String,
+    },
+    DeterminingReasonDiffers {
+        determining: String,
+        locus: String,
+    },
     RefusalNotRendered,
-    /// The carrier's typed arm for the fixture and the stderr rendering disagree -- an emitted arm
-    /// under a refusal, or a refused arm whose reason is not the rendered one. Two representations of
-    /// one fact that differ are not a termination this door takes.
-    CarrierContradictsRendering { carried: String, rendered: String },
-    /// The pinned member refusal rendered on stderr with NO carrier on stdout. The door writes every
-    /// member's arm when a member refuses, so this is the door losing its output, not the regression.
-    MemberRefusalCarrierMissing { locus: String },
-    /// A refusal whose stdout is neither empty nor the door's `ClosureEmission` carrier holding the
-    /// fixture member's arm: bytes the door's contract does not produce.
-    StdoutNotEmpty { stdout_bytes: usize },
+    CarrierContradictsRendering {
+        carried: String,
+        rendered: String,
+    },
+    MemberRefusalCarrierMissing {
+        locus: String,
+    },
+    StdoutNotEmpty {
+        stdout_bytes: usize,
+    },
 }
 
-/// One member's arm in the door's `ClosureEmission` carrier, as `closure_emission_json` renders it:
-/// `{"module": .., "emitted": <text>}` or `{"module": .., "refused": <fatal reason>}`.
-enum CliDoorMemberArm {
-    Emitted(String),
-    Refused(String),
+enum CliDoorMemberArm<'a> {
+    Emitted(&'a str),
+    Refused(&'a str),
 }
 
-/// Read one member's arm out of the carrier. Every way the bytes fail to be that carrier, or fail to
-/// hold exactly one arm for `module`, is its own located sentence rather than a default.
-fn cli_door_member_arm(stdout: &str, module: &str) -> Result<CliDoorMemberArm, String> {
-    let carrier: serde_json::Value = serde_json::from_str(stdout)
-        .map_err(|e| format!("stdout is not the door's ClosureEmission carrier: {e}"))?;
-    let modules = carrier
-        .get("modules")
-        .and_then(|m| m.as_array())
-        .ok_or_else(|| "the carrier has no `modules` array".to_string())?;
-    let arms: Vec<&serde_json::Value> = modules
+/// Exactly one arm for the requested member, even when other modules emitted.
+fn cli_door_member_arm<'a>(
+    carrier: &'a serde_json::Value,
+    module: &str,
+) -> Result<CliDoorMemberArm<'a>, String> {
+    let modules = carrier["modules"]
+        .as_array()
+        .ok_or("missing modules array")?;
+    let mut arms = modules
         .iter()
-        .filter(|arm| arm.get("module").and_then(|m| m.as_str()) == Some(module))
-        .collect();
-    let [arm] = arms.as_slice() else {
-        return Err(format!(
-            "the carrier holds {} arms for {module}, not exactly one",
-            arms.len()
-        ));
-    };
-    // A PRESENT FIELD OF THE WRONG TYPE REFUSES: reading it as absent would let `"emitted": 5`
-    // beside a `refused` string pass as a clean refusal.
-    let field = |key: &str| -> Result<Option<&str>, String> {
-        match arm.get(key) {
-            None => Ok(None),
-            Some(v) => v
-                .as_str()
-                .map(Some)
-                .ok_or_else(|| format!("the arm for {module} carries a non-string `{key}`: {v}")),
-        }
+        .filter(|arm| arm["module"].as_str() == Some(module));
+    let arm = arms.next().ok_or_else(|| format!("no arm for {module}"))?;
+    if arms.next().is_some() {
+        return Err(format!("duplicate arm for {module}"));
+    }
+    let field = |key: &str| {
+        arm.get(key)
+            .map(|value| {
+                value
+                    .as_str()
+                    .ok_or_else(|| format!("non-string `{key}` for {module}"))
+            })
+            .transpose()
     };
     match (field("emitted")?, field("refused")?) {
-        (Some(text), None) => Ok(CliDoorMemberArm::Emitted(text.to_string())),
-        (None, Some(reason)) => Ok(CliDoorMemberArm::Refused(reason.to_string())),
+        (Some(text), None) => Ok(CliDoorMemberArm::Emitted(text)),
+        (None, Some(reason)) => Ok(CliDoorMemberArm::Refused(reason)),
         _ => Err(format!(
-            "the arm for {module} is neither exactly `emitted` nor exactly `refused`"
+            "expected exactly one of emitted or refused for {module}"
         )),
     }
 }
 
-/// The modules the door's `ClosureEmission` carrier reports reading: its `members`, every entry a string.
-fn cli_door_carrier_members(stdout: &str) -> Result<Vec<String>, String> {
-    let carrier: serde_json::Value = serde_json::from_str(stdout)
-        .map_err(|e| format!("stdout is not the door's ClosureEmission carrier: {e}"))?;
-    carrier
-        .get("members")
-        .and_then(|m| m.as_array())
-        .ok_or_else(|| "the carrier has no `members` array".to_string())?
+fn cli_door_carrier_members(carrier: &serde_json::Value) -> Result<Vec<&str>, String> {
+    carrier["members"]
+        .as_array()
+        .ok_or("missing members array")?
         .iter()
-        .map(|m| {
-            m.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| format!("the carrier's `members` holds a non-string entry: {m}"))
-        })
+        .map(|m| m.as_str().ok_or_else(|| format!("non-string member {m}")))
         .collect()
 }
 
-/// What the CLI's refusal rendering decoded to: the determining reason and where it was located.
-struct CliRefusalRendering {
-    determining_reason: String,
-    determining_locus: String,
-}
-
-/// THE DETERMINING REASON, READ THROUGH THE CLI'S CURRENT CONTRACT.
-///
-/// `v2.cli.compile_cli` renders `REFUSED: the closure did not emit; diagnostic chain: <links> |
-/// FATAL AT <locus>`, and `diagnostics_fatal` folds the chain to its LAST link -- that module's
-/// annotation states why: a head can be a non-fatal advisory, and the fatal is the last link.
-///
-/// EVERY LINK IS NOW LOCATED, AND THIS DECODER DID NOT KNOW THAT. gunbc#11965/#11985 moved the chain
-/// to `lens_verdict_diagnostics_located_chain_text`, so a link is
-/// `<reason> @ <locus>` (`lens_verdict_diagnostic_located_text`) rather than a bare reason. The
-/// previous decoder compared the WHOLE last link against the bare constant, so a CORRECT current
-/// refusal decoded as `DeterminingReasonDiffers` -- and the controls did not catch it because their
-/// fixture still fed the OLD unlocated rendering. That is the designed-fixture failure
-/// gunbc.design_argument::single_authority names: the claim stayed green while the world it was written against moved. The reason
-/// is now split off the locus and the LOCATION IS KEPT, because where the fatal sits is the part a
-/// reader needs when the pinned limitation changes.
-///
-/// THE WHOLE RENDERING IS REQUIRED, NOT A PREFIX OF IT. `split(" | FATAL AT").next()` succeeds when
-/// the delimiter is ABSENT -- it returns the input -- so a truncated or malformed refusal would have
-/// decoded as if it were complete. Each marker is located explicitly and a missing one is `None`.
-fn cli_refusal_determining_reason(stderr: &str) -> Option<CliRefusalRendering> {
-    // THE PREFIX MUST FRAME THE LINE, NOT MERELY OCCUR IN THE STREAM. `contains("REFUSED: ")` is a
-    // presence test: a stray `REFUSED:` anywhere -- in a relayed child log, in a quoted sentence --
-    // followed by an unframed chain satisfied it. The refusal is ONE LINE that STARTS with the
-    // prefix, so the line is located and stripped.
+/// The final link determines the refusal. Its location must repeat at FATAL AT.
+fn cli_refusal_determining_reason(stderr: &str) -> Option<(&str, &str)> {
     let body = stderr
         .lines()
         .find_map(|line| line.trim_start().strip_prefix(CLI_REFUSAL_PREFIX))?;
-    // The whole record, in order, with every marker required rather than sought.
-    let chain_and_fatal = body.trim_start().strip_prefix(CLI_EMIT_REFUSAL_HEAD)?;
-    let (chain, fatal_locus) = chain_and_fatal.split_once(CLI_FATAL_AT_MARKER)?;
-    // THE TAIL IS NOT DISCARDED. `split_once` gave it to us and the previous cut threw it away, so
-    // `... | FATAL AT` with NOTHING after it parsed as a complete record.
-    let fatal_locus = fatal_locus.trim();
-    if fatal_locus.is_empty() {
-        return None;
-    }
-    let last_link = chain.split(" -> ").last()?.trim();
-    // A located link is `<reason> @ <locus>`. An unlocated one is not this contract.
-    let (reason, locus) = last_link.split_once(" @ ")?;
+    let (chain, fatal) = body
+        .trim_start()
+        .strip_prefix(CLI_EMIT_REFUSAL_HEAD)?
+        .split_once(CLI_FATAL_AT_MARKER)?;
+    let (reason, locus) = chain.rsplit(" -> ").next()?.trim().split_once(" @ ")?;
     let locus = locus.trim();
-    // THE TWO HALVES MUST AGREE. `diagnostics_fatal` picks the last link and
-    // `lens_verdict_diagnostic_locus_text` renders THAT diagnostic's locus, so a record whose
-    // `FATAL AT` names somewhere else is self-contradictory and is not this door's rendering --
-    // whatever produced it, the probe cannot claim to have read the fatal from it.
-    if locus != fatal_locus {
-        return None;
-    }
-    Some(CliRefusalRendering {
-        determining_reason: reason.trim().to_string(),
-        determining_locus: locus.to_string(),
-    })
+    (!locus.is_empty() && locus == fatal.trim()).then_some((reason.trim(), locus))
 }
 
-/// THE NO-ENTRY ARM VALIDATES ITS OWN COMPLETE RECORD, and deliberately not through the chain
-/// decoder.
-///
-/// `cli_no_entry` is a PARSE refusal: `v2_cli_run` never runs, so there is no diagnostic chain and
-/// no `FATAL AT` -- the rendering is `REFUSED: <detail>` and nothing else. Routing it through the
-/// emit decoder would demand markers this arm's contract does not have; testing it with
-/// `contains(detail)` accepted the sentence occurring anywhere in the stream, including inside a
-/// longer refusal that failed for another reason. So the prefix must FRAME the line and the detail
-/// must be what that line carries.
 fn cli_no_entry_refusal_framed(stderr: &str) -> bool {
-    // THE COMPLETE RECORD, NOT A PREFIX OF IT. `starts_with(detail)` admitted the detail TRUNCATED
-    // (nothing after it) and the detail followed by ANY continuation -- `<detail>; instead the fatal
-    // is ...` would have passed while describing a different refusal. The rendered line is exactly
-    // the detail, the boundary and the declared usage, so that is what is required.
     let expected =
         format!("{CLI_DOOR_REFUSAL_DETAIL}{CLI_DETAIL_USAGE_BOUNDARY}{CLI_DOOR_DECLARED_USAGE}");
     stderr.lines().any(|line| {
@@ -2702,276 +2418,125 @@ fn cli_no_entry_refusal_framed(stderr: &str) -> bool {
     })
 }
 
-/// `rust_accepts` IS SUPPLIED so the partition stays a pure function of values: the instrument hands
-/// it a real compiler check over the emitted text, and the tests hand it a stub. It is consulted only
-/// on an exit 0, the one arm whose subject is emitted text.
 fn adjudicate_cli_emit_probe(
     run: &CliDoorRun,
     rust_accepts: &dyn Fn(&str) -> Result<(), String>,
 ) -> CliEmitProbeVerdict {
-    // THE TERMINATION IS DECIDED FIRST AND `None` IS ITS OWN ARM. A signal is not a refusal, and it
-    // must not reach any test over the child's output: a killed process can have already printed a
-    // complete, correct-looking diagnostic.
+    use CliEmitProbeVerdict::*;
+    let stdout_bytes = run.stdout.len();
     let Some(status) = run.status else {
-        return CliEmitProbeVerdict::TerminatedBySignal;
+        return TerminatedBySignal;
     };
+    if !matches!(status, 0 | CLI_DOOR_REFUSAL_EXIT) {
+        return UnexpectedExitCode { status };
+    }
+    let carrier = serde_json::from_str(&run.stdout);
+    let arm = carrier
+        .as_ref()
+        .map_err(|e| format!("invalid closure carrier: {e}"))
+        .and_then(|c| cli_door_member_arm(c, CLI_DOOR_ENTRY_MODULE));
     if status == 0 {
-        // ALL THREE ARE READ FROM WHAT THE DOOR EMITTED FOR THE FIXTURE MODULE. stdout is the door's
-        // `ClosureEmission` carrier (`v2.compiler.self_host.closure_emission`
-        // `closure_emission_json`), so the text judged is the fixture member's emitted arm, never
-        // the carrier around it: a carrier that merely mentions the name is not an emission of it.
-        // The name alone admitted a rendering with the value dropped; the value alone admits it
-        // printed anywhere; neither says the text is a program. The compiler is asked only when the
-        // other two hold.
-        let emitted = match cli_door_member_arm(&run.stdout, CLI_DOOR_ENTRY_MODULE) {
-            Ok(CliDoorMemberArm::Emitted(text)) => text,
+        let (names_declaration, carries_value, rust_verdict) = match arm {
+            Ok(CliDoorMemberArm::Emitted(text)) => {
+                let names = text.contains(CLI_DOOR_EMITTED_WITNESS);
+                let carries = text.contains(CLI_DOOR_EMITTED_VALUE);
+                let checked = if names && carries {
+                    rust_accepts(text)
+                } else {
+                    Err("missing declaration name or value".to_string())
+                };
+                (names, carries, checked)
+            }
             Ok(CliDoorMemberArm::Refused(reason)) => {
-                return CliEmitProbeVerdict::EmittedWithoutSubstance {
-                    stdout_bytes: run.stdout.len(),
-                    names_declaration: false,
-                    carries_value: false,
-                    rust_verdict: Err(format!(
-                        "the carrier's arm for {CLI_DOOR_ENTRY_MODULE} is refused ({reason}) under exit 0"
-                    )),
-                }
+                (false, false, Err(format!("refused under exit 0: {reason}")))
             }
-            Err(cause) => {
-                return CliEmitProbeVerdict::EmittedWithoutSubstance {
-                    stdout_bytes: run.stdout.len(),
-                    names_declaration: false,
-                    carries_value: false,
-                    rust_verdict: Err(cause),
-                }
-            }
-        };
-        let names_declaration = emitted.contains(CLI_DOOR_EMITTED_WITNESS);
-        let carries_value = emitted.contains(CLI_DOOR_EMITTED_VALUE);
-        let rust_verdict = if names_declaration && carries_value {
-            rust_accepts(&emitted)
-        } else {
-            Err("not consulted: the text lacks the declaration's name or value".to_string())
+            Err(cause) => (false, false, Err(cause)),
         };
         return if rust_verdict.is_ok() {
-            CliEmitProbeVerdict::EmissionHolds {
-                stdout_bytes: run.stdout.len(),
-            }
+            EmissionHolds { stdout_bytes }
         } else {
-            CliEmitProbeVerdict::EmittedWithoutSubstance {
-                stdout_bytes: run.stdout.len(),
+            EmittedWithoutSubstance {
+                stdout_bytes,
                 names_declaration,
                 carries_value,
                 rust_verdict,
             }
         };
     }
-    // THE STATUS IS THE ONE THE CLI'S OWN EXIT AUTHORITY PRODUCES, not merely "not success". A
-    // panic exits 101 and can carry plausible text on stderr; admitting it would file a crash as
-    // the pinned refusal.
-    if status != CLI_DOOR_REFUSAL_EXIT {
-        return CliEmitProbeVerdict::UnexpectedExitCode { status };
-    }
-    // A REFUSAL MAY CARRY THE CARRIER, AND MAY CARRY NOTHING ELSE. A member's refusal fails the
-    // process while every member's arm is still written, so a non-empty stdout on a refusal must be
-    // a readable `ClosureEmission`; any other bytes there are not a termination this door takes.
-    // A closure-level refusal writes nothing. The determining reason is read from stderr either way,
-    // where the door renders the refused member's located chain.
-    let carried_reason = if run.stdout.is_empty() {
-        None
-    } else {
-        match cli_door_member_arm(&run.stdout, CLI_DOOR_ENTRY_MODULE) {
-            Ok(CliDoorMemberArm::Refused(reason)) => Some(reason),
-            Ok(CliDoorMemberArm::Emitted(_)) => {
-                return CliEmitProbeVerdict::CarrierContradictsRendering {
-                    carried: "emitted".to_string(),
-                    rendered: cli_refusal_determining_reason(&run.stderr)
-                        .map(|r| r.determining_reason)
-                        .unwrap_or_default(),
-                }
-            }
-            Err(_) => {
-                return CliEmitProbeVerdict::StdoutNotEmpty {
-                    stdout_bytes: run.stdout.len(),
-                }
+
+    let rendering = cli_refusal_determining_reason(&run.stderr);
+    let carried = match arm {
+        _ if run.stdout.is_empty() => None,
+        Ok(CliDoorMemberArm::Refused(reason)) => Some(reason),
+        Ok(CliDoorMemberArm::Emitted(_)) => {
+            return CarrierContradictsRendering {
+                carried: "emitted".into(),
+                rendered: rendering.map_or("", |(reason, _)| reason).into(),
             }
         }
+        Err(_) => return StdoutNotEmpty { stdout_bytes },
     };
-    // THE CARRIED CAUSE IS THE TYPED ONE, AND THE RENDERING MUST AGREE WITH IT. When the door writes
-    // the carrier, the fixture member's arm carries its fatal reason as a value; the stderr rendering
-    // is a second representation of the same fact, so the two are required to be equal and the verdict
-    // is decided from the carried reason. Trusting stderr alone would admit any refusal whose text
-    // happened to render the pinned cause.
-    let rendering = match cli_refusal_determining_reason(&run.stderr) {
-        None => return CliEmitProbeVerdict::RefusalNotRendered,
-        Some(rendering) => rendering,
+    let Some((reason, location)) = rendering else {
+        return RefusalNotRendered;
     };
-    match carried_reason {
-        Some(carried) => {
-            if carried != rendering.determining_reason {
-                return CliEmitProbeVerdict::CarrierContradictsRendering {
-                    carried,
-                    rendered: rendering.determining_reason,
-                };
-            }
-        }
-        // A BODY REFUSAL IS A MEMBER'S REFUSAL, AND A MEMBER'S REFUSAL ARRIVES WITH THE CARRIER. By the
-        // door's contract it is `CliEmitted` -- every member's arm on stdout -- plus the located chain
-        // on stderr. An empty stdout beside that rendering is the door dropping its own output (the
-        // shape the pre-fix main produced), so it is refused here and never read as the pinned cause.
-        None if rendering.determining_reason == CLI_DOOR_EMIT_BODY_REFUSAL => {
-            return CliEmitProbeVerdict::MemberRefusalCarrierMissing {
-                locus: rendering.determining_locus,
+    if let Some(carried) = carried {
+        if carried != reason {
+            return CarrierContradictsRendering {
+                carried: carried.into(),
+                rendered: reason.into(),
             };
         }
-        None => {}
     }
-    match Some(rendering) {
-        None => CliEmitProbeVerdict::RefusalNotRendered,
-        Some(rendering) if rendering.determining_reason == CLI_DOOR_EMIT_BODY_REFUSAL => {
-            CliEmitProbeVerdict::BodyRefusalReturned {
-                locus: rendering.determining_locus,
-            }
-        }
-        Some(rendering) if rendering.determining_reason == CLI_DOOR_EMIT_LIMITATION => {
-            CliEmitProbeVerdict::GroundingLimitationReturned {
-                locus: rendering.determining_locus,
-            }
-        }
-        Some(rendering) => CliEmitProbeVerdict::DeterminingReasonDiffers {
-            determining: rendering.determining_reason,
-            locus: rendering.determining_locus,
+    let locus = location.into();
+    match reason {
+        CLI_DOOR_EMIT_BODY_REFUSAL if carried.is_none() => MemberRefusalCarrierMissing { locus },
+        CLI_DOOR_EMIT_BODY_REFUSAL => BodyRefusalReturned { locus },
+        CLI_DOOR_EMIT_LIMITATION => GroundingLimitationReturned { locus },
+        _ => DeterminingReasonDiffers {
+            determining: reason.into(),
+            locus,
         },
     }
 }
 
-/// One refusal sentence per non-admitting arm, so the operator is told which distinction failed.
-fn cli_emit_probe_refusal(verdict: &CliEmitProbeVerdict, run: &CliDoorRun) -> String {
-    match verdict {
-        CliEmitProbeVerdict::EmissionHolds { .. } => String::new(),
-        CliEmitProbeVerdict::BodyRefusalReturned { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorBodyRefusalReturned — the built CLI refused the \
-             fixture with `{CLI_DOOR_EMIT_BODY_REFUSAL}` at {locus}. The door rendered this fixture \
-             once the Rust target's rows rendered a module and its members' bodies, so the body is \
-             being refused at the type-expression projection again. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::EmittedWithoutSubstance {
-            stdout_bytes,
-            names_declaration,
-            carries_value,
-            rust_verdict,
-        } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorEmittedWithoutSubstance — the built CLI exited 0 \
-             and wrote {stdout_bytes} byte(s), but an emission of `{CLI_DOOR_ENTRY_MODULE}` must name \
-             `{CLI_DOOR_EMITTED_WITNESS}` (named={names_declaration}), carry its value \
-             `{CLI_DOOR_EMITTED_VALUE}` (carried={carries_value}), and be Rust a compiler accepts \
-             ({rust_verdict:?}). This is closure_emit_renders_an_arrow_without_its_body returning: \
-             the door reported success over text that lost the program's substance. stdout: {}",
-            run.stdout.trim()
-        ),
-        CliEmitProbeVerdict::GroundingLimitationReturned { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorGroundingLimitationReturned — the built CLI refused \
-             the fixture with `{CLI_DOOR_EMIT_LIMITATION}` at {locus}. It emitted this fixture once \
-             v2 lowered a `data` declaration to a named member and infer grounded its literal \
-             payload and empty domain, so the grounding frontier has come back in front of it. \
-             stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::UnexpectedExitCode { status } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorUnexpectedExitCode — the built CLI exited \
-             {status}, and a refusal from this door exits {CLI_DOOR_REFUSAL_EXIT}: `v2_cli_exit` \
-             sends every `CliRunRefused` through `std.process` `exit_failure`, whose code is \
-             `exit_code_general_error`. A different non-zero status is a crash or another \
-             convention wearing a refusal's clothes. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::TerminatedBySignal => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorTerminatedBySignal — the built CLI produced NO EXIT \
-             STATUS, so it was killed rather than having refused. A signal is not this probe's \
-             subject however complete the diagnostic on stderr looks. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::DeterminingReasonDiffers { determining, locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorRefusedForAnUnpinnedReason — the built CLI's \
-             DETERMINING diagnostic is `{determining}` at {locus}: the door refused a fixture it \
-             emits. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::RefusalNotRendered => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorRefusalNotRendered — the built CLI exited {:?} \
-             without the FULL refusal rendering its contract specifies: a `REFUSED: ` prefix, a \
-             `diagnostic chain: ` section, a ` | FATAL AT ` delimiter, and a last link of the form \
-             `<reason> @ <locus>`. A truncated or malformed render has no determining reason to \
-             compare and must not be decoded as though it were complete. stderr: {}",
-            run.status,
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::MemberRefusalCarrierMissing { locus } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorMemberRefusalCarrierMissing — the built CLI \
-             rendered the member refusal `{CLI_DOOR_EMIT_BODY_REFUSAL}` at {locus} with an EMPTY \
-             stdout; a member's refusal is written with the ClosureEmission carrier, so the door \
-             dropped its own output. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::CarrierContradictsRendering { carried, rendered } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorCarrierContradictsRendering — the fixture member's \
-             arm in the door's ClosureEmission carrier says `{carried}` while stderr renders the \
-             determining reason `{rendered}`; one fact with two answers is refused rather than read \
-             either way. stderr: {}",
-            run.stderr.trim()
-        ),
-        CliEmitProbeVerdict::StdoutNotEmpty { stdout_bytes } => format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorRefusedWithOutput — the built CLI refused but wrote \
-             {stdout_bytes} byte(s) to stdout, where it writes emitted text and nothing else. A \
-             refusal carrying output is not the termination this probe pins."
-        ),
-    }
+fn cli_emit_probe_result(run: &CliDoorRun, verdict: CliEmitProbeVerdict) -> Result<usize, String> {
+    use CliEmitProbeVerdict::*;
+    let (cause, detail) = match verdict {
+            EmissionHolds { stdout_bytes } => return Ok(stdout_bytes),
+            BodyRefusalReturned { locus } => ("BodyRefusalReturned", locus),
+            GroundingLimitationReturned { locus } => ("GroundingLimitationReturned", locus),
+            MemberRefusalCarrierMissing { locus } => ("MemberRefusalCarrierMissing", locus),
+            EmittedWithoutSubstance {
+                stdout_bytes,
+                names_declaration,
+                carries_value,
+                rust_verdict,
+            } => (
+                "EmittedWithoutSubstance",
+                format!(
+                    "{stdout_bytes} bytes, name={names_declaration}, value={carries_value}, rustc={rust_verdict:?}"
+                ),
+            ),
+            UnexpectedExitCode { status } => ("UnexpectedExitCode", format!("exit {status}")),
+            TerminatedBySignal => ("TerminatedBySignal", "no exit code".into()),
+            DeterminingReasonDiffers { determining, locus } => (
+                "RefusedForAnUnpinnedReason",
+                format!("{determining} @ {locus}"),
+            ),
+            RefusalNotRendered => ("RefusalNotRendered", "no located refusal".into()),
+            CarrierContradictsRendering { carried, rendered } => (
+                "CarrierContradictsRendering",
+                format!("carried={carried}, rendered={rendered}"),
+            ),
+            StdoutNotEmpty { stdout_bytes } => ("RefusedWithOutput", format!("{stdout_bytes} bytes")),
+        };
+    Err(format!(
+        "V2-NATIVE REFUSAL cause=NativeCliDoor{cause} — {detail}, stderr={}",
+        run.stderr.trim()
+    ))
 }
 
-/// WALK THROUGH THE DOOR, BOTH WAYS.
-///
-/// WHAT THIS CLOSES. Before it, `//gunbc/instruments:v2-native-cli` emitted the CLI's closure and
-/// built it, and stopped — the door compiled and nothing ever opened it. gunbc.design_argument::fail_closed names
-/// that exactly: a typecheck is not a consumer, and "done" is a real consumer green BY EXECUTION
-/// plus a discriminating input that goes red. `v2.test.claim.cli.v2_native_cli` executes the door's
-/// FOLDS over supplied argv and a supplied ingest, which is the right subject for those claims and
-/// is not this one; the inhabitance obligation beside them is that the REAL PATH runs, and the real
-/// path is the built process reading real argv and real files.
-///
-/// FLIPPED: THE EMIT ARM ADMITS AN EMISSION AGAIN, UNDER THE STRONGER ORACLE. It was flipped on
-/// 2026-09-23 to admit exit 0 plus the declaration's name, and that emission had dropped the value;
-/// gunbc#12207 re-pinned it to the body refusal. The Rust target's rows now render the module and
-/// its member's body, so the arm admits exit 0 only when the text names the declaration, carries its
-/// value and is Rust the build's own compiler accepts, and `CLI_DOOR_EMIT_BODY_REFUSAL` is the
-/// regression it reports. The paragraphs below record the probe's history as a pinned refusal.
-///
-/// AND THE FIRST THING IT ESTABLISHED WAS THAT THE DOOR DOES NOT EMIT, which is the point rather
-/// than a disappointment. An entrypoint-execution control exists to find out what the program
-/// actually does, and on its first real run it found a limitation the instrument had been silently
-/// carrying: the emitted front end cannot ground a closure. The probe is enrolled around that fact
-/// instead of being tuned until it passes.
-///
-/// WHAT THE PAIR ESTABLISHES, AND IT IS NOT WHAT AN EARLIER DRAFT OF THIS COMMENT CLAIMED. The
-/// door CANNOT EMIT yet, so there is no arm here that ends in a successful emission. What the pair
-/// does establish is that THE BUILT BINARY'S ENTRYPOINT EXECUTES: the `cli_no_entry` arm reaches a
-/// LOCATED refusal that only this program's own `.dag` fold can produce, which means the process
-/// started, read argv, parsed it, decided, rendered its own cause and set its own exit status.
-/// That is the inhabitance claim `v2.test.claim.cli.v2_native_cli` cannot make, because its rows supply
-/// argv and ingest rather than running the program.
-///
-/// TWO SPAWNS, ONE BINARY, DIFFERING IN ONE ARGUMENT. The emit probe hands the door a complete
-/// argv and pins the named limitation that stops it (`CLI_DOOR_EMIT_LIMITATION`). The refusal
-/// control removes ONLY `--entry` and requires `cli_no_entry`'s located sentence. One argument
-/// differs, so the second arm's cause is information about THAT argument rather than about the door
-/// being broken in general — and the two causes being DIFFERENT is itself the evidence that the
-/// door is deciding rather than failing uniformly.
-///
-/// NEITHER ARM IS SATISFIED BY A NON-ZERO EXIT. A door that panicked, could not find its source
-/// root, or refused for any of its other causes also exits non-zero, and admitting those would
-/// green this control on a broken door. Both arms match the CAUSE, and a non-zero exit with the
-/// wrong cause refuses the instrument rather than passing it.
-/// THE COMPILER ORACLE FOR EMITTED TEXT: the same compiler the emitted CLI was built with, asked for
-/// metadata only over the text as a library crate. Its answer is a value the adjudication reads; it
-/// is invoked only when the door exits 0.
+// Check the actual member body with the same compiler that built the CLI.
 fn emitted_text_compiles_as_rust(compiler: &str, scratch: &Path, text: &str) -> Result<(), String> {
     std::fs::create_dir_all(scratch)
         .map_err(|e| format!("could not create {}: {e}", scratch.display()))?;
@@ -2980,12 +2545,9 @@ fn emitted_text_compiles_as_rust(compiler: &str, scratch: &Path, text: &str) -> 
         .map_err(|e| format!("could not write {}: {e}", source.display()))?;
     let output = std::process::Command::new(compiler)
         .args([
-            "--edition",
-            "2021",
-            "--crate-type",
-            "lib",
-            "--emit",
-            "metadata",
+            "--edition=2021",
+            "--crate-type=lib",
+            "--emit=metadata",
             "--out-dir",
         ])
         .arg(scratch)
@@ -3003,6 +2565,28 @@ fn emitted_text_compiles_as_rust(compiler: &str, scratch: &Path, text: &str) -> 
     }
 }
 
+fn require_cli_result(run: &CliDoorRun, holds: bool, cause: &str) -> Result<(), String> {
+    if holds {
+        return Ok(());
+    }
+    Err(format!(
+        "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
+        run.status,
+        population_excerpt_lines(&run.stdout, 40),
+        population_excerpt_lines(&run.stderr, 12)
+    ))
+}
+
+fn require_cli_usage_refusal(run: &CliDoorRun, cause: &str, parts: &[&str]) -> Result<(), String> {
+    require_cli_result(
+        run,
+        run.status == Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
+            && run.stdout.is_empty()
+            && population_refusal_framed(&run.stderr, parts),
+        cause,
+    )
+}
+
 fn walk_cli_door(
     binary: &Path,
     workspace: &Path,
@@ -3012,434 +2596,235 @@ fn walk_cli_door(
     let root = workspace.join(WELL_FORMED_CONTROL_ROOT);
     if !root.is_dir() {
         return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorControlRootAbsent — {} is not a directory, so \
-             neither control has an input and a green here would describe nothing",
+            "V2-NATIVE REFUSAL cause=NativeCliDoorControlRootAbsent — {}",
             root.display()
         ));
     }
-    let root_arg = root.display().to_string();
-
-    eprintln!(
-        "v2-native-cli: walking the door — emit --entry {CLI_DOOR_ENTRY_MODULE} --source-root {root_arg}"
-    );
-    let emitted = run_cli_door(
-        binary,
-        &[
-            "emit".to_string(),
-            "--entry".to_string(),
-            CLI_DOOR_ENTRY_MODULE.to_string(),
-            "--source-root".to_string(),
-            root_arg.clone(),
-        ],
-    )?;
+    let emitted = run_cli_door(binary, "emit", Some(CLI_DOOR_ENTRY_MODULE), &[&root])?;
     let rust_accepts = |text: &str| emitted_text_compiles_as_rust(compiler, scratch, text);
-    let (door_exit_status, emitted_bytes) = match adjudicate_cli_emit_probe(&emitted, &rust_accepts)
-    {
-        CliEmitProbeVerdict::EmissionHolds { stdout_bytes } => {
-            eprintln!(
-                "v2-native-cli: door emitted {stdout_bytes} byte(s) of Rust naming \
-                 {CLI_DOOR_EMITTED_WITNESS} and carrying {CLI_DOOR_EMITTED_VALUE}, accepted by the compiler"
-            );
-            (0, stdout_bytes)
-        }
-        other => return Err(cli_emit_probe_refusal(&other, &emitted)),
-    };
+    let bytes =
+        cli_emit_probe_result(&emitted, adjudicate_cli_emit_probe(&emitted, &rust_accepts))?;
 
-    eprintln!("v2-native-cli: refusal control — the same argv with --entry removed");
-    let refused = run_cli_door(
-        binary,
-        &[
-            "emit".to_string(),
-            "--source-root".to_string(),
-            root_arg.clone(),
-        ],
+    // Only the entry changes. A usage refusal must come before any emitted bytes.
+    let refused = run_cli_door(binary, "emit", None, &[&root])?;
+    require_cli_result(
+        &refused,
+        refused.status == Some(CLI_DOOR_USAGE_REFUSAL_EXIT),
+        "NativeCliDoorRefusalNotDiscriminating",
     )?;
-    // THE PARSE-REFUSAL EXIT RULE. `cli_no_entry` is a `CliUsageRefused`, so it exits
-    // `exit_code_misuse`; accepting any non-zero here would admit a panic or a spawn convention as
-    // the located refusal this arm exists to observe.
-    match refused.status {
-        Some(CLI_DOOR_USAGE_REFUSAL_EXIT) => {}
-        other => {
-            return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeCliDoorRefusalNotDiscriminating — the built CLI \
-                 exited {other:?} on an argv naming no --entry, and this door's parse refusals \
-                 exit {CLI_DOOR_USAGE_REFUSAL_EXIT}. A zero accepts the argv its own `cli_no_entry` arm exists \
-                 to refuse; a signal or any other status is not a refusal at all."
-            ))
-        }
-    }
-    // THE REFUSAL MUST BE THE WHOLE OUTPUT, not merely present in it. A `cli_no_entry` refusal is a
-    // PARSE refusal: `v2_cli_run` never runs, so nothing is emitted and stdout is empty.
-    if !refused.stdout.is_empty() {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorRefusedWithOutput — the built CLI refused the \
-             no-entry argv but wrote {} byte(s) to stdout. `cli_no_entry` is decided during the \
-             PARSE, before `v2_cli_run` is reached, so nothing can have been emitted; bytes there \
-             mean this is not the termination this control observes.",
-            refused.stdout.len()
-        ));
-    }
-    if !cli_no_entry_refusal_framed(&refused.stderr) {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeCliDoorRefusedForAnotherReason — the built CLI exited \
-             {:?} without a line FRAMED as `{CLI_REFUSAL_PREFIX}{CLI_DOOR_REFUSAL_DETAIL}...`. A \
-             `contains` would accept that sentence occurring anywhere in the stream — inside a \
-             longer refusal that failed for another reason, or in relayed child output — so the \
-             prefix must start the line and the detail must be what that line carries. stderr: {}",
-            refused.status,
-            refused.stderr.trim()
-        ));
-    }
-    // Permanent filesystem controls execute the same built CLI as the emission control. Each root is
-    // spelled as the governed tree directory it stands for (`dag`), because a root is recognised by
-    // that name and an argument naming no tree is refused as usage before any file is read. A panic
-    // is not a typed refusal: require the acquisition refusal's status, empty stdout, and the
-    // located diagnostic. The unreadable file is stored where the entry's name puts it, so the exact
-    // read reaches it and the host's kind rides the refusal; the absent root names a directory that
-    // is not there, so the exact read of the entry's file concludes absence for that path alone.
-    let filesystem_probe = scratch.join("filesystem-door-controls");
-    std::fs::create_dir_all(&filesystem_probe)
-        .map_err(|e| format!("create filesystem controls: {e}"))?;
-    let acquisition_refusal_frame =
-        format!("{CLI_REFUSAL_PREFIX}the source roots did not yield an exact closure: ");
-    for (name, bytes, expected_causes) in [
+    require_cli_result(
+        &refused,
+        refused.stdout.is_empty(),
+        "NativeCliDoorRefusedWithOutput",
+    )?;
+    require_cli_result(
+        &refused,
+        cli_no_entry_refusal_framed(&refused.stderr),
+        "NativeCliDoorRefusedForAnotherReason",
+    )?;
+
+    let fs_probe = scratch.join("filesystem-door-controls");
+    let unreadable = fs_probe.join("invalid-utf8/dag");
+    let stored = unreadable.join("gunbc");
+    std::fs::create_dir_all(&stored)
+        .and_then(|_| std::fs::write(stored.join("native_cli_door_probe.dag"), [0xff_u8]))
+        .map_err(|e| format!("preparing {}: {e}", stored.display()))?;
+    let prefix = format!("{CLI_REFUSAL_PREFIX}the source roots did not yield an exact closure: ");
+    for (subject, parts) in [
         (
-            "invalid-utf8",
-            Some(&[0xff_u8][..]),
+            unreadable,
             vec![
                 format!("module {CLI_DOOR_ENTRY_MODULE} at "),
-                "could not be read: other:".to_string(),
+                "could not be read: other:".into(),
             ],
         ),
         (
-            "absent-root",
-            None,
+            fs_probe.join("absent-root/dag"),
             vec![format!("no module is stored for {CLI_DOOR_ENTRY_MODULE}")],
         ),
     ] {
-        let subject = filesystem_probe.join(name).join("dag");
-        if let Some(bytes) = bytes {
-            let stored = subject.join("gunbc");
-            std::fs::create_dir_all(&stored)
-                .map_err(|e| format!("create {}: {e}", stored.display()))?;
-            std::fs::write(stored.join("native_cli_door_probe.dag"), bytes)
-                .map_err(|e| format!("write unreadable source: {e}"))?;
-        }
-        let observation = run_cli_door(
-            binary,
-            &[
-                "emit".into(),
-                "--entry".into(),
-                CLI_DOOR_ENTRY_MODULE.into(),
-                "--source-root".into(),
-                subject.display().to_string(),
-            ],
+        let run = run_cli_door(binary, "emit", Some(CLI_DOOR_ENTRY_MODULE), &[&subject])?;
+        require_cli_result(
+            &run,
+            run.status == Some(CLI_DOOR_REFUSAL_EXIT)
+                && run.stdout.is_empty()
+                && run.stderr.lines().any(|line| {
+                    line.starts_with(&prefix) && parts.iter().all(|p| line.contains(p))
+                }),
+            "NativeFilesystemControlFailed",
         )?;
-        if observation.status != Some(CLI_DOOR_REFUSAL_EXIT)
-            || !observation.stdout.is_empty()
-            || !observation.stderr.lines().any(|line| {
-                line.starts_with(&acquisition_refusal_frame)
-                    && expected_causes.iter().all(|cause| line.contains(cause))
-            })
-        {
-            return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeFilesystemControlFailed — {name}: status={:?} stderr={}",
-                observation.status, observation.stderr));
-        }
     }
-    eprintln!("v2-native-cli: filesystem controls refused absent root and unreadable source with typed, located causes");
+    eprintln!("v2-native-cli: emitted {bytes} bytes accepted by rustc, refused missing entry, unreadable file and absent root");
     walk_native_ingest_layout_controls(binary, workspace)?;
     walk_native_acquisition_projection_controls(binary, workspace, scratch)?;
     walk_population_controls(binary, workspace, scratch)?;
     walk_reference_controls(binary, workspace)?;
-    let refusal_status = i64::from(refused.status.unwrap_or_default());
-    eprintln!("v2-native-cli: door refused as cli_no_entry — exit {refusal_status}");
-    Ok((door_exit_status, emitted_bytes, refusal_status))
+    Ok((0, bytes, i64::from(CLI_DOOR_USAGE_REFUSAL_EXIT)))
 }
 
-/// THE LAYOUT REDS THE NATIVE DOOR IS ASKED TO EXECUTE. Claims over `v2_cli_run` supply ingest at
-/// that fold; these walks are the inhabitance that a root is a governed tree's directory and that the
-/// acquirer reads the entry's closure and nothing beside it -- deleting any of the fixture roots
-/// makes this control fail. Three controls, each differing from the accepting one in a single fact:
-///
-/// - a root that is no tree's directory is refused as usage, naming the argument;
-/// - two roots, each a tree's directory, emit the entry that lives in one of them, and the module the
-///   OTHER root stores (which nothing requests) is absent from the emission, so a door that read
-///   whatever its roots held would be told apart from one that reads the requested closure;
-/// - two directories for one tree are refused as usage, because which of them stores a module would
-///   otherwise be a fact of argument order.
-///
-/// SEED DELTA (ctrl hand-Rust receipt): extend `walk_cli_door`; no new production route and no
-/// deleted scaffold. Accounted on `gunbc.source_root_eval_driver_seed_growth`
-/// `source_root_eval_driver_seed_growth_justification` (lane `v1-hand-queue-drain`). Net seed is
-/// this inhabitance walk over existing `run_cli_door`.
 fn walk_native_ingest_layout_controls(binary: &Path, workspace: &Path) -> Result<(), String> {
     let copied = workspace.join(NATIVE_INGEST_COPIED_SINGLE_ROOT);
-    let copied_dag = copied.join("dag");
-    let two_dag = workspace.join(NATIVE_INGEST_TWO_ROOTS_DAG);
-    let two_v2 = workspace.join(NATIVE_INGEST_TWO_ROOTS_V2);
-    for (label, path) in [
-        ("copied-single-root", copied.as_path()),
-        ("copied-single-root-dag", copied_dag.as_path()),
-        ("two-roots-dag", two_dag.as_path()),
-        ("two-roots-v2", two_v2.as_path()),
-    ] {
-        if !path.is_dir() {
+    let duplicate = copied.join("dag");
+    let dag = workspace.join(NATIVE_INGEST_TWO_ROOTS_DAG);
+    let v2 = workspace.join(NATIVE_INGEST_TWO_ROOTS_V2);
+    for root in [&copied, &duplicate, &dag, &v2] {
+        if !root.is_dir() {
             return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeIngestLayoutRootAbsent — {label} {} is not a directory",
-                path.display()
+                "V2-NATIVE REFUSAL cause=NativeIngestLayoutRootAbsent — {}",
+                root.display()
             ));
         }
     }
-
-    let copied_obs = run_cli_door(
-        binary,
-        &[
-            "emit".into(),
-            "--entry".into(),
-            "fixture.native_ingest.copied_dag".into(),
-            "--source-root".into(),
-            copied.display().to_string(),
-        ],
+    let bad_root = [
+        "source root is not a governed tree directory",
+        &copied.display().to_string(),
+    ];
+    require_cli_usage_refusal(
+        &run_cli_door(
+            binary,
+            "emit",
+            Some("fixture.native_ingest.copied_dag"),
+            &[&copied],
+        )?,
+        "NativeIngestCopiedRootNotUnrecognized",
+        &bad_root,
     )?;
-    if copied_obs.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !copied_obs.stdout.is_empty()
-        || !copied_obs
-            .stderr
-            .contains("source root is not a governed tree directory")
-        || !copied_obs.stderr.contains(&copied.display().to_string())
-    {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeIngestCopiedRootNotUnrecognized — status={:?} stderr={}",
-            copied_obs.status,
-            copied_obs.stderr.trim()
-        ));
-    }
-
-    let emit_two_roots = |second: &Path| {
+    require_cli_usage_refusal(
+        &run_cli_door(binary, "check-layout", None, &[&copied])?,
+        "NativePopulationVerbUnrecognizedRootNotUsage",
+        &bad_root,
+    )?;
+    let two = |second: &Path| {
         run_cli_door(
             binary,
-            &[
-                "emit".into(),
-                "--entry".into(),
-                "test.fixture.native_ingest_two_roots_entry".into(),
-                "--source-root".into(),
-                two_dag.display().to_string(),
-                "--source-root".into(),
-                second.display().to_string(),
-            ],
+            "emit",
+            Some("test.fixture.native_ingest_two_roots_entry"),
+            &[&dag, second],
         )
     };
-    let two_obs = emit_two_roots(&two_v2)?;
-    if two_obs.status != Some(0)
-        || !two_obs.stdout.contains("native_ingest_dag_entry_value")
-        || two_obs.stdout.contains("native_ingest_v2_other_value")
-    {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeIngestTwoRootsDidNotEmitTheRequestedClosure — status={:?} \
-             stdout_bytes={} stderr={}",
-            two_obs.status,
-            two_obs.stdout.len(),
-            two_obs.stderr.trim()
-        ));
-    }
-
-    let duplicate_obs = emit_two_roots(&copied_dag)?;
-    if duplicate_obs.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !duplicate_obs.stdout.is_empty()
-        || !duplicate_obs
-            .stderr
-            .contains("source root names a tree another --source-root already binds")
-        || !duplicate_obs
-            .stderr
-            .contains(&copied_dag.display().to_string())
-    {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeIngestDuplicateRootNotRefused — status={:?} stderr={}",
-            duplicate_obs.status,
-            duplicate_obs.stderr.trim()
-        ));
-    }
-    eprintln!("v2-native-cli: native-ingest layout controls held (unrecognized copied root, two roots emit only the requested closure, two directories for one tree)");
+    let emitted = two(&v2)?;
+    require_cli_result(
+        &emitted,
+        emitted.status == Some(0)
+            && emitted.stdout.contains("native_ingest_dag_entry_value")
+            && !emitted.stdout.contains("native_ingest_v2_other_value"),
+        "NativeIngestTwoRootsDidNotEmitTheRequestedClosure",
+    )?;
+    require_cli_usage_refusal(
+        &two(&duplicate)?,
+        "NativeIngestDuplicateRootNotRefused",
+        &[
+            "source root names a tree another --source-root already binds",
+            &duplicate.display().to_string(),
+        ],
+    )?;
+    eprintln!("v2-native-cli: native-ingest layout controls held");
     Ok(())
 }
 
-/// THE ACQUISITION-PROJECTION CONTROLS: WHAT A DOTTED SPELLING MEANS IS A FACT OF THE PROGRAM'S BINDERS AND
-/// NEVER OF WHICH FILES THE ROOT HOLDS. Claims over `v2.compiler.module_acquisition` supply the member's text
-/// and read the requests it makes; these walks are the inhabitance that the built door, over a real source
-/// root, reads no file for a spelling whose head a visible binder binds -- deleting the fixture tree, or
-/// letting acquisition probe `product.y` for the projection `product.y`, makes this control fail. The subject is the
-/// module `product.y`, a two-segment name stored at `product/y.dag` under the root, and the two entries below it.
-/// THE OBSERVATION IS THE CLOSURE THE DOOR REPORTS (the carrier's `members`: what acquisition read), not the
-/// entry's emission, so the control holds whatever the entry's own verdict is and pins none:
-///
-/// - `projected` spells `product.y` where `product` is a parameter the function binds: a field projection, no module reference. It is
-///   walked over three trees that differ only in whether `product/y.dag` is absent, malformed or well-formed;
-///   the closure must be the entry alone, with the same status and the same carrier, in all three. A malformed
-///   file that was read would refuse the closure; a well-formed one that was read would make it a member.
-/// - `qualified` names `product.y.projection_same_named_value`, which no binder binds, so it IS a qualified
-///   reference. The well-formed tree's closure holds the module and carries its declaration, and the malformed
-///   tree refuses naming the file, so silence about the file in the first control is the head's binding and not
-///   a door that never reads `product/y.dag`.
-///
-/// The scratch trees are rebuilt from the committed one on every run (a tree that kept what an earlier run
-/// left could carry a second file into the closure).
-///
-/// SEED DELTA (ctrl hand-Rust receipt): extend `walk_cli_door`; no new production route and no deleted
-/// scaffold. Accounted on `gunbc.source_root_eval_driver_seed_growth`
-/// `source_root_eval_driver_seed_growth_justification` (lane `v1-hand-queue-drain`). Net seed is this
-/// inhabitance walk over existing `run_cli_door`.
 fn walk_native_acquisition_projection_controls(
     binary: &Path,
     workspace: &Path,
     scratch: &Path,
 ) -> Result<(), String> {
     let present = workspace.join(NATIVE_PROJECTION_ROOT);
-    let same_named_present = present.join(NATIVE_PROJECTION_SAME_NAMED_FILE);
-    if !same_named_present.is_file() {
+    let member = present.join(NATIVE_PROJECTION_SAME_NAMED_FILE);
+    if !member.is_file() {
         return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeAcquisitionProjectionRootAbsent — {} is not a file, so the \
-             projection controls have no same-named module and a green here would describe nothing",
-            same_named_present.display()
+            "V2-NATIVE REFUSAL cause=NativeAcquisitionProjectionRootAbsent — {}",
+            member.display()
         ));
     }
-    let poison = workspace.join(MALFORMED_SPECIMEN_COMMITTED);
-    let poison_bytes = std::fs::read(&poison).map_err(|e| {
-        format!(
-            "V2-NATIVE REFUSAL cause=MalformedSpecimenUnreadable — reading {}: {e}",
-            poison.display()
-        )
-    })?;
-    let scratch_trees = scratch.join("acquisition-projection-controls");
-    if scratch_trees.exists() {
-        std::fs::remove_dir_all(&scratch_trees)
-            .map_err(|e| format!("clearing {}: {e}", scratch_trees.display()))?;
+    let trees = scratch.join("acquisition-projection-controls");
+    if trees.exists() {
+        std::fs::remove_dir_all(&trees)
+            .map_err(|e| format!("clearing {}: {e}", trees.display()))?;
     }
-    let absent = scratch_trees.join("absent").join("dag");
+    let absent = trees.join("absent/dag");
+    let malformed = trees.join("malformed/dag");
     copy_directory_tree(&present, &absent)?;
-    std::fs::remove_file(absent.join(NATIVE_PROJECTION_SAME_NAMED_FILE)).map_err(|e| {
-        format!(
-            "removing the same-named module from {}: {e}",
-            absent.display()
-        )
-    })?;
-    let malformed = scratch_trees.join("malformed").join("dag");
     copy_directory_tree(&present, &malformed)?;
-    std::fs::write(
+    std::fs::remove_file(absent.join(NATIVE_PROJECTION_SAME_NAMED_FILE))
+        .map_err(|e| format!("removing {}: {e}", member.display()))?;
+    std::fs::copy(
+        workspace.join(MALFORMED_SPECIMEN_COMMITTED),
         malformed.join(NATIVE_PROJECTION_SAME_NAMED_FILE),
-        poison_bytes,
     )
-    .map_err(|e| {
-        format!(
-            "poisoning the same-named module in {}: {e}",
-            malformed.display()
-        )
-    })?;
+    .map_err(|e| format!("V2-NATIVE REFUSAL cause=MalformedSpecimenUnreadable — {e}"))?;
 
-    let emit = |root: &Path, entry: &str| {
-        run_cli_door(
-            binary,
-            &[
-                "emit".into(),
-                "--entry".into(),
-                entry.into(),
-                "--source-root".into(),
-                root.display().to_string(),
-            ],
-        )
+    // A projection must read only the entry, even if its spelling could name a module.
+    // The carrier may itself describe a refusal. Compare the status and full bytes.
+    let carrier = |run: &CliDoorRun, cause: &str| {
+        require_cli_result(
+            run,
+            matches!(run.status, Some(0 | CLI_DOOR_REFUSAL_EXIT)),
+            cause,
+        )?;
+        serde_json::from_str(&run.stdout)
+            .map_err(|e| format!("V2-NATIVE REFUSAL cause={cause} — invalid carrier: {e}"))
     };
-
-    let mut projected: Option<(Option<i32>, String)> = None;
-    for (label, root) in [
-        ("absent", absent.as_path()),
-        ("malformed", malformed.as_path()),
-        ("well-formed", present.as_path()),
-    ] {
-        let observation = emit(root, NATIVE_PROJECTION_PROJECTED_ENTRY)?;
-        let members = cli_door_carrier_members(&observation.stdout).map_err(|e| {
-            format!(
-                "V2-NATIVE REFUSAL cause=NativeProjectionReadSameNamedModule — the projection entry over \
-                 the {label} same-named module exited {:?} without the closure carrier a closure that \
-                 read nothing of `{NATIVE_PROJECTION_SAME_NAMED_MODULE}` prints: {e}; stderr={}",
-                observation.status,
-                observation.stderr.trim()
-            )
-        })?;
-        if members != [NATIVE_PROJECTION_PROJECTED_ENTRY] {
+    let projected = |root: &Path| -> Result<_, String> {
+        let run = run_cli_door(
+            binary,
+            "emit",
+            Some(NATIVE_PROJECTION_PROJECTED_ENTRY),
+            &[root],
+        )?;
+        let cause = "NativeProjectionReadSameNamedModule";
+        let json = carrier(&run, cause)?;
+        require_cli_result(
+            &run,
+            cli_door_carrier_members(&json)
+                .is_ok_and(|modules| modules == [NATIVE_PROJECTION_PROJECTED_ENTRY]),
+            cause,
+        )?;
+        Ok((run.status, run.stdout))
+    };
+    let original = projected(&absent)?;
+    for root in [&malformed, &present] {
+        if projected(root)? != original {
             return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeProjectionReadSameNamedModule — the projection entry over \
-                 the {label} same-named module reported the closure {members:?}; a projection requests no \
-                 module, so the closure it reads is the entry alone"
+                "V2-NATIVE REFUSAL cause=NativeProjectionVerdictDependsOnSameNamedModule — {}",
+                root.display()
             ));
         }
-        match &projected {
-            None => projected = Some((observation.status, observation.stdout)),
-            Some((status, stdout))
-                if *status == observation.status && *stdout == observation.stdout => {}
-            Some(_) => {
-                return Err(format!(
-                    "V2-NATIVE REFUSAL cause=NativeProjectionVerdictDependsOnSameNamedModule — the \
-                     projection entry's status or carrier over the {label} same-named module differs from \
-                     the absent one, so a file the program does not mention changed what it means"
-                ))
-            }
-        }
     }
 
-    let referenced = emit(&present, NATIVE_PROJECTION_QUALIFIED_ENTRY)?;
-    let referenced_members = cli_door_carrier_members(&referenced.stdout).map_err(|e| {
-        format!(
-            "V2-NATIVE REFUSAL cause=NativeQualifiedReferenceDidNotReadNamedModule — the qualified entry \
-             over the well-formed same-named module exited {:?} without the closure carrier: {e}; stderr={}",
-            referenced.status,
-            referenced.stderr.trim()
+    // A qualified reference must read that same file, including its bad bytes.
+    let qualified = |root: &Path| {
+        run_cli_door(
+            binary,
+            "emit",
+            Some(NATIVE_PROJECTION_QUALIFIED_ENTRY),
+            &[root],
         )
-    })?;
-    let mut expected_members = vec![
-        NATIVE_PROJECTION_QUALIFIED_ENTRY.to_string(),
-        NATIVE_PROJECTION_SAME_NAMED_MODULE.to_string(),
-    ];
-    let mut reported_members = referenced_members.clone();
-    expected_members.sort();
-    reported_members.sort();
-    let named_arm = cli_door_member_arm(&referenced.stdout, NATIVE_PROJECTION_SAME_NAMED_MODULE);
-    if reported_members != expected_members
-        || !matches!(&named_arm, Ok(CliDoorMemberArm::Emitted(text)) if text.contains(NATIVE_PROJECTION_SAME_NAMED_WITNESS))
-    {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeQualifiedReferenceDidNotReadNamedModule — the qualified entry \
-             over the well-formed same-named module reported the closure {referenced_members:?}; a qualified \
-             reference reads the module it names, so the closure must hold `{NATIVE_PROJECTION_SAME_NAMED_MODULE}` \
-             and carry its `{NATIVE_PROJECTION_SAME_NAMED_WITNESS}` declaration (that module's arm: {})",
-            match &named_arm {
-                Ok(CliDoorMemberArm::Emitted(_)) => "emitted without the declaration".to_string(),
-                Ok(CliDoorMemberArm::Refused(reason)) => format!("refused {reason}"),
-                Err(e) => e.clone(),
-            }
-        ));
-    }
-    let refused = emit(&malformed, NATIVE_PROJECTION_QUALIFIED_ENTRY)?;
-    if refused.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || !refused.stdout.is_empty()
-        || !refused.stderr.contains(CLI_REFUSAL_PREFIX)
-        || !refused.stderr.contains(NATIVE_PROJECTION_SAME_NAMED_FILE)
-    {
-        return Err(format!(
-            "V2-NATIVE REFUSAL cause=NativeQualifiedReferenceDidNotRefuseMalformedModule — the qualified \
-             entry over the malformed same-named module exited {:?} with {} stdout byte(s); a qualified \
-             reference reads the module it names, so this must refuse (exit {CLI_DOOR_REFUSAL_EXIT}, empty \
-             stdout, a `{CLI_REFUSAL_PREFIX}` line naming `{NATIVE_PROJECTION_SAME_NAMED_FILE}`); stderr={}",
-            refused.status,
-            refused.stdout.len(),
-            refused.stderr.trim()
-        ));
-    }
-    eprintln!("v2-native-cli: acquisition-projection controls held (a projection reads no module, with the same-named module absent, malformed and well-formed, and one carrier in all three; a qualified reference reads it)");
+    };
+    let run = qualified(&present)?;
+    let module = NATIVE_PROJECTION_SAME_NAMED_MODULE;
+    let cause = "NativeQualifiedReferenceDidNotReadNamedModule";
+    let json = carrier(&run, cause)?;
+    let mut members = cli_door_carrier_members(&json)
+        .map_err(|e| format!("V2-NATIVE REFUSAL cause={cause} — {e}"))?;
+    members.sort_unstable();
+    let mut expected = [NATIVE_PROJECTION_QUALIFIED_ENTRY, module];
+    expected.sort_unstable();
+    let emitted = matches!(
+        cli_door_member_arm(&json, module),
+        Ok(CliDoorMemberArm::Emitted(text)) if text.contains(NATIVE_PROJECTION_SAME_NAMED_WITNESS)
+    );
+    require_cli_result(&run, members == expected && emitted, cause)?;
+    let refused = qualified(&malformed)?;
+    require_cli_result(
+        &refused,
+        refused.status == Some(CLI_DOOR_REFUSAL_EXIT)
+            && refused.stdout.is_empty()
+            && population_refusal_framed(&refused.stderr, &[NATIVE_PROJECTION_SAME_NAMED_FILE]),
+        "NativeQualifiedReferenceDidNotRefuseMalformedModule",
+    )?;
+    eprintln!("v2-native-cli: acquisition-projection controls held");
     Ok(())
 }
 
-/// Copy a directory tree, creating `to`. The projection controls derive their scratch trees from the
-/// committed one with it so the three trees share every byte the control does not vary.
 fn copy_directory_tree(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("creating {}: {e}", to.display()))?;
     let entries =
@@ -3465,29 +2850,16 @@ fn copy_directory_tree(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// THE FIRST LINES OF THE TWO POPULATION VERBS' HELD REPORTS, from `v2.compiler.source_authority`
-/// `layout_verdict_text` and `v2.cli.population_verbs` `population_parse_report`. Each control reads
-/// the head it owes and no more, so a report that held for a different reason cannot satisfy it.
 const POPULATION_LAYOUT_HOLDS_HEAD: &str = "layout holds";
 const POPULATION_PARSES_HEAD: &str = "population parses: ";
 const POPULATION_PARSED_UNIT: &str = " module(s)";
 const POPULATION_NOTHING_DETAIL: &str = "a parse over nothing is not a parse of zero";
-/// What follows `D` in the tally every held parse report carries, declared or not
-/// (`v2.cli.population_verbs` `population_parse_report`): D declared modules were met refused exactly as
-/// declared by `gunbc.parse_population_refusals`, and a held report says every declared refusal was met.
 const POPULATION_DECLARED_TALLY_TAIL: &str =
     " refusal(s) declared by gunbc.parse_population_refusals, each met";
-/// What every located line of a declared refusal the walk never judged contains
-/// (`v2.cli.population_verbs` `population_parse_unmet`).
 const POPULATION_UNMET_MARKER: &str = "but the population parse never met the module";
-
-/// The held tally is the first line. Later lines are request-key receipts
-/// (`parse-verdict <TAB> …`) and are not part of the tally preimage.
 fn population_tally_line(report: &str) -> &str {
     report.trim().lines().next().unwrap_or("")
 }
-
-/// The count of modules a held parse report says parsed outright (`population parses: N module(s)...`).
 fn population_parsed_count(report: &str) -> Option<usize> {
     population_tally_line(report)
         .strip_prefix(POPULATION_PARSES_HEAD)?
@@ -3496,11 +2868,6 @@ fn population_parsed_count(report: &str) -> Option<usize> {
         .parse()
         .ok()
 }
-
-/// The number of declared refusals a held parse report says it met, or `None` when it carries no tally,
-/// which the verb never does: it prints the tally even when nothing is declared, so a report without one
-/// is a verb that stopped reporting what it judged. A held report meets EVERY declared refusal, so this
-/// is also the size of the declaration.
 fn population_declared_met(report: &str) -> Option<usize> {
     population_tally_line(report)
         .strip_suffix(POPULATION_DECLARED_TALLY_TAIL)?
@@ -3510,14 +2877,6 @@ fn population_declared_met(report: &str) -> Option<usize> {
         .ok()
 }
 
-/// The lines of a population report worth quoting in a refusal: the report of a refused layout
-/// lists one line per refusal, so the whole of it would bury the control that failed.
-fn population_excerpt(text: &str) -> String {
-    population_excerpt_lines(text, 12)
-}
-
-// A refused population is reported by the list of its members, so the excerpt of that verdict
-// carries every line (bounded only so a runaway report cannot flood a log).
 fn population_excerpt_lines(text: &str, limit: usize) -> String {
     let lines: Vec<&str> = text.lines().take(limit).collect();
     format!(
@@ -3528,419 +2887,208 @@ fn population_excerpt_lines(text: &str, limit: usize) -> String {
     )
 }
 
-fn population_argv(verb: &str, roots: &[&Path]) -> Vec<String> {
-    let mut argv = vec![verb.to_string()];
-    for root in roots {
-        argv.push("--source-root".to_string());
-        argv.push(root.display().to_string());
-    }
-    argv
-}
-
-/// A line of `stderr` the rendered main framed as a refusal and that carries every part in `parts`.
 fn population_refusal_framed(stderr: &str, parts: &[&str]) -> bool {
     stderr.lines().any(|line| {
         line.starts_with(CLI_REFUSAL_PREFIX) && parts.iter().all(|part| line.contains(part))
     })
 }
 
-/// THE WHOLE-POPULATION VERBS, WALKED. `check-layout` and `parse-population`
-/// (`v2.cli.population_verbs`) are folds over what the host handed them; claims over those folds
-/// supply the observations, so these walks are the inhabitance that the BUILT binary reads real
-/// directories and decides with the real verdicts -- deleting the integration makes a control here
-/// fail. `check-layout` holds over the live governed roots (`dag` and `src/v2`); `parse-population` is
-/// walked over the live roots by the workflow's parse-verdict steps (`gunbc.parse_verdict_restore`), and
-/// over fixture roots here.
-/// Every other control differs from a holding one in a single fact:
-///
-/// - `parse-population` over the door fixture's root refuses every declared refusal the root does not
-///   hold (the declaration is an obligation on the walk) and nothing else, and over the materialized
-///   malformed specimen refuses it by file; an empty root refuses (a parse over nothing is not a parse
-///   of zero) and an absent root refuses instead of reading as empty;
-/// - the same specimen, as the dag tree of a compile whose closure never requests it, is refused by
-///   `parse-population` while that compile's verdict and emission equal the clean tree's;
-/// - `check-layout` over the misplaced fixture refuses the module whose line disagrees with its
-///   position and the namespace no row declares, while the door fixture, where the same module line
-///   IS at its rule position, is not refused for either; both refuse the declared rows their small
-///   roots do not occupy, which is the check observing the whole declared roster;
-/// - a population verb takes source roots and nothing else, and an argument naming no tree is usage.
-///
-/// SEED DELTA (ctrl hand-Rust receipt): extend `walk_cli_door` with one inhabitance walk over the
-/// existing `run_cli_door`; no new production route and no scaffold. Accounted on
-/// `gunbc.source_root_eval_driver_seed_growth` `source_root_eval_driver_seed_growth_justification`
-/// (lane `v1-hand-queue-drain`), with the walk above it.
 fn walk_population_controls(binary: &Path, workspace: &Path, scratch: &Path) -> Result<(), String> {
-    let live_dag = workspace.join("dag");
-    let live_v2 = workspace.join("src/v2");
+    let layout = |roots: &[&Path]| run_cli_door(binary, "check-layout", None, roots);
+    let parse = |roots: &[&Path]| run_cli_door(binary, "parse-population", None, roots);
+    let dag = workspace.join("dag");
+    let v2 = workspace.join("src/v2");
     let door_root = workspace.join(WELL_FORMED_CONTROL_ROOT);
     let misplaced_root = workspace.join(LAYOUT_CHECK_MISPLACED_ROOT);
-    let copied_root = workspace.join(NATIVE_INGEST_COPIED_SINGLE_ROOT);
-    let malformed_root = workspace.join(materialize_malformed_specimen(workspace)?);
-    for (label, path) in [
-        ("live-dag", live_dag.as_path()),
-        ("live-v2", live_v2.as_path()),
-        ("door", door_root.as_path()),
-        ("misplaced", misplaced_root.as_path()),
-        ("copied-single-root", copied_root.as_path()),
-        ("malformed", malformed_root.as_path()),
-    ] {
-        if !path.is_dir() {
+    let malformed = workspace.join(materialize_malformed_specimen(workspace)?);
+    for root in [&dag, &v2, &misplaced_root, &malformed] {
+        if !root.is_dir() {
             return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativePopulationControlRootAbsent — {label} {} is not a directory, \
-                 so the control has no input and a green here would describe nothing",
-                path.display()
+                "V2-NATIVE REFUSAL cause=NativePopulationControlRootAbsent — {}",
+                root.display()
             ));
         }
     }
+    let live = layout(&[&dag, &v2])?;
+    require_cli_result(
+        &live,
+        live.status == Some(0) && live.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD),
+        "NativeLayoutCheckDoesNotHoldOverTheLiveRoots",
+    )?;
+
+    // A one-file root parses once. With declared refusals elsewhere its only
+    // possible findings are the unmet declarations, counted on the refusal line.
+    let door = parse(&[&door_root])?;
+    let mut lines = door.stdout.trim().lines();
+    let unmet = lines.clone().count();
+    let held = door.status == Some(0)
+        && population_parsed_count(&door.stdout) == Some(1)
+        && population_declared_met(&door.stdout) == Some(0);
+    let only_unmet = door.status == Some(CLI_DOOR_REFUSAL_EXIT)
+        && !door.stdout.starts_with(POPULATION_PARSES_HEAD)
+        && unmet > 0
+        && lines.all(|line| line.contains(POPULATION_UNMET_MARKER))
+        && population_refusal_framed(
+            &door.stderr,
+            &[
+                "0 module(s) did not parse",
+                &format!("{unmet} declared refusal(s) never met"),
+            ],
+        );
+    require_cli_result(
+        &door,
+        held || only_unmet,
+        "NativePopulationParseDoorRootDeclarationNotUnmet",
+    )?;
+
+    // A population reads the bad file whether or not the requested entry needs it.
+    let second = workspace.join(NATIVE_INGEST_TWO_ROOTS_V2);
+    for (roots, cause) in [
+        (
+            &[malformed.as_path()][..],
+            "NativePopulationParseMalformedSpecimenNotRefusedByFile",
+        ),
+        (
+            &[malformed.as_path(), second.as_path()][..],
+            "NativeMalformedModuleOutsideTheClosureNotRefusedByTheParse",
+        ),
+    ] {
+        let run = parse(roots)?;
+        require_cli_result(
+            &run,
+            run.status == Some(CLI_DOOR_REFUSAL_EXIT)
+                && !run.stdout.starts_with(POPULATION_PARSES_HEAD)
+                && run
+                    .stdout
+                    .lines()
+                    .any(|line| line.starts_with("dag:gunbc/malformed_specimen.dag: "))
+                && population_refusal_framed(&run.stderr, &["1 module(s) did not parse"]),
+            cause,
+        )?;
+    }
+    let entry = |root: &Path| {
+        run_cli_door(
+            binary,
+            "emit",
+            Some("v2.native_lane_fixture.two_roots_other"),
+            &[root, &second],
+        )
+    };
+    let clean = entry(&workspace.join(NATIVE_INGEST_TWO_ROOTS_DAG))?;
+    let poisoned = entry(&malformed)?;
+    require_cli_result(
+        &poisoned,
+        clean.status == Some(0)
+            && clean.stdout.contains("native_ingest_v2_other_value")
+            && poisoned.status == clean.status
+            && poisoned.stdout == clean.stdout,
+        "NativeMalformedModuleOutsideTheClosureChangedTheCompile",
+    )?;
+
     let probes = scratch.join("population-door-controls");
-    let empty_root = probes.join("empty").join("dag");
-    let absent_root = probes.join("absent").join("dag");
+    let empty_root = probes.join("empty/dag");
+    let absent_root = probes.join("absent/dag");
     if probes.exists() {
         std::fs::remove_dir_all(&probes)
             .map_err(|e| format!("clearing {}: {e}", probes.display()))?;
     }
     std::fs::create_dir_all(&empty_root)
         .map_err(|e| format!("create {}: {e}", empty_root.display()))?;
-
-    let fail = |cause: &str, run: &CliDoorRun| -> String {
-        format!(
-            "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
-            run.status,
-            population_excerpt(&run.stdout),
-            population_excerpt(&run.stderr)
-        )
-    };
-
-    // `check-layout` holds over the live governed roots.
-    eprintln!("v2-native-cli: population controls — check-layout over the live roots");
-    let live = [live_dag.as_path(), live_v2.as_path()];
-    let layout_live = run_cli_door(binary, &population_argv("check-layout", &live))?;
-    if layout_live.status != Some(0)
-        || !layout_live.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD)
-    {
-        return Err(fail(
-            "NativeLayoutCheckDoesNotHoldOverTheLiveRoots",
-            &layout_live,
-        ));
-    }
-    // `parse-population` over the live roots is walked by the workflow's parse-verdict steps (reusing the
-    // base commit's receipts on a pull request); the fixture roots below walk the verb on real directories.
-    eprintln!(
-        "v2-native-cli: live roots — check-layout held; parse-population walked by the workflow"
-    );
-
-    // PARSE: the door root is refused for the declaration alone, the malformed specimen is refused by file.
-    let door = run_cli_door(
-        binary,
-        &population_argv("parse-population", &[door_root.as_path()]),
+    let empty = parse(&[&empty_root])?;
+    require_cli_result(
+        &empty,
+        empty.status == Some(CLI_DOOR_REFUSAL_EXIT)
+            && population_refusal_framed(&empty.stderr, &[POPULATION_NOTHING_DETAIL]),
+        "NativePopulationParseEmptyRootNotRefused",
     )?;
-    // THE DOOR ROOT HOLDS ONE CLEAN MODULE AND NONE OF THE DECLARED ONES, so the declaration is the only
-    // thing that can refuse it: every declared refusal is a module this root does not have, one located
-    // line each, and nothing else is reported (the module it holds parses).
-    let door_text = door.stdout.trim();
-    let door_declared_unmet = door_text
-        .lines()
-        .filter(|line| line.contains(POPULATION_UNMET_MARKER))
-        .count();
-    let door_is_only_the_unmet_declaration = !door_text.is_empty()
-        && door_text
-            .lines()
-            .all(|line| line.contains(POPULATION_UNMET_MARKER));
-    // WITH NO DECLARED REFUSAL THE DECLARATION CANNOT REFUSE THE DOOR ROOT: there is no unmet class to
-    // report, so the root's one clean module parses and the verb holds with its zero tally. That is the
-    // only reading in which the door root holds; the unmet-declaration
-    // arm below runs whenever a class is declared; its discriminating case with a SUPPLIED roster is the claim suite
-    // `v2.test.claim.cli.population_verbs` `a_walk_that_never_met_a_declared_refusal_does_not_hold`, since the built
-    // binary reads only the compiled roster.
-    let door_holds_with_nothing_declared = door.status == Some(0)
-        && population_parsed_count(&door.stdout) == Some(1)
-        && population_declared_met(&door.stdout) == Some(0);
-    if !door_holds_with_nothing_declared
-        && (door.status != Some(CLI_DOOR_REFUSAL_EXIT)
-            || door.stdout.starts_with(POPULATION_PARSES_HEAD)
-            || !door_is_only_the_unmet_declaration
-            || !population_refusal_framed(
-                &door.stderr,
-                &[
-                    "0 module(s) did not parse",
-                    &format!("{door_declared_unmet} declared refusal(s) never met"),
-                ],
-            ))
-    {
-        return Err(fail(
-            "NativePopulationParseDoorRootDeclarationNotUnmet",
-            &door,
-        ));
-    }
-    let malformed = run_cli_door(
-        binary,
-        &population_argv("parse-population", &[malformed_root.as_path()]),
-    )?;
-    if malformed.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || malformed.stdout.starts_with(POPULATION_PARSES_HEAD)
-        || !malformed
-            .stdout
-            .lines()
-            .any(|line| line.starts_with("dag:gunbc/malformed_specimen.dag: "))
-        || !population_refusal_framed(&malformed.stderr, &["1 module(s) did not parse"])
-    {
-        return Err(fail(
-            "NativePopulationParseMalformedSpecimenNotRefusedByFile",
-            &malformed,
-        ));
-    }
-    // A MODULE NO REQUEST NAMES FAILS THE POPULATION AND CHANGES NOTHING ABOUT A COMPILE. The malformed
-    // specimen's root is the dag tree of a compile whose closure (a v2 entry importing nothing) never asks
-    // for it: the emission must be the one a clean dag tree gives, so the specimen is neither read into
-    // the verdict nor into the output, while the population parse over the same two roots still refuses it
-    // by file. Reading it would change the verdict, because the acquirer refuses a read nothing requested.
-    // The v2 member sits in a declared namespace (`v2.native_lane_fixture`): a member whose namespace has no
-    // `gunbc.source_layout` row refuses at enumeration (`v2.compiler.module_acquisition`
-    // `bound_modules_admitted`) before any parse, which would mask the parse refusal this control reads.
-    let outside_two_v2 = workspace.join(NATIVE_INGEST_TWO_ROOTS_V2);
-    let outside_clean_dag = workspace.join(NATIVE_INGEST_TWO_ROOTS_DAG);
-    let emit_v2_entry = |dag_root: &Path| {
-        run_cli_door(
-            binary,
-            &[
-                "emit".to_string(),
-                "--entry".to_string(),
-                "v2.native_lane_fixture.two_roots_other".to_string(),
-                "--source-root".to_string(),
-                dag_root.display().to_string(),
-                "--source-root".to_string(),
-                outside_two_v2.display().to_string(),
-            ],
-        )
-    };
-    let outside_clean = emit_v2_entry(&outside_clean_dag)?;
-    let outside_poisoned = emit_v2_entry(&malformed_root)?;
-    if outside_clean.status != Some(0)
-        || !outside_clean
-            .stdout
-            .contains("native_ingest_v2_other_value")
-        || outside_poisoned.status != outside_clean.status
-        || outside_poisoned.stdout != outside_clean.stdout
-    {
-        return Err(fail(
-            "NativeMalformedModuleOutsideTheClosureChangedTheCompile",
-            &outside_poisoned,
-        ));
-    }
-    let outside_parse = run_cli_door(
-        binary,
-        &population_argv(
-            "parse-population",
-            &[malformed_root.as_path(), outside_two_v2.as_path()],
-        ),
-    )?;
-    if outside_parse.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || !outside_parse
-            .stdout
-            .lines()
-            .any(|line| line.starts_with("dag:gunbc/malformed_specimen.dag: "))
-        || !population_refusal_framed(&outside_parse.stderr, &["1 module(s) did not parse"])
-    {
-        return Err(fail(
-            "NativeMalformedModuleOutsideTheClosureNotRefusedByTheParse",
-            &outside_parse,
-        ));
-    }
-    let empty = run_cli_door(
-        binary,
-        &population_argv("parse-population", &[empty_root.as_path()]),
-    )?;
-    if empty.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || !population_refusal_framed(&empty.stderr, &[POPULATION_NOTHING_DETAIL])
-    {
-        return Err(fail("NativePopulationParseEmptyRootNotRefused", &empty));
-    }
     for verb in ["parse-population", "check-layout"] {
-        let absent = run_cli_door(binary, &population_argv(verb, &[absent_root.as_path()]))?;
-        if absent.status != Some(CLI_DOOR_REFUSAL_EXIT)
-            || absent.stdout.starts_with(POPULATION_PARSES_HEAD)
-            || absent.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD)
-            || !absent.stdout.contains(&absent_root.display().to_string())
-            || !absent
-                .stderr
-                .lines()
-                .any(|line| line.starts_with(CLI_REFUSAL_PREFIX))
-        {
-            return Err(fail("NativePopulationAbsentRootNotRefused", &absent));
-        }
+        let absent = run_cli_door(binary, verb, None, &[&absent_root])?;
+        require_cli_result(
+            &absent,
+            absent.status == Some(CLI_DOOR_REFUSAL_EXIT)
+                && !absent.stdout.starts_with(POPULATION_PARSES_HEAD)
+                && !absent.stdout.starts_with(POPULATION_LAYOUT_HOLDS_HEAD)
+                && absent.stdout.contains(&absent_root.display().to_string())
+                && population_refusal_framed(&absent.stderr, &[]),
+            "NativePopulationAbsentRootNotRefused",
+        )?;
     }
-
-    // LAYOUT: the misplaced fixture is refused by file; the door fixture, whose module line is at its
-    // rule position, is refused for neither fact.
-    let misplaced = run_cli_door(
-        binary,
-        &population_argv("check-layout", &[misplaced_root.as_path()]),
-    )?;
+    let misplaced = layout(&[&misplaced_root])?;
     let misplaced_line = "dag:gunbc/misplaced.dag: declares module gunbc.native_cli_door_probe, \
-                          whose rule position is dag:gunbc/native_cli_door_probe.dag";
-    if misplaced.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || !misplaced.stdout.lines().any(|line| line == misplaced_line)
-        || !misplaced.stdout.lines().any(|line| {
-            line.starts_with("dag:undeclared_probe/member.dag: ")
-                && line.contains("has no declared row")
-        })
-    {
-        return Err(fail(
-            "NativeLayoutCheckMisplacementNotRefusedByFile",
-            &misplaced,
-        ));
-    }
-    let placed = run_cli_door(
-        binary,
-        &population_argv("check-layout", &[door_root.as_path()]),
+        whose rule position is dag:gunbc/native_cli_door_probe.dag";
+    require_cli_result(
+        &misplaced,
+        misplaced.status == Some(CLI_DOOR_REFUSAL_EXIT)
+            && misplaced.stdout.lines().any(|line| line == misplaced_line)
+            && misplaced.stdout.lines().any(|line| {
+                line.starts_with("dag:undeclared_probe/member.dag: ")
+                    && line.contains("has no declared row")
+            }),
+        "NativeLayoutCheckMisplacementNotRefusedByFile",
     )?;
-    if placed.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || placed.stdout.contains("whose rule position is")
-        || placed.stdout.contains("has no declared row")
-        || placed.stdout.contains("namespace gunbc is declared but")
-        || !placed
-            .stdout
-            .contains("is declared but no governed file holds a module in it")
-    {
-        return Err(fail(
-            "NativeLayoutCheckPlacedFixtureRefusedForTheWrongFact",
-            &placed,
-        ));
-    }
-
-    // USAGE: a population verb takes source roots, at least one, each a governed tree directory.
-    let no_roots = run_cli_door(binary, &["check-layout".to_string()])?;
-    if no_roots.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !no_roots.stdout.is_empty()
-        || !population_refusal_framed(
-            &no_roots.stderr,
-            &["check-layout needs at least one source root"],
-        )
-    {
-        return Err(fail("NativePopulationVerbWithoutRootsNotUsage", &no_roots));
-    }
-    let with_entry = run_cli_door(
-        binary,
-        &[
-            "parse-population".to_string(),
-            "--entry".to_string(),
-            CLI_DOOR_ENTRY_MODULE.to_string(),
-            "--source-root".to_string(),
-            door_root.display().to_string(),
-        ],
+    let placed = layout(&[&door_root])?;
+    require_cli_result(
+        &placed,
+        placed.status == Some(CLI_DOOR_REFUSAL_EXIT)
+            && !placed.stdout.contains("whose rule position is")
+            && !placed.stdout.contains("has no declared row")
+            && !placed.stdout.contains("namespace gunbc is declared but")
+            && placed
+                .stdout
+                .contains("is declared but no governed file holds a module in it"),
+        "NativeLayoutCheckPlacedFixtureRefusedForTheWrongFact",
     )?;
-    if with_entry.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !with_entry.stdout.is_empty()
-        || !population_refusal_framed(&with_entry.stderr, &["unknown option --entry"])
-    {
-        return Err(fail("NativePopulationVerbTookAnEntry", &with_entry));
-    }
-    let unrecognized = run_cli_door(
-        binary,
-        &population_argv("check-layout", &[copied_root.as_path()]),
+    require_cli_usage_refusal(
+        &layout(&[])?,
+        "NativePopulationVerbWithoutRootsNotUsage",
+        &["check-layout needs at least one source root"],
     )?;
-    if unrecognized.status != Some(CLI_DOOR_USAGE_REFUSAL_EXIT)
-        || !unrecognized.stdout.is_empty()
-        || !unrecognized
-            .stderr
-            .contains("source root is not a governed tree directory")
-        || !unrecognized
-            .stderr
-            .contains(&copied_root.display().to_string())
-    {
-        return Err(fail(
-            "NativePopulationVerbUnrecognizedRootNotUsage",
-            &unrecognized,
-        ));
-    }
-    eprintln!(
-        "v2-native-cli: population controls held (check-layout holds over the live roots; door root parses one module, \
-         the malformed specimen and an empty or absent root refuse, and a malformed module outside a compile's \
-         closure refuses the parse and leaves the compile unchanged; misplaced and undeclared files are \
-         refused by file; usage refusals)"
-    );
+    require_cli_usage_refusal(
+        &run_cli_door(
+            binary,
+            "parse-population",
+            Some(CLI_DOOR_ENTRY_MODULE),
+            &[&door_root],
+        )?,
+        "NativePopulationVerbTookAnEntry",
+        &["unknown option --entry"],
+    )?;
+    eprintln!("v2-native-cli: population controls held");
     Ok(())
 }
 
 const REFERENCE_CHECK_HOLDS_ROOT: &str = "fixtures/annotation_reference_holds/dag";
 const REFERENCE_CHECK_REFUSED_ROOT: &str = "fixtures/annotation_reference_refused/dag";
-/// `v2.cli.reference_check` `reference_check_holds_head` / `reference_check_refused_head`.
 const REFERENCE_CHECK_HOLDS_HEAD: &str = "references resolve:";
 const REFERENCE_CHECK_REFUSED_HEAD: &str = "references refused:";
 
-/// THE MARKED-REFERENCE CHECK, WALKED. `check-references` (`v2.cli.reference_check`) reads every module
-/// under the bound trees, extracts the hashtag markers (`#module.path::decl`, the one grammar of
-/// `std.annotation_reference`) from their annotations and resolves each in
-/// the context built from the cited modules. The claims over that fold
-/// (`v2.test.claim.cli.reference_check`) run it on the interpreter; these walks are the inhabitance on
-/// the BUILT binary, and the first is the check itself:
-///
-/// - over the live governed roots (`dag`, `src/v2`) it holds, so every marked reference on the subject
-///   revision resolves -- this is the verdict the required job carries;
-/// - over the holding fixture it holds with every marker resolved (a field, a function, a relay hop);
-/// - over the refusing fixture it refuses, and each marker's own finding is on stdout: no such
-///   declaration, no such field, a cited module that does not read, a contested name, an unsupported
-///   type parameter and a malformed coordinate.
-///
-/// SEED DELTA (ctrl hand-Rust receipt): one more inhabitance walk over the existing `run_cli_door`; no
-/// new production route. Accounted on `gunbc.source_root_eval_driver_seed_growth`
-/// `source_root_eval_driver_seed_growth_justification` with the walks above it.
 fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String> {
-    let live_dag = workspace.join("dag");
-    let live_v2 = workspace.join("src/v2");
-    let holds_root = workspace.join(REFERENCE_CHECK_HOLDS_ROOT);
-    let refused_root = workspace.join(REFERENCE_CHECK_REFUSED_ROOT);
-    for (label, path) in [
-        ("holds", holds_root.as_path()),
-        ("refused", refused_root.as_path()),
-    ] {
-        if !path.is_dir() {
+    let check = |roots: &[&Path]| run_cli_door(binary, "check-references", None, roots);
+    let live = check(&[&workspace.join("dag"), &workspace.join("src/v2")])?;
+    require_cli_result(
+        &live,
+        live.status == Some(0) && live.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD),
+        "NativeMarkedReferenceDoesNotResolveOnTheLiveRoots",
+    )?;
+    let good = workspace.join(REFERENCE_CHECK_HOLDS_ROOT);
+    let bad = workspace.join(REFERENCE_CHECK_REFUSED_ROOT);
+    for root in [&good, &bad] {
+        if !root.is_dir() {
             return Err(format!(
-                "V2-NATIVE REFUSAL cause=NativeReferenceControlRootAbsent — {label} {} is not a directory",
-                path.display()
+                "V2-NATIVE REFUSAL cause=NativeReferenceControlRootAbsent — {}",
+                root.display()
             ));
         }
     }
-    let fail = |cause: &str, run: &CliDoorRun| -> String {
-        format!(
-            "V2-NATIVE REFUSAL cause={cause} — status={:?} stdout={} stderr={}",
-            run.status,
-            population_excerpt_lines(&run.stdout, 40),
-            population_excerpt(&run.stderr)
-        )
-    };
-
-    eprintln!("v2-native-cli: reference controls — check-references over the live roots");
-    let live = run_cli_door(
-        binary,
-        &population_argv("check-references", &[live_dag.as_path(), live_v2.as_path()]),
+    let holds = check(&[&good])?;
+    require_cli_result(
+        &holds,
+        holds.status == Some(0)
+            && holds.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD)
+            && holds.stdout.contains("6 marked reference(s), 6 resolved"),
+        "NativeReferenceHoldingFixtureDidNotHold",
     )?;
-    if live.status != Some(0) || !live.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD) {
-        return Err(fail(
-            "NativeMarkedReferenceDoesNotResolveOnTheLiveRoots",
-            &live,
-        ));
-    }
-    eprintln!(
-        "v2-native-cli: live roots — {}",
-        live.stdout.lines().next().unwrap_or("")
-    );
-
-    let holds = run_cli_door(
-        binary,
-        &population_argv("check-references", &[holds_root.as_path()]),
-    )?;
-    if holds.status != Some(0)
-        || !holds.stdout.starts_with(REFERENCE_CHECK_HOLDS_HEAD)
-        || !holds.stdout.contains("6 marked reference(s), 6 resolved")
-    {
-        return Err(fail("NativeReferenceHoldingFixtureDidNotHold", &holds));
-    }
-
-    let refused = run_cli_door(
-        binary,
-        &population_argv("check-references", &[refused_root.as_path()]),
-    )?;
+    let refused = check(&[&bad])?;
     let expected = [
         "6 marked reference(s), 1 resolved",
         "#gunbc.annotation_reference_home::NoSuchDeclaration: no such declaration",
@@ -3950,20 +3098,18 @@ fn walk_reference_controls(binary: &Path, workspace: &Path) -> Result<(), String
         "#gunbc.annotation_reference_home::AnnotationReferenceBox::<T>: UnsupportedTarget",
         "#gunbc.annotation_reference_home: malformed coordinate",
     ];
-    if refused.status != Some(CLI_DOOR_REFUSAL_EXIT)
-        || !refused.stdout.starts_with(REFERENCE_CHECK_REFUSED_HEAD)
-        || !expected
-            .iter()
-            .all(|fragment| refused.stdout.contains(fragment))
-    {
-        return Err(fail(
-            "NativeReferenceRefusingFixtureNotRefusedPerMarker",
-            &refused,
-        ));
-    }
+    require_cli_result(
+        &refused,
+        refused.status == Some(CLI_DOOR_REFUSAL_EXIT)
+            && refused.stdout.starts_with(REFERENCE_CHECK_REFUSED_HEAD)
+            && expected
+                .iter()
+                .all(|fragment| refused.stdout.contains(fragment)),
+        "NativeReferenceRefusingFixtureNotRefusedPerMarker",
+    )?;
     eprintln!(
-        "v2-native-cli: reference controls held (live roots resolve; holding fixture resolves every marker; \
-         refusing fixture refuses each broken marker with its own finding)"
+        "v2-native-cli: reference controls held, {}",
+        live.stdout.lines().next().unwrap_or_default()
     );
     Ok(())
 }
@@ -4264,6 +3410,7 @@ pub fn run_v2_native_cli(source_roots: &[String]) -> Result<V2NativeCliHeld, Str
 /// ONE `emit --entry <module>` RUN OF THE NATIVE v2 CLI PER MODULE, over a CLI prepared once. The
 /// caller reads each module's own refusal out of the JSON; this carries status and both streams
 /// unjudged (`gunbc.cardinality_realization_seed_growth`).
+#[allow(clippy::type_complexity)]
 pub fn run_v2_native_cli_emit(
     source_roots: &[String],
     entries: &[String],
@@ -4274,17 +3421,14 @@ pub fn run_v2_native_cli_emit(
     {
         return Err(refusal);
     }
-    let mut runs = Vec::new();
-    for entry in entries {
-        let mut args = vec!["emit".to_string(), "--entry".to_string(), entry.clone()];
-        for root in source_roots {
-            args.push("--source-root".to_string());
-            args.push(root.clone());
-        }
-        let run = run_cli_door(&prepared.binary_path, &args)?;
-        runs.push((entry.clone(), run.status, run.stdout, run.stderr));
-    }
-    Ok(runs)
+    let roots: Vec<_> = source_roots.iter().map(Path::new).collect();
+    entries
+        .iter()
+        .map(|entry| {
+            let run = run_cli_door(&prepared.binary_path, "emit", Some(entry), &roots)?;
+            Ok((entry.clone(), run.status, run.stdout, run.stderr))
+        })
+        .collect()
 }
 
 /// ONE RUN OF A `std.compiler_entry` `NativeClaimDriver` PROGRAM, as the observation the reader
@@ -4567,18 +3711,11 @@ impl NativeServeTimeouts for std::os::unix::net::UnixStream {
 /// host's own uid rather than any connection.
 fn native_serve_host_account() -> Result<String, String> {
     let uid = unsafe { libc::geteuid() };
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut buf = vec![0 as libc::c_char; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
-    if rc != 0 || result.is_null() {
-        return Err(format!(
+    super::http_ingress_host::account_name(uid).ok_or_else(|| {
+        format!(
             "NATIVE-SERVE REFUSAL cause=HostAccountUnresolved — uid {uid} resolves to no account"
-        ));
-    }
-    Ok(unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-        .to_string_lossy()
-        .into_owned())
+        )
+    })
 }
 
 /// EMIT, BUILD, START AND EXCHANGE WITH ONE `NativeIngressDriver` ENTRY. Preparation is the same
@@ -5293,8 +4430,8 @@ mod tests {
     #[test]
     fn parse_compiler_identity_reads_every_reached_module_and_hashes_its_current_bytes() {
         let workspace = super::super::workspace_root();
-        let relative = format!("target/native-parse-closure-{}", std::process::id());
-        let dir = workspace.join(&relative);
+        let dir = crate::cli_run::create_private_probe_root(&workspace.join("target")).unwrap();
+        let relative = dir.strip_prefix(&workspace).unwrap().display();
         let file = |name: &str| format!("dag/fx/native/{name}.dag");
         let write = |name: &str, content: &str| write_identity_file(&dir, &file(name), content);
         let entry = format!("{relative}/{}", file("entry"));
@@ -5385,13 +4522,11 @@ mod tests {
             "module fx.native.behind\nfn three( -> Int { 7 }\n",
         );
         assert!(parse_compiler_sources(&workspace, &roots, &entry).is_err());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn parse_compiler_identity_hashes_what_the_emitted_compiler_is_built_with() {
-        let base = std::env::temp_dir().join(format!("parse-identity-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::cli_run::test_directory();
         let sources: std::collections::BTreeMap<String, Vec<u8>> =
             [("dag/fx/a.dag".to_string(), b"module fx.a\n".to_vec())].into();
         let emitted = identity_fixture_emission(&base.join("fresh/crate"), &["fx_a", "fx_b"]);
@@ -5575,7 +4710,6 @@ mod tests {
             "[profile.release]\nopt-level = 0\n",
         );
         assert_ne!(digest(&emitted).unwrap(), identity);
-        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -5603,8 +4737,7 @@ mod tests {
     /// could not see.
     #[test]
     fn the_closure_identity_covers_the_entry_and_crate_roots_and_ignores_location() {
-        let base = std::env::temp_dir().join(format!("nlr-identity-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::cli_run::test_directory();
         let files = [
             ("Cargo.toml", "[package]\nname = \"fx\"\n"),
             ("src/lib.rs", "pub mod a { pub use fx_a::a::*; }\n"),
@@ -5643,7 +4776,6 @@ mod tests {
         let facade =
             emitted_closure_identity(&workspace("facade", &[("src/lib.rs", "pub mod b {}\n")]))
                 .expect("identity");
-        let _ = std::fs::remove_dir_all(&base);
         assert_eq!(
             here, there,
             "relocating identical files changed the identity"
@@ -5743,8 +4875,7 @@ mod tests {
     #[test]
     fn a_failed_emitted_build_retains_its_root_and_names_the_first_error() {
         use super::super::emitted_closure_compile_host as host;
-        let base = std::env::temp_dir().join(format!("nlr-retain-{}", std::process::id()));
-        std::fs::create_dir_all(&base).unwrap();
+        let base = crate::cli_run::test_directory();
         let root = host::create_private_probe_root(&base).unwrap();
         let path = root.path().to_path_buf();
         let stderr = "error[E0308]: mismatched types\n --> src/m.rs:7:3\n";
@@ -5765,7 +4896,6 @@ mod tests {
         );
         assert!(message.contains(&format!("retained_probe_root={}", path.display())));
         assert!(message.contains("first_error=error[E0308]: mismatched types @ src/m.rs:7:3"));
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// THE MARKER'S WORDS ARE CARRIED VERBATIM, NOT RE-DECIDED.
@@ -5866,8 +4996,7 @@ mod tests {
     /// control exercises the comparison rather than a mocked version of it.
     #[test]
     fn a_same_count_substitution_in_the_persisted_rows_is_detected() {
-        let dir = std::env::temp_dir().join(format!("dc655-tee-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::cli_run::test_directory();
         let path = dir.join("rows.jsonl");
         let produced = b"{\"identity\":{\"module\":\"m\",\"declaration\":\"d\"},\"verdict\":\"NativeTestPassed\"}\n".to_vec();
         std::fs::write(&path, &produced).unwrap();
@@ -5891,7 +5020,6 @@ mod tests {
         // positive control: unchanged bytes compare equal
         std::fs::write(&path, &produced).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), produced);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// THE DISAGREEMENT ARM HAS AN EXECUTING RED, and it is authorable without an emitted
@@ -6041,259 +5169,201 @@ mod tests {
         assert!(file_refusal_at_text(&serde_json::json!({"_variant": "Somewhere"})).is_err());
     }
 
+    use serde_json::json;
+
+    fn refuses_locus(at: serde_json::Value, reason: &str) {
+        let refusal = file_refusal_at_text(&at).unwrap_err();
+        assert!(
+            refusal.contains(reason),
+            "{at}: expected {reason:?} in {refusal:?}"
+        );
+    }
+
+    fn renders_locus(at: serde_json::Value, expected: &str) {
+        assert_eq!(file_refusal_at_text(&at).unwrap(), expected, "{at}");
+    }
+
     #[test]
     fn file_refusal_at_text_renders_other_file_line_with_its_column() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": { "value": 3 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the owner's line"),
-            "<other-file \"b.dag\" at 7:3>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": {"value": 3}}),
+            "<other-file \"b.dag\" at 7:3>",
         );
-        let bare = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": 7,
-            "byte_column": 3
-        });
-        assert!(file_refusal_at_text(&bare)
-            .unwrap_err()
-            .contains("byte_column carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": 7, "byte_column": 3}),
+            "byte_column carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_synthetic_occurrence_and_refuses_a_nearer_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOccurrenceSynthetic" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the synthetic answer"),
-            "<occurrence-synthetic>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceSynthetic"}),
+            "<occurrence-synthetic>",
         );
-        let near = serde_json::json!({ "_variant": "FileRefusalAtSynthetic" });
-        assert!(file_refusal_at_text(&near)
-            .unwrap_err()
-            .contains("unknown file refusal locus variant"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSynthetic"}),
+            "unknown file refusal locus variant",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_unowned_occurrence_by_its_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": 7 }
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the occurrence"),
-            "<occurrence-unowned 7>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": 7}}),
+            "<occurrence-unowned 7>",
         );
-        let unbranded = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": 7
-        });
-        assert!(file_refusal_at_text(&unbranded)
-            .unwrap_err()
-            .contains("occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": 7}),
+            "occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_file_not_absorbed_and_refuses_without_its_file() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag" });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unread file"),
-            "<file-not-absorbed \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": "b.dag"}),
+            "<file-not-absorbed \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed"}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_names_the_occurrence_and_the_file_whose_table_lacks_it() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 },
-            "file": "b.dag"
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("names the unrecorded span's occurrence and its file"),
-            "<span-not-recorded 4 in \"b.dag\">"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded",
+                   "occurrence": {"value": 4}, "file": "b.dag"}),
+            "<span-not-recorded 4 in \"b.dag\">",
         );
-        let nameless = serde_json::json!({ "_variant": "FileRefusalAtSpanNotRecorded" });
-        assert!(file_refusal_at_text(&nameless)
-            .unwrap_err()
-            .contains("carries no occurrence"));
-        let fileless = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": { "value": 4 }
-        });
-        assert!(file_refusal_at_text(&fileless)
-            .unwrap_err()
-            .contains("carries no file"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded"}),
+            "carries no occurrence",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": {"value": 4}}),
+            "carries no file",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_that_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": "7",
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": "7", "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_whose_value_is_not_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 7,
-            "byte_column": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 7, "byte_column": {"value": "x"}}),
+            "field byte_column value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_file_that_is_not_a_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtOtherFile", "file": false });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFile", "file": false}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_other_file_line_without_a_numbered_line() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOtherFileLine",
-            "file": "b.dag",
-            "line": null,
-            "byte_column": { "value": 3 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOtherFileLine",
+                   "file": "b.dag", "line": null, "byte_column": {"value": 3}}),
+            "field line is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_unowned_occurrence_without_a_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtOccurrenceUnowned",
-            "occurrence": { "value": "x" }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence value is not a whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtOccurrenceUnowned", "occurrence": {"value": "x"}}),
+            "field occurrence value is not a whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_not_absorbed_place_without_a_file_name() {
-        let at = serde_json::json!({ "_variant": "FileRefusalAtFileNotAbsorbed", "file": 5 });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field file is not a file name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtFileNotAbsorbed", "file": 5}),
+            "field file is not a file name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_span_not_recorded_without_a_recorded_number() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtSpanNotRecorded",
-            "occurrence": 4,
-            "file": "b.dag"
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field occurrence carries no value"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtSpanNotRecorded", "occurrence": 4, "file": "b.dag"}),
+            "field occurrence carries no value",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_line_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 0,
-            "byte_column": { "value": 1 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field line is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 0, "byte_column": {"value": 1}}),
+            "field line is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_column_of_zero() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtLine",
-            "line": 1,
-            "byte_column": { "value": 0 }
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field byte_column value is not a positive whole number"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtLine", "line": 1, "byte_column": {"value": 0}}),
+            "field byte_column value is not a positive whole number",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_an_invariant_that_is_not_a_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtInvariant",
-            "invariant": false
-        });
-        assert!(file_refusal_at_text(&at)
-            .unwrap_err()
-            .contains("field invariant is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtInvariant", "invariant": false}),
+            "field invariant is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_refuses_a_declaration_that_is_not_a_qualified_name() {
-        let number = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": 5
-        });
-        assert!(file_refusal_at_text(&number)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let record = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": {}
-        });
-        assert!(file_refusal_at_text(&record)
-            .unwrap_err()
-            .contains("field declaration is not a qualified name"));
-        let unnamed = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": [5]
-        });
-        assert!(file_refusal_at_text(&unnamed)
-            .unwrap_err()
-            .contains("carries a part that is not a name"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": 5}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": {}}),
+            "field declaration is not a qualified name",
+        );
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": [5]}),
+            "carries a part that is not a name",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_a_declaration_by_its_parts() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": ["T", "A"]
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("renders the qualified name"),
-            "<declaration [\"T\",\"A\"]>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": ["T", "A"]}),
+            "<declaration [\"T\",\"A\"]>",
         );
-        let missing = serde_json::json!({ "_variant": "FileRefusalAtDeclaration" });
-        assert!(file_refusal_at_text(&missing)
-            .unwrap_err()
-            .contains("carries no declaration"));
+        refuses_locus(
+            json!({"_variant": "FileRefusalAtDeclaration"}),
+            "carries no declaration",
+        );
     }
 
     #[test]
     fn file_refusal_at_text_renders_an_empty_qualified_name() {
-        let at = serde_json::json!({
-            "_variant": "FileRefusalAtDeclaration",
-            "declaration": []
-        });
-        assert_eq!(
-            file_refusal_at_text(&at).expect("the empty list is writable as std.algebra.Empty"),
-            "<declaration []>"
+        renders_locus(
+            json!({"_variant": "FileRefusalAtDeclaration", "declaration": []}),
+            "<declaration []>",
         );
     }
 
@@ -6422,15 +5492,15 @@ mod cli_emit_probe_tests {
     fn a_wrong_typed_arm_field_refuses_rather_than_reading_as_absent() {
         let stray = serde_json::json!({
             "modules": [{ "module": CLI_DOOR_ENTRY_MODULE, "emitted": 5, "refused": "r" }]
-        })
-        .to_string();
+        });
         let cause = match cli_door_member_arm(&stray, CLI_DOOR_ENTRY_MODULE) {
             Err(cause) => cause,
             Ok(_) => panic!("a non-string `emitted` must refuse"),
         };
         assert!(cause.contains("non-string `emitted`"), "got: {cause}");
+        let valid = serde_json::from_str(&carrier_refused("r")).unwrap();
         assert!(matches!(
-            cli_door_member_arm(&carrier_refused("r"), CLI_DOOR_ENTRY_MODULE),
+            cli_door_member_arm(&valid, CLI_DOOR_ENTRY_MODULE),
             Ok(CliDoorMemberArm::Refused(r)) if r == "r"
         ));
     }
@@ -7008,21 +6078,6 @@ mod native_hit_evidence_tests {
 
     // ---- REAL-ARTEFACT FIXTURE BUILDERS ---------------------------------------------
 
-    fn temp_fixture(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "native_hit_evidence_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create fixture dir");
-        dir
-    }
-
     fn write_file(path: &Path, bytes: &[u8]) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("create parent");
@@ -7083,7 +6138,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn the_frontier_reports_linked_modules_across_partitions() {
-        let dir = temp_fixture("frontier");
+        let dir = crate::cli_run::test_directory();
         let (_, prepared) = fresh_preparation(&dir, "driver", b"binary");
         let root = dir.join("emitted_crate");
         for name in ["lib", "main", "emitted_population", "unlinked"] {
@@ -7103,12 +6158,11 @@ mod native_hit_evidence_tests {
         assert!(self_host_frontier_verdict(&bare, true)
             .unwrap_err()
             .contains("cause=SelfHostFrontierNoWorkspace"));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_bare_binary_cannot_publish_a_parse_identity() {
-        let dir = temp_fixture("cli_fresh");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
             .expect("a binary alone carries no verifiable parse identity");
@@ -7120,7 +6174,7 @@ mod native_hit_evidence_tests {
     fn a_fresh_cli_product_is_admitted_to_its_live_door() {
         // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
         // publishing operation's decision is None (no restored candidate to refuse).
-        let dir = temp_fixture("cli_admit");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep),
@@ -7130,7 +6184,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
-        let dir = temp_fixture("cli_nobin");
+        let dir = crate::cli_run::test_directory();
         let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         std::fs::remove_file(&bin).expect("remove the restored binary");
         let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
@@ -7143,7 +6197,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
-        let dir = temp_fixture("op_bind");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         // The identity-publishing operation refuses it...
         assert!(
@@ -7160,7 +6214,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
-        let dir = temp_fixture("emit_nobin");
+        let dir = crate::cli_run::test_directory();
         let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
         std::fs::remove_file(&bin).expect("remove the restored binary");
         let r = native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep)
@@ -7170,7 +6224,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_bare_binary_cannot_run_calibration() {
-        let dir = temp_fixture("selfhost");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
         let r = native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep)
             .expect("a binary alone has no workspace to calibrate against");
@@ -7180,7 +6234,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_fresh_self_host_product_is_admitted_to_its_suite() {
-        let dir = temp_fixture("selfhost_admit");
+        let dir = crate::cli_run::test_directory();
         let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep),
@@ -7194,7 +6248,7 @@ mod native_hit_evidence_tests {
     fn a_restored_executable_installs_executable_and_spawns() {
         // Drive the exact function the restore calls, then SPAWN the result. A native product is meant to be
         // run; if the executable mode were not set, this spawn would fail with EACCES.
-        let dir = temp_fixture("spawn_ok");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("release").join("native-program");
         let script = b"#!/bin/sh\necho restored-executable-ok\n";
         install_restored_executable(script, &target).expect("install the restored executable");
@@ -7221,7 +6275,7 @@ mod native_hit_evidence_tests {
     fn a_plain_written_restored_file_without_the_chmod_is_not_spawnable() {
         // The regression control: `std::fs::write` (0644) — what the buggy restore used — leaves a file that
         // is NOT executable and whose spawn is refused. This is what `install_restored_executable`'s chmod fixes.
-        let dir = temp_fixture("spawn_noexec");
+        let dir = crate::cli_run::test_directory();
         let target = dir.join("release").join("native-program");
         let script = b"#!/bin/sh\necho should-not-run\n";
         write_file(&target, script);
@@ -7255,7 +6309,7 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_verified_restore_supplies_independent_identity_and_workspace_evidence() {
-        let dir = temp_fixture("served");
+        let dir = crate::cli_run::test_directory();
         let (_bin, mut prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
         prep.restored = true;
         use NativeProductConsumer::{CliProduct, SelfHostCalibration};
@@ -7288,22 +6342,7 @@ mod native_served_fixture {
     use super::*;
     use std::sync::Mutex;
 
-    pub(super) static SERVE_ENV: Mutex<()> = Mutex::new(());
-
-    pub(super) fn temp_store(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let id = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "native_served_restore_{}_{}_{}",
-            tag,
-            std::process::id(),
-            id
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("create store dir");
-        dir
-    }
+    static SERVE_ENV: Mutex<()> = Mutex::new(());
 
     /// The fields one seeding control may forge; every other manifest field carries the
     /// real seed product's value.
@@ -7315,7 +6354,11 @@ mod native_served_fixture {
     }
 
     pub(super) struct SeedProduct {
-        pub(super) store: PathBuf,
+        // Keep the store bound through the restore. Drop restores the prior binding
+        // and removes just this test's directory, including on unwinding.
+        _store: super::super::native_cache_namespace::RunnerCacheNamespace,
+        // Drop the namespace and restore the binding before releasing the lock.
+        _serial: std::sync::MutexGuard<'static, ()>,
         pub(super) root: PathBuf,
         pub(super) key: super::super::native_product_cache::ProductKey,
         pub(super) expected_parse_identity: String,
@@ -7332,8 +6375,13 @@ mod native_served_fixture {
         entry: &str,
         opts: SeedOpts<'_>,
     ) -> SeedProduct {
-        let store = temp_store(entry);
-        std::env::set_var("GUNBC_NATIVE_CACHE_ROOT", &store);
+        let serial = SERVE_ENV
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let store = super::super::native_cache_namespace::provision_cache_namespace(
+            "native_served_restore",
+        )
+        .expect("fresh native product store");
         let root = super::super::native_product_cache::store_root().expect("bound store root");
         let workspace = super::super::process_workspace_root();
         let request = super::super::CompileRequest::entry(
@@ -7344,23 +6392,13 @@ mod native_served_fixture {
             crate::v1_compiler_artifact::RustEmitOutputForm::WorkspaceFinalFiles,
         );
         let (resolved, reads) = super::super::demand_acquire::with_read_facts(|| {
-            super::super::emission::prepare(
-                &request,
-                super::super::IndexResidency::SharedProcessPool,
-            )
+            super::super::emission::prepare(&request)
         });
         let prepared = match resolved {
             Ok(prepared) => prepared,
             Err(_) => panic!("seed preparation"),
         };
-        let probe_base = std::env::temp_dir().join(format!(
-            "native_served_probe_{}_{}",
-            std::process::id(),
-            entry.replace('/', "_")
-        ));
-        let probe_root =
-            super::super::emitted_closure_compile_host::create_private_probe_root(&probe_base)
-                .expect("seed probe root");
+        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let build_location =
             super::super::emitted_closure_compile_host::probe_crate_dir(&probe_root, entry);
         std::fs::create_dir_all(&build_location).expect("seed build location");
@@ -7386,7 +6424,6 @@ mod native_served_fixture {
         let inputs =
             super::super::native_product_cache::capture_entry_emission(inputs, &run, false)
                 .expect("seed Rust emission");
-        let probe_root = super::super::lane_emit_compile_probe_root().expect("seed probe root");
         let emitted =
             super::super::emitted_closure_compile_host::write_probe_crate(&run, &probe_root, entry)
                 .expect("seed crate");
@@ -7404,12 +6441,11 @@ mod native_served_fixture {
         } else {
             String::new()
         };
-        drop(probe_root);
         let rustc_identity = match opts.forged_rustc {
             Some(forged) => forged.to_string(),
             None => rustc_identity,
         };
-        let product_binary = store.join("producer-product-binary");
+        let product_binary = store.path().join("producer-product-binary");
         std::fs::write(&product_binary, b"seeded-product-bytes").expect("seed product binary");
         let binary_sha256 = sha256_file(&product_binary).expect("seed product hash");
         let seed_sha256 = match opts.forged_seed {
@@ -7443,254 +6479,140 @@ mod native_served_fixture {
         .expect("the seeded product is eligible before acquisition");
         assert_eq!(early.key.digest, key.digest);
         SeedProduct {
-            store,
+            _store: store,
+            _serial: serial,
             root,
             key,
             expected_parse_identity,
         }
     }
 
-    pub(super) fn receipt_lines(root: &Path) -> Vec<String> {
-        let mut lines = Vec::new();
-        for path in root
-            .parent()
-            .map(|p| p.join("receipt.jsonl"))
-            .into_iter()
-            .chain(std::iter::once(root.join("receipt.jsonl")))
-        {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                lines.extend(text.lines().map(|line| line.to_string()));
-            }
-        }
-        lines
+    pub(super) fn cli_restore(opts: SeedOpts<'_>) -> (SeedProduct, EmittedPreparation) {
+        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
+        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, opts);
+        let prepared = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY)
+            .expect("prepare the seeded CLI");
+        (seed, prepared)
+    }
+
+    pub(super) fn receipt(
+        root: &Path,
+        key: &super::super::native_product_cache::ProductKey,
+    ) -> serde_json::Value {
+        let file = root.parent().expect("store parent").join("receipt.jsonl");
+        let text = std::fs::read_to_string(file).expect("native product receipt");
+        assert!(
+            !root.join("receipt.jsonl").exists(),
+            "second receipt in the store"
+        );
+        // Each fixture owns its namespace. A second outcome, even for a
+        // different key, is a second charge for the same preparation.
+        let line: serde_json::Value = serde_json::from_str(&text).expect("exactly one receipt");
+        assert_eq!(line["key"], key.digest);
+        assert_eq!(line["entry"], V2_NATIVE_CLI_ENTRY);
+        line
+    }
+
+    pub(super) fn assert_cold_restore(opts: SeedOpts<'_>, cause: &str) {
+        use super::super::native_product_cache::{lookup, Lookup};
+        let (seed, prepared) = cli_restore(opts);
+        assert!(
+            !prepared.restored,
+            "an incompatible product must build cold"
+        );
+        let row = receipt(&seed.root, &seed.key);
+        assert_eq!(row["outcome"], "refused");
+        assert!(row["cause"].as_str().unwrap().contains(cause), "{row}");
+        assert!(
+            matches!(lookup(&seed.root, &seed.key), Lookup::Hit { .. }),
+            "the product stays available to other hosts"
+        );
     }
 }
 
 #[cfg(test)]
 /// Serve-time controls for committed products: the recorded builder seed is provenance recorded
 /// on the hit receipt, while admission is the manifest's recorded identity that this host can
-/// verify (gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01).
+/// verify (gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01).
 mod native_served_restore_tests {
     use super::*;
 
-    use super::native_served_fixture::{
-        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
-    };
-    use std::sync::Mutex;
+    use super::native_served_fixture::{assert_cold_restore, cli_restore, receipt, SeedOpts};
 
     #[test]
     #[ignore = "full-subject serve: the recorded seed is provenance, not a compatibility axis"]
     fn a_restore_admits_a_product_recorded_by_a_differing_seed() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
         let forged_seed = "1".repeat(64);
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
-            SeedOpts {
-                forged_seed: Some(&forged_seed),
-                ..SeedOpts::default()
-            },
-        );
-        let root = seed.root;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let prepared = outcome.expect(
-            "a product recorded by a differing seed is admitted: the seed is provenance, not a \
-             compatibility axis",
-        );
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a cold build"
-        );
-        let lines = receipt_lines(&root);
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert_eq!(hits.len(), 1, "exactly one hit is counted: {lines:?}");
-        assert!(
-            hits[0].contains(&format!("\"seed_sha256\":\"{forged_seed}\"")),
-            "the hit receipt records the producer's recorded seed as provenance: {}",
-            hits[0]
-        );
+        let (seed, prepared) = cli_restore(SeedOpts {
+            forged_seed: Some(&forged_seed),
+            ..SeedOpts::default()
+        });
+        assert!(prepared.restored, "the seed records provenance");
+        let row = receipt(&seed.root, &seed.key);
+        assert_eq!(row["outcome"], "hit");
+        assert_eq!(row["seed_sha256"], forged_seed);
     }
 
     #[test]
     #[ignore = "full-subject serve: an incompatible entry is counted once and falls to cold"]
     fn a_restore_refuses_an_incompatible_product_counted_once_and_builds_cold() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
+        assert_cold_restore(
             SeedOpts {
                 forged_rustc: Some("9.9.9-faultserve"),
                 ..SeedOpts::default()
             },
+            "cause=NativeProductToolchainDiffers",
         );
-        let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let prepared = outcome.expect(
-            "an incompatible entry falls through to the cold-production path, not a refusal",
+    }
+
+    fn install(store: &Path, digest: &str, binary_path: &Path) -> Result<(), String> {
+        use super::super::native_product_cache::{manifest_for, ProductKey};
+        let root = store.join("native-products");
+        std::fs::create_dir_all(&root).expect("create store root");
+        let key = ProductKey {
+            digest: digest.into(),
+            axes: vec![],
+        };
+        let bytes = b"verified-bytes";
+        let manifest = manifest_for(&key, bytes);
+        let result = admit_restored_serve(
+            &root,
+            V2_NATIVE_CLI_ENTRY,
+            &key,
+            &manifest,
+            bytes,
+            binary_path,
         );
-        assert!(
-            !prepared.restored,
-            "the incompatible entry was not served; this run built the product itself"
-        );
-        let lines = receipt_lines(&root);
-        let for_key: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&format!("\"key\":\"{}\"", key.digest)))
-            .collect();
-        let refused: Vec<&String> = for_key
-            .iter()
-            .copied()
-            .filter(|line| {
-                line.contains("\"outcome\":\"refused\"")
-                    && line.contains("cause=NativeProductToolchainDiffers")
-            })
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the incompatible entry is counted exactly once with its key and cause: {for_key:?}"
-        );
-        assert!(
-            !for_key
-                .iter()
-                .any(|line| line.contains("\"outcome\":\"hit\"")),
-            "no hit is counted for the incompatible entry: {for_key:?}"
-        );
-        // The reader does not DELETE what it cannot prove wrong: an entry that verifies
-        // structurally stands for every other host; the key, not deletion, is the answer.
-        assert!(
-            matches!(
-                super::super::native_product_cache::lookup(&root, &key),
-                super::super::native_product_cache::Lookup::Hit { .. }
-            ),
-            "the incompatible entry was counted, not deleted: the store stands untouched"
-        );
+        let row = receipt(&root, &key);
+        match &result {
+            Ok(()) => {
+                assert_eq!(row["outcome"], "hit");
+                assert_eq!(row["seed_sha256"], manifest.seed_sha256);
+            }
+            Err(cause) => {
+                assert_eq!(row["outcome"], "refused");
+                assert_eq!(row["cause"], *cause);
+            }
+        }
+        result
     }
 
     #[test]
     fn an_install_failure_counts_no_hit_and_refuses_once() {
-        let store = temp_store("install-fail");
-        let root = store.join("native-products");
-        std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::native_product_cache::ProductKey {
-            digest: "installfailure".to_string(),
-            axes: vec![],
-        };
-        let manifest = super::super::native_product_cache::Manifest {
-            inputs: None,
-            key: key.digest.clone(),
-            binary_sha256: "0".repeat(64),
-            closure_identity: "install-fail-closure".to_string(),
-            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
-            rustflags: String::new(),
-            compiler_path: "/bin/cargo".to_string(),
-            rustc_identity: "rustc-test".to_string(),
-            seed_sha256: "2".repeat(64),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        };
+        let store = super::super::lane_emit_compile_probe_root().expect("private store");
         let blocker = store.join("blocked-binary");
         std::fs::write(&blocker, b"not-a-directory").expect("blocker file");
-        let binary_path = blocker.join("release/gunbc");
-        let cause = admit_restored_serve(
-            &root,
-            V2_NATIVE_CLI_ENTRY,
-            &key,
-            &manifest,
-            b"verified-bytes",
-            &binary_path,
-        )
-        .expect_err("an unusable destination refuses the serve");
-        assert!(
-            cause.contains("cause=NativeProductNotRestored"),
-            "the installer's own cause reaches the refusal: {cause}"
-        );
-        let lines = receipt_lines(&root);
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the failed install is counted exactly once with its cause: {lines:?}"
-        );
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert!(
-            hits.is_empty(),
-            "an entry that was never installed is never a hit: {lines:?}"
-        );
+        let cause = install(&store, "installfailure", &blocker.join("release/gunbc"))
+            .expect_err("an unusable destination refuses the serve");
+        assert!(cause.contains("cause=NativeProductNotRestored"), "{cause}");
     }
 
     #[test]
     fn an_admitted_install_counts_exactly_one_hit() {
-        let store = temp_store("install-ok");
-        let root = store.join("native-products");
-        std::fs::create_dir_all(&root).expect("create store root");
-        let key = super::super::native_product_cache::ProductKey {
-            digest: "admittedinstall".to_string(),
-            axes: vec![],
-        };
-        let manifest = super::super::native_product_cache::Manifest {
-            inputs: None,
-            key: key.digest.clone(),
-            binary_sha256: "0".repeat(64),
-            closure_identity: "install-ok-closure".to_string(),
-            cargo_argv: vec!["cargo".to_string(), "build".to_string()],
-            rustflags: String::new(),
-            compiler_path: "/bin/cargo".to_string(),
-            rustc_identity: "rustc-test".to_string(),
-            seed_sha256: "3".repeat(64),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-            discriminating_red_held: true,
-        };
-        let binary_path = store.join("okbin/release/gunbc");
-        admit_restored_serve(
-            &root,
-            V2_NATIVE_CLI_ENTRY,
-            &key,
-            &manifest,
-            b"verified-bytes",
-            &binary_path,
-        )
-        .expect("the serve installs and admits");
-        assert!(binary_path.exists(), "the restored executable is on disk");
-        let lines = receipt_lines(&root);
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert_eq!(
-            hits.len(),
-            1,
-            "the admitted serve counts exactly one hit: {lines:?}"
-        );
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"refused\""))
-            .collect();
-        assert!(
-            refused.is_empty(),
-            "a successful serve is never counted as refused: {lines:?}"
-        );
+        let store = super::super::lane_emit_compile_probe_root().expect("private store");
+        let binary = store.join("okbin/release/gunbc");
+        install(&store, "admittedinstall", &binary).expect("admit install");
+        assert_eq!(std::fs::read(binary).unwrap(), b"verified-bytes");
     }
 }
 
@@ -7700,7 +6622,7 @@ mod native_served_restore_tests {
 /// identity the manifest records, and the parse-compiler identity derived from those served emitted
 /// inputs. A serve whose workspace closure differs from the manifest falls to the cold path, counted
 /// once, with the entry left in place. The fresh rule was withdrawn by
-/// gunbc.design_ruling::required_check_may_serve_trusted_products_2026_12_01.
+/// gunbc.design_ruling.required_check_may_serve_trusted_products_2026_12_01.
 ///
 /// Run LOCALLY (seed cargo suite, `-- --ignored`); the required lane runs none of these (declared drop
 /// gunbc.rung_drop::v1_required_lanes_withdrawn).
@@ -7708,36 +6630,28 @@ mod native_served_workspace_tests {
     use super::*;
 
     use super::native_served_fixture::{
-        receipt_lines, seed_product_store, temp_store, SeedOpts, SeedProduct, SERVE_ENV,
+        assert_cold_restore, cli_restore, seed_product_store, SeedOpts,
     };
-    use std::sync::Mutex;
 
-    #[test]
-    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
-    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(&roots, V2_NATIVE_CLI_ENTRY, SeedOpts::default());
-        let expected_parse_identity = seed.expected_parse_identity;
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let prepared = outcome.expect("served restore");
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a fresh build"
-        );
+    fn assert_served_sources(prepared: &EmittedPreparation) {
+        assert!(prepared.restored, "the preparation came from the store");
         let (served, _) = prepared
             .emitted_workspace
             .as_ref()
             .expect("the served restore writes the producer's workspace");
         assert!(
-            served.join("src").exists(),
+            served.join("src").is_dir(),
             "the served workspace carries its sources"
         );
+    }
+
+    #[test]
+    #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
+    fn a_served_cli_restore_admits_the_identity_publishing_operation() {
+        let (seed, prepared) = cli_restore(SeedOpts::default());
+        assert_served_sources(&prepared);
         assert_eq!(
-            prepared.parse_compiler_identity, expected_parse_identity,
+            prepared.parse_compiler_identity, seed.expected_parse_identity,
             "the served restore derives the parse identity from the served emitted inputs — \
              equal to the seeded workspace's own derivation, so a fabricated identity fails"
         );
@@ -7751,26 +6665,10 @@ mod native_served_workspace_tests {
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
     fn a_served_self_host_restore_admits_the_calibration_operation() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let roots = crate::instrument_registry_generated::self_host_source_roots();
         let _seed = seed_product_store(&roots, NATIVE_COMPILE_ENTRY, SeedOpts::default());
-        let outcome = prepare_emitted_compiler(&roots);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let prepared = outcome.expect("served restore");
-        assert!(
-            prepared.restored,
-            "the preparation came from the store, not a fresh build"
-        );
-        let (served, _) = prepared
-            .emitted_workspace
-            .as_ref()
-            .expect("the served restore writes the producer's workspace");
-        assert!(
-            served.join("src").exists(),
-            "the served workspace carries its sources"
-        );
+        let prepared = prepare_emitted_compiler(&roots).expect("served restore");
+        assert_served_sources(&prepared);
         assert_eq!(
             native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prepared),
             None,
@@ -7786,55 +6684,12 @@ mod native_served_workspace_tests {
     #[test]
     #[ignore = "full-subject serve: seeds the product store and drives the production restore path"]
     fn a_served_restore_falls_cold_and_counts_once_when_the_closure_is_not_the_recorded_one() {
-        let _serial = SERVE_ENV
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let roots = crate::instrument_registry_generated::v2_native_cli_source_roots();
-        let seed = seed_product_store(
-            &roots,
-            V2_NATIVE_CLI_ENTRY,
+        assert_cold_restore(
             SeedOpts {
                 forged_closure: Some("closure-not-the-served-workspace"),
                 ..SeedOpts::default()
             },
-        );
-        let (root, key) = (seed.root, seed.key);
-        let outcome = prepare_emitted_compiler_for_entry(&roots, V2_NATIVE_CLI_ENTRY);
-        std::env::remove_var("GUNBC_NATIVE_CACHE_ROOT");
-        let prepared =
-            outcome.expect("an incompatible serve falls to the cold path, not a refusal");
-        assert!(
-            !prepared.restored,
-            "the entry built cold instead of serving a foreign workspace"
-        );
-        let lines = receipt_lines(&root);
-        let refused: Vec<&String> = lines
-            .iter()
-            .filter(|line| {
-                line.contains(&key.digest)
-                    && line.contains("\"outcome\":\"refused\"")
-                    && line.contains("cause=ClosureIdentityDiffers")
-            })
-            .collect();
-        assert_eq!(
-            refused.len(),
-            1,
-            "the incompatible entry is counted exactly once with its cause: {lines:?}"
-        );
-        let hits: Vec<&String> = lines
-            .iter()
-            .filter(|line| line.contains(&key.digest) && line.contains("\"outcome\":\"hit\""))
-            .collect();
-        assert!(
-            hits.is_empty(),
-            "an incompatible entry is never counted as a hit: {lines:?}"
-        );
-        assert!(
-            matches!(
-                super::super::native_product_cache::lookup(&root, &key),
-                super::super::native_product_cache::Lookup::Hit { .. }
-            ),
-            "the entry stays in place; a read does not mutate the store"
+            "cause=ClosureIdentityDiffers",
         );
     }
 }

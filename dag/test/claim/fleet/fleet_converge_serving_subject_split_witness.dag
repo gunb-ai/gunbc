@@ -159,15 +159,13 @@ test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
   let roster = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_modes_naming_a_subject(), m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
   let drain_half = filter(roster, w => drain_rule_admits_its_own_mode(mode: w))
   let install_half = filter(roster, w => install_rule_admits_its_own_mode(mode: w))
-  length(roster) == 7
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) || drain_rule_admits_its_own_mode(mode: w))
-    && all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
-    && length(drain_half) == 3
-    && length(install_half) == 4
-    && all(drain_half, w => w == "runner_host_file_converge" || w == "runner_host_withdraw" || w == "runner_host_restore")
-    && all(install_half, w => w == "host_memory_observe" || w == "administrator_access_observe" || w == "gunbc_client_install" || w == "tailscale_join_converge")
-    && any(install_half, w => w == "host_memory_observe")
-    && any(install_half, w => w == "administrator_access_observe")
+  let drain_modes = ["runner_host_file_converge", "runner_host_withdraw", "runner_host_restore"]
+  let install_modes = ["host_memory_observe", "administrator_access_observe", "host_power_limits_observe", "operating_point_converge", "administrator_access_converge", "gunbc_client_install", "tailscale_join_converge"]
+  all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
+    && all(drain_half, w => any(drain_modes, d => d == w))
+    && all(drain_modes, d => any(drain_half, w => w == d))
+    && all(install_half, w => any(install_modes, i => i == w))
+    && all(install_modes, i => any(install_half, w => w == i))
     && !any(roster, w => w == "runner_host_file_observe")
 }
 
@@ -239,6 +237,7 @@ fn install_rule_admits_its_own_mode(mode: String) -> Bool {
 fn drain_rule_admits_its_own_mode(mode: String) -> Bool {
   match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_facts(mode: mode_named(name: mode)).subject_rule {
     gunbc.fleet.fleet_converge_executor_subject_split.SubjectRequiredAndDistinct => true
+    gunbc.fleet.fleet_converge_executor_subject_split.SubjectDrainedAroundTheExecutorsSlot => true
     _ => false
   }
 }

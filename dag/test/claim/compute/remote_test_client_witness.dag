@@ -227,6 +227,7 @@ fn w_reading_word(r: gunbc.compute.remote_build_client.RemoteTestReading) -> Str
     gunbc.compute.remote_build_client.RemoteTestNotRun { entry: _, killed } => concat("not-run-after:", killed)
     gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause: _ } => concat("refused:", refusal)
     gunbc.compute.remote_build_client.RemoteTestNoReading { detail } => concat("no-result:", detail)
+    gunbc.compute.remote_build_client.RemoteTestNotAnswered { cause } => concat("not-answered:", cause)
   }
 }
 
@@ -395,7 +396,7 @@ test fn an_answer_that_disagrees_or_answers_another_request_is_no_result() -> Bo
 
 test fn the_remote_verb_routes_test_to_the_remote_test() -> Bool {
   let nowhere = "/nonexistent.remote-test-client-witness"
-  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", target: "not a pattern", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", targets: "not a pattern", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "") {
     std.process.ExitFailure { code: 2, reason: r } => std.algebra.string_contains(s: r, pattern: "gunbc test: the pattern is refused")
     std.process.ExitFailure { code: _, reason: _ } => false
     std.process.ExitSuccess => false
@@ -471,6 +472,105 @@ test fn the_three_terminations_of_gunbc_test_arrive_at_the_client_distinctly() -
 test fn a_module_that_made_no_observation_alone_reads_as_exit_2() -> Bool {
   let alone = w_terminations_run(selections: [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
   w_modules_words(run: alone) == ["dag/test/claim/c_witness.dag refused:claim-module-made-no-observation"] && gunbc.compute.remote_build_client.remote_test_exit_status(run: alone) == 2
+}
+
+fn w_label_selections(stems: std.types.List<String>) -> std.types.List<gunbc.compute.test_selection.TestSelection> {
+  map(stems, s => gunbc.compute.test_selection.TestSelectionMade { modules: [w_selected(path: join(["dag/test/claim/", s, "_witness.dag"], ""), stem: concat(s, "_witness"), planned: ["f"])] })
+}
+
+fn w_twelve_label_selections() -> std.types.List<gunbc.compute.test_selection.TestSelection> {
+  w_label_selections(stems: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"])
+}
+
+fn w_one_invocation_modules(selections: std.types.List<gunbc.compute.test_selection.TestSelection>) -> std.types.List<gunbc.compute.remote_build.RemoteClaimModule> {
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.test_selection.join_selections(selections: selections).selection) {
+    gunbc.compute.remote_build_client.RemoteTestSend { modules, packs: _ } => modules
+    gunbc.compute.remote_build_client.RemoteTestNotSent { step: _, detail: _ } => []
+  }
+}
+
+data w_red_build: gunbc.compute.work_request.WorkInfrastructureRefusal = gunbc.compute.work_request.UnitCommandEndedWithoutVerdict { command: "cargo build --release", exit_status: 101, max_rss_kib: none }
+
+fn w_red_build_rounds(modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>) -> gunbc.compute.remote_build_client.RemoteTestRounds {
+  gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_answer_of(results: map(flat_map(w_op_modules(op: op), m => w_member_of(m: m)), member => w_refused(m: member, cause: w_red_build)), body: "error[E0425]: cannot find value")))))
+}
+
+fn w_refusal_cause(r: gunbc.compute.remote_build_client.RemoteTestReading) -> std.types.List<String> {
+  match r { gunbc.compute.remote_build_client.RemoteTestModuleRefusedByTheHost { entry: _, refusal, cause } => [concat(concat(refusal, ": "), cause)]  _ => [] }
+}
+
+test fn twelve_labels_are_one_request_whatever_the_host_answers() -> Bool {
+  let modules = w_one_invocation_modules(selections: w_twelve_label_selections())
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: std.optional.Present { value: gunbc.compute.remote_build.HostCapacityFull { detail: "every build slot is taken", retry: std.retry_law.RetryHintNone } }))))
+  count(modules) == 12 && count(run.rounds) == 1 && all(run.rounds, r => count(r.packs) == 1) && count(run.modules) == 12
+}
+
+test fn labels_on_a_red_build_make_one_request_and_every_label_reads_its_one_cause() -> Bool {
+  let modules = w_one_invocation_modules(selections: w_label_selections(stems: ["a", "b", "c", "d", "e", "f"]))
+  let run = w_red_build_rounds(modules: modules)
+  let causes = flat_map(run.modules, m => w_refusal_cause(r: m.reading))
+  count(run.rounds) == 1
+    && all(run.rounds, r => count(r.packs) == 1)
+    && count(causes) == 6
+    && count(std.list.distinct_by_key(causes, key: c => c)) == 1
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 2
+}
+
+test fn green_labels_make_one_request_and_a_module_two_labels_name_is_asked_once() -> Bool {
+  let overlapping = concat(w_label_selections(stems: ["a", "b", "c", "d"]), [gunbc.compute.test_selection.TestSelectionMade { modules: [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f", "g"])] }])
+  let modules = w_one_invocation_modules(selections: overlapping)
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [])))))
+  count(modules) == 4
+    && count(run.rounds) == 1
+    && all(run.rounds, r => count(r.packs) == 1)
+    && w_modules_words(run: run) |> first == std.optional.Present { value: "dag/test/claim/a_witness.dag claims:2" }
+    && all(run.modules |> skip(n: 1), m => w_reading_word(r: m.reading) == "claims:1")
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 0
+}
+
+test fn a_label_refused_by_selection_refuses_the_whole_invocation_before_anything_is_sent() -> Bool {
+  let refused = gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionAllDeclined {
+    pattern: "//test/claim/long_witness:all", long_home: 0, fixture_home: 0, cost_debt: 1, declined: ["test.claim.long_witness.slow: cost debt roster"],
+  } }
+  match gunbc.compute.remote_build_client.remote_test_request_of(selection: gunbc.compute.test_selection.join_selections(selections: concat(w_twelve_label_selections(), [refused])).selection) {
+    gunbc.compute.remote_build_client.RemoteTestSend { modules: _, packs: _ } => false
+    gunbc.compute.remote_build_client.RemoteTestNotSent { step, detail } => step == "selection" && std.algebra.string_contains(s: detail, pattern: "all-declined: ")
+  }
+}
+
+test fn a_declared_row_beside_claim_labels_refuses_and_names_running_it_alone() -> Bool {
+  let nowhere = "/nonexistent.remote-test-client-witness"
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", targets: "//gunbc/instruments:clippy\n//test/claim/a_witness:all", receipt_path: nowhere, identity_file: "", host: "", isolation: "no-such-isolation", wait_bound: "") {
+    std.process.ExitFailure { code: 2, reason: r } => std.algebra.string_contains(s: r, pattern: "a declared operation row runs as its own invocation") && std.algebra.string_contains(s: r, pattern: "names 2 targets")
+    std.process.ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => false
+  }
+}
+
+fn w_gone_selection() -> gunbc.compute.test_selection.TestSelection {
+  gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: "//test/claim/gone_witness:all", storage_path: "dag/test/claim/gone_witness.dag", nearest_namespace: none } }
+}
+
+test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_named() -> Bool {
+  let selections = concat(w_label_selections(stems: ["a", "b"]), [w_gone_selection()])
+  let chosen = gunbc.compute.test_selection.join_selections(selections: selections)
+  let modules = w_one_invocation_modules(selections: selections)
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [])))))
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_test_receipt_json(run: run, unfound: chosen.unfound))
+  count(modules) == 2
+    && gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 0
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: run, unfound: chosen.unfound) == 2
+    && std.algebra.string_contains(s: receipt, pattern: "\"unfound\": [\"//test/claim/gone_witness:all\"]")
+    && std.algebra.string_contains(s: receipt, pattern: "\"exit\": \"2\"")
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound), pattern: "labels that selected no claim: //test/claim/gone_witness:all")
+}
+
+test fn a_label_that_selects_nothing_beside_a_claim_that_did_not_hold_still_reads_as_exit_2() -> Bool {
+  let selections = concat(w_label_selections(stems: ["a"]), [w_gone_selection()])
+  let chosen = gunbc.compute.test_selection.join_selections(selections: selections)
+  let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: w_one_invocation_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: none, failed: ["//test/claim/a_witness:f"], unobserved: [])))))
+  gunbc.compute.remote_build_client.remote_test_exit_status(run: run) == 1
+    && gunbc.compute.remote_build_client.remote_test_invocation_status(run: run, unfound: chosen.unfound) == 2
 }
 
 test fn a_refused_request_keeps_the_hosts_reason() -> Bool {

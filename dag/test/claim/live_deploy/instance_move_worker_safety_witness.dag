@@ -112,6 +112,26 @@ test fn each_unsafe_worker_class_defers_and_is_named() -> Bool {
     && defers_only(safety: user_attempt, unit: "gunbc-attempt-pinned.service")
 }
 
+fn production_defers(units: std.types.List<String>) -> std.types.List<String> {
+  map(deferred_causes(safety: gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+    listings: [gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: join(map(units, u => row_line(unit: u, active: "active")), "\n") }],
+    attempt: fn(unit) { reading_for(unit: unit) },
+  )), u => u.unit)
+}
+
+test fn production_writers_are_found_by_their_unit_names_and_its_doors_never_defer() -> Bool {
+  let production = gunbc.live_deploy.desired.srv1_production_desired_deployment()
+  let patterns = gunbc.live_deploy.instance_release_move.instance_move_busy_patterns(row: production)
+  let writers = ["gunbc-roadmap-attempt-unit-drain.service", "gunbc-roadmap-belt-exit.service", "gunbc-roadmap-publication.service", "gunbc-tree-sync.service"]
+  let doors = ["gunbc-roadmap.service", "gunbc-roadmap-tailnet-door.service", "gunbc-roadmap-fabric-storage.service", "gunbc-approval-broker.service"]
+  let seen = gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
+    row: production, listings: [gunbc.live_deploy.instance_release_move.BusyUnitsListed { manager: gunbc.live_deploy.instance_release_move.SystemUnits, text: join(map(writers, u => row_line(unit: u, active: "active")), "\n") }], attempt: fn(unit) { reading_for(unit: unit) })
+  map(["gunbc-roadmap-*.service", "gunbc-tree-sync.service"], p => any(patterns, x => x == p)) == [true, true]
+    && production_defers(units: writers) == writers && production_defers(units: doors) == []
+    && all(deferred_causes(safety: seen), u => u.cause == gunbc.live_deploy.instance_release_move.ConflictingWriter)
+}
+
 test fn an_unobservable_manager_defers_rather_than_reading_as_idle() -> Bool {
   let safety = gunbc.live_deploy.instance_release_move.instance_move_worker_safety(
     row: lab(),

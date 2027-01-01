@@ -71,12 +71,7 @@ fn native_serve_probe_unix_launch_argv(socket_path: String) -> Int { false }
 
 #[test]
 fn interpreted_bindings_keep_their_result_contracts() {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("gunbc-cli-wire-{}-{stamp}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let root = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let dag = root.join("dag/gunbc/ci");
     let workflow = root.join("src/v2/workflow");
     std::fs::create_dir_all(&dag).unwrap();
@@ -110,11 +105,14 @@ fn interpreted_bindings_keep_their_result_contracts() {
     // This integration binary owns the process workspace. Enter the target dispatcher
     // below its host-level freshness gate, so the fixture tests the actual termination enum.
     let previous = std::env::current_dir().unwrap();
-    std::env::set_var("GUNBC_WORKSPACE_ROOT", &root);
-    std::env::set_current_dir(&root).unwrap();
+    std::env::set_var("GUNBC_WORKSPACE_ROOT", root.path());
+    std::env::set_current_dir(root.path()).unwrap();
     let instrument = |name, expected, detail: &str| {
         let label = format!("//gunbc/instruments:{name}");
-        let result = test_verb(&TestInvocationOptions::single_operand(&label));
+        let result = test_verb(&TestInvocationOptions {
+            operands: vec![label.clone()],
+            ..Default::default()
+        });
         assert_eq!(result.termination, expected, "{}", result.message);
         assert!(result.message.contains(detail), "{}", result.message);
     };
@@ -183,5 +181,5 @@ fn interpreted_bindings_keep_their_result_contracts() {
         &["first reading!", "second reading!"],
     );
     std::env::set_current_dir(previous).unwrap();
-    std::fs::remove_dir_all(root).unwrap();
+    std::env::remove_var("GUNBC_WORKSPACE_ROOT");
 }

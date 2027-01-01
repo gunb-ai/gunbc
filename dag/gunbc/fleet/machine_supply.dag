@@ -1,0 +1,120 @@
+module gunbc.fleet.machine_supply
+
+
+type MachineSupply {
+  basis: product.power_supply_input.SupplyInputBasis
+  output: std.measure.Watt
+  short_peaks: extdeps.power.atx_power_excursion.SupplyColumn
+  on_file_as_built_to_the_guide: Bool
+  excursions: extdeps.power.atx_power_excursion.ExcursionsRead
+  tested: Bool
+  conditions: std.types.List<std.types.NonEmptyStr>
+}
+
+type SupplyRating {
+  output: std.measure.Watt
+  model_on_record: Bool
+  conditions: std.types.List<std.types.NonEmptyStr>
+}
+
+data supply_test_reports: std.types.List<extdeps.power.types.SupplyTestReport> = [
+  extdeps.power.asrock_pg_1600g_test_report.asrock_pg_1600g_test_report,
+  extdeps.power.corsair_rm750e_test_report.corsair_rm750e_test_report,
+  extdeps.power.corsair_sf1000_test_report.corsair_sf1000_test_report,
+]
+
+data supplies_built_to_the_guide: std.types.List<extdeps.power.atx_power_excursion.SupplyBuiltToTheGuide> = [
+  extdeps.power.asrock_pg_1600g_test_report.asrock_pg_1600g_built_to_the_guide,
+  extdeps.power.corsair_rm_e.corsair_rm750e_built_to_the_guide,
+  extdeps.power.corsair_sf.corsair_sf1000_2024_built_to_the_guide,
+  extdeps.power.lian_li_sp_v2.lian_li_sp750_v2_built_to_the_guide,
+  extdeps.power.rosewill_vmg.rosewill_vmg1000_built_to_the_guide,
+]
+
+data untested_supply: product.power_supply_input.SupplyInputBasis = product.power_supply_input.InputEstimated {
+  efficiency: gunbc.fleet.power_rule_figures.untested_supply_efficiency.figure,
+  power_factor: gunbc.fleet.power_rule_figures.untested_supply_power_factor.figure,
+}
+
+fn fitted_rows(host: product.host_identity.HostIdentity) -> std.types.List<std.decl_ref.DeclarationRef> {
+  flat_map(filter(gunbc.fleet.fleet_host_assembly.srv_assembly_components, c => product.host_identity.host_identity_eq(a: c.host, b: host)), c => match product.inventory.lot_catalog_exact_row(catalog: c.catalog) {
+    std.optional.Present { value: row } => [row]
+    std.optional.Absent => [] as std.types.List<std.decl_ref.DeclarationRef>
+  })
+}
+
+fn watts_text(w: std.measure.Watt) -> String { concat(std.nat.nat_to_decimal_string(value: std.measure.watt_count(w: w)), " W") }
+
+fn said_with_a_hedge(output: std.measure.Watt, words: std.types.NonEmptyStr) -> String {
+  join(["is rated ", watts_text(w: output), ", which the operator said with a hedge (\"", words as String, "\")"], "")
+}
+
+fn rating_conditions(output: std.measure.Watt, basis: gunbc.fleet.host_power_constraints.PsuRatingBasis) -> std.types.List<std.types.NonEmptyStr> {
+  match basis {
+    gunbc.fleet.host_power_constraints.RatingInTheOperatorsWords => [] as std.types.List<std.types.NonEmptyStr>
+    gunbc.fleet.host_power_constraints.RatingHedgedByTheOperator { words: said } => [join(["its supply ", said_with_a_hedge(output: output, words: said), "; read its label"], "") as std.types.NonEmptyStr]
+    gunbc.fleet.host_power_constraints.RatingInferred { from: f } => [join(["the ", watts_text(w: output), " of its supply are inferred (", f as String, "); read its label"], "") as std.types.NonEmptyStr]
+  }
+}
+
+fn supply_rating_of(psu: gunbc.fleet.host_power_constraints.HostPsuConstraint, estimate: gunbc.fleet.power_rule_figures.ProvisionalSupplyEstimate?) -> SupplyRating? {
+  match psu {
+    gunbc.fleet.host_power_constraints.PsuCatalogued { component: _, catalog: c, catalog_source: _, efficiency_floor: _ } => std.optional.Present { value: SupplyRating { output: c.rated_output, model_on_record: true, conditions: [] } }
+    gunbc.fleet.host_power_constraints.PsuRatedOutputOperatorStated { component: _, rated_output: w, rating_basis: b, stated_by: _, efficiency_floor: _, model_read_obligation: _ } => {
+      let conditions = rating_conditions(output: w, basis: b)
+      std.optional.Present { value: SupplyRating { output: w, model_on_record: conditions.length() == 0, conditions: conditions } }
+    }
+    gunbc.fleet.host_power_constraints.PsuUnread { component: _, read_obligation: _ } => match estimate {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: e } => std.optional.Present { value: SupplyRating { output: e.watts, model_on_record: false, conditions: [join(["the ", watts_text(w: e.watts), " of its supply are an estimate and not a rating (", e.ruled_by.decl_name as String, "); read its label"], "") as std.types.NonEmptyStr] } }
+    }
+  }
+}
+
+fn supply_rating(host: product.host_identity.HostIdentity) -> SupplyRating? {
+  match filter(gunbc.fleet.host_power_constraints.host_power_constraint_rows, r => product.host_identity.host_identity_eq(a: r.host, b: host)).first() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => supply_rating_of(psu: r.psu, estimate: ruled_estimate(host: host))
+  }
+}
+
+fn ruled_estimate(host: product.host_identity.HostIdentity) -> gunbc.fleet.power_rule_figures.ProvisionalSupplyEstimate? {
+  let e = gunbc.fleet.power_rule_figures.unnamed_supply_output
+  if any(e.hosts, h => product.host_identity.host_identity_eq(a: h, b: host)) { std.optional.Present { value: e } } else { std.optional.Absent }
+}
+
+fn supply_of(rating: SupplyRating, fitted: std.types.List<std.decl_ref.DeclarationRef>) -> MachineSupply {
+  let known = if rating.model_on_record { fitted } else { [] as std.types.List<std.decl_ref.DeclarationRef> }
+  let report = filter(supply_test_reports, r => any(known, row => std.decl_ref.declaration_ref_eq(a: row, b: r.supply))).first()
+  let built_to_the_guide = filter(supplies_built_to_the_guide, r => any(known, row => std.decl_ref.declaration_ref_eq(a: row, b: r.supply))).first()
+  MachineSupply {
+    basis: match report {
+      std.optional.Present { value: r } => product.power_supply_input.InputTested { points: r.points }
+      std.optional.Absent => untested_supply
+    },
+    output: rating.output,
+    short_peaks: match built_to_the_guide { std.optional.Present { value: r } => r.column  std.optional.Absent => gunbc.fleet.power_rule_figures.column_of_a_supply_without_a_claim.figure },
+    on_file_as_built_to_the_guide: match built_to_the_guide { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+    excursions: extdeps.power.atx_power_excursion.no_excursions_read,
+    tested: match report { std.optional.Present { value: _ } => true  std.optional.Absent => false },
+    conditions: rating.conditions,
+  }
+}
+
+fn machine_supply(host: product.host_identity.HostIdentity) -> MachineSupply? {
+  match supply_rating(host: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: supply_of(rating: r, fitted: fitted_rows(host: host)) }
+  }
+}
+
+fn output_for(supply: MachineSupply, lasts: std.measure.Microsecond) -> std.measure.Watt {
+  extdeps.power.atx_power_excursion.output_for(rated: supply.output, column: supply.short_peaks, lasts: lasts)
+}
+
+fn provisional_supply_text(host: product.host_identity.HostIdentity) -> String {
+  match ruled_estimate(host: host) {
+    std.optional.Absent => ""
+    std.optional.Present { value: e } => join(["; provisionally ", watts_text(w: e.watts), " (", e.ruled_by.decl_name as String, "), an estimate and not a rating, so no limit is derived from it"], "")
+  }
+}

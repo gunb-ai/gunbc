@@ -1,0 +1,163 @@
+module v2.test.claim.emit.module_opening_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data mo_witness_lib_source: String = "module test.claim.mo_lib\n\ntype Rec \{ field: Int }\n\ntype Verdict\n  = Good\n  | Bad \{ code: Int }\n\ndata Flag: Bool = true\n\nfn add(a: Int, b: Int) -> Int {\n  a\n}\n"
+
+data mo_witness_user_source: String = "module test.claim.mo_user\n\nfn use_it() -> Int {\n  test.claim.mo_lib.add(1, 2)\n}\n"
+
+data mo_witness_handwritten_user: String = "use crate::mo_lib::\{add, Flag, Rec, Verdict};\n\npub fn verdict_code(v: Verdict) -> i32 {\n  match v \{\n    Verdict::Good => 0,\n    Verdict::Bad \{ code } => code,\n  }\n}\n\npub fn use_it() -> i32 {\n  let r = Rec \{ field: 7 };\n  let f = if Flag() \{ 1 } else \{ 0 };\n  let v = Verdict::Bad \{ code: 5 };\n  add(r.field, f) + verdict_code(v)\n}\n"
+
+data mo_witness_crate_manifest: String = "[package]\nname = \"mo_opening\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+
+data mo_witness_lib_rs: String = "pub mod mo_lib;\npub mod mo_user;\n"
+
+data mo_witness_lib_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^mo_witness_lib_artifact,
+  file_path: "test/claim/emit/module_opening_witness/mo_lib.dag"
+}
+
+data mo_witness_user_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
+  id: ^mo_witness_user_artifact,
+  file_path: "test/claim/emit/module_opening_witness/mo_user.dag"
+}
+
+fn mo_witness_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: artifact,
+    compilation_unit: cu,
+    source_root: v2.std.cross_tree.import_model.V2Tree
+  }
+}
+
+fn mo_witness_ingest() -> v2.compiler.source_authority.SourceRootIngest {
+  [
+    v2.test.claim.emit.module_opening_witness.mo_witness_source(src: v2.test.claim.emit.module_opening_witness.mo_witness_lib_source, artifact: v2.test.claim.emit.module_opening_witness.mo_witness_lib_artifact, cu: ^mo_witness_cu),
+    v2.test.claim.emit.module_opening_witness.mo_witness_source(src: v2.test.claim.emit.module_opening_witness.mo_witness_user_source, artifact: v2.test.claim.emit.module_opening_witness.mo_witness_user_artifact, cu: ^mo_witness_cu)
+  ]
+}
+
+fn mo_witness_entry_locus() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^mo_witness_locus } },
+    children: []
+  )
+}
+
+fn mo_witness_emitted_lib_text() -> std.optional.Optional<String> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.parse.prepare_grammar(grammar: lm.grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+      let emitted = v2.compiler.self_host.closure_emission.emit_closure_from_ingest_located(
+        ingest: v2.test.claim.emit.module_opening_witness.mo_witness_ingest(),
+        entry: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "test.claim.mo_user"),
+        entry_locus: v2.test.claim.emit.module_opening_witness.mo_witness_entry_locus(),
+        target: v2.extdeps.languages.rust.rust_target_model()
+      )
+      match emitted.outcome {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: emission, diagnostics: _ } =>
+          std.algebra.fold_list(
+            xs: emission.modules,
+            empty: std.optional.optional_absent(),
+            cons: fn(acs, m) {
+              match acs {
+                std.optional.Present { value: _ } => acs
+                std.optional.Absent =>
+                  match m {
+                    v2.compiler.self_host.closure_emission.ClosureMemberEmitted { module: mo, text: t, references: _ } =>
+                      if v2.std.qualified_name.qualified_name_to_dotted_string(qn: mo) == "test.claim.mo_lib" {
+                        std.optional.optional_present(value: t)
+                      } else {
+                        std.optional.optional_absent()
+                      }
+                    v2.compiler.self_host.closure_emission.ClosureMemberRefused { module: _, diagnostics: _ } => std.optional.optional_absent()
+                  }
+              }
+            }
+          )
+      }
+  }
+}
+
+fn mo_witness_contains(text: String, needle: String) -> Bool {
+  std.algebra.length(xs: std.host_text.string_split_on(s: text, delimiter: needle)) > 1
+}
+
+fn mo_witness_strip_serde_derive(text: String) -> String {
+  let kept = std.algebra.fold_list(
+    xs: std.host_text.string_split_on(s: text, delimiter: "\n"),
+    empty: [],
+    cons: fn(acc, l) {
+      if v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: l, needle: "serde") {
+        acc
+      } else {
+        concat(acc, [l])
+      }
+    }
+  )
+  join(kept, "\n")
+}
+
+fn mo_witness_write(dir: String, name: String, content: String) -> Bool {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir, "/", name), content: content)
+  w.success
+}
+
+test fn a_written_module_writes_pub_on_its_function_type_and_field_holds() -> Bool {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub struct Rec")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub field: i32")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub fn add(a: i32, b: i32) -> i32")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub enum Verdict")
+      && v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "Bad { code: i32 }")
+      && !v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "Bad { pub code: i32 }")
+  }
+}
+
+test fn a_written_module_opens_its_data_through_the_signature_row_holds() -> Bool {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
+    std.optional.Absent => false
+    std.optional.Present { value: t } => v2.test.claim.emit.module_opening_witness.mo_witness_contains(text: t, needle: "pub fn Flag() -> bool")
+  }
+}
+
+test fn an_emitted_module_can_be_used_by_handwritten_rust_across_modules_holds() -> Bool {
+  match v2.test.claim.emit.module_opening_witness.mo_witness_emitted_lib_text() {
+    std.optional.Absent => false
+    std.optional.Present { value: t } => {
+      let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/mo_opening_witness_XXXXXX")
+      if !tmp.success {
+        false
+      } else {
+        let made = extdeps.shell.shell.Mkdir.Parents(path: concat(tmp.path, "/src"))
+        if !made.success {
+          false
+        } else {
+          let toml_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "Cargo.toml", content: v2.test.claim.emit.module_opening_witness.mo_witness_crate_manifest)
+          let lib_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/lib.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_lib_rs)
+          let emit_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/mo_lib.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_strip_serde_derive(t))
+          let user_ok = v2.test.claim.emit.module_opening_witness.mo_witness_write(dir: tmp.path, name: "src/mo_user.rs", content: v2.test.claim.emit.module_opening_witness.mo_witness_handwritten_user)
+          if !toml_ok || !lib_ok || !emit_ok || !user_ok {
+            false
+          } else {
+            let build = extdeps.rust.cargo_build.cargo.Build.CheckManifestMessages(
+              workdir: tmp.path,
+              manifest_path: concat(tmp.path, "/Cargo.toml"),
+              target_dir: concat(tmp.path, "/target"),
+              extra_args: ["--offline"]
+            )
+            let removed = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
+            build.success && removed.success
+          }
+        }
+      }
+    }
+  }
+}

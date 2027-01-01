@@ -10,10 +10,11 @@ fn active_paths(
   active_results: std.types.List<gunbc.planning.piece.ResultId>,
   pieces: std.types.List<gunbc.planning.piece.Piece>,
 ) -> std.types.List<gunbc.planning.active_paths.ActivePath> {
+  let delivering = filter(pieces, p => count(p.delivers) > 0)
   map(active_results, wanted => gunbc.planning.active_paths.ActivePath {
     result: wanted as String,
     roots: map(
-      filter(pieces, p => any(p.delivers, d => (d as String) == (wanted as String))),
+      filter(delivering, p => any(p.delivers, d => (d as String) == (wanted as String))),
       p => p.id as String,
     ),
   })

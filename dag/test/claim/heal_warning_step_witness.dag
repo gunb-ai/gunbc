@@ -1,0 +1,34 @@
+module test.claim.heal_warning_step_witness
+
+
+fn step_names() -> std.types.List<String> {
+  map(gunbc.heal_workflow.heal_workflow_bound_steps(), b => b.step_name)
+}
+
+fn can_stop_the_job_without_its_file(step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>, file: String) -> Bool {
+  match step {
+    v2.std.diagnostic.Accepted { value: extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: std.optional.Present { value: condition }, continue_on_error: std.optional.Present { value: true }, timeout_minutes: _ }, diagnostics: _ } =>
+      condition != join(["hashFiles('", file, "') != ''"], "")
+    _ => true
+  }
+}
+
+test fn the_warning_comes_after_the_generated_files_check() -> Bool {
+  match std.algebra.list_last(xs: step_names()) {
+    std.optional.Present { value: last } => last == gunbc.heal_workflow.approved_bundle_lockfile_step_name && step_names().any(n => n == gunbc.heal_workflow.heal_check_step_name)
+    std.optional.Absent => false
+  }
+}
+
+test fn the_warning_is_skipped_without_its_file_and_never_fails_the_job() -> Bool {
+  !can_stop_the_job_without_its_file(
+    step: gunbc.heal_workflow.heal_warning_step(name: "warning", target: gunbc.heal_workflow.approved_bundle_lockfile_check_target),
+    file: "dag/gunbc/instruments/approved_bundle_lockfile_check.dag")
+    && gunbc.heal_workflow.heal_workflow_bound_steps().any(b => b.step_name == gunbc.heal_workflow.approved_bundle_lockfile_step_name
+      && !can_stop_the_job_without_its_file(step: b.step, file: "dag/gunbc/instruments/approved_bundle_lockfile_check.dag"))
+}
+
+test fn the_generated_files_check_still_fails_the_job() -> Bool {
+  gunbc.heal_workflow.heal_workflow_bound_steps().any(b => b.step_name == gunbc.heal_workflow.heal_check_step_name
+    && can_stop_the_job_without_its_file(step: b.step, file: "dag/gunbc/heal_check.dag"))
+}

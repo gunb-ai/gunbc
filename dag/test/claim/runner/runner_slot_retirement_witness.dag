@@ -1121,15 +1121,16 @@ test fn srv3s_slots_nine_up_are_retirees_at_width_eight_and_its_grant_covers_the
     && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == "actions-runner@srv3-08.service")
 }
 
-test fn srv4s_slots_twelve_to_fifteen_return_at_width_fifteen_and_slot_sixteen_up_stay_retirees_its_grant_covers() -> Bool {
+test fn srv4s_slots_eleven_up_are_retirees_at_width_ten_and_its_grant_covers_them() -> Bool {
   let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
-  let returned = ["actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
-  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 15  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
-    && !any(owed, o => any(returned, u => (o as String) == u))
+  let retired = ["actions-runner@srv4-11.service", "actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 10  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
+    && all(retired, u => any(owed, o => (o as String) == u))
+    && all(retired, u => any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == u))
     && any(owed, o => (o as String) == "actions-runner@srv4-16.service")
     && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-16.service")
     && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
-    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-11.service")
+    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-10.service")
 }
 
 data srv3_listener_stats: std.types.List<String> = [
@@ -1186,10 +1187,11 @@ test fn a_width_grant_reaches_no_slot_the_width_commits_while_its_rows_stay_on_r
     && all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == (u as String)))
     && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv3-13.service")
     && !any(srv3_live, g => (g as String) == "actions-runner@srv3-08.service")
-    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-12.service")
-    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-15.service")
+    && !any(srv4_live, g => (g as String) == "actions-runner@srv4-10.service")
+    && any(srv4_live, g => (g as String) == "actions-runner@srv4-12.service")
+    && any(srv4_live, g => (g as String) == "actions-runner@srv4-15.service")
     && any(srv4_live, g => (g as String) == "actions-runner@srv4-16.service")
-    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) == 0
+    && !any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-16.service")
     && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv4_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv4-12.service")
 }
 

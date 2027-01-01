@@ -1,36 +1,18 @@
 module test.claim.repo_ruleset_witness
 
 
-test fn w_the_one_required_context_is_the_aggregation_job() -> Bool {
-  length(gunbc.repo.repo_ruleset.desired_required_contexts()) == 1
-    && any(gunbc.repo.repo_ruleset.desired_required_contexts(), c => c == (gunbc.required_ci_contract_epoch.required_ci_context_name as String))
-    && (gunbc.required_ci_contract_epoch.required_ci_context_name as String) == gunbc.witness.witness_floor_workflow.witness_floor_workflow_job_id
+test fn w_no_check_is_required_to_merge() -> Bool {
+  length(gunbc.repo.repo_ruleset.desired_required_contexts()) == 0
 }
 
-test fn w_desired_rules_carry_the_history_protections_as_well_as_the_gate() -> Bool {
+test fn w_desired_rules_carry_the_history_protections_and_no_required_check() -> Bool {
   let rules = gunbc.repo.repo_ruleset.desired_ruleset_rules()
   any(rules, r => r.type == "creation")
     && any(rules, r => r.type == "deletion")
     && any(rules, r => r.type == "required_linear_history")
     && any(rules, r => r.type == "non_fast_forward")
-    && any(rules, r => r.type == "required_status_checks")
+    && !any(rules, r => r.type == "required_status_checks")
     && any(rules, r => r.type == "merge_queue")
-}
-
-test fn w_the_required_context_is_pinned_to_the_actions_app() -> Bool {
-  match extdeps.github.rulesets.required_status_check_standing(rules: gunbc.repo.repo_ruleset.desired_ruleset_rules()) {
-    extdeps.github.rulesets.RequiredStatusChecks { contexts: c, strict: s, do_not_enforce_on_create: d } =>
-      length(c) == 1
-        && s == gunbc.repo.repo_ruleset.desired_strict_required_status_checks_policy
-        && d == gunbc.repo.repo_ruleset.desired_do_not_enforce_on_create
-    _ => false
-  }
-  && all(
-       filter(gunbc.repo.repo_ruleset.desired_ruleset_rules(), r => r.type == "required_status_checks"),
-       r => all(match r.parameters.required_status_checks {
-         std.optional.Present { value: checks } => checks
-         std.optional.Absent => []
-       }, chk => chk.integration_id == extdeps.github.actions.github_actions_app_integration_id))
 }
 
 test fn w_the_condition_names_the_default_branch_alias() -> Bool {
@@ -135,7 +117,7 @@ test fn w_RED_the_three_non_never_bypass_standings_render_differently() -> Bool 
     && length(divergences_for_bypass(bypass: extdeps.github.rulesets.UnrecognizedReaderBypassStanding { raw: "x" })) == 1
 }
 
-test fn w_RED_an_extra_required_context_is_a_divergence() -> Bool {
+test fn w_RED_each_live_required_context_is_a_divergence() -> Bool {
   let extra = extdeps.github.rulesets.required_status_check_standing(rules: [
     extdeps.github.rulesets.required_status_checks_rule(
       checks: [
@@ -163,42 +145,27 @@ test fn w_RED_an_extra_required_context_is_a_divergence() -> Bool {
     standing: extra,
     merge_queue: gunbc.repo.repo_ruleset.desired_merge_queue_standing(),
   )
-  length(ds) == 1 && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: "some-other-context")
+  length(ds) == 2
+    && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: gunbc.witness.witness_floor_workflow.witness_floor_workflow_job_id)
+    && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: "some-other-context")
 }
 
-test fn w_RED_an_absent_status_check_rule_is_its_own_divergence() -> Bool {
-  let ds = divergences_against_desired(
+test fn w_RED_a_live_status_check_rule_is_unexpected_and_its_absence_is_not() -> Bool {
+  let absent = divergences_of_desired_shaped_observation()
+  let live = divergences_against_desired(
     name: gunbc.repo.repo_ruleset.gunbc_passing_ci_ruleset_name,
     enforcement: extdeps.github.rulesets.RulesetActive,
     target: extdeps.github.rulesets.BranchTarget,
     bypass: extdeps.github.rulesets.ThisReaderCannotBypass,
     include: [extdeps.github.rulesets.default_branch_ref_alias],
     exclude: [],
-    rule_types: filter(gunbc.repo.repo_ruleset.desired_ruleset_rule_types(), t => extdeps.github.rulesets.ruleset_rule_type_wire_label(t: t) != "required_status_checks"),
+    rule_types: append(gunbc.repo.repo_ruleset.desired_ruleset_rule_types(), items: [extdeps.github.rulesets.RequiredStatusChecksRule]),
     standing: extdeps.github.rulesets.NoRequiredStatusChecksRule,
     merge_queue: gunbc.repo.repo_ruleset.desired_merge_queue_standing(),
   )
-  let empty_roster = divergences_against_desired(
-    name: gunbc.repo.repo_ruleset.gunbc_passing_ci_ruleset_name,
-    enforcement: extdeps.github.rulesets.RulesetActive,
-    target: extdeps.github.rulesets.BranchTarget,
-    bypass: extdeps.github.rulesets.ThisReaderCannotBypass,
-    include: [extdeps.github.rulesets.default_branch_ref_alias],
-    exclude: [],
-    rule_types: gunbc.repo.repo_ruleset.desired_ruleset_rule_types(),
-    standing: extdeps.github.rulesets.required_status_check_standing(rules: [
-      extdeps.github.rulesets.required_status_checks_rule(
-        checks: [],
-        strict: gunbc.repo.repo_ruleset.desired_strict_required_status_checks_policy,
-        do_not_enforce_on_create: gunbc.repo.repo_ruleset.desired_do_not_enforce_on_create,
-      ),
-    ]),
-    merge_queue: gunbc.repo.repo_ruleset.desired_merge_queue_standing(),
-  )
-  string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: "no required_status_checks rule")
-    && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: ds), pattern: "rule absent: required_status_checks")
-    && !string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: empty_roster), pattern: "no required_status_checks rule")
-    && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: empty_roster), pattern: "required context missing")
+  length(absent) == 0
+    && length(live) == 1
+    && string_contains(s: gunbc.repo.repo_ruleset.render_divergences(ds: live), pattern: "required_status_checks")
 }
 
 test fn w_RED_two_status_check_rules_refuse_rather_than_merging() -> Bool {

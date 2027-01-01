@@ -38,7 +38,7 @@ fn citation_keys_in(doc: String) -> List<String> {
 }
 
 fn roster_display_keys() -> List<String> {
-  map(gunbc.design_ruling.design_rulings(), r => std.decl_ref.declaration_ref_display_key(ref: r.reference))
+  map(gunbc.design_ruling.roster.design_ruling_roster, r => std.decl_ref.declaration_ref_display_key(ref: r.reference))
 }
 
 data witness_prefix_short_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.DesignRuling {
@@ -77,4 +77,11 @@ test fn documentary_refs_rendered_citations_are_all_on_the_roster() -> Bool {
   let tampered_sees_rogue = any(citation_keys_in(tampered), k => k == rogue_key)
   let rogue_absent_from_roster = !any(roster, rk => rk == rogue_key)
   real_clean && tampered_sees_rogue && rogue_absent_from_roster
+}
+
+test fn the_design_document_asks_all_three_questions_about_causes() -> Bool {
+  let md = gunbc.design_document.expected_design_md()
+  string_contains(s: md, pattern: "What determines this answer?")
+    && string_contains(s: md, pattern: "Can the model distinguish every case it needs to?")
+    && string_contains(s: md, pattern: "Does the answer respond correctly to change?")
 }

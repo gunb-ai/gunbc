@@ -262,7 +262,6 @@ mod tests {
         assert!(inputs.contains(&"Cargo.lock".to_string()));
         assert!(inputs.contains(&".cargo/config.toml".to_string()));
         assert!(!inputs.iter().any(|p| p.contains("serde")));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     // THE OBSERVATION RUNS FOR REAL, over this test binary. Its record is rustc's per-crate one
@@ -333,15 +332,8 @@ mod tests {
         );
     }
 
-    fn tempdir_with_manifest() -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "checker_dependency_test_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
+    fn tempdir_with_manifest() -> crate::cli_run::PrivateProbeRoot {
+        let root = crate::cli_run::test_directory();
         std::fs::create_dir_all(root.join("crate/src")).unwrap();
         std::fs::write(root.join("crate/Cargo.toml"), "").unwrap();
         std::fs::write(root.join("Cargo.lock"), "").unwrap();

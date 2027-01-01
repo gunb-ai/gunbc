@@ -1,0 +1,446 @@
+module gunbc.equipment_site_cost
+
+
+data site_climate_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the hottest hours of recent summers at the weather station nearest the parcel",
+}
+
+data site_air_path: product.equipment_site.AirPath = product.equipment_site.AirPath {
+  hottest_outdoor: std.measure.celsius(count: 35),
+  recirculation: std.measure.celsius_delta(count: 2),
+  server_rise: std.measure.celsius_delta(count: 15),
+  inlet_limit: extdeps.boards.asrock_rack.asrock_altrad8ud_operating_ambient_max,
+}
+
+data site_feeder_current: std.measure.Ampere = std.measure.ampere(count: 100)
+
+data site_feeder_voltage: std.measure.Volt = std.measure.volt(count: 240)
+
+data site_internet_monthly: std.measure.UsdWholeDollars = std.measure.usd_whole_dollars(count: 120)
+
+data site_voltage: gunbc.fleet.fleet_power_circuit.AssumedVoltage = gunbc.fleet.fleet_power_circuit.AssumedVoltage {
+  volts: site_feeder_voltage,
+  read_obligation: "240 V and 100 A are assumed, not read: the utility states what it will bring to the parcel",
+}
+
+data site_feeder: product.equipment_site_design.SiteFeeder = product.equipment_site_design.SiteFeeder {
+  continuous: std.measure.measure_scale_fraction_floor(
+    gunbc.fleet.fleet_power_circuit.apparent_limit_at(current: site_feeder_current, at: site_voltage),
+    std.measure.percent_count(p: extdeps.standards.nfpa_70.nec_continuous_load_fraction.fraction),
+    100,
+  ),
+  power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor.factor,
+  overhead: std.measure.percent(count: 110),
+}
+
+data feeder_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: gunbc.fleet.fleet_power_circuit.supply_read_obligation(at: site_voltage, power_factor: gunbc.fleet.fleet_power_circuit.assumed_load_power_factor) as std.types.NonEmptyStr,
+}
+
+fn whole_dollars_ceil(micros: std.nat.Nat) -> std.measure.UsdWholeDollars {
+  std.measure.usd_whole_dollars(count: product.site_envelope.ceil_div(a: micros, b: std.measure.mega_factor()))
+}
+
+fn site_energy_monthly(average: std.measure.Watt) -> std.measure.UsdWholeDollars {
+  whole_dollars_ceil(micros: gunbc.fleet.fleet_work_energy_cost.marginal_energy_micros(
+    draw: product.equipment_site_design.whole_site_draw(feeder: site_feeder, servers: average),
+    duration: std.measure.second(count: product.site_envelope.seconds_per_month),
+  ))
+}
+
+type SiteMonthly {
+  energy: std.measure.UsdWholeDollars
+  internet: std.measure.UsdWholeDollars
+  supplies: std.measure.UsdWholeDollars
+}
+
+fn monthly_total(m: SiteMonthly) -> std.measure.UsdWholeDollars {
+  std.measure.measure_add(std.measure.measure_add(m.energy, m.internet), m.supplies)
+}
+
+fn site_monthly(design: product.equipment_site_design.SiteDesign) -> SiteMonthly? {
+  match product.equipment_site_design.design_upkeep(design: design) {
+    product.site_envelope.UpkeepPlanned { year: y } => std.optional.Present { value: SiteMonthly {
+      energy: site_energy_monthly(average: design.average),
+      internet: site_internet_monthly,
+      supplies: std.measure.usd_whole_dollars(count: product.site_envelope.ceil_div(a: std.measure.usd_whole_dollars_count(m: y.supplies), b: product.site_envelope.months_per_year)),
+    } }
+    product.site_envelope.UpkeepTooOften { tasks: _ } => none
+  }
+}
+
+fn monthly_text(monthly: SiteMonthly?) -> String {
+  match monthly {
+    std.optional.Present { value: m } => join(["monthly: ", dollars_text(m: m.energy), " power + ", dollars_text(m: m.internet), " internet + ", dollars_text(m: m.supplies), " supplies = ", dollars_text(m: monthly_total(m: m))], "")
+    std.optional.Absent => "REFUSED: upkeep falls due between visits"
+  }
+}
+
+fn dollars_text(m: std.measure.UsdWholeDollars) -> String {
+  concat("$", to_string(std.measure.usd_whole_dollars_count(m: m)))
+}
+
+fn estimate_text(e: product.equipment_site.CostEstimate) -> String {
+  join([dollars_text(m: e.low), " - ", dollars_text(m: product.equipment_site.estimate_high(e: e))], "")
+}
+
+fn resources_text(rs: std.types.List<product.equipment_site.SiteResource>) -> String {
+  if std.algebra.length(rs) == 0 { "nothing" } else { join(map(rs, r => product.equipment_site.site_resource_label(resource: r) as String), ", ") }
+}
+
+fn guard_text(g: product.site_envelope.Guard) -> String {
+  join([join(map(g.stops, h => product.site_envelope.site_hazard_label(hazard: h) as String), ", "), " at the ", product.site_envelope.site_face_label(face: g.face) as String], "")
+}
+
+fn timing_text(timing: product.site_envelope.UpkeepTiming) -> String {
+  match timing {
+    product.site_envelope.EveryMonths { months: m } => join(["every ", to_string(m), " months"], "")
+    product.site_envelope.WhenFilterLoads { longest: m } => join(["when loaded, ", to_string(m), " months at most"], "")
+  }
+}
+
+fn upkeep_text(upkeep: product.site_envelope.PartUpkeep) -> String {
+  match upkeep {
+    product.site_envelope.Tended { tasks: ts } => join(map(ts, t => join([t.task as String, " (", timing_text(timing: t.timing), ")"], "")), "; ")
+    product.site_envelope.NeedsNoUpkeep { because: b } => concat("none: ", b as String)
+  }
+}
+
+fn layer_text(layer: product.equipment_site.SiteLayer, growth: product.equipment_site.SiteGrowth) -> String {
+  join([
+    layer.step.label as String, "  ", estimate_text(e: product.equipment_site.layer_growth_cost(layer: layer, growth: growth)),
+    "\n    why:    ", layer.purpose as String,
+    if std.algebra.length(layer.guards) == 0 { "" } else { concat("\n    stops:  ", join(map(layer.guards, g => guard_text(g: g)), "; ")) },
+    "\n    upkeep: ", upkeep_text(upkeep: layer.upkeep),
+    "\n    who:    ", product.equipment_site.site_trade_label(trade: layer.trade) as String,
+  ], "")
+}
+
+fn interface_text(i: product.equipment_site.SiteInterface) -> String {
+  join(["  ", i.below as String, " -> ", i.above as String, ": ", product.equipment_site.site_resource_promise(resource: i.hands_over) as String], "")
+}
+
+fn growth_text(label: String, layers: std.types.List<product.equipment_site.SiteLayer>, growth: product.equipment_site.SiteGrowth) -> String {
+  join([label, ": ", estimate_text(e: product.equipment_site.growth_cost(layers: layers, growth: growth))], "")
+}
+
+fn unmet_site_need_text(unmet: std.provision_order.UnmetNeed<product.equipment_site.SiteResource>) -> String {
+  join(["REFUSED: ", unmet.step as String, " needs ", product.equipment_site.site_resource_label(resource: unmet.need) as String, " ", std.provision_order.need_provision_line(provision: unmet.provision)], "")
+}
+
+fn litres_text(flow: std.measure.MillilitrePerSecond) -> String {
+  concat(to_string(product.site_envelope.ceil_div(a: std.measure.millilitre_per_second_count(f: flow), b: 1000)), " L/s")
+}
+
+data dock_dimension_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the drawn bay, and each unit's thickness and weight once built",
+}
+
+data footing_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the building office's snow load, wind speed and frost depth, and a soil reading at the pad",
+}
+
+fn mm(n: std.nat.Nat) -> std.measure.Micrometer { std.measure.micrometer(count: n * 1000) }
+
+fn kg(n: std.nat.Nat) -> std.measure.Gram { std.measure.gram(count: n * 1000) }
+
+data slot_module: product.equipment_dock.SlotModule = product.equipment_dock.SlotModule {
+  width: mm(n: 90),
+  depth: mm(n: 600),
+  height: mm(n: 700),
+  carries: kg(n: 15),
+  outlet: std.measure.watt(count: 2400),
+  flow: std.measure.millilitre_per_second(count: 54000),
+}
+
+fn dock_unit(label: std.types.NonEmptyStr, thickness: std.nat.Nat, depth: std.nat.Nat, height: std.nat.Nat, mass: std.nat.Nat, peak: std.nat.Nat, cords: std.nat.Nat) -> product.equipment_dock.DockUnit {
+  product.equipment_dock.DockUnit { label: label, thickness: mm(n: thickness), depth: mm(n: depth), height: mm(n: height), mass: kg(n: mass), peak: std.measure.watt(count: peak), cords: cords }
+}
+
+data altra_sketch: product.equipment_dock.DockUnit = dock_unit(label: "Altra board, tall cooler", thickness: 180, depth: 330, height: 330, mass: 8, peak: 400, cords: 1)
+
+fn fleet_with(altra: product.equipment_dock.DockUnit) -> std.types.List<product.equipment_dock.FleetPart> {
+  [
+    product.equipment_dock.FleetPart { unit: dock_unit(label: "one-socket board, low cooler", thickness: 85, depth: 330, height: 330, mass: 6, peak: 350, cords: 1), count: 8 },
+    product.equipment_dock.FleetPart { unit: dock_unit(label: "Mt. Collins, 1U coolers", thickness: 85, depth: 480, height: 560, mass: 14, peak: 600, cords: 1), count: 2 },
+    product.equipment_dock.FleetPart { unit: altra, count: 4 },
+    product.equipment_dock.FleetPart { unit: dock_unit(label: "two-GPU box", thickness: 265, depth: 590, height: 480, mass: 25, peak: 1500, cords: 1), count: 3 },
+    product.equipment_dock.FleetPart { unit: dock_unit(label: "four-GPU box", thickness: 265, depth: 590, height: 600, mass: 35, peak: 3000, cords: 2), count: 1 },
+  ]
+}
+
+data trial_fleet: std.types.List<product.equipment_dock.FleetPart> = fleet_with(altra: altra_sketch)
+
+fn altra_as_drawn() -> product.equipment_dock.DockUnit {
+  let deck = product.printed_chassis.upright_rack.altra()
+  product.equipment_dock.DockUnit {
+    label: "Altra on its printed deck, supply beside it",
+    thickness: deck_edge(tiles: deck.columns),
+    depth: deck_edge(tiles: deck.rows),
+    height: altra_sketch.height, mass: altra_sketch.mass, peak: altra_sketch.peak, cords: altra_sketch.cords,
+  }
+}
+
+fn deck_edge(tiles: Int) -> std.measure.Micrometer {
+  match std.checked_arithmetic.checked_int_to_nat(n: tiles * product.printed_chassis.upright_rack.tile) {
+    std.optional.Present { value: n } => std.measure.micrometer(count: n)
+    std.optional.Absent => std.measure.micrometer(count: 0)
+  }
+}
+
+data filter_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the chosen filter's dust capacity and pressure drop, the fan curve, and a year of dust readings near the parcel",
+}
+
+data feeder_bays: std.nat.Nat = 3
+
+data average_share: std.measure.Percent = std.measure.percent(count: 68)
+
+fn server_power_available() -> std.measure.Watt {
+  match product.equipment_site_design.feeder_server_power(feeder: site_feeder) {
+    std.optional.Present { value: w } => w
+    std.optional.Absent => std.measure.watt(count: 0)
+  }
+}
+
+data bay_shape: product.equipment_site_design.BayShape = product.equipment_site_design.BayShape { width: mm(n: 1200), cool_room: mm(n: 1300), warm_room: mm(n: 900), slot_sill: mm(n: 600) }
+
+data bay_limit: product.equipment_dock.BayLimit = product.equipment_dock.BayLimit {
+  modules: product.equipment_site_design.slots_across(width: bay_shape.width, slot: slot_module),
+  power: std.measure.watt(count: std.measure.watt_count(w: server_power_available()) / feeder_bays),
+}
+
+fn average_of(peak: std.measure.Watt) -> std.measure.Watt {
+  std.measure.measure_scale_fraction_ceil(peak, std.measure.percent_count(p: average_share), 100)
+}
+
+fn site_design(size: product.equipment_site.SiteSize, average: std.measure.Watt) -> product.equipment_site_design.SiteDesign {
+  product.equipment_site_design.SiteDesign {
+    layers: product.equipment_site.site_layers,
+    hazards: product.site_envelope.site_hazards,
+    size: size,
+    average: average,
+    shape: bay_shape,
+    swap: product.equipment_site_design.SwapRoom { reach: product.equipment_site_design.HandReach { lowest: mm(n: 500), highest: mm(n: 1400) }, person: mm(n: 600), behind: mm(n: 700) },
+    feeder: site_feeder,
+    slot: slot_module,
+    air: site_air_path,
+    drive: product.equipment_site_design.AirDrive { resistance: std.measure.pascal(count: 70), fan_efficiency: std.measure.percent(count: 50) },
+    filter: product.site_envelope.FilterBank { face: std.measure.square_millimeter(count: 1200 * 2000), holds_per_square_metre: std.measure.gram(count: 300) },
+    dust: std.measure.Measure { count: 50 },
+    ground: product.equipment_site.BayGround {
+      structure: kg(n: 350),
+      slab: kg(n: 1100),
+      contents: kg(n: 455),
+      footprint: std.measure.square_millimeter(count: 1200 * 3100),
+      roof: std.measure.square_millimeter(count: 1200 * 3900),
+      snow: std.measure.pascal(count: 1436),
+      uplift: std.measure.pascal(count: 1200),
+      soil_carries: std.measure.pascal(count: 71820),
+    },
+    visit_months: 3,
+  }
+}
+
+fn kilopascals_text(p: std.measure.Pascal) -> String { concat(to_string(product.site_envelope.ceil_div(a: std.measure.pascal_count(p: p), b: 1000)), " kPa") }
+
+fn ground_text(fit: product.equipment_site.BayGroundFit) -> String {
+  match fit {
+    product.equipment_site.BayStands { pressure: p, spare_hold_down: g } => join([kilopascals_text(p: p), " on the soil with snow and every slot full; ", to_string(std.measure.gram_count(g: g) / 1000), " kg a bay to spare against wind lifting it"], "")
+    product.equipment_site.BaySinks { pressure: p, allowed: a } => join(["REFUSED: ", kilopascals_text(p: p), " against ", kilopascals_text(p: a), " allowed on clay"], "")
+    product.equipment_site.BayLifts { short_by: g } => join(["REFUSED: wind lifts a bay that is ", to_string(product.site_envelope.ceil_div(a: std.measure.gram_count(g: g), b: 1000)), " kg too light"], "")
+    product.equipment_site.BayHasNoFootprint => "REFUSED: a bay needs a footprint"
+  }
+}
+
+fn speed_text(v: std.measure.MicrometrePerSecond) -> String {
+  concat(to_string(product.site_envelope.ceil_div(a: std.measure.micrometre_per_second_count(v: v), b: 10000)), " cm/s through the filters")
+}
+
+fn reach_text(lowest: std.measure.Micrometer, highest: std.measure.Micrometer) -> String {
+  join(["slots stand from ", to_string(std.measure.micrometer_count(m: lowest) / 1000), " to ", to_string(std.measure.micrometer_count(m: highest) / 1000), " mm above the floor"], "")
+}
+
+fn year_text(y: product.site_envelope.UpkeepYear) -> String {
+  join([to_string(y.visits), " visits, ", to_string(product.site_envelope.ceil_div(a: y.minutes, b: 60)), " hours and ", dollars_text(m: y.supplies), " of supplies a year"], "")
+}
+
+fn path_text(p: product.site_envelope.HazardPath) -> String {
+  join([product.site_envelope.site_hazard_label(hazard: p.hazard) as String, " at the ", product.site_envelope.site_face_label(face: p.face) as String], "")
+}
+
+fn names_text(names: std.types.List<std.types.NonEmptyStr>) -> String { join(map(names, n => n as String), ", ") }
+
+fn requirement_text(standing: product.equipment_site_design.RequirementStanding) -> String {
+  match standing {
+    product.equipment_site_design.RequirementGiven { by: ls } => names_text(names: ls)
+    product.equipment_site_design.RequirementMissing { resources: rs } => join(["REFUSED: nothing gives ", join(map(rs, r => product.equipment_site.site_resource_label(resource: r) as String), ", ")], "")
+    product.equipment_site_design.PathsAllGuarded { paths: n } => join(["each of ", to_string(n), " ways in has a named safeguard; none has been tested on a building"], "")
+    product.equipment_site_design.PathsLeftOpen { paths: ps } => concat("REFUSED: nothing stops ", join(map(ps, p => path_text(p: p)), ", "))
+    product.equipment_site_design.SwapClear { slots: n, lowest: a, highest: b } => join([to_string(n), " slots a bay; ", reach_text(lowest: a, highest: b)], "")
+    product.equipment_site_design.SwapOutOfReach { lowest: a, highest: b } => concat("REFUSED: ", reach_text(lowest: a, highest: b))
+    product.equipment_site_design.SwapHasNoRoom => "REFUSED: no room to slide a server out past a person, or no slot at all"
+    product.equipment_site_design.FeederWithin { draw: d, carries: c } => join([to_string(std.measure.watt_count(w: d)), " W of ", to_string(std.measure.watt_count(w: c)), " W"], "")
+    product.equipment_site_design.FeederOver { draw: d, carries: c } => join(["REFUSED: draws ", to_string(std.measure.watt_count(w: d)), " W, the feeder carries ", to_string(std.measure.watt_count(w: c)), " W"], "")
+    product.equipment_site_design.FeederUnrated => "REFUSED: the feeder states no usable power"
+    product.equipment_site_design.CoolAllYear { inlet: i } => join(["at most ", to_string(std.measure.celsius_count(c: i)), " C at the servers"], "")
+    product.equipment_site_design.CoolBelow { outdoor: o, hottest_inlet: i } => join(["only below ", to_string(std.measure.celsius_count(c: o)), " C outdoors, where work must move elsewhere; the hottest day would reach ", to_string(std.measure.celsius_count(c: i)), " C at the servers"], "")
+    product.equipment_site_design.AirNotDriven => "REFUSED: no working fan or no temperature rise, so no air flow can be stated"
+    product.equipment_site_design.FilterSlowEnough { speed: v } => speed_text(v: v)
+    product.equipment_site_design.FilterTooFast { speed: v } => concat("REFUSED: ", speed_text(v: v))
+    product.equipment_site_design.FilterHasNoAir => "REFUSED: no air crosses the filters"
+    product.equipment_site_design.VisitsWithin { year: y } => year_text(y: y)
+    product.equipment_site_design.VisitsTooMany { year: y } => concat("REFUSED: ", year_text(y: y))
+    product.equipment_site_design.VisitsTooFar { tasks: ts } => concat("REFUSED: due before the next visit: ", names_text(names: ts))
+    product.equipment_site_design.BayGroundRead { fit: f } => ground_text(fit: f)
+    product.equipment_site_design.RequirementUnread { obligation: o } => concat("NOT YET KNOWN: ", o as String)
+  }
+}
+
+fn filter_text(design: product.equipment_site_design.SiteDesign) -> String {
+  match product.equipment_site_design.design_filter_life(design: design) {
+    product.site_envelope.FilterLasts { months: m } => join(["filters: full after about ", to_string(m), " months at average load"], "")
+    product.site_envelope.FilterNeverLoads => "filters: no dust reaches them"
+  }
+}
+
+fn fan_text(design: product.equipment_site_design.SiteDesign) -> String {
+  match product.equipment_site_design.site_fan_power(design: design) {
+    std.optional.Present { value: w } => join(["fans: ", to_string(std.measure.watt_count(w: w)), " W for ", to_string(std.measure.watt_count(w: design.size.peak)), " W of servers"], "")
+    std.optional.Absent => "REFUSED: the fans move no air"
+  }
+}
+
+fn slot_bound_text(bound: product.equipment_dock.SlotBound) -> String {
+  match bound {
+    product.equipment_dock.BoundByThickness => "thickness"
+    product.equipment_dock.BoundByWeight => "weight"
+    product.equipment_dock.BoundByCords => "power cords"
+    product.equipment_dock.BoundByAir => "air"
+  }
+}
+
+fn slot_refusal_text(cause: product.equipment_dock.SlotRefusal) -> String {
+  match cause {
+    product.equipment_dock.UnitTooDeep { over: o } => join(["REFUSED: ", to_string(std.measure.micrometer_count(m: o) / 1000), " mm too deep"], "")
+    product.equipment_dock.UnitTooTall { over: o } => join(["REFUSED: ", to_string(std.measure.micrometer_count(m: o) / 1000), " mm too tall"], "")
+    product.equipment_dock.UnitHasNoCord => "REFUSED: it states no power cord"
+    product.equipment_dock.CordOverOutlet { over: w } => join(["REFUSED: each cord draws ", to_string(std.measure.watt_count(w: w)), " W more than an outlet gives"], "")
+    product.equipment_dock.UnitWarmsAirByNothing => "REFUSED: no air temperature rise"
+    product.equipment_dock.ModuleOffersNothing => "REFUSED: the slot offers nothing"
+  }
+}
+
+fn unit_text(p: product.equipment_dock.FleetPart) -> String {
+  concat(join(["  ", to_string(p.count), " x ", p.unit.label as String, ": "], ""), match product.equipment_dock.admit_unit(module: slot_module, unit: p.unit, rise: site_air_path.server_rise) {
+    product.equipment_dock.SlotTakes { modules: m, bound: b, flow: _ } => join([to_string(m), " slot(s) each, set by ", slot_bound_text(bound: b)], "")
+    product.equipment_dock.SlotRefused { cause: c } => slot_refusal_text(cause: c)
+  })
+}
+
+fn fill_text(fill: product.equipment_dock.BayFill, at: std.nat.Nat) -> String {
+  join(["  bay ", to_string(at), ": ", to_string(fill.modules), " slots, ", to_string(std.measure.watt_count(w: fill.peak)), " W: ",
+    join(map(std.list.distinct_by_key(xs: fill.units, key: u => u as String), u => join([to_string(std.algebra.length(filter(fill.units, x => (x as String) == (u as String)))), " x ", u as String], "")), ", ")], "")
+}
+
+fn placement_text(placement: product.equipment_dock.FleetPlacement) -> String {
+  match placement {
+    product.equipment_dock.FleetPlaced { bays: bs } => join(map(enumerate(bs), e => fill_text(fill: e.second, at: e.first + 1)), "\n")
+    product.equipment_dock.FleetUnitsRefused { units: us } => join(map(us, u => join(["  ", u.unit.label as String, " ", slot_refusal_text(cause: u.cause)], "")), "\n")
+    product.equipment_dock.FleetUnitsOverBay { units: us } => concat("  REFUSED: too much for one bay or one rental on its own: ", names_text(names: us))
+  }
+}
+
+fn placed_fleet(fleet: std.types.List<product.equipment_dock.FleetPart>) -> product.equipment_dock.FleetPlacement {
+  product.equipment_dock.place_fleet(module: slot_module, limit: bay_limit, rise: site_air_path.server_rise, fleet: fleet)
+}
+
+fn fleet_text(title: String, fleet: std.types.List<product.equipment_dock.FleetPart>) -> String {
+  join([join([title, ", ", to_string(std.measure.watt_count(w: product.equipment_dock.fleet_peak(fleet: fleet))), " W:"], ""), placement_text(placement: placed_fleet(fleet: fleet))], "\n")
+}
+
+fn verdict_text(verdict: product.equipment_site_design.RequirementVerdict) -> String {
+  match verdict {
+    product.equipment_site_design.RequirementHolds => "yes"
+    product.equipment_site_design.RequirementHoldsInPart => "IN PART"
+    product.equipment_site_design.RequirementFails => "NO"
+    product.equipment_site_design.RequirementOpen => "UNKNOWN"
+  }
+}
+
+fn assessed_text(r: product.equipment_site_design.AssessedRequirement) -> String {
+  join(["  [", verdict_text(verdict: r.verdict), "] ", r.label as String, "\n      ", requirement_text(standing: r.standing)], "")
+}
+
+fn fans_stopped_text(design: product.equipment_site_design.SiteDesign) -> String {
+  let left = filter(design.layers, l => (l.step.label as String) != "fans")
+  concat("with the fans stopped, nothing stops ", join(map(product.site_envelope.open_paths(parts: product.equipment_site.guarded_parts(layers: left), reaches: design.hazards), p => path_text(p: p)), ", "))
+}
+
+fn owed_text(prefix: String, standing: extdeps.external_authority.CitedFigureStanding) -> String {
+  match standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: owed } => join([prefix, " are uncited estimates; still owed: ", owed as String], "")
+    extdeps.external_authority.CitedToAuthority { authority: a } => join([prefix, " from ", extdeps.uri.uri_wire(uri: a.uri)], "")
+    extdeps.external_authority.ObservedByReceipt { observed: o } => join([prefix, " from ", std.decl_ref.declaration_ref_display_key(ref: o.receipt)], "")
+  }
+}
+
+fn failure(bytes: String, reason: std.types.NonEmptyStr) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: extdeps.process.posix_exit.exit_code_general_error, reason: reason } }
+}
+
+fn site_report(design: product.equipment_site_design.SiteDesign) -> gunbc.cli_wire.CliWireResponse {
+  let assessment = product.equipment_site_design.assess_site(design: design, requirements: product.equipment_site_design.site_requirements)
+  let failed = product.equipment_site_design.requirements_that(assessment: assessment, verdict: product.equipment_site_design.RequirementFails)
+  let requirements = map(assessment.requirements, r => assessed_text(r: r))
+  match product.equipment_site.site_stack_standing(layers: design.layers) {
+    product.equipment_site.StackLayerUnsupported { unmet: us } => failure(bytes: concat(join(map(us, u => unmet_site_need_text(unmet: u)), "\n"), "\n"), reason: "a site layer is unsupported")
+    product.equipment_site.StackHoldsNoServers => failure(bytes: "REFUSED: no layer gives server space\n", reason: "the site holds no servers")
+    product.equipment_site.StackHoldsServers =>
+      if std.algebra.length(failed) > 0 { failure(bytes: concat(join(requirements, "\n"), "\n"), reason: "the design misses a requirement") } else {
+        let one = product.equipment_site.SiteSize { bays: 1, peak: bay_limit.power }
+        let first = product.equipment_site.first_build(size: one)
+        gunbc.cli_wire.CliWirePrintable {
+          bytes: concat(join(concat(
+            concat(concat([
+              fleet_text(title: "EXAMPLE FLEET AS SKETCHED", fleet: trial_fleet),
+              fleet_text(title: "SAME FLEET WITH THE ALTRA DECK AS DRAWN TODAY", fleet: fleet_with(altra: altra_as_drawn())),
+              "",
+              "WHAT IT MUST DO",
+            ], requirements), concat(["", "LAYERS, IN BUILDING ORDER (cost of one bay)"], map(design.layers, l => layer_text(layer: l, growth: first)))),
+            concat(
+              concat(["", "WHAT EACH LAYER HANDS TO THE NEXT"], map(product.equipment_site.site_interfaces(layers: design.layers), i => interface_text(i: i))),
+              [
+                "",
+                "NUMBERS",
+                growth_text(label: "first bay", layers: design.layers, growth: first),
+                growth_text(label: "each bay after that", layers: design.layers, growth: product.equipment_site.SiteGrowth { from: one, added_bays: 1, added_peak: bay_limit.power }),
+                growth_text(label: join(["all ", to_string(design.size.bays), " bays"], ""), layers: design.layers, growth: product.equipment_site.first_build(size: design.size)),
+                join(["rated: ", to_string(std.measure.watt_count(w: design.size.peak)), " W of servers, ", to_string(std.measure.watt_count(w: bay_limit.power)), " W a bay"], ""),
+                fan_text(design: design),
+                fans_stopped_text(design: design),
+                filter_text(design: design),
+                concat(join(["at ", to_string(std.measure.watt_count(w: design.average)), " W average, "], ""), monthly_text(monthly: site_monthly(design: design))),
+                "",
+                "each unit:",
+                join(map(trial_fleet, p => unit_text(p: p)), "\n"),
+                "",
+                owed_text(prefix: "layer costs", standing: product.equipment_site.layer_cost_standing),
+                owed_text(prefix: "feeder figures", standing: feeder_standing),
+                owed_text(prefix: "hazards", standing: product.site_envelope.hazard_reach_standing),
+                owed_text(prefix: "climate figures", standing: site_climate_standing),
+                owed_text(prefix: "filter and fan figures", standing: filter_standing),
+                owed_text(prefix: "bay and unit figures", standing: dock_dimension_standing),
+                owed_text(prefix: "ground figures", standing: footing_standing),
+              ],
+            ),
+          ), "\n"), "\n"),
+          exit: std.process.ExitSuccess,
+        }
+      }
+  }
+}
+
+fn main() -> gunbc.cli_wire.CliWireResponse {
+  site_report(design: site_design(size: product.equipment_site.SiteSize { bays: feeder_bays, peak: server_power_available() }, average: average_of(peak: server_power_available())))
+}

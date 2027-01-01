@@ -1,0 +1,49 @@
+module test.claim.floor_non_verdict_admission
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn an_unchanged_roster_is_clean() -> Bool {
+  v2.test.claim.floor_non_verdict_admission.unchanged_population_is_admitted()
+}
+
+test fn stale_rows_name_the_repaid_identities() -> Bool {
+  let repaid = v2.workflow.floor_non_verdict_admission.non_verdict_repaid(
+    observed: v2.test.claim.floor_non_verdict_admission.observed_repaid,
+    roster: v2.test.claim.floor_non_verdict_admission.roster_fixture
+  )
+  v2.test.claim.floor_non_verdict_admission.repayment_that_leaves_the_row_behind_refuses_and_is_reported_per_identity()
+    && any(repaid, q => q == "m.a")
+    && any(repaid, q => q == "m.c")
+}
+
+test fn removing_the_repaid_rows_restores_admission() -> Bool {
+  v2.test.claim.floor_non_verdict_admission.repayment_with_the_row_deleted_is_admitted()
+}
+
+test fn growth_names_the_added_identity() -> Bool {
+  let added = v2.workflow.floor_non_verdict_admission.non_verdict_added(
+    observed: v2.test.claim.floor_non_verdict_admission.observed_grown,
+    roster: v2.test.claim.floor_non_verdict_admission.roster_fixture
+  )
+  v2.test.claim.floor_non_verdict_admission.growth_refuses()
+    && any(added, q => q == "m.d")
+}
+
+test fn a_swap_names_both_identities_despite_the_equal_counts() -> Bool {
+  let observed = v2.test.claim.floor_non_verdict_admission.observed_swapped
+  let roster = v2.test.claim.floor_non_verdict_admission.roster_fixture
+  let added = v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: observed, roster: roster)
+  let repaid = v2.workflow.floor_non_verdict_admission.non_verdict_repaid(observed: observed, roster: roster)
+  v2.test.claim.floor_non_verdict_admission.a_swap_that_leaves_the_count_unmoved_still_refuses()
+    && any(added, q => q == "m.d")
+    && any(repaid, q => q == "m.c")
+}
+
+test fn an_empty_roster_admits_only_an_empty_observation() -> Bool {
+  let added = v2.workflow.floor_non_verdict_admission.non_verdict_added(observed: ["m.a"], roster: [])
+  v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: [], roster: [])
+    && !v2.workflow.floor_non_verdict_admission.non_verdict_admits(observed: ["m.a"], roster: [])
+    && std.algebra.length(xs: added) == 1
+    && any(added, q => q == "m.a")
+}

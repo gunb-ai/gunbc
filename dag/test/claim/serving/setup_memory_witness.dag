@@ -1,0 +1,35 @@
+module test.claim.serving.setup_memory_witness
+
+
+fn fit(memory: gunbc.serving.setup_memory.SetupMemory, held: std.nat.Nat) -> gunbc.serving.setup_memory.MemoryFit {
+  gunbc.serving.setup_memory.memory_fit(memory: memory, held_tokens: std.measure.token_count(count: held))
+}
+
+fn within_one_hundred_mib_above(memory: gunbc.serving.setup_memory.SetupMemory, exhausted_at: std.nat.Nat) -> Bool {
+  match fit(memory: memory, held: 0) {
+    gunbc.serving.setup_memory.FitsOnCard { spare: s } => {
+      let room = std.measure.byte_size_count(b: s) / 1048576
+      room >= exhausted_at && room <= exhausted_at + 100
+    }
+    _ => false
+  }
+}
+
+test fn the_calculated_room_matches_where_the_engine_ran_out() -> Bool {
+  within_one_hundred_mib_above(memory: gunbc.serving.setup_memory.john_v100_16_memory, exhausted_at: 658)
+    && within_one_hundred_mib_above(memory: gunbc.serving.setup_memory.john_p100_memory, exhausted_at: 900)
+}
+
+test fn the_same_load_overflows_the_small_card_and_fits_the_large_one() -> Bool {
+  match fit(memory: gunbc.serving.setup_memory.john_v100_16_memory, held: 210848) { gunbc.serving.setup_memory.OverflowsCard { short: _ } => true, _ => false }
+    && match fit(memory: gunbc.serving.setup_memory.john_v100_32_memory, held: 421696) { gunbc.serving.setup_memory.FitsOnCard { spare: _ } => true, _ => false }
+}
+
+test fn an_unread_part_never_reads_as_a_fit() -> Bool {
+  let unread = gunbc.serving.setup_memory.CachedOnCard {
+    card: gunbc.serving.setup_memory.CardMemory { total: std.measure.byte_size(count: 100), driver_reserved: std.measure.byte_size(count: 0), engine_reserve: std.measure.byte_size(count: 0) },
+    parts: [gunbc.serving.setup_memory.MemoryPart { kind: gunbc.serving.setup_memory.WeightsPart, name: "weights" as std.types.NonEmptyStr, size: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture" as std.types.NonEmptyStr } }],
+    cache_per_token: std.measure.byte_size(count: 1),
+  }
+  match fit(memory: unread, held: 1) { gunbc.serving.setup_memory.FitUnknown { missing: _ } => true, _ => false }
+}

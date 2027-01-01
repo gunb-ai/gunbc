@@ -61,7 +61,7 @@ fn saw(c: product.fleet_fan_policy.FleetFanControl) -> gunbc.fleet.fleet_fan_con
 
 fn read(s: gunbc.machine_intake.fan_observe.FanObserveHost, n: Int, r: gunbc.fleet.fleet_fan_converge.FleetFanReading) -> gunbc.fleet.fleet_fan_converge.FleetFanObserved
   admit_callers: [
-    std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_divergence_refuses_for_the_bound_family"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_a_board_left_to_its_firmware_is_written_and_only_the_readback_converges_it"),
     std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_inexpressible_floor_refuses"),
     std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_matching_control_is_noop"),
     std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_standing_reads_only_the_readback"),
@@ -76,33 +76,43 @@ fn read(s: gunbc.machine_intake.fan_observe.FanObserveHost, n: Int, r: gunbc.fle
 fn decided_noop(d: gunbc.fleet.fleet_fan_converge.FleetFanDecision) -> Bool {
   match d.outcome {
     gunbc.fleet.fleet_fan_converge.FleetFanNoop { deciding: _ } => true
+    gunbc.fleet.fleet_fan_converge.FleetFanApply { deciding: _ } => false
     gunbc.fleet.fleet_fan_converge.FleetFanRefuse { cause: _ } => false
   }
 }
 
-fn decided_refused(d: gunbc.fleet.fleet_fan_converge.FleetFanDecision) -> Bool { !decided_noop(d: d) }
+fn decided_refused(d: gunbc.fleet.fleet_fan_converge.FleetFanDecision) -> Bool {
+  match d.outcome {
+    gunbc.fleet.fleet_fan_converge.FleetFanNoop { deciding: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanApply { deciding: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanRefuse { cause: _ } => true
+  }
+}
 
 test fn witness_matching_control_is_noop() -> Bool {
   match real_subject() {
     std.optional.Absent => false
-    std.optional.Present { value: s } => decided_noop(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic))))
+    std.optional.Present { value: s } => decided_noop(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control))))
   }
 }
 
-test fn witness_divergence_refuses_for_the_bound_family() -> Bool {
+test fn witness_a_board_left_to_its_firmware_is_written_and_only_the_readback_converges_it() -> Bool {
   match real_subject() {
     std.optional.Absent => false
     std.optional.Present { value: s } => {
-      let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: seen_held(30))))
-      decided_refused(d: d) && refused_with(d: d, why: megarac_route_obligation())
+      let policy = product.fleet_fan_policy.fleet_fan_policy
+      let left_to_the_board = saw(c: product.fleet_fan_policy.FirmwareAutomatic)
+      let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: policy, subject: s, observed: read(s: s, n: 1, r: left_to_the_board))
+      !decided_noop(d: d) && !decided_refused(d: d)
+        && (match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: policy.control))) {
+          gunbc.fleet.fleet_fan_converge.FleetFanConverged { evidence: _ } => true
+          _ => false
+        })
+        && (match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: left_to_the_board)) {
+          gunbc.fleet.fleet_fan_converge.FleetFanDiverged { host: _, observed: _ } => true
+          _ => false
+        })
     }
-  }
-}
-
-fn megarac_route_obligation() -> std.types.NonEmptyStr? {
-  match gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: extdeps.bmc.endpoint.AmiMegaRac) {
-    product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => std.optional.Present { value: o }
-    product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => std.optional.Absent
   }
 }
 
@@ -113,6 +123,7 @@ fn refused_with(d: gunbc.fleet.fleet_fan_converge.FleetFanDecision, why: std.typ
       std.optional.Absent => false
     }
     gunbc.fleet.fleet_fan_converge.FleetFanNoop { deciding: _ } => false
+    gunbc.fleet.fleet_fan_converge.FleetFanApply { deciding: _ } => false
   }
 }
 
@@ -141,7 +152,7 @@ test fn witness_unobservable_refuses_and_is_never_converged() -> Bool {
       let u = gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "bmc unreachable" as std.types.NonEmptyStr }
       let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: u))
       let gated = standing_refused(d: d, r: read(s: s, n: 2, r: u))
-      let noop = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
+      let noop = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
       let unreadable_readback = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: noop, readback: read(s: s, n: 2, r: u)) {
         gunbc.fleet.fleet_fan_converge.FleetFanUnobservable { host: _, cause: _ } => true
         _ => false
@@ -155,12 +166,12 @@ test fn witness_standing_reads_only_the_readback() -> Bool {
   match real_subject() {
     std.optional.Absent => false
     std.optional.Present { value: s } => {
-      let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-      let ok = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic))) {
+      let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+      let ok = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control))) {
         gunbc.fleet.fleet_fan_converge.FleetFanConverged { evidence: e } => product.host_identity.host_identity_eq(a: e.host, b: s.host)
         _ => false
       }
-      let bad = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: seen_held(20)))) {
+      let bad = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: seen_held(40)))) {
         gunbc.fleet.fleet_fan_converge.FleetFanDiverged { host: _, observed: _ } => true
         _ => false
       }
@@ -181,10 +192,10 @@ fn refused_decision_never_converges(s: gunbc.machine_intake.fan_observe.FanObser
     std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "witness_subject_identity_is_checked"),
   ]
 {
-  let foreign = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_host, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
+  let foreign = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_host, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
   let unreadable = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "bmc unreachable" as std.types.NonEmptyStr }))
-  standing_refused(d: foreign, r: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-    && standing_refused(d: unreadable, r: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
+  standing_refused(d: foreign, r: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+    && standing_refused(d: unreadable, r: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
 }
 
 test fn witness_subject_identity_is_checked() -> Bool {
@@ -195,46 +206,21 @@ test fn witness_subject_identity_is_checked() -> Bool {
       std.optional.Present { value: other_host } => match variant_subject(host: s.host, openbmc: true) {
         std.optional.Absent => false
         std.optional.Present { value: other_family } => {
-          let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-          let converged_names_its_host = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic))) {
+          let d = gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+          let converged_names_its_host = match gunbc.fleet.fleet_fan_converge.fleet_fan_standing(decision: d, readback: read(s: s, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control))) {
             gunbc.fleet.fleet_fan_converge.FleetFanConverged { evidence: e } => product.host_identity.host_identity_eq(a: e.host, b: s.host) && !product.host_identity.host_identity_eq(a: e.host, b: other_host.host)
             _ => false
           }
-          standing_refused(d: d, r: read(s: other_host, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-            && standing_refused(d: d, r: read(s: other_family, n: 2, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-            && standing_refused(d: d, r: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-            && standing_refused(d: d, r: read(s: s, n: 0, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic)))
-            && decided_refused(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_host, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic))))
-            && decided_refused(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_family, n: 1, r: saw(c: product.fleet_fan_policy.FirmwareAutomatic))))
+          standing_refused(d: d, r: read(s: other_host, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+            && standing_refused(d: d, r: read(s: other_family, n: 2, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+            && standing_refused(d: d, r: read(s: s, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+            && standing_refused(d: d, r: read(s: s, n: 0, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control)))
+            && decided_refused(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_host, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control))))
+            && decided_refused(d: gunbc.fleet.fleet_fan_converge.fleet_fan_decide(policy: product.fleet_fan_policy.fleet_fan_policy, subject: s, observed: read(s: other_family, n: 1, r: saw(c: product.fleet_fan_policy.fleet_fan_policy.control))))
             && converged_names_its_host
             && refused_decision_never_converges(s: s, other_host: other_host)
         }
       }
     }
   }
-}
-
-fn is_pending(c: std.dissolution.DissolutionCondition) -> Bool {
-  match std.dissolution.dissolution_status(condition: c, present_decls: []) {
-    std.dissolution.DissolutionPending => true
-    std.dissolution.DissolutionFired => false
-    std.dissolution.DissolutionUnbound => false
-  }
-}
-
-fn is_fired_with(c: std.dissolution.DissolutionCondition, ref: std.decl_ref.DeclarationRef) -> Bool {
-  match std.dissolution.dissolution_status(condition: c, present_decls: [ref]) {
-    std.dissolution.DissolutionFired => true
-    std.dissolution.DissolutionPending => false
-    std.dissolution.DissolutionUnbound => false
-  }
-}
-
-test fn witness_first_consumer_frontiers_are_bound_and_independent() -> Bool {
-  is_pending(c: gunbc.fleet.fleet_fan_converge.fleet_fan_boot_gate_consumer_frontier)
-    && is_pending(c: gunbc.fleet.fleet_fan_converge.fleet_fan_wire_read_adapter_frontier)
-    && is_fired_with(c: gunbc.fleet.fleet_fan_converge.fleet_fan_boot_gate_consumer_frontier, ref: gunbc.fleet.fleet_fan_converge.fleet_fan_boot_gate_ref)
-    && is_fired_with(c: gunbc.fleet.fleet_fan_converge.fleet_fan_wire_read_adapter_frontier, ref: gunbc.fleet.fleet_fan_converge.fleet_fan_wire_read_ref)
-    && !is_fired_with(c: gunbc.fleet.fleet_fan_converge.fleet_fan_boot_gate_consumer_frontier, ref: gunbc.fleet.fleet_fan_converge.fleet_fan_wire_read_ref)
-    && !is_fired_with(c: gunbc.fleet.fleet_fan_converge.fleet_fan_wire_read_adapter_frontier, ref: gunbc.fleet.fleet_fan_converge.fleet_fan_boot_gate_ref)
 }

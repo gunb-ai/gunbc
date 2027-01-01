@@ -74,11 +74,12 @@ pub fn flatten_parent_envs(
     merge_func_env_views_by_owner(Rc::new({
         let mut __result = Vec::new();
         for p in v1_rt::reverse(direct_parents.clone()).iter().cloned() {
-            __result.extend(
-                (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
-                    .iter()
-                    .cloned(),
-            );
+            for __item in (*v1_rt::concat(Rc::new(vec![p.clone()]), p.parents.clone()))
+                .iter()
+                .cloned()
+            {
+                __result.push(__item);
+            }
         }
         __result
     }))
@@ -144,14 +145,15 @@ pub fn merge_func_env_views_by_owner(
         Rc::new({
             let mut __result = Vec::new();
             for owner in merged.owner_order.clone().iter().cloned() {
-                __result.extend(
-                    (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
-                        Some(env) => Rc::new(vec![env.clone()]),
-                        std::option::Option::None => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
+                for __item in (*match v1_rt::map_get(&merged.by_owner.clone(), owner.clone()) {
+                    Some(env) => Rc::new(vec![env.clone()]),
+                    std::option::Option::None => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned()
+                {
+                    __result.push(__item);
+                }
             }
             __result
         })
@@ -187,17 +189,16 @@ pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
         crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable {
             identity: identity,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat(identity.owner_module_path.clone(), ".".to_string()),
-            identity.decl_name.clone(),
-        ),
+        } => [
+            (identity.owner_module_path.clone()).as_str(),
+            ".",
+            (identity.decl_name.clone()).as_str(),
+        ]
+        .concat(),
         crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable {
             primitive_name: prim,
             ..
-        } => v1_rt::concat(
-            v1_rt::concat("<builtin:".to_string(), prim.clone()),
-            ">".to_string(),
-        ),
+        } => ["<builtin:", (prim).as_str(), ">"].concat(),
     }
 }
 
@@ -399,9 +400,9 @@ pub fn parent_closure_callable_candidates(
             &p.local.clone(),
             name.clone(),
         ) {
-            Some(sig) => v1_rt::concat(
+            Some(sig) => v1_rt::rc_list_push(
                 acc.clone(),
-                Rc::new(vec![Rc::new(CallableCandidate {
+                Rc::new(CallableCandidate {
                     identity: Rc::new(CallableIdentity::DeclaredCallable {
                         identity: Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                             owner_module_path: p.name.clone(),
@@ -409,7 +410,7 @@ pub fn parent_closure_callable_candidates(
                         }),
                     }),
                     sig: sig.clone(),
-                })]),
+                }),
             ),
             std::option::Option::None => acc.clone(),
         },
@@ -577,15 +578,16 @@ pub fn local_callees_in_expr(
             Rc::new({
                 let mut __result = Vec::new();
                 for child in body.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*local_callees_in_expr(
-                            child.clone(),
-                            local_func_set.clone(),
-                            source_indices.clone(),
-                        ))
-                        .iter()
-                        .cloned(),
-                    );
+                    for __item in (*local_callees_in_expr(
+                        child.clone(),
+                        local_func_set.clone(),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned()
+                    {
+                        __result.push(__item);
+                    }
                 }
                 __result
             }),

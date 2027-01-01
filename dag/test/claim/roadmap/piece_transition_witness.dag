@@ -36,3 +36,25 @@ test fn a_snapshot_round_trips_and_does_not_replace_the_claim() -> Bool {
     }
   }
 }
+
+fn frozen_requirements_piece() -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece {
+    id: gunbc.planning.piece.pid(s: "freeze-row-piece"),
+    identity: gunbc.planning.piece.minted(s: "rn_FREEZEPROBE0000000000000"),
+    owner: gunbc.planning.piece.DebtOwner,
+    name: "Freeze row probe piece",
+    produces: [gunbc.planning.piece.changes(module_path: "gunbc.roadmap.piece_history", decl_name: "freeze")],
+    delivers: [],
+    needs: [],
+    checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.roadmap.a_made_up_witness", anchor: "alpha_check"),
+      gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.owed.somewhere")),
+      gunbc.planning.piece.approval(module_path: "gunbc.workflows.acceptor", decl_name: "accept")],
+  }
+}
+
+test fn the_frozen_record_writes_its_requirements_in_order() -> Bool {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_history.freeze(p: test.claim.roadmap.piece_transition_witness.frozen_requirements_piece(), main: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", backlog: false))
+    == "{\"id\": \"freeze-row-piece\", \"name\": \"Freeze row probe piece\", \"output\": \"change gunbc.roadmap.piece_history::freeze\", \"tests\": [\"seed test.claim.roadmap.a_made_up_witness::alpha_check\", \"seed owed test.claim.owed.somewhere\"], \"approvals\": [\"gunbc.workflows.acceptor::accept\"], \"requirements_digest\": \"013a4f484ca529bc\", \"main\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"backlog\": false}"
+    && extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_history.freeze(p: test.claim.roadmap.piece_transition_witness.frozen_requirements_piece(), main: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", backlog: true))
+    == "{\"id\": \"freeze-row-piece\", \"name\": \"Freeze row probe piece\", \"output\": \"change gunbc.roadmap.piece_history::freeze\", \"tests\": [\"seed test.claim.roadmap.a_made_up_witness::alpha_check\", \"seed owed test.claim.owed.somewhere\"], \"approvals\": [\"gunbc.workflows.acceptor::accept\"], \"requirements_digest\": \"013a4f484ca529bc\", \"main\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\", \"backlog\": true}"
+}

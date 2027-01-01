@@ -720,6 +720,11 @@ data macbook_local_admitted_revision_source: gunbc.roadmap.roadmap_deployment_st
   ref_name: "refs/gunbc/local-admitted" as std.types.GitRef,
 }
 
+data srv1_prod_admitted_revision_source: gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource = gunbc.roadmap.roadmap_deployment_stage.DashboardAdmittedRevisionSource {
+  remote: ".",
+  ref_name: "refs/gunbc/srv1-prod-admitted" as std.types.GitRef,
+}
+
 fn srv1_live_dashboard_instance() -> HostDashboardInstance {
   HostDashboardInstance {
     deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment,
@@ -756,7 +761,7 @@ fn srv1_live_dashboard_instance() -> HostDashboardInstance {
     actuation: DashboardActuating,
     actuator_host: "macbook" as std.types.NonEmptyStr,
     source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
-    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.DeclaredAcceptanceSource { source: srv1_prod_admitted_revision_source },
     toolchain: srv1_linux_toolchain,
     dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
     compute_build_memory_ceiling: compute_build_memory_ceiling_default,
@@ -1329,6 +1334,13 @@ fn dashboard_instance_worker_writable_mode(instance: HostDashboardInstance, stag
   }
 }
 
+fn dashboard_instance_worker_traversable_mode(instance: HostDashboardInstance, staged: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.managed_directory.DeclaredDirectoryMode {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) {
+    gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => staged
+    gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid
+  }
+}
+
 fn dashboard_instance_worker_writable_group_adoption(instance: HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryGroupAdoption {
   match dashboard_instance_worker_identity(instance: instance) {
     gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => match instance.stage {
@@ -1352,7 +1364,7 @@ fn dashboard_instance_dispatch_worktree_directory(instance: HostDashboardInstanc
       DispatchStateHostShared { worktree_root, attempt_state_root: _ } => worktree_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
+    mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
@@ -1390,7 +1402,7 @@ fn dashboard_instance_dispatch_attempt_state_directory(instance: HostDashboardIn
       DispatchStateHostShared { worktree_root: _, attempt_state_root } => attempt_state_root
     },
     owner: dashboard_instance_worker_writable_owner(instance: instance),
-    mode: dashboard_instance_worker_writable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerOnly),
+    mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_traversable_mode(instance: instance, staged: gunbc.managed_directory.DirectoryOwnerOnly),
     group_adoption: dashboard_instance_worker_writable_group_adoption(instance: instance),
   }
 }
@@ -1996,24 +2008,28 @@ fn dashboard_instance_root_directory(instance: HostDashboardInstance) -> std.typ
   }
 }
 
+fn dashboard_program_store_rows(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  [
+    gunbc.owned_directory.OwnedDirectoryDeclared {
+      member: "resolved-programs" as std.types.NonEmptyStr,
+      path: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary),
+      owner: instance.directory_owner,
+      mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+    },
+    gunbc.owned_directory.OwnedDirectoryDeclared {
+      member: "resolved-programs-service" as std.types.NonEmptyStr,
+      path: gunbc.resolved_program_store_root.resolved_program_service_store(serve_binary: instance.serve_binary),
+      owner: instance.directory_owner,
+      mode: gunbc.managed_directory.DirectoryOwnerOnly,
+      group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
+    },
+  ]
+}
+
 fn dashboard_program_store_directories(instance: HostDashboardInstance) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   match dashboard_instance_serve_binary_origin(instance: instance) {
-    BuildInPlaceFromAdmittedRevision => [
-      gunbc.owned_directory.OwnedDirectoryDeclared {
-        member: "resolved-programs" as std.types.NonEmptyStr,
-        path: gunbc.resolved_program_store_root.resolved_program_store_root(serve_binary: instance.serve_binary),
-        owner: instance.directory_owner,
-        mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
-        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
-      },
-      gunbc.owned_directory.OwnedDirectoryDeclared {
-        member: "resolved-programs-service" as std.types.NonEmptyStr,
-        path: gunbc.resolved_program_store_root.resolved_program_service_store(serve_binary: instance.serve_binary),
-        owner: instance.directory_owner,
-        mode: gunbc.managed_directory.DirectoryOwnerOnly,
-        group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
-      },
-    ]
+    BuildInPlaceFromAdmittedRevision => dashboard_program_store_rows(instance: instance)
     _ => []
   }
 }

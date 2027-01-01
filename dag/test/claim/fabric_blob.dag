@@ -194,3 +194,21 @@ test fn the_put_writes_bucket_wide_as_an_empty_prefix_and_reads_back_converged()
   }
   string_contains(s: wire, pattern: "\"conditions\": {\"prefix\": \"\"}") && converged
 }
+
+fn ci_expiry_matches(days: Int, prefix: String, seconds: Int) -> Bool {
+  match gunbc.cloudflare.r2_origin.ci_artifact_expiry(days: days) {
+    std.optional.Absent => false
+    std.optional.Present { value: rule } => rule.enabled
+      && rule.scope == extdeps.cloudflare.r2_lifecycle.R2Prefix { prefix: prefix as std.types.NonEmptyStr }
+      && rule.transition == extdeps.cloudflare.r2_lifecycle.R2DeleteObjectsAfterAge { max_age_seconds: seconds }
+  }
+}
+
+test fn ci_artifacts_expire_only_under_their_own_day_prefix() -> Bool {
+  ci_expiry_matches(days: 3, prefix: "ci/artifacts/3d/", seconds: 259200)
+    && ci_expiry_matches(days: 7, prefix: "ci/artifacts/7d/", seconds: 604800)
+    && ci_expiry_matches(days: 30, prefix: "ci/artifacts/30d/", seconds: 2592000)
+    && ci_expiry_matches(days: 31, prefix: "ci/artifacts/31d/", seconds: 2678400)
+    && gunbc.cloudflare.r2_origin.ci_artifact_expiry(days: 0) == none
+    && gunbc.cloudflare.r2_origin.ci_artifact_expiry(days: 29) == none
+}

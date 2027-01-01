@@ -324,14 +324,14 @@ fn site_pxe_edge_live_ancestor_prefix(segments: std.types.List<String>, n: Int) 
   if n <= 0 { "/" } else { concat("/", join(std.algebra.take_prefix(xs: segments, n: n), "/")) }
 }
 
-fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandHost, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
+fn site_pxe_edge_live_trusted_chain_of(standing: fn(String) -> SitePxeEdgeLivePathStanding, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
   if n < 0 {
     LivePlacementDone
   } else {
-    match site_pxe_edge_live_trusted_chain_to(host: host, segments: segments, n: n - 1) {
+    match site_pxe_edge_live_trusted_chain_of(standing: standing, segments: segments, n: n - 1) {
       LivePlacementDone => {
         let p = site_pxe_edge_live_ancestor_prefix(segments: segments, n: n)
-        match site_pxe_edge_live_path_standing_on(host: host, path: p, kind: "d") {
+        match standing(p) {
           PathAsRequired => LivePlacementDone
           PathAbsent => LivePlacementRefused { step: concat("find ", p), reason: "an ancestor of the TFTP root is absent; nothing was placed" }
           PathPresentButNotAsRequired => LivePlacementRefused { step: concat("find ", p), reason: "an ancestor of the TFTP root is not a real root-owned directory closed to group and other writes; nothing was placed" }
@@ -342,6 +342,14 @@ fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandH
       other => other
     }
   }
+}
+
+fn site_pxe_edge_live_trusted_chain_to(host: gunbc.host_command_binding.CommandHost, segments: std.types.List<String>, n: Int) -> SitePxeEdgeLivePlacement {
+  site_pxe_edge_live_trusted_chain_of(
+    standing: fn(path) { site_pxe_edge_live_path_standing_on(host: host, path: path as std.types.NonEmptyStr, kind: "d") },
+    segments: segments,
+    n: n,
+  )
 }
 
 fn site_pxe_edge_live_trusted_chain_on(host: gunbc.host_command_binding.CommandHost, tftp_root: std.types.NonEmptyStr) -> SitePxeEdgeLivePlacement {
@@ -509,6 +517,28 @@ fn site_pxe_edge_live_placement_refusal_reading(placement: SitePxeEdgeLivePlacem
 
 fn site_pxe_edge_live_image_is_pinned(extraction: gunbc.fleet.site_pxe_edge_live_boot_pair.SitePxeEdgeLiveExtraction, pinned: std.content_hash.ContentHash) -> Bool {
   std.content_hash.content_hash_equal(left: extraction.iso_digest, right: pinned)
+}
+
+type SitePxeEdgeLiveServedCanonical
+  = CanonicalEstablished
+  | CanonicalDiverged { expected: std.types.NonEmptyStr, canonical: std.types.NonEmptyStr }
+  | CanonicalUnreadable { reason: String }
+
+fn site_pxe_edge_live_served_canonical_standing(file: gunbc.host_command_binding.HostLeg, expected: std.types.NonEmptyStr) -> SitePxeEdgeLiveServedCanonical {
+  match file {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => CanonicalUnreadable { reason: r }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => CanonicalUnreadable { reason: c }
+    gunbc.host_command_binding.LegAnswered { exit_code: code, stdout: _, stderr: err } =>
+      if code != 0 { CanonicalUnreadable { reason: join(["realpath exit=", to_string(code), " ", std.algebra.trim(s: err)], "") } }
+      else { match site_pxe_edge_live_canonical_path(answer: file) {
+        Absent => CanonicalUnreadable { reason: "the served file's realpath was not one clean absolute path" }
+        Present { value: canonical } => if (canonical as String) == (expected as String) { CanonicalEstablished } else { CanonicalDiverged { expected: expected, canonical: canonical } }
+      } }
+  }
+}
+
+fn site_pxe_edge_live_served_canonical_on(host: gunbc.host_command_binding.CommandHost, expected: std.types.NonEmptyStr) -> SitePxeEdgeLiveServedCanonical {
+  site_pxe_edge_live_served_canonical_standing(file: gunbc.machine_intake.mtcollins1_census_member_readback.answer_on(host: host, command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: expected as String)), expected: expected)
 }
 
 fn site_pxe_edge_live_evidence_on(host: gunbc.host_command_binding.CommandHost, dir: std.types.NonEmptyStr, iso_path: std.types.NonEmptyStr, tftp_root: std.types.NonEmptyStr, pinned_iso_digest: std.content_hash.ContentHash, placement: SitePxeEdgeLivePlacementMode) -> SitePxeEdgeLiveEvidenceReading {

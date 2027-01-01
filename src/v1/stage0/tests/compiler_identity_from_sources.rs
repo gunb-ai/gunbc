@@ -21,10 +21,6 @@
 //! checkout cannot reproduce), and outside, by the two-build measurement recorded in the PR (a
 //! corpus-only commit between two builds leaves the identity unchanged while the binary's bytes and
 //! `--version` commit do move).
-//!
-//! The consumer is `symbol_census_key`, the census-reuse key: one existing consumer that consumes
-//! the compiler identity as its compiler term. Its preimage is recomputed here from the documented
-//! field order, so a rename of a field or a substitution of a different compiler term reds.
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -35,9 +31,10 @@ use v1_compiler::cli_run::build_slice_identity::{
 use v1_compiler::cli_run::target_invocation_host::{
     CARRIED_BUILD_SLICE_IDENTITY, CARRIED_BUILD_TOOLCHAIN_IDENTITY,
 };
+use v1_compiler::cli_run::{local_emit_compile_probe_root, PrivateProbeRoot};
 use v1_compiler::closure_identity::{
-    compiler_identity_from_causes, compiler_identity_from_sources, symbol_census_key,
-    transform_content_digest, CompilerIdentityCause, COMPILER_IDENTITY_TAG,
+    compiler_identity_from_causes, compiler_identity_from_sources, transform_content_digest,
+    CompilerIdentityCause, COMPILER_IDENTITY_TAG,
 };
 
 const PREFIX: &str = "[compiler-identity] ";
@@ -98,11 +95,8 @@ fn running_image_digest() -> String {
 
 /// The members `build_slice_roots` requires, written into a scratch tree. Everything here is a
 /// member; everything written later by the controls is deliberately not one.
-fn synthetic_workspace(tag: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("gunbc-compiler-identity-{tag}"));
-    if root.exists() {
-        std::fs::remove_dir_all(&root).expect("a stale scratch tree can be removed");
-    }
+fn synthetic_workspace() -> PrivateProbeRoot {
+    let root = local_emit_compile_probe_root().expect("private synthetic workspace");
     let stage0 = root.join("src/v1/stage0");
     let partition = root.join("src/v1/stage0_partition");
     for dir in [
@@ -245,11 +239,7 @@ fn both_carried_axes_are_the_observations_of_this_checkout_and_this_build() {
 #[test]
 fn two_fresh_processes_over_one_cause_set_print_one_identity() {
     let exe = std::env::current_exe().expect("this test binary is locatable");
-    let dir = std::env::temp_dir().join(format!(
-        "gunbc-compiler-identity-cross-{}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("the scratch directory is creatable");
+    let dir = local_emit_compile_probe_root().expect("private identity reports");
     let mut identities = Vec::new();
     for run in 0..2 {
         let out_path = dir.join(format!("identity-{run}"));
@@ -291,7 +281,6 @@ fn two_fresh_processes_over_one_cause_set_print_one_identity() {
         "identical_causes_one_identity across_processes={}",
         identities.join(",")
     ));
-    std::fs::remove_dir_all(&dir).expect("the scratch directory is removable");
 }
 
 /// Writes the identity for the cross-process control. Asserts rather than merely prints: an empty
@@ -328,7 +317,7 @@ fn worker_prints_the_identity() {
 /// control owns.
 #[test]
 fn changing_one_causal_source_changes_the_identity() {
-    let ws = synthetic_workspace("control-two");
+    let ws = synthetic_workspace();
     let before_read_set = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     let before = compiler_identity_from_sources(&before_read_set, "rustc-pinned");
@@ -364,14 +353,13 @@ fn changing_one_causal_source_changes_the_identity() {
         before != after,
         after != other_toolchain
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 /// A newly added member of the read set moves it too: a source the executable now links where it
 /// linked none before is a causal change, not a stray file.
 #[test]
 fn adding_a_causal_member_changes_the_identity() {
-    let ws = synthetic_workspace("control-two-added");
+    let ws = synthetic_workspace();
     let before = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     std::fs::write(
@@ -390,7 +378,6 @@ fn adding_a_causal_member_changes_the_identity() {
         &before[7..19],
         &after[7..19]
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 // ---------------------------------------------------------------------------
@@ -402,7 +389,7 @@ fn adding_a_causal_member_changes_the_identity() {
 /// digest, and the image embeds the checkout's commit, which any such change arrives with.
 #[test]
 fn changing_a_file_outside_the_read_set_leaves_the_identity_alone() {
-    let ws = synthetic_workspace("control-three");
+    let ws = synthetic_workspace();
     let read_set_before = v1_compiler::cli_run::build_slice_identity::build_slice_identity(&ws)
         .expect("the scratch read set is enumerable");
     let identity_before = compiler_identity_from_sources(&read_set_before, "rustc-pinned");
@@ -463,7 +450,6 @@ fn changing_a_file_outside_the_read_set_leaves_the_identity_alone() {
         identity_before == identity_later,
         build_slice_files(&ws).expect("enumerable").len()
     ));
-    std::fs::remove_dir_all(&ws).expect("the scratch tree is removable");
 }
 
 /// Membership is one declared enumeration, and the outsiders above are outside it by that
@@ -520,102 +506,6 @@ fn the_read_set_is_the_declared_members_and_no_corpus_root() {
         "declared_membership roots={} members={} corpus_excluded=true",
         roots.len(),
         files.len()
-    ));
-}
-
-// ---------------------------------------------------------------------------
-// The consumer: the census-reuse key keys on the derived identity.
-// ---------------------------------------------------------------------------
-
-const QUESTION: &str = "v1.symbol.index::build_symbol_index_census";
-const SCHEMA: &[u8] = b"symbol-census-key-v2";
-
-fn field(hash: &mut Sha256, bytes: &[u8]) {
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-}
-
-/// `symbol_census_key` — the existing consumer — keys on the derived compiler identity, and on that
-/// identity alone as its compiler term. Its documented preimage is recomputed here field by field
-/// from the authority's own digest: a consumer that quietly went back to the image bytes, dropped
-/// the compiler term, or folded a second compiler quantity would red.
-#[test]
-fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity() {
-    let pool = vec![
-        (
-            "census/helper.dag".to_string(),
-            "census.helper".to_string(),
-            "module census.helper\nfn answer() -> Int { 1 }\ntype Banner { rank: Int }\n"
-                .to_string(),
-        ),
-        (
-            "census/other.dag".to_string(),
-            "census.other".to_string(),
-            "module census.other\ntype Banner { rank: Int }\n".to_string(),
-        ),
-    ];
-    let roster = vec!["census.helper".to_string(), "census.other".to_string()];
-    let observed = symbol_census_key(&pool, &roster);
-
-    let compiler = transform_content_digest();
-    let mut hash = Sha256::new();
-    field(&mut hash, SCHEMA);
-    field(&mut hash, QUESTION.as_bytes());
-    field(&mut hash, compiler.as_bytes());
-    field(&mut hash, &(pool.len() as u64).to_le_bytes());
-    field(&mut hash, &(roster.len() as u64).to_le_bytes());
-    for module in &roster {
-        field(&mut hash, module.as_bytes());
-    }
-    for (file, module, content) in &pool {
-        field(&mut hash, file.as_bytes());
-        field(&mut hash, module.as_bytes());
-        field(&mut hash, content.as_bytes());
-    }
-    let expected: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_eq!(
-        observed, expected,
-        "the census-reuse key no longer consumes the derived compiler identity as its compiler term"
-    );
-
-    // The compiler term is load-bearing: the same subject keyed by a different compiler identity is
-    // a different key, which is what makes an answer from a different compiler unreachable rather
-    // than merely unlikely.
-    let mut hash = Sha256::new();
-    field(&mut hash, SCHEMA);
-    field(&mut hash, QUESTION.as_bytes());
-    field(&mut hash, b"0000000000000000");
-    field(&mut hash, &(pool.len() as u64).to_le_bytes());
-    field(&mut hash, &(roster.len() as u64).to_le_bytes());
-    for module in &roster {
-        field(&mut hash, module.as_bytes());
-    }
-    for (file, module, content) in &pool {
-        field(&mut hash, file.as_bytes());
-        field(&mut hash, module.as_bytes());
-        field(&mut hash, content.as_bytes());
-    }
-    let other_compiler: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_ne!(
-        observed, other_compiler,
-        "the census key does not bind the compiler identity"
-    );
-    assert_eq!(observed.len(), 64, "the census key is a 64-hex SHA-256");
-    // And the consumer takes it from the single authority: the same subject keyed twice in this
-    // process is one key, and the key the fixture's own fresh processes carry is this one.
-    assert_eq!(observed, symbol_census_key(&pool, &roster));
-    report(&format!(
-        "consumer_keys_on_identity census_key={} compiler_term={}",
-        &observed[..16],
-        compiler
     ));
 }
 

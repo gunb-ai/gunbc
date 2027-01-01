@@ -25,7 +25,9 @@ data fixture_const_and_const_fn: String = "pub const LIMIT: u32 = 4;\n\npub cons
 
 data fixture_wrapped_use_and_derive: String = "use std::collections::{\n    HashMap, HashSet,\n};\n\n#[derive(\n    Debug, Clone, PartialEq,\n)]\npub struct Wrapped {\n    field: u32,\n}\n\npub fn after_the_wrapping() -> u32 {\n    1\n}\n"
 
-data fixture_macro_block: String = "use std::fmt;\n\nmacro_rules! counter {\n    () => { 0 };\n}\n\npub fn after_the_macro() -> u32 {\n    1\n}\n"
+data fixture_macro_block: String = "use std::fmt;\n\nemit_items! {\n    () => { 0 };\n}\n\npub fn after_the_macro() -> u32 {\n    1\n}\n"
+
+data fixture_macro_definition: String = "use std::fmt;\n\nmacro_rules! counter {\n    () => { 0 };\n}\n\npub fn after_the_macro() -> u32 {\n    1\n}\n"
 
 data fixture_thread_local_block: String = "use std::cell::RefCell;\n\nmod probe_inner {\n    thread_local! {\n        #[allow(dead_code)]\n        pub static COUNTER: RefCell<u32> = RefCell::new(0);\n        static BIG: RefCell<Vec<u32>> = RefCell::new(vec![\n            1, 2,\n        ]);\n    }\n}\n\npub fn after_the_thread_local() -> u32 {\n    1\n}\n"
 
@@ -83,6 +85,31 @@ test fn a_wrapped_use_list_and_derive_attribute_do_not_hide_the_following_item()
   }
 }
 
+test fn a_macro_definition_owns_its_body_and_ends_before_the_next_function() -> Bool {
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_macro_definition) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: regions, line_count: n } =>
+      std.algebra.length(xs: items) == 2
+        && std.algebra.length(xs: regions) == 0
+        && fixture_line_attributes_to(
+          items: items, macro_regions: regions, line_count: n, line: 4,
+          key: "src/v1/stage0/src/probe.rs::macro_rules::counter"
+        )
+        && fixture_line_attributes_to(
+          items: items, macro_regions: regions, line_count: n, line: 8,
+          key: "src/v1/stage0/src/probe.rs::fn::after_the_macro"
+        )
+  }
+}
+
+test fn the_definition_keyword_and_bang_alone_cannot_name_a_macro() -> Bool {
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: "macro_rules! { () => { 0 } }\n") {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: line, line_text: _, detail: detail } =>
+      line == 1 && string_contains(s: detail, pattern: "no name")
+    _ => false
+  }
+}
+
 test fn a_macro_block_is_an_extent_with_no_item_and_its_lines_are_unattributed() -> Bool {
   match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_macro_block) {
     gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
@@ -97,7 +124,7 @@ test fn a_macro_block_is_an_extent_with_no_item_and_its_lines_are_unattributed()
           line_count: line_count,
           line: 4
         ) {
-          gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: name, line: _ } => name == "macro_rules"
+          gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: name, line: _ } => name == "emit_items"
           gunbc.rust_item_scan.AttributedToFileLevel => false
           gunbc.rust_item_scan.AttributedToItem { item_key: _ } => false
           gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } => false
@@ -211,6 +238,36 @@ fn fixture_line_attributes_to(
   }
 }
 
+test fn an_impl_where_clause_preserves_the_method_and_following_function() -> Bool {
+  let src = "impl<K, V> Codec for Table<K, V>\nwhere\n    K: Key + Clone,\n    V: Value,\n{\n    fn write(&self) {}\n}\nfn next() {}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanned { items, macro_regions, line_count } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
+      count(keys) == 3
+        && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::next")
+        && fixture_line_attributes_to(items: items, macro_regions: macro_regions, line_count: line_count, line: 3, key: "src/v1/stage0/src/probe.rs::impl_block::Codec for Table<K, V>")
+        && fixture_line_attributes_to(items: items, macro_regions: macro_regions, line_count: line_count, line: 6, key: "src/v1/stage0/src/probe.rs::impl_method::Codec for Table<K, V>::write")
+    }
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+  }
+}
+
+test fn an_unfinished_where_clause_cannot_swallow_a_method() -> Bool {
+  let src = "impl<T> Codec for Table<T>\nwhere\n    T: Clone,\n    fn write(&self) {}\n}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanRefused { line } => line == 4
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  }
+}
+
+test fn where_after_the_body_has_opened_still_refuses() -> Bool {
+  let src = "impl<T> Table<T> {\nwhere\n    T: Clone,\n}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: src) {
+    gunbc.rust_item_scan.RustFileScanRefused { line } => line == 2
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: _, macro_regions: _, line_count: _ } => false
+  }
+}
+
 test fn a_continued_static_initializer_ends_at_its_semicolon_and_the_next_fn_is_an_item() -> Bool {
   match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: fixture_continued_initializer) {
     gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
@@ -247,6 +304,22 @@ test fn a_string_continued_with_a_backslash_is_text_and_the_const_ends_at_its_se
           line_count: line_count,
           line: 3,
           key: "src/v1/stage0/src/probe.rs::const::SRC"
+        )
+    }
+  }
+}
+
+test fn a_backslash_opened_literal_owns_unescaped_lines_until_its_closing_quote() -> Bool {
+  let source = "fn real() {\n    let _ = \"\\\nmodule probe.entry\n\n// \\\"a quoted example\\\";\nfn phantom() -> Int { 1 }\n\";\n}\nfn after() {}\n"
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: "src/v1/stage0/src/probe.rs", content: source) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => false
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: regions, line_count: n } => {
+      let keys = gunbc.rust_item_scan.scan_item_keys(items: items)
+      std.algebra.length(xs: items) == 2
+        && key_present(keys: keys, key: "src/v1/stage0/src/probe.rs::fn::after")
+        && fixture_line_attributes_to(
+          items: items, macro_regions: regions, line_count: n, line: 6,
+          key: "src/v1/stage0/src/probe.rs::fn::real"
         )
     }
   }

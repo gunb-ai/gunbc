@@ -1,0 +1,312 @@
+module gunbc.live_deploy.instance_move_approval
+
+
+data instance_move_approval_record_name: String = ".gunbc-move-approval"
+data instance_move_approval_submit_name: String = ".gunbc-move-approval-submit.json"
+data instance_move_approval_pending_exit: Int = 81
+data instance_move_approval_poll_cadence: std.measure.Second = std.measure.second(count: 15)
+data instance_move_approval_wait: std.measure.Second = std.measure.second(count: 900)
+data instance_move_approval_overrun_ticks: std.nat.Nat = 0
+
+type InstanceMoveIntent {
+  instance_id: std.types.NonEmptyStr
+  instance_root: std.types.NonEmptyStr
+  action: std.types.NonEmptyStr
+  revision: std.types.CommitSha
+  digest: std.types.NonEmptyStr
+  steps: std.types.List<String>
+}
+
+type MoveCapability {
+  request: std.scoped_authorization.AuthorizationRequest<InstanceMoveIntent>
+  window_expires_at: std.types.Timestamp
+  decided_by: std.types.NonEmptyStr
+}
+
+type MoveApprovalRecord {
+  escalation_id: std.types.NonEmptyStr
+  intent: std.types.NonEmptyStr
+  issued_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
+}
+
+type MoveCapabilityAcquisition
+  = CapabilityHeld { capability: MoveCapability }
+  | CapabilityPending { escalation_id: std.types.NonEmptyStr, reason: String }
+  | CapabilityRefused { reason: String, spent: Bool }
+
+type KeptApprovalRecord
+  = ApprovalRecordKept { body: String }
+  | NoApprovalRecord
+  | ApprovalRecordUnread { reason: String }
+
+type MoveApprovalPorts {
+  now: fn() -> std.types.Timestamp?
+  window_end: fn(std.types.Timestamp) -> std.types.Timestamp
+  record: fn() -> KeptApprovalRecord
+  keep: fn(String) -> Bool
+  file: fn(gunbc.auth.approval_decision_store.StoredApprovalRequest) -> gunbc.auth.approval_gate.ApprovalFiling
+  standing: fn(std.types.NonEmptyStr, std.types.Timestamp) -> gunbc.auth.approval_gate.ApprovalStandingRead
+  poll: fn(std.types.NonEmptyStr, std.types.Timestamp) -> gunbc.auth.approval_gate.ApprovalPollOutcome
+}
+
+fn instance_move_intent_of(
+  instance_id: std.types.NonEmptyStr,
+  instance_root: std.types.NonEmptyStr,
+  action: std.types.NonEmptyStr,
+  revision: std.types.CommitSha,
+  digest: std.types.NonEmptyStr,
+  legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>,
+) -> InstanceMoveIntent {
+  InstanceMoveIntent {
+    instance_id: instance_id, instance_root: instance_root, action: action, revision: revision, digest: digest,
+    steps: map(legs, l => gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)),
+  }
+}
+
+fn instance_move_intent_text(intent: InstanceMoveIntent) -> std.types.NonEmptyStr {
+  join([
+    "instance-release-move instance=", intent.instance_id as String, " root=", intent.instance_root as String,
+    " action=", intent.action as String, " revision=", intent.revision as String, " digest=", intent.digest as String,
+    " steps=", join(intent.steps, ","),
+  ], "") as std.types.NonEmptyStr
+}
+
+fn instance_move_intent_hash(intent: InstanceMoveIntent) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: instance_move_intent_text(intent: intent))
+}
+
+fn instance_move_step_scope(instance_root: std.types.NonEmptyStr, step: String) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope {
+    verb: std.effect_grant.Execute,
+    resource: std.filesystem_path_grant.absolute_path_position(path: instance_root as String),
+    action: step as std.scoped_authorization.AuthorizedAction,
+  }
+}
+
+fn instance_move_leg_scopes(instance_root: std.types.NonEmptyStr, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.types.List<std.scoped_authorization.AuthorizationScope> {
+  map(legs, l => instance_move_step_scope(instance_root: instance_root, step: gunbc.live_deploy.apply_legs.deploy_apply_leg_step(leg: l)))
+}
+
+fn instance_move_escalation_id(intent: InstanceMoveIntent, issued_at: std.types.Timestamp) -> std.types.NonEmptyStr {
+  join([
+    "instance-move-", std.content_hash.serialize_content_hash(hash: instance_move_intent_hash(intent: intent)) as String,
+    "-", (issued_at as String).replace(from: ":", to: "").replace(from: "-", to: ""),
+  ], "") as std.types.NonEmptyStr
+}
+
+fn instance_move_approval_request(intent: InstanceMoveIntent, escalation_id: std.types.NonEmptyStr) -> std.scoped_authorization.AuthorizationRequest<InstanceMoveIntent> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: escalation_id,
+    scopes: map(intent.steps, s => instance_move_step_scope(instance_root: intent.instance_root, step: s)),
+    subject: intent,
+    purpose: join([
+      "move instance ", intent.instance_id as String, " (", intent.action as String, ") to revision ", intent.revision as String,
+      " with executable sha256 ", intent.digest as String, "; ", std.integer.int_to_decimal_string(value: count(intent.steps)),
+      " privileged steps: ", join(intent.steps, ", "),
+    ], "") as std.types.NonEmptyStr,
+    attempt: escalation_id as std.scoped_authorization.AttemptIdentity,
+    intent_hash: instance_move_intent_hash(intent: intent),
+    destructive: false,
+  }
+}
+
+fn instance_move_record_text(record: MoveApprovalRecord) -> String {
+  join([
+    gunbc.auth.approval_status_wire.kv_line(key: "escalation_id", value: record.escalation_id as String),
+    gunbc.auth.approval_status_wire.kv_line(key: "intent", value: record.intent as String),
+    gunbc.auth.approval_status_wire.kv_line(key: "issued_at", value: record.issued_at as String),
+    gunbc.auth.approval_status_wire.kv_line(key: "expires_at", value: record.expires_at as String),
+  ], "")
+}
+
+fn instance_move_record_field(body: String, key: String) -> String? {
+  match gunbc.auth.approval_status_wire.kv_line_read(body: body, key: key) {
+    gunbc.auth.approval_status_wire.KvLinePresent { value } => if value == "" { std.optional.Absent } else { std.optional.Present { value: value } }
+    _ => std.optional.Absent
+  }
+}
+
+fn instance_move_record_of(body: String) -> MoveApprovalRecord? {
+  match instance_move_record_field(body: body, key: "escalation_id") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: escalation } => match instance_move_record_field(body: body, key: "intent") {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: intent } => match instance_move_record_field(body: body, key: "issued_at") {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: issued } => match instance_move_record_field(body: body, key: "expires_at") {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: expires } => std.optional.Present { value: MoveApprovalRecord {
+            escalation_id: escalation as std.types.NonEmptyStr, intent: intent as std.types.NonEmptyStr,
+            issued_at: issued as std.types.Timestamp, expires_at: expires as std.types.Timestamp,
+          } }
+        }
+      }
+    }
+  }
+}
+
+fn instance_move_record_for(kept: String?, intent: InstanceMoveIntent, now: std.types.Timestamp, window_end: std.types.Timestamp) -> MoveApprovalRecord {
+  let wanted = std.content_hash.serialize_content_hash(hash: instance_move_intent_hash(intent: intent))
+  let reusable = match kept {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: body } => match instance_move_record_of(body: body) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } =>
+        if (r.intent as String) == (wanted as String) && gunbc.auth.approval_capability.utc_instant_before(a: now, b: r.expires_at) { std.optional.Present { value: r } } else { std.optional.Absent }
+    }
+  }
+  match reusable {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => MoveApprovalRecord {
+      escalation_id: instance_move_escalation_id(intent: intent, issued_at: now),
+      intent: wanted,
+      issued_at: now,
+      expires_at: window_end,
+    }
+  }
+}
+
+fn instance_move_pending_text(escalation_id: std.types.NonEmptyStr) -> String {
+  join([
+    "approval pending: escalation ", escalation_id as String,
+    " is still waiting for the operator's decision on the enrolled device; nothing ran. Run the same move again once it is decided: it resumes the same request rather than filing a second one",
+  ], "")
+}
+
+fn instance_move_capability_of(
+  request: std.scoped_authorization.AuthorizationRequest<InstanceMoveIntent>,
+  outcome: gunbc.auth.approval_gate.ApprovalPollOutcome,
+  window_expires_at: std.types.Timestamp,
+) -> MoveCapabilityAcquisition {
+  match outcome {
+    gunbc.auth.approval_gate.PollClockUnreadable => CapabilityRefused { reason: "the clock became unreadable while waiting, so the decision cannot be judged; nothing ran", spent: false }
+    gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id, observed_at: _ } => CapabilityPending { escalation_id: escalation_id, reason: instance_move_pending_text(escalation_id: escalation_id) }
+    gunbc.auth.approval_gate.PollObservedAt { standing, observed_at } =>
+      match gunbc.auth.approval_gate.approval_gate_from_poll(poll: standing, request: request, observed_at: observed_at) {
+        gunbc.auth.approval_gate.GateRefused { cause } => match cause {
+          gunbc.auth.approval_gate.ApprovalPending { escalation_id } => CapabilityPending { escalation_id: escalation_id, reason: instance_move_pending_text(escalation_id: escalation_id) }
+          gunbc.auth.approval_gate.ApprovalStoreUnreadable { detail: _ } => CapabilityRefused { reason: concat("the approval was not admitted; nothing ran: ", gunbc.auth.approval_gate.approval_refusal_text(cause: cause)), spent: false }
+          _ => CapabilityRefused { reason: concat("the approval was not admitted; nothing ran, and the next move files a fresh request: ", gunbc.auth.approval_gate.approval_refusal_text(cause: cause)), spent: true }
+        }
+        gunbc.auth.approval_gate.GateAdmitted { authorization } => match authorization {
+          std.scoped_authorization.AuthorizationGranted { grant, claim: _ } => CapabilityHeld { capability: MoveCapability { request: request, window_expires_at: window_expires_at, decided_by: grant.granted_by } }
+          _ => CapabilityRefused { reason: "the admitted approval carried no grant; nothing ran", spent: true }
+        }
+      }
+  }
+}
+
+fn instance_move_acquire_capability(intent: InstanceMoveIntent, ports: MoveApprovalPorts) -> MoveCapabilityAcquisition {
+  match ports.now() {
+    std.optional.Absent => CapabilityRefused { reason: "the clock is unreadable, so no approval window can be minted; nothing was filed and nothing ran", spent: false }
+    std.optional.Present { value: now } => match ports.record() {
+      ApprovalRecordUnread { reason } => CapabilityRefused { reason: concat("the kept approval record could not be read, so a request that may still count was not replaced; nothing was filed: ", reason), spent: false }
+      NoApprovalRecord => instance_move_capability_on(intent: intent, ports: ports, kept: std.optional.Absent, now: now)
+      ApprovalRecordKept { body } => instance_move_capability_on(intent: intent, ports: ports, kept: std.optional.Present { value: body }, now: now)
+    }
+  }
+}
+
+fn instance_move_never_filed(read: gunbc.auth.approval_gate.ApprovalStandingRead) -> Bool {
+  match read {
+    gunbc.auth.approval_gate.StandingClockUnreadable => false
+    gunbc.auth.approval_gate.StandingReadAt { standing, observed_at: _ } => match standing {
+      gunbc.auth.approval_request_client.PollNotFiled => true
+      _ => false
+    }
+  }
+}
+
+fn instance_move_capability_on(intent: InstanceMoveIntent, ports: MoveApprovalPorts, kept: String?, now: std.types.Timestamp) -> MoveCapabilityAcquisition {
+  let record = instance_move_record_for(kept: kept, intent: intent, now: now, window_end: ports.window_end(now))
+  let text = instance_move_record_text(record: record)
+  if kept != (std.optional.Present { value: text }) && !ports.keep(text) {
+    CapabilityRefused { reason: "the approval record could not be written beside the instance, so a later run could not resume this request; nothing was filed", spent: false }
+  } else {
+    let request = instance_move_approval_request(intent: intent, escalation_id: record.escalation_id)
+    let resumed = kept == (std.optional.Present { value: text }) && !instance_move_never_filed(read: ports.standing(record.escalation_id, record.expires_at))
+    let filing = if resumed { gunbc.auth.approval_gate.ApprovalFiled } else { ports.file(gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: record.issued_at, expires_at: record.expires_at)) }
+    match filing {
+      gunbc.auth.approval_gate.ApprovalFilingRefused { reason } => CapabilityRefused { reason: concat("the approval request was not filed, so nothing ran: ", reason), spent: false }
+      gunbc.auth.approval_gate.ApprovalFiled => instance_move_capability_of(request: request, outcome: ports.poll(request.escalation_id, record.expires_at), window_expires_at: record.expires_at)
+    }
+  }
+}
+
+fn instance_move_capability_admits(
+  capability: MoveCapability,
+  legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>,
+  standing: gunbc.auth.approval_request_client.ApprovalPollStanding,
+  observed_at: std.types.Timestamp,
+) -> std.optional.Optional<String> {
+  match gunbc.auth.approval_gate.approval_gate_from_poll(poll: standing, request: capability.request, observed_at: observed_at) {
+    gunbc.auth.approval_gate.GateRefused { cause } => std.optional.Present { value: concat("the move's approval does not admit at readback: ", gunbc.auth.approval_gate.approval_refusal_text(cause: cause)) }
+    gunbc.auth.approval_gate.GateAdmitted { authorization } => match std.scoped_authorization.authorize(authorization: authorization, request: capability.request, observed_at: observed_at) {
+      std.scoped_authorization.AuthorizationRefused { cause } => std.optional.Present { value: concat("the move's approval is not authorized now: ", std.scoped_authorization.authorization_refusal_reason(cause: cause)) }
+      std.scoped_authorization.AuthorizationPermitted { grant } =>
+        match std.scoped_authorization.first_uncovered_scope(granted: grant.scopes, required: instance_move_leg_scopes(instance_root: capability.request.subject.instance_root, legs: legs)) {
+          std.optional.Present { value: missing } => std.optional.Present { value: join([
+            "the move's approval does not cover the step ", missing.action as String,
+            "; a step the operator did not approve is a fresh request, never a widening",
+          ], "") }
+          std.optional.Absent => std.optional.Absent
+        }
+    }
+  }
+}
+
+fn instance_move_capability_read(capability: MoveCapability, legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> std.optional.Optional<String> {
+  match gunbc.auth.approval_gate.approval_standing_read(escalation_id: capability.request.escalation_id, expires_at: capability.window_expires_at) {
+    gunbc.auth.approval_gate.StandingClockUnreadable => std.optional.Present { value: "the clock is unreadable, so the move's approval cannot be read back before its root legs" }
+    gunbc.auth.approval_gate.StandingReadAt { standing, observed_at } => instance_move_capability_admits(capability: capability, legs: legs, standing: standing, observed_at: observed_at)
+  }
+}
+
+fn instance_move_approval_record_path(record_dir: std.types.NonEmptyStr) -> String {
+  join([record_dir as String, "/", instance_move_approval_record_name], "")
+}
+
+fn instance_move_approval_ports(record_dir: std.types.NonEmptyStr) -> MoveApprovalPorts {
+  let body_path = join([record_dir as String, "/", instance_move_approval_submit_name], "")
+  MoveApprovalPorts {
+    now: fn() { gunbc.auth.approval_gate.approval_instant_now() },
+    window_end: fn(issued) { gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: gunbc.auth.approval_gate.approval_request_window) },
+    record: fn() { instance_move_approval_record_read(record_dir: record_dir) },
+    keep: fn(text) { instance_move_approval_record_replace(record_dir: record_dir, text: text) },
+    file: fn(stored) { gunbc.auth.approval_gate.approval_file_stored_request_on_host(stored: stored, body_path: body_path, submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) },
+    standing: fn(escalation, expires) { gunbc.auth.approval_gate.approval_standing_read(escalation_id: escalation, expires_at: expires) },
+    poll: fn(escalation, expires) { gunbc.auth.approval_gate.approval_poll_ticks(
+      remaining: gunbc.auth.approval_gate.approval_poll_tick_budget(window: instance_move_approval_wait, cadence: instance_move_approval_poll_cadence, overrun_ticks: instance_move_approval_overrun_ticks),
+      cadence: instance_move_approval_poll_cadence,
+      escalation_id: escalation,
+      expires_at: expires,
+    ) },
+  }
+}
+
+fn instance_move_approval_record_read(record_dir: std.types.NonEmptyStr) -> KeptApprovalRecord {
+  let path = instance_move_approval_record_path(record_dir: record_dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content } => ApprovalRecordKept { body: content }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => NoApprovalRecord
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error } => ApprovalRecordUnread { reason: error }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error } => ApprovalRecordUnread { reason: error }
+  }
+}
+
+fn instance_move_approval_record_replace(record_dir: std.types.NonEmptyStr, text: String) -> Bool {
+  instance_move_approval_retire(record_dir: record_dir)
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: instance_move_approval_record_path(record_dir: record_dir), content: text).success
+}
+
+fn instance_move_approval_retire(record_dir: std.types.NonEmptyStr) -> Bool {
+  let path = instance_move_approval_record_path(record_dir: record_dir)
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: removed.success, error: removed.error, error_kind: removed.error_kind) {
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: _ } => true
+    _ => false
+  }
+}

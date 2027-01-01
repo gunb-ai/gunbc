@@ -122,7 +122,7 @@ type ServingCapacityAnchor {
 
 type ServingConversationPolicy {
   anchor_context: std.measure.TokenCount
-  min_stream_rate: std.measure.TokensPerSecond
+  reply: gunbc.serving.reply_limit.ReplyLimit
   active_share: std.measure.Permille
   max_swap_wait: std.measure.Millisecond
 }
@@ -151,11 +151,10 @@ type ServingCapacityShape
 type ServingShapeRefusalReason
   = ShapeThroughputUnread
   | ShapeAnchorContextShorterThanPolicy
-  | ShapeLeastStreamRateZero
   | ShapeActiveShareOutsidePermille
   | ShapeColdPrefillUnread
   | ShapeColdPrefillZero
-  | ShapeLeastRateBelowPolicyAtConcurrency
+  | ShapeReplyOutlastsRequest
   | ShapeNoResumableConversation
   | ShapeGrantRefused { detail: std.types.NonEmptyStr }
   | ShapeGpuKvPoolTooSmall { pool_tokens: std.measure.TokenCount, context: std.measure.TokenCount }
@@ -165,11 +164,10 @@ fn serving_shape_refusal_message(reason: ServingShapeRefusalReason) -> String {
   match reason {
     ShapeThroughputUnread => "the anchor's aggregate throughput is unread"
     ShapeAnchorContextShorterThanPolicy => "the anchor was read at a shorter context than the policy's anchor context"
-    ShapeLeastStreamRateZero => "the policy's least stream rate is zero"
     ShapeActiveShareOutsidePermille => "the policy's active share is outside 1..1000 permille"
     ShapeColdPrefillUnread => "the anchor's cold prefill rate is unread"
     ShapeColdPrefillZero => "the anchor's cold prefill rate is zero"
-    ShapeLeastRateBelowPolicyAtConcurrency => "at its measured concurrency the anchor gives each turn less than the policy's least stream rate, and no reading at a lower concurrency is supplied"
+    ShapeReplyOutlastsRequest => "at its measured concurrency a long reply would still be running when the request is cut off, and no reading at a lower concurrency is supplied"
     ShapeNoResumableConversation => "the deployment can keep no conversation of the anchor context resumable within the swap wait"
     ShapeGrantRefused { detail: d } => concat("the grant refused: ", d as String)
     ShapeGpuKvPoolTooSmall { pool_tokens: p, context: c } => concat("the GPU KV pool holds fewer than one conversation at the policy context (pool ", concat(to_string(std.measure.token_count_value(t: p) as Int), concat(" tokens below the ", concat(to_string(std.measure.token_count_value(t: c) as Int), " token context"))))
@@ -343,15 +341,12 @@ fn serving_held(turns: std.nat.Nat, by_share: std.nat.Nat, cold: std.measure.Mil
 }
 
 fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy) -> ServingCapacityShape {
-  let stream = std.measure.tokens_per_second_count(r: p.min_stream_rate)
   let share = std.measure.permille_count(p: p.active_share)
   match a.throughput {
     product.fabric.serving_throughput.ThroughputUnread => shape_refused(a: a, reason: ShapeThroughputUnread)
     product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: agg, at_concurrency: c, standing: st } =>
       if std.measure.token_count_value(t: a.context) < std.measure.token_count_value(t: p.anchor_context) {
         shape_refused(a: a, reason: ShapeAnchorContextShorterThanPolicy)
-      } else if stream == 0 {
-        shape_refused(a: a, reason: ShapeLeastStreamRateZero)
       } else if share == 0 || share > 1000 {
         shape_refused(a: a, reason: ShapeActiveShareOutsidePermille)
       } else {
@@ -360,8 +355,8 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
           std.optional.Present { value: rate } => match std.measure.token_count_duration_at(tokens: p.anchor_context, rate: rate) {
             std.optional.Absent => shape_refused(a: a, reason: ShapeColdPrefillZero)
             std.optional.Present { value: cold } =>
-              if c == 0 || std.measure.tokens_per_second_count(r: agg) / c < stream {
-                shape_refused(a: a, reason: ShapeLeastRateBelowPolicyAtConcurrency)
+              if c == 0 || !gunbc.serving.reply_limit.finishes(requests: c, reading: std.measure.microsecond(count: std.measure.millisecond_count(m: cold) * 1000), slowest: std.measure.milli_tokens_per_second(count: std.measure.tokens_per_second_count(r: agg) * 1000 / c), limit: p.reply) {
+                shape_refused(a: a, reason: ShapeReplyOutlastsRequest)
               } else {
                 let f = serving_held(turns: c, by_share: c * 1000 / share, cold: cold, a: a, p: p)
                 within_grant(a: a, f: ServingHeldFigures { turns: f.turns, held: f.held, bound: f.bound, turns_bound: f.turns_bound, cold_reread: f.cold_reread, used: concat([st, a.cold_prefill_standing], f.used) })
@@ -374,7 +369,7 @@ fn serving_capacity_shape(a: ServingCapacityAnchor, p: ServingConversationPolicy
 
 data serving_conversation_policy: ServingConversationPolicy = ServingConversationPolicy {
   anchor_context: std.measure.token_count(count: 100000),
-  min_stream_rate: std.measure.tokens_per_second(count: 10),
+  reply: gunbc.serving.reply_limit.fleet_reply_limit,
   active_share: std.measure.permille(count: 250),
   max_swap_wait: std.measure.millisecond(count: 5000),
 }

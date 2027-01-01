@@ -1,13 +1,12 @@
 module test.claim.fleet.host_image_admission_witness
 
 
-data image_name: std.types.NonEmptyStr = "gunbc-host-ubuntu-24.04.3-x86_64.iso"
-data peer_image_name: std.types.NonEmptyStr = "gunbc-host-ubuntu-24.04.3-x86_64-recovery.iso"
 data receipt_hex: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 data other_hex: std.types.NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 data published_path: std.types.NonEmptyStr = "/srv/bmc/gunbc-host.iso"
 data expected_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: receipt_hex })
 data other_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest { hex: other_hex })
+data live_mac: extdeps.network.mac.Eui48Address = extdeps.network.mac.mac_address(octet1: 2, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 9)
 
 fn john_console_arg() -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
   extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "console", value: "ttyS0,115200" }
@@ -37,88 +36,280 @@ fn holding_publication(input: extdeps.provisioning.ubuntu_seeded_install_media.U
   }
 }
 
-fn receipt_from(publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
-  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
+fn receipt_from(manifest: gunbc.host.host_image_manifest.HostImageManifest, digest_hex: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.host.host_image_manifest.host_image_build(manifest: manifest) {
     gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
       gunbc.host.host_image_manifest.host_image_build_receipt(
-        build: gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()),
-        publication: publication,
+        build: gunbc.host.host_image_manifest.host_image_build(manifest: manifest),
+        publication: holding_publication(input: input, digest: digest_hex),
       )
     gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
     gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
   }
 }
 
-fn x86_receipt() -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
-  match gunbc.host.host_image_manifest.host_image_build(manifest: john_manifest()) {
-    gunbc.host.host_image_manifest.HostImageBuildDerived { input: input } =>
-      receipt_from(publication: holding_publication(input: input, digest: receipt_hex))
-    gunbc.host.host_image_manifest.HostImageBaseMediaAbsent { architecture: _ } => std.optional.Absent
-    gunbc.host.host_image_manifest.HostImageInstructionsRefused { reason: _ } => std.optional.Absent
+fn receipt_with(digest_hex: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  receipt_from(manifest: john_manifest(), digest_hex: digest_hex)
+}
+
+data hiam_runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  architecture: extdeps.toolchain.types.Aarch64,
+  console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
+  console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
+}
+
+fn hiam_baked(revision: std.types.NonEmptyStr) -> gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+  gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
+    revision: revision,
+    digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+    staged_path: "/var/tmp/gunbc-image-staging/gunbc-release.tar" as std.types.NonEmptyStr,
+    architecture: extdeps.toolchain.types.Aarch64,
   }
 }
 
-fn observed(digest: std.content_hash.ContentHash) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
-  gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestObserved { digest: digest }
+fn runner_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole {
+  gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: hiam_runner_host, baked: hiam_baked(revision: "1111111111111111111111111111111111111111") }
 }
 
-fn unobservable(reason: String) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainloaderObservation {
-  gunbc.fleet.site_pxe_edge_converge.ChainloaderDigestUnobservable { reason: reason }
+fn runner_receipt(baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease, digest_hex: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  match gunbc.runner.runner_host_medium.runner_host_medium_image(host: hiam_runner_host, baked: baked) {
+    gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
+      gunbc.host.host_image_manifest.host_image_build_receipt(
+        build: gunbc.host.host_image_manifest.HostImageBuildDerived { input: i },
+        publication: holding_publication(input: i, digest: digest_hex),
+      )
+    gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBaseMediaAbsent { architecture: _ } => std.optional.Absent
+    gunbc.runner.runner_host_medium.RunnerHostMediumBakedReleaseArchitectureDiffers { host: _, baked: _ } => std.optional.Absent
+  }
 }
 
-test fn a_host_image_read_back_at_its_receipt_digest_is_servable() -> Bool {
-  match x86_receipt() {
+fn matching_receipt(digest_hex: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  runner_receipt(baked: hiam_baked(revision: "1111111111111111111111111111111111111111"), digest_hex: digest_hex)
+}
+
+fn other_build_receipt(digest_hex: std.types.NonEmptyStr) -> gunbc.host.host_image_manifest.HostImageBuildReceipt? {
+  runner_receipt(baked: hiam_baked(revision: "3333333333333333333333333333333333333333"), digest_hex: digest_hex)
+}
+
+fn host_image_source(role: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole, arch: extdeps.toolchain.types.Architecture, served_dir: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: role, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: extdeps.network.mac.MacParsed { address: live_mac }, architecture: arch, served_dir: served_dir }
+}
+
+fn prepared_source() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource {
+  host_image_source(role: runner_role(), arch: extdeps.toolchain.types.Aarch64, served_dir: "iso" as std.types.NonEmptyStr)
+}
+
+fn live_row(arch: extdeps.toolchain.types.Architecture) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource {
+  gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: extdeps.network.mac.MacParsed { address: live_mac }, architecture: arch, served_dir: "iso" as std.types.NonEmptyStr }
+}
+
+fn step_row(source: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource, receipt: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveReceipt) -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSourceRequest {
+  gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_source_request(source: source, receipt: receipt)
+}
+
+test fn a_supplied_receipt_names_the_served_image_digest_and_its_content_address() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
     std.optional.Absent => false
     std.optional.Present { value: receipt } =>
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: expected_digest)) {
-        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: n, digest: d } => (n as String) == (image_name as String) && std.content_hash.content_hash_equal(left: d, right: expected_digest)
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+        std.optional.Absent => false
+        std.optional.Present { value: image } =>
+          std.content_hash.content_hash_equal(left: image.digest, right: expected_digest)
+            && string_contains(s: image.served_path as String, pattern: receipt_hex as String)
+            && starts_with(s: image.served_path as String, prefix: "iso/live/")
+            && ends_with(s: image.served_path as String, suffix: "/live.iso")
       }
   }
 }
 
-test fn a_host_image_with_other_bytes_is_withheld_naming_the_expected_and_read_digests() -> Bool {
-  match x86_receipt() {
+test fn two_receipts_over_one_policy_row_give_two_requests_each_naming_its_own_digest() -> Bool {
+  match matching_receipt(digest_hex: receipt_hex) {
     std.optional.Absent => false
-    std.optional.Present { value: receipt } =>
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: other_digest)) {
-        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: _, digest: _ } => false
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestDiffers { expected: e, observed: o } } =>
-          (n as String) == (image_name as String)
-            && std.content_hash.content_hash_equal(left: e, right: expected_digest)
-            && std.content_hash.content_hash_equal(left: o, right: other_digest)
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
+    std.optional.Present { value: ra } =>
+      match matching_receipt(digest_hex: other_hex) {
+        std.optional.Absent => false
+        std.optional.Present { value: rb } => {
+          let row = prepared_source()
+          match step_row(source: row, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: ra }) {
+            gunbc.fleet.site_pxe_edge_converge.LiveSourcePrepared { request: qa } =>
+              match step_row(source: row, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: rb }) {
+                gunbc.fleet.site_pxe_edge_converge.LiveSourcePrepared { request: qb } =>
+                  std.content_hash.content_hash_equal(left: qa.image.digest, right: expected_digest)
+                    && std.content_hash.content_hash_equal(left: qb.image.digest, right: other_digest)
+                    && (qa.image.served_path as String) != (qb.image.served_path as String)
+                    && string_contains(s: qa.image.served_path as String, pattern: receipt_hex as String)
+                    && string_contains(s: qb.image.served_path as String, pattern: other_hex as String)
+                _ => false
+              }
+            _ => false
+          }
+        }
       }
   }
 }
 
-test fn an_unreadable_host_image_is_withheld_with_the_reason_carried() -> Bool {
-  match x86_receipt() {
+test fn a_matching_receipt_is_the_sole_origin_of_its_projected_request() -> Bool {
+  match matching_receipt(digest_hex: receipt_hex) {
     std.optional.Absent => false
     std.optional.Present { value: receipt } =>
-      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: unobservable(reason: "sha256sum reported a permission error")) {
-        gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: _, digest: _ } => false
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestUnobservable { reason: r } } =>
-          (n as String) == (image_name as String) && r == "sha256sum reported a permission error"
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: _, withhold: _ } => false
-      }
-  }
-}
-
-test fn one_host_image_with_wrong_bytes_leaves_the_other_servable() -> Bool {
-  match x86_receipt() {
-    std.optional.Absent => false
-    std.optional.Present { value: receipt } => {
-      let bad = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: peer_image_name, observation: observed(digest: other_digest))
-      let good = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_host_image_standing(receipt: receipt, name: image_name, observation: observed(digest: expected_digest))
-      (match bad {
-        gunbc.fleet.site_pxe_edge_converge.HostImageWithheld { name: n, withhold: gunbc.fleet.site_pxe_edge_converge.HostImageDigestDiffers { expected: _, observed: _ } } => (n as String) == (peer_image_name as String)
+      match step_row(source: prepared_source(), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourcePrepared { request: request } =>
+          std.content_hash.content_hash_equal(left: request.image.digest, right: expected_digest)
+            && request.architecture == extdeps.toolchain.types.Aarch64
+            && string_contains(s: request.image.served_path as String, pattern: receipt_hex as String)
+            && ends_with(s: request.image.served_path as String, suffix: "/live.iso")
         _ => false
-      })
-        && (match good {
-          gunbc.fleet.site_pxe_edge_converge.HostImageServable { name: n, digest: _ } => (n as String) == (image_name as String)
-          _ => false
-        })
-    }
+      }
+  }
+}
+
+test fn a_row_architecture_disagreeing_with_the_role_is_refused_before_dispatch() -> Bool {
+  match matching_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: host_image_source(role: runner_role(), arch: extdeps.toolchain.types.X86_64, served_dir: "iso" as std.types.NonEmptyStr), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveArchitectureRefused { mac: _, reason: r } } =>
+          string_contains(s: r, pattern: "the client's architecture is not the architecture the image is built for")
+        _ => false
+      }
+  }
+}
+
+test fn a_receipt_of_another_architecture_than_the_row_is_refused() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: live_row(arch: extdeps.toolchain.types.Aarch64), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveArchitectureRefused { mac: _, reason: _ } } => true
+        _ => false
+      }
+  }
+}
+
+test fn a_source_without_a_supplied_receipt_is_refused_by_name() -> Bool {
+  match step_row(source: live_row(arch: extdeps.toolchain.types.X86_64), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptAbsent) {
+    gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: _, reason: r } } =>
+      string_contains(s: r, pattern: "no host image receipt was supplied")
+    _ => false
+  }
+}
+
+test fn a_source_whose_receipt_cannot_be_read_is_refused_with_its_reason() -> Bool {
+  match step_row(source: live_row(arch: extdeps.toolchain.types.X86_64), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptUnreadable { reason: "the readback socket closed before the digest" }) {
+    gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: _, reason: r } } =>
+      string_contains(s: r, pattern: "could not be read")
+        && string_contains(s: r, pattern: "the readback socket closed before the digest")
+    _ => false
+  }
+}
+
+test fn a_served_dir_that_escapes_the_http_root_is_refused() -> Bool {
+  let escaping = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: runner_role(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: extdeps.network.mac.MacParsed { address: live_mac }, architecture: extdeps.toolchain.types.Aarch64, served_dir: "../escape" as std.types.NonEmptyStr }
+  match matching_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: escaping, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "escapes the HTTP root")
+        _ => false
+      }
+  }
+}
+
+test fn a_live_role_whose_identity_is_refused_is_refused_as_build() -> Bool {
+  let host = gunbc.runner.runner_host_medium.RunnerHostMediumHost { machine: "gunbc-role-fixture", architecture: extdeps.toolchain.types.X86_64, console_device: "/dev/ttyS0", console_kernel_arg: john_console_arg() }
+  let baked = gunbc.runner.runner_host_medium.RunnerHostBakedRelease { revision: "1111111111111111111111111111111111111111", digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr), staged_path: "/var/tmp/gunbc-image-staging/gunbc-release.tar" as std.types.NonEmptyStr, architecture: extdeps.toolchain.types.Aarch64 }
+  let runner_source = gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSource { role: gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: host, baked: baked }, host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, client: extdeps.network.mac.MacParsed { address: live_mac }, architecture: extdeps.toolchain.types.X86_64, served_dir: "iso" as std.types.NonEmptyStr }
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: runner_source, receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveBuildRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "baked gunbc release architecture")
+        _ => false
+      }
+  }
+}
+
+test fn a_receipt_of_the_same_architecture_but_another_build_is_refused() -> Bool {
+  match other_build_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: prepared_source(), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveReceiptRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "is not the build_key of the role")
+        _ => false
+      }
+  }
+}
+
+test fn the_served_image_path_is_one_content_addressed_derivation() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+        std.optional.Absent => false
+        std.optional.Present { value: image } =>
+          match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_cas_path(digest: expected_digest, name: "live.iso") {
+            std.optional.Absent => false
+            std.optional.Present { value: cas } =>
+              (image.served_path as String) == concat("iso/", cas as String)
+                && ends_with(s: image.served_path as String, suffix: "/live.iso")
+                && (image.served_path as String) != concat("iso/", extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: john_manifest().image_stem, output_digest: receipt_hex) as String)
+          }
+      }
+  }
+}
+
+test fn the_refused_receipt_reason_reaches_the_rendered_install_receipt() -> Bool {
+  match other_build_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: prepared_source(), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: admission } =>
+          match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_withheld(admissions: [admission]).first() {
+            std.optional.Present { value: gunbc.fleet.site_pxe_edge_converge.InstallWithheld { mac: _, refusals: refusals } } =>
+              string_contains(s: gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals), pattern: "install-live-request-unadmitted: the host image receipt was refused")
+                && string_contains(s: gunbc.host.network_install.network_install_edge_install_withheld_reason(refusals: refusals), pattern: "is not the build_key of the role")
+            _ => false
+          }
+        _ => false
+      }
+  }
+}
+
+test fn a_served_dir_the_edge_cleanup_owns_is_refused() -> Bool {
+  match matching_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: host_image_source(role: runner_role(), arch: extdeps.toolchain.types.Aarch64, served_dir: "seed" as std.types.NonEmptyStr), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "the edge owns and cleans")
+        _ => false
+      }
+  }
+}
+
+test fn a_served_dir_under_an_edge_owned_cleanup_root_is_refused() -> Bool {
+  match matching_receipt(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match step_row(source: host_image_source(role: runner_role(), arch: extdeps.toolchain.types.Aarch64, served_dir: "seed/x" as std.types.NonEmptyStr), receipt: gunbc.fleet.site_pxe_edge_converge.LiveReceiptSupplied { receipt: receipt }) {
+        gunbc.fleet.site_pxe_edge_converge.LiveSourceRefused { admission: gunbc.fleet.site_pxe_edge_converge.LiveExtractionRefused { mac: _, reason: r } } => string_contains(s: r, pattern: "the edge owns and cleans")
+        _ => false
+      }
+  }
+}
+
+test fn an_accepted_served_path_is_not_among_the_stale_files() -> Bool {
+  match receipt_with(digest_hex: receipt_hex) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
+      match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_image_of(served_dir: "iso" as std.types.NonEmptyStr, receipt: receipt) {
+        std.optional.Absent => false
+        std.optional.Present { value: image } =>
+          let absolute = concat(concat(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_http_root as String, "/"), image.served_path as String)
+          !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_served_path_is_cleanup_owned(served_path: image.served_path)
+            && !any(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_stale_install_paths(listed: [absolute], desired: [], remover: gunbc.fleet.site_pxe_edge_converge.RemovesUnowned), p => p == absolute)
+      }
   }
 }

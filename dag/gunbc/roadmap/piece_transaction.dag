@@ -38,7 +38,7 @@ fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gun
   let snapshot = ctx.snapshot
   if count(events) == 0 || any(events, e => !write_event(layout: layout, envelope: e)) { error(status: 503, reason: "event staging failed") }
   else if !command(layout: layout, args: ["add", "--", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment])
-    || !command(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition")) {
+    || !gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.roadmap_event_commit(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition"))) {
     error(status: 503, reason: "cannot commit event batch")
   } else {
     match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline, today: today) {
@@ -116,13 +116,7 @@ fn decided(
   }
 }
 
-fn in_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, request: extdeps.languages.json.emit.JsonValue?, probe_store: String, revision: std.types.CommitSha, principal: String) -> gunbc.roadmap.piece_transaction.Response {
-  gunbc.roadmap.piece_transaction.decided(layout: layout, baseline: baseline, probe_store: probe_store, revision: revision, principal: principal, asked: fn(_, _) {
-    match request { std.optional.Absent => gunbc.roadmap.piece_transaction.Show  std.optional.Present { value: event } => gunbc.roadmap.piece_transaction.Record { event: event } }
-  }).response
-}
-
-fn execute(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: extdeps.languages.json.emit.JsonValue?, revision: std.types.CommitSha, principal: String) -> gunbc.roadmap.piece_transaction.Response {
+fn execute(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, revision: std.types.CommitSha) -> gunbc.roadmap.piece_transaction.Response {
   let path = concat(instance.instance_root as String, "/piece-cutover.json")
   let contents = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !contents.success { error(status: 503, reason: "cutover inventory unreadable") }
@@ -131,7 +125,7 @@ fn execute(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInsta
     extdeps.languages.json.parse.JsonDocumentParsed { value: baseline } => match gunbc.roadmap.roadmap_event_carrier.roadmap_event_private_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)) {
       gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotRefused { reason } => error(status: 503, reason: reason)
       gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotReady { layout } => {
-        let result = in_snapshot(layout: layout, baseline: baseline, request: request, probe_store: concat(instance.instance_root as String, "/piece-probes.git"), revision: revision, principal: principal)
+        let result = gunbc.roadmap.piece_transaction.decided(layout: layout, baseline: baseline, probe_store: concat(instance.instance_root as String, "/piece-probes.git"), revision: revision, principal: "", asked: fn(_snapshot, _now) { gunbc.roadmap.piece_transaction.Show }).response
         match gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failure(close: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_close(layout: layout)) {
           Present { value: why } => error(status: 503, reason: why)
           Absent => result

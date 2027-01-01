@@ -60,28 +60,28 @@ test fn a_reply_in_another_protocol_is_undecodable_not_a_store_answer() -> Bool 
 }
 
 test fn a_connect_failure_is_unreachable_before_any_reply_is_read() -> Bool {
-  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 7, stdout: "", stderr: "Failed to connect") {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 7, stdout: "") {
     gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricStoreUnreachable { detail: _ } => true  _ => false }
     gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn a_timeout_is_unreachable() -> Bool {
-  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 28, stdout: "", stderr: "timed out") {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 28, stdout: "") {
     gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricStoreUnreachable { detail: _ } => true  _ => false }
     gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn an_answered_non_200_is_undecodable_not_unreachable() -> Bool {
-  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 no route /x\n404", stderr: "") {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 no route /x\n404") {
     gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
     gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn an_answered_200_hands_back_the_body_without_the_status_line() -> Bool {
-  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 head absent\n200", stderr: "") {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 head absent\n200") {
     gunbc.fabric.fabric_storage_client.ServedAnswered { body: body } => body == "fabric_storage/1 head absent"
     gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
   }
@@ -143,4 +143,148 @@ test fn a_writer_refusal_crosses_the_wire_as_its_arm() -> Bool {
     _ => false
   }
   absent && unrostered && peer && unattested && trailing
+}
+
+fn door_stdout(response: extdeps.http.server.ServeWireResponse) -> String {
+  join([response.body, "\n", to_string(response.status)], "")
+}
+
+fn door_refusal_detail(stdout: String) -> String {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: stdout) {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f {
+      std.fabric_storage.FabricReplyUndecodable { detail: d } => d as String
+      _ => "wrong-kind"
+    }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => "wrong-kind"
+  }
+}
+
+test fn the_placed_store_unready_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_store_unready, detail: "MARKER-detail"))) == "HTTP 503: the store is unready"
+}
+
+test fn the_roster_unread_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_roster_unread, detail: "MARKER-detail"))) == "HTTP 503: the writer roster is unread"
+}
+
+test fn the_placement_refused_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_placement_refused, detail: "MARKER-detail"))) == "HTTP 503: the fabric DB placement is refused"
+}
+
+test fn the_state_unready_body_becomes_our_own_word_without_a_piece_of_the_detail() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_state_unready, detail: "MARKER-detail"))) == "HTTP 503: the state store is unready"
+}
+
+test fn the_no_route_body_becomes_our_own_word_without_a_piece_of_the_path() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_no_route, detail: "/MARKER-path"))) == "HTTP 404: the door has no such route"
+}
+
+test fn the_principal_refused_line_becomes_our_own_word() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_principal_refused))) == "HTTP 403: the transport principal was refused"
+}
+
+test fn the_only_post_line_becomes_our_own_word() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_only_post))) == "HTTP 405: the door admits only POST"
+}
+
+test fn the_unplaced_line_becomes_our_own_word() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: test.claim.fabric.fabric_storage_wire_witness.door_stdout(response: gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_unplaced))) == "HTTP 503: the fabric DB is unplaced"
+}
+
+test fn a_line_without_a_detail_plus_a_marker_is_the_status_alone() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: "fabric_storage/1 only POST is admittedMARKER\n\n405") == "HTTP 405"
+}
+
+test fn a_known_beginning_at_the_wrong_status_is_the_status_alone() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: "fabric_storage/1 the writer roster is unread: detail\n502") == "HTTP 502"
+}
+
+test fn a_foreign_body_is_the_status_alone() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: "some proxy said MARKER\n503") == "HTTP 503"
+}
+
+test fn an_empty_body_is_the_status_alone() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.door_refusal_detail(stdout: "\n500") == "HTTP 500"
+}
+
+test fn a_transport_failure_carries_only_the_curl_exit_name() -> Bool {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 7, stdout: "MARKER-stdout-not-read") {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f {
+      std.fabric_storage.FabricStoreUnreachable { detail: d } => (d as String) == extdeps.tools.curl.curl_exit_outcome_name(outcome: extdeps.tools.curl.curl_exit_outcome(code: 7))
+      _ => false
+    }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
+  }
+}
+
+test fn the_door_writes_the_principal_refused_line_byte_for_byte() -> Bool {
+  match gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_principal_refused) {
+    extdeps.http.server.ServeWireResponse { status: st, content_type_label: _, body: b, headers: _ } => st == 403 && b == "fabric state transport principal refused\n"
+    _ => false
+  }
+}
+
+test fn the_door_writes_the_only_post_line_byte_for_byte() -> Bool {
+  match gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_only_post) {
+    extdeps.http.server.ServeWireResponse { status: st, content_type_label: _, body: b, headers: _ } => st == 405 && b == "fabric_storage/1 only POST is admitted\n"
+    _ => false
+  }
+}
+
+test fn the_door_writes_the_unplaced_line_byte_for_byte() -> Bool {
+  match gunbc.fabric.fabric_storage_protocol.door_line_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_unplaced) {
+    extdeps.http.server.ServeWireResponse { status: st, content_type_label: _, body: b, headers: _ } => st == 503 && b == "fabric_storage/1 the fabric DB is unplaced\n"
+    _ => false
+  }
+}
+
+test fn the_door_writes_a_roster_refusal_byte_for_byte() -> Bool {
+  match gunbc.fabric.fabric_storage_protocol.door_refusal_response(decl: gunbc.fabric.fabric_storage_protocol.fabric_door_roster_unread, detail: "some detail") {
+    extdeps.http.server.ServeWireResponse { status: st, content_type_label: _, body: b, headers: _ } => st == 503 && b == "fabric_storage/1 the writer roster is unread: some detail\n"
+    _ => false
+  }
+}
+
+test fn a_200_body_still_decodes_into_its_own_kind() -> Bool {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 head absent\n200") {
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: body } => match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: body) {
+      std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent } => true
+      _ => false
+    }
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
+  }
+}
+
+test fn the_undecodable_reply_carries_fixed_words_and_never_the_foreign_line() -> Bool {
+  let hostile = match gunbc.fabric.fabric_storage_wire.undecodable(line: "MARKER foreign line 42") {
+    std.fabric_storage.FabricReplyUndecodable { detail: d } => (d as String) == "the reply is not a line this protocol has"
+    _ => false
+  }
+  let empty = match gunbc.fabric.fabric_storage_wire.undecodable(line: "") {
+    std.fabric_storage.FabricReplyUndecodable { detail: d } => (d as String) == "empty reply"
+    _ => false
+  }
+  hostile && empty
+}
+
+test fn a_served_undecodable_word_keeps_the_fixed_words_and_not_the_served_tail() -> Bool {
+  let foreign = match gunbc.fabric.fabric_storage_wire.decode_fault(ws: ["undecodable", "MARKER", "served"], i: 0, line: "undecodable MARKER served") {
+    std.fabric_storage.FabricReplyUndecodable { detail: d } => (d as String) == "the reply is not a line this protocol has"
+    _ => false
+  }
+  let echoed = match gunbc.fabric.fabric_storage_wire.decode_fault(ws: ["undecodable", "empty", "reply"], i: 0, line: "undecodable empty reply") {
+    std.fabric_storage.FabricReplyUndecodable { detail: d } => (d as String) == "empty reply"
+    _ => false
+  }
+  foreign && echoed
+}
+
+test fn the_fabric_cas_store_path_prints_a_refused_fault_as_its_kind_only() -> Bool {
+  let obj = std.fabric_storage.fabric_object_ref_of(object: std.fabric_storage.FabricObject { links: [] as std.types.List<std.fabric_storage.FabricObjectRef>, body: "witness-object" })
+  let wire = std.fabric_storage.fabric_object_ref_wire(object: obj) as String
+  let publication = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "MARKER raw host words" } }) as String) == "store-publication-refused"
+  let unreachable = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricStoreUnreachable { detail: "MARKER curl words" }) as String) == "store-access-not-completed"
+  let missing = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String) == "object-missing" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String, pattern: wire)
+  let corrupt = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String) == "object-corrupt" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String, pattern: wire)
+  publication && unreachable && missing && corrupt
 }

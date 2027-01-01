@@ -1,0 +1,18 @@
+module test.claim.compiler_cost_witness
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+test fn cost_pairs_preserve_units_and_direction() -> Bool {
+  match gunbc.instruments.compiler_cost.cost_report(text: "cold\twall_ms\t10\t8\ncold\tbytes\t0\t3\n") {
+    Present { value: report } => report == "workload\tmetric\tbaseline\tcandidate\tdelta\ncold\twall_ms\t10\t8\t-2\ncold\tbytes\t0\t3\t3\n"
+    Absent => false
+  }
+}
+
+test fn invalid_pairs_refuse_the_entire_report() -> Bool {
+  let row = "cold\twall_ms\t10\t8\n"
+  gunbc.instruments.compiler_cost.cost_report(text: concat(row, row)) == none
+    && gunbc.instruments.compiler_cost.cost_report(text: concat(row, "cold\tbytes\t1")) == none
+    && gunbc.instruments.compiler_cost.cost_report(text: "cold\tbytes\t1\t-2") == none
+    && gunbc.instruments.compiler_cost.cost_report(text: "") == none
+}

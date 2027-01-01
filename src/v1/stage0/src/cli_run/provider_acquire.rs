@@ -477,10 +477,10 @@ impl BatchFrontend {
         let parsed = compile::parse_frontend_files(
             Rc::new(im::vector![source.clone()]),
             self.symbols.clone(),
-            self.occurrences.clone(),
+            self.occurrences,
         );
         self.symbols = parsed.intern_table.clone();
-        self.occurrences = parsed.occurrence_allocator.clone();
+        self.occurrences = parsed.occurrence_allocator;
         let row = Rc::new(ParsedSource {
             source: source.clone(),
             result: parsed.parse_results[0].clone(),
@@ -522,7 +522,7 @@ impl BatchFrontend {
             module_inputs: Rc::new(rows.clone().filter_map(|r| r.module.clone()).collect()),
             newline_indices: Rc::new(rows.map(|r| r.lines.clone()).collect()),
             intern_table: self.symbols.clone(),
-            occurrence_allocator: self.occurrences.clone(),
+            occurrence_allocator: self.occurrences,
         };
         let mut checked = Retained::new();
         let mut unchanged = None;
@@ -641,14 +641,12 @@ impl BatchFrontend {
 /// result's diagnostics, so each surface reports it exactly as it reports any blocking diagnostic.
 /// A hermetic fixture's pool is empty (its manifest is its whole closure), so a demand outside the
 /// manifest refuses there rather than reaching into the tree.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     pool: &dyn Fn(&str) -> PoolAnswer,
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
-) -> Result<Rc<crate::v1_compiler_compile::ResolvedPipelineResult>, String> {
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
+) -> Result<Rc<ResolvedPipelineResult>, String> {
     compile_in_closed_pool(
         sources,
         compile::default_compile_pipeline_options(),
@@ -659,6 +657,7 @@ pub(crate) fn compile_to_provider_fixed_point(
     .map_err(ResolveFailure::into_message)
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn compile_in_closed_pool(
     sources: Vec<Rc<SourceFile>>,
     options: Rc<CompilePipelineOptions>,
@@ -688,34 +687,23 @@ pub(super) fn compile_in_closed_pool(
 /// What a builder does with providers its pool holds but its index does not: it rebuilds the whole
 /// ordered source list with those modules acquired, or refuses. The loop never guesses the order.
 pub(crate) type OutsideIndexRebuild<'a> =
-    &'a dyn Fn(
-        &[String],
-        &[Rc<crate::v1_compiler_compile::SourceFile>],
-    ) -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ResolveFailure>;
+    &'a dyn Fn(&[String], &[Rc<SourceFile>]) -> Result<Vec<Rc<SourceFile>>, ResolveFailure>;
 
 /// THE LOOP, WITH THE CALLER'S COMPILE OPTIONS AND ITS OWN ANSWER FOR A PROVIDER OUTSIDE ITS INDEX.
 /// Every iteration is a complete `.dag` compile over a closure that only grows; the result returned
 /// is the last iteration's, so the settled closure is resolved once and emission starts from it.
+#[allow(clippy::type_complexity)]
 pub(crate) fn compile_to_provider_fixed_point_with(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     mut resolve: impl FnMut(&[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult>,
     mut extend_scoped: impl FnMut(
         &ProviderDemands,
         &compile::ResolvedGraph,
     ) -> Result<Option<Vec<Rc<SourceFile>>>, ResolveFailure>,
     pool: &dyn Fn(&str) -> PoolAnswer,
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
     outside_index: OutsideIndexRebuild,
-) -> Result<
-    (
-        Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-        Rc<crate::v1_compiler_compile::ResolvedPipelineResult>,
-    ),
-    ResolveFailure,
-> {
+) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
     let mut sources = sources;
     loop {
         let shadow = super::materialization_shadow::begin(&sources)?;
@@ -739,7 +727,7 @@ pub(crate) fn compile_to_provider_fixed_point_with(
         let refused = |diagnostics: Rc<im::Vector<Rc<ErrorNode>>>| {
             let mut all = (*resolved.diagnostics).clone();
             all.extend(diagnostics.iter().cloned());
-            Rc::new(crate::v1_compiler_compile::ResolvedPipelineResult {
+            Rc::new(ResolvedPipelineResult {
                 diagnostics: Rc::new(all),
                 ..(*resolved).clone()
             })
@@ -756,43 +744,27 @@ pub(crate) fn compile_to_provider_fixed_point_with(
                 return Ok((sources, refused(diagnostics)))
             }
             ClosureProviderStep::Acquire(modules) => {
-                let typed_refusal =
-                    match extend_with_acquired(sources.clone(), &modules, closure_of)? {
-                        Extension::Extended(extended) => {
-                            sources = extended;
-                            continue;
-                        }
-                        Extension::Stalled => stalled(&resolved.provider_demands, &modules),
-                        Extension::OutsideIndex(outside) => {
-                            sources = outside_index(&outside, &sources)?;
-                            continue;
-                        }
-                        Extension::Unreadable(failed) => unreadable(
-                            &resolved.provider_demands,
-                            graph.modules.clone(),
-                            resolved.diagnostics.clone(),
-                            resolved.source_indices.clone(),
-                            &failed,
-                            pool,
-                        ),
-                    };
-                match typed_refusal {
-                    ClosureProviderStep::Refused(diagnostics) => {
-                        return Ok((sources, refused(diagnostics)))
+                sources = match extend_with_acquired(sources.clone(), &modules, closure_of)? {
+                    Extension::Extended(extended) => extended,
+                    Extension::OutsideIndex(outside) => outside_index(&outside, &sources)?,
+                    Extension::Stalled => {
+                        let ClosureProviderStep::Refused(diagnostics) =
+                            stalled(&resolved.provider_demands, &modules)
+                        else {
+                            unreachable!("a stalled acquisition always refuses")
+                        };
+                        return Ok((sources, refused(diagnostics)));
                     }
-                    _ => unreachable!("a stalled or unreadable acquisition always refuses"),
-                }
+                };
             }
         }
     }
 }
 
-/// WHY A PROVIDER'S CLOSURE COULD NOT JOIN. A read failure is the model's ModuleUnreadable, decided by
-/// re-judging the closure with that module answered Unreadable; anything else is an ordinary closure
-/// failure (the provider's own imports did not resolve), loud and located like any other.
+/// An indexed provider can fail closure resolution or require a larger index.
+/// A layout read failure is already a `PoolAnswer::Unreadable` at discovery.
 #[derive(Debug)]
 pub(crate) enum ClosureOfError {
-    Unreadable,
     /// The pool holds the module but this index's acquired closure does not (the demand-acquired
     /// path): the builder rebuilds its closure with it rather than reading it here.
     OutsideIndex,
@@ -801,25 +773,20 @@ pub(crate) enum ClosureOfError {
 
 /// What one acquisition step produced.
 pub(crate) enum Extension {
-    Extended(Vec<Rc<crate::v1_compiler_compile::SourceFile>>),
+    Extended(Vec<Rc<SourceFile>>),
     /// The pools' closures added nothing: the model's AcquisitionMadeNoProgress ([`stalled`]).
     Stalled,
-    /// This module's source could not be read: the model's ModuleUnreadable ([`unreadable`]).
-    Unreadable(String),
     /// These modules are in the pool but outside the builder's index; the builder rebuilds.
     OutsideIndex(Vec<String>),
 }
 
 /// ONE ACQUISITION STEP FOR EVERY BUILDER: each acquired module's own closure joins the sources,
-/// deduplicated by path. Neither an empty extension nor a read failure is decided here: both are
-/// returned typed and refused through the model, never looped on and never rendered as prose.
+/// deduplicated by path. An empty extension is refused through the model.
+#[allow(clippy::type_complexity)]
 pub(crate) fn extend_with_acquired(
-    sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
+    sources: Vec<Rc<SourceFile>>,
     modules: &[String],
-    closure_of: &dyn Fn(
-        &str,
-    )
-        -> Result<Vec<Rc<crate::v1_compiler_compile::SourceFile>>, ClosureOfError>,
+    closure_of: &dyn Fn(&str) -> Result<Vec<Rc<SourceFile>>, ClosureOfError>,
 ) -> Result<Extension, String> {
     let mut sources = sources;
     let before = sources.len();
@@ -827,7 +794,6 @@ pub(crate) fn extend_with_acquired(
     for module in modules {
         let closure = match closure_of(module) {
             Ok(closure) => closure,
-            Err(ClosureOfError::Unreadable) => return Ok(Extension::Unreadable(module.clone())),
             Err(ClosureOfError::OutsideIndex) => {
                 outside.push(module.clone());
                 continue;
@@ -847,27 +813,6 @@ pub(crate) fn extend_with_acquired(
         Extension::Stalled
     } else {
         Extension::Extended(sources)
-    })
-}
-
-/// The model's refusal for a provider whose source the pool named but could not read: the same
-/// closure judged again through the builder's own pool, with only the failed module's answer replaced
-/// by Unreadable. Every other demanded module keeps the answer its pool gives -- a readable provider
-/// beside the failed one is never reported absent.
-pub(crate) fn unreadable(
-    demands: &ProviderDemands,
-    modules: Rc<im::Vector<Rc<TypedModule>>>,
-    diagnostics: Rc<im::Vector<Rc<ErrorNode>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    failed: &str,
-    pool: &dyn Fn(&str) -> PoolAnswer,
-) -> ClosureProviderStep {
-    judge_closure(demands, modules, diagnostics, source_indices, &|m: &str| {
-        if m == failed {
-            PoolAnswer::Unreadable
-        } else {
-            pool(m)
-        }
     })
 }
 
@@ -976,7 +921,6 @@ pub(super) mod tests {
         match e {
             Extension::Extended(sources) => sources,
             Extension::Stalled => panic!("expected an extension, got Stalled"),
-            Extension::Unreadable(m) => panic!("expected an extension, got Unreadable({m})"),
             Extension::OutsideIndex(m) => panic!("expected an extension, got OutsideIndex({m:?})"),
         }
     }
@@ -1013,84 +957,6 @@ pub(super) mod tests {
 
     fn compile(sources: &[Rc<SourceFile>]) -> Rc<ResolvedPipelineResult> {
         crate::v1_compiler_compile::compile_to_resolved(Rc::new(sources.to_vec().into()))
-    }
-
-    fn emit_check_sources(fixture: &str, pool: &HashMap<String, String>) -> Vec<Rc<SourceFile>> {
-        super::super::resolve_virtual_source_with_imports(
-            super::super::emit_host::FIXTURE_SOURCE_PATH,
-            fixture,
-            pool,
-        )
-        .expect("fixture closure")
-    }
-
-    /// Emit-check surface: the witness-root module index is the pool. A carrier-only closure has no
-    /// demand and no std.coercion; a supplied route demand acquires exactly that module, then
-    /// reaches the fixed point; a declaration the module does not have refuses as DeclarationAbsent.
-    #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn emit_check_pool_acquires_the_demanded_module_then_reaches_the_fixed_point() {
-        let pool = super::super::build_module_path_index_from_witness_roots();
-        let answer = |m: &str| super::super::emit_host::fixture_pool_answer(m, &pool);
-        let sources = emit_check_sources("module test.fixture.generated_provider_carrier_only\n\nimport std.algebra { FreeMonoid }\nimport std.types { Char }\n\nfn keep(xs: FreeMonoid<Char>) -> FreeMonoid<Char> { xs }\n", &pool);
-        let resolved = compile(&sources);
-        assert!(
-            resolved.provider_demands.is_empty(),
-            "a FreeMonoid<Char> carrier demanded a provider"
-        );
-        assert!(!sources
-            .iter()
-            .any(|s| s.path.ends_with("dag/std/coercion.dag")));
-        let demand = supplied("std.coercion", "unicode_scalar_unfold");
-        let modules = match judge(&demand, &resolved, &answer) {
-            ClosureProviderStep::Acquire(m) => m,
-            other => panic!(
-                "expected Acquire, got refused={:?}",
-                refused_classes(&other)
-            ),
-        };
-        assert_eq!(modules, vec!["std.coercion".to_string()]);
-        let extended = extend_with_acquired(sources, &modules, &|m: &str| {
-            super::super::emit_host::fixture_pool_closure_of(m, &pool)
-        })
-        .expect("the provider's closure loads");
-        let again = compile(&extended_sources(extended));
-        assert!(matches!(
-            judge(&demand, &again, &answer),
-            ClosureProviderStep::Complete
-        ));
-        assert_eq!(
-            refused_classes(&judge(
-                &supplied("std.coercion", "no_such_declaration"),
-                &again,
-                &answer
-            )),
-            vec!["GeneratedProviderUnavailable/UnavailableDeclarationAbsent".to_string()]
-        );
-    }
-
-    /// The emit-check pool's typed answers: a module the index names at a file that cannot be read
-    /// refuses as ModuleUnreadable, never as absent and never by acquiring.
-    #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn emit_check_pool_reports_an_unreadable_provider_as_unreadable() {
-        let mut pool = super::super::build_module_path_index_from_witness_roots();
-        pool.insert(
-            "test.fixture.generated_provider_unreadable".to_string(),
-            "dag/test/fixture/generated_provider_unreadable_does_not_exist.dag".to_string(),
-        );
-        let resolved = compile(&emit_check_sources(
-            "module test.fixture.generated_provider_plain\n\nfn one() -> Int { 1 }\n",
-            &pool,
-        ));
-        assert_eq!(
-            refused_classes(&judge(
-                &supplied("test.fixture.generated_provider_unreadable", "anything"),
-                &resolved,
-                &|m: &str| super::super::emit_host::fixture_pool_answer(m, &pool)
-            )),
-            vec!["GeneratedProviderUnavailable/UnavailableModuleUnreadable".to_string()]
-        );
     }
 
     /// Hermetic fixture surface: the pool is empty, so a demand outside the manifest refuses as
@@ -1187,35 +1053,6 @@ pub(super) mod tests {
             refused_classes(&stalled(&demand, &modules)),
             vec!["GeneratedProviderUnavailable/AcquisitionMadeNoProgress".to_string()]
         );
-    }
-
-    /// Provider already in the closure: the fixed point holds on the first pass and nothing is
-    /// acquired. A chained demand on the next round acquires only the newly missing module.
-    #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn a_present_provider_acquires_nothing_and_a_chained_demand_acquires_only_its_own_module() {
-        let pool = super::super::build_module_path_index_from_witness_roots();
-        let answer = |m: &str| super::super::emit_host::fixture_pool_answer(m, &pool);
-        let resolved = compile(&emit_check_sources("module test.fixture.generated_provider_present\n\nimport std.coercion { unicode_scalar_unfold }\n\nfn one() -> Int { 1 }\n", &pool));
-        assert!(matches!(
-            judge(
-                &supplied("std.coercion", "unicode_scalar_unfold"),
-                &resolved,
-                &answer
-            ),
-            ClosureProviderStep::Complete
-        ));
-        let mut chained = (*supplied("std.coercion", "unicode_scalar_unfold")).clone();
-        chained.extend(supplied("std.graph", "CallGraph").iter().cloned());
-        match judge(&Rc::new(chained), &resolved, &answer) {
-            ClosureProviderStep::Acquire(modules) => {
-                assert_eq!(modules, vec!["std.graph".to_string()])
-            }
-            other => panic!(
-                "expected Acquire, got refused={:?}",
-                refused_classes(&other)
-            ),
-        }
     }
 
     /// STRUCTURAL CENSUS OF THE EMISSIONS CARRIER (review finding 2, the structural half; PR 2's
@@ -1319,233 +1156,26 @@ pub(super) mod tests {
         );
     }
 
-    /// A provider whose ACTUAL read fails during acquisition, after its pool answered Holds, refuses
-    /// as the model's ModuleUnreadable at its own demanding site -- through the real emit-check pool
-    /// answer and the real emit-check read, not an injected error -- and a readable provider demanded
-    /// beside it is not reported absent. The provider file is a regular file throughout; its bytes
-    /// become invalid UTF-8 between the observation and the acquisition read.
-    #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn a_read_failure_during_acquisition_refuses_as_module_unreadable() {
-        use crate::std_types::SourceSpan;
-        let rel_dir = format!(
-            "target/generated_provider_read_probe_{}",
-            std::process::id()
-        );
-        let rel_file = format!("{rel_dir}/read_probe_provider.dag");
-        let ws = super::super::process_workspace_root();
-        std::fs::create_dir_all(ws.join(&rel_dir)).expect("probe dir");
-        std::fs::write(
-            ws.join(&rel_file),
-            "module test.fixture.read_probe_provider\n\nfn probe_route(s: String) -> Int { 0 }\n",
-        )
-        .expect("probe provider");
-        let mut pool = super::super::build_module_path_index_from_witness_roots();
-        pool.insert(
-            "test.fixture.read_probe_provider".to_string(),
-            rel_file.clone(),
-        );
-        let answer = |m: &str| super::super::emit_host::fixture_pool_answer(m, &pool);
-        assert!(matches!(
-            answer("test.fixture.read_probe_provider"),
-            PoolAnswer::Holds
-        ));
-        let site = |start: i64| {
-            Rc::new(GeneratedProviderSite {
-                cause: GeneratedProviderCause::GeneratedConversionRoute,
-                at: Rc::new(SourceSpan {
-                    file: "test.dag".to_string(),
-                    start,
-                    end: start + 5,
-                }),
-                occurrence: None,
-            })
-        };
-        let demand = |module: &str, decl: &str, start: i64| {
-            crate::std_generated_provider::generated_provider_demand(
-                Rc::new(DeclarationRef {
-                    module_path: module.to_string(),
-                    decl_name: decl.to_string(),
-                    field: Rc::new(DeclField::WholeDeclaration),
-                }),
-                site(start),
-            )
-        };
-        let demands: ProviderDemands = Rc::new(im::vector![
-            demand("test.fixture.read_probe_provider", "probe_route", 10),
-            demand("std.graph", "CallGraph", 30)
-        ]);
-        let sources = emit_check_sources(
-            "module test.fixture.read_probe_consumer\n\nfn one() -> Int { 1 }\n",
-            &pool,
-        );
-        let resolved = compile(&sources);
-        let graph = resolved.graph.clone().expect("the consumer compiles");
-        let modules = match judge(&demands, &resolved, &answer) {
-            ClosureProviderStep::Acquire(m) => m,
-            other => panic!(
-                "expected Acquire, got refused={:?}",
-                refused_classes(&other)
-            ),
-        };
-        assert_eq!(
-            modules,
-            vec![
-                "test.fixture.read_probe_provider".to_string(),
-                "std.graph".to_string()
-            ]
-        );
-        // The model judged the pool's Holds; the acquisition read that follows will not succeed.
-        std::fs::write(ws.join(&rel_file), [0xffu8, 0xfe, 0xfd]).expect("corrupt the provider");
-        let failed = match extend_with_acquired(sources, &modules, &|m: &str| {
-            super::super::emit_host::fixture_pool_closure_of(m, &pool)
-        })
-        .expect("a read failure is not a closure error")
-        {
-            Extension::Unreadable(failed) => failed,
-            Extension::Extended(_) => panic!("the corrupted provider joined the closure"),
-            Extension::Stalled => panic!("expected Unreadable, got Stalled"),
-            Extension::OutsideIndex(m) => panic!("expected Unreadable, got OutsideIndex({m:?})"),
-        };
-        assert_eq!(failed, "test.fixture.read_probe_provider");
-        let step = unreadable(
-            &demands,
-            graph.modules.clone(),
-            resolved.diagnostics.clone(),
-            resolved.source_indices.clone(),
-            &failed,
-            &answer,
-        );
-        let refused: Vec<String> = match &step {
-            ClosureProviderStep::Refused(diagnostics) => diagnostics
-                .iter()
-                .map(|d| match d.diagnostic.as_ref() {
-                    CompilerDiagnostic::GeneratedProviderUnavailable {
-                        declaration,
-                        cause,
-                        span,
-                    } => format!(
-                        "{}.{} {cause:?} {}:{}..{}",
-                        declaration.module_path,
-                        declaration.decl_name,
-                        span.file,
-                        span.start,
-                        span.end
-                    ),
-                    other => format!("{other:?}"),
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let _ = std::fs::remove_dir_all(ws.join(&rel_dir));
-        assert_eq!(
-            refused,
-            vec!["test.fixture.read_probe_provider.probe_route UnavailableModuleUnreadable test.dag:10..15".to_string()]
-        );
-    }
-
-    /// COST RECEIPT, EXACT DEMAND VERSUS CARRIER PRESENCE (option 1b ruling; deferred to PR 2, where a
-    /// producer exists). Over the entries listed in GUNBC_COST_ENTRIES (one workspace-relative .dag
-    /// path per line), each entry's import closure is compiled through the pipeline and classified:
-    /// whether its pass DEMANDS std.coercion.unicode_scalar_unfold (the exact rule) and whether its
-    /// closure merely CONTAINS std.algebra, the FreeMonoid carrier's declaring module (the rejected
-    /// carrier rule). Printed, never asserted: the numbers are the receipt; the ruling, not the count,
-    /// rejected the carrier rule. Also printed: how many modules std.coercion's own closure adds to a
-    /// closure that lacks it, the per-closure cost the carrier rule would have paid.
-    #[test]
-    #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
-    fn cost_receipt_exact_demand_versus_carrier_presence() {
-        // No population is no observation: it fails rather than passing with nothing measured.
-        let list = std::env::var("GUNBC_COST_ENTRIES")
-            .expect("cost receipt: GUNBC_COST_ENTRIES unset; no population, no observation");
-        let pool = super::super::build_module_path_index_from_witness_roots();
-        let route_closure = super::super::emit_host::fixture_pool_closure_of("std.coercion", &pool)
-            .expect("std.coercion's closure loads");
-        let mut entries = 0usize;
-        let mut demanding = 0usize;
-        let mut carrier_present = 0usize;
-        let mut carrier_without_demand = 0usize;
-        let mut added_by_carrier_rule = 0usize;
-        let mut skipped = 0usize;
-        for path in std::fs::read_to_string(&list)
-            .expect("entry list")
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-        {
-            let on_disk = super::super::process_workspace_root().join(path.trim());
-            let content = match std::fs::read_to_string(&on_disk) {
-                Ok(content) => content,
-                Err(e) => {
-                    skipped += 1;
-                    eprintln!("cost receipt skipped: {} unreadable: {e}", path.trim());
-                    continue;
-                }
-            };
-            let sources = match super::super::resolve_virtual_source_with_imports(
-                path.trim(),
-                &content,
-                &pool,
-            ) {
-                Ok(sources) => sources,
-                Err(e) => {
-                    skipped += 1;
-                    eprintln!(
-                        "cost receipt skipped: {} closure unresolved: {e}",
-                        path.trim()
-                    );
-                    continue;
-                }
-            };
-            let resolved = compile(&sources);
-            entries += 1;
-            let demands = resolved.provider_demands.iter().any(|d| {
-                d.declaration.module_path == "std.coercion"
-                    && d.declaration.decl_name == "unicode_scalar_unfold"
-            });
-            let has_carrier = sources
-                .iter()
-                .any(|s| s.path.ends_with("dag/std/algebra.dag"));
-            let has_route = sources
-                .iter()
-                .any(|s| s.path.ends_with("dag/std/coercion.dag"));
-            demanding += demands as usize;
-            carrier_present += has_carrier as usize;
-            if has_carrier && !demands {
-                carrier_without_demand += 1;
-            }
-            let added = if has_carrier && !has_route {
-                route_closure
-                    .iter()
-                    .filter(|r| !sources.iter().any(|s| s.path == r.path))
-                    .count()
-            } else {
-                0
-            };
-            added_by_carrier_rule += added;
-            eprintln!(
-                "cost receipt entry: {} closure={} demands_route={demands} carrier_present={has_carrier} carrier_rule_would_add={added}",
-                path.trim(),
-                sources.len()
-            );
-        }
-        eprintln!(
-            "cost receipt: entries={entries} skipped={skipped} demanding_route={demanding} carrier_present={carrier_present} carrier_present_without_demand={carrier_without_demand} modules_the_carrier_rule_would_add={added_by_carrier_rule}"
-        );
-    }
-
     /// THE REAL CROSSING THROUGH TWO REAL ADAPTERS (PR 2). The probe is the emit-check u_ row's shape:
     /// a host-text value at a v2.std.text.String formal, importing only v2.std.text, so its authored
     /// closure lacks std.coercion. Through the hermetic adapter (pool empty) the crossing's demand
     /// cannot be met and the compile refuses GeneratedProviderUnavailable -- a class only a generated
-    /// demand produces, so the red proves the crossing was entered. Through the emit-check adapter
-    /// (the witness-root pool) the same closure acquires std.coercion and compiles with no blocking
-    /// diagnostic. Removing either the producer's demand or the adapter's acquisition reds one arm.
+    /// demand produces, so the red proves the crossing was entered. Through the single-source fixture
+    /// route (`settle_single_source_fixture_over`, the witness-root pool at declaration grain) the
+    /// same probe acquires std.coercion and compiles with no blocking diagnostic. Removing either the
+    /// producer's demand or the route's acquisition reds one arm.
     #[test]
     #[ignore = "live-corpus: prepares or builds over the live tree (minutes per test); the receipts lane runs these with --ignored, the required unit run does not"]
     fn the_real_crossing_refuses_hermetically_and_acquires_through_the_pool() {
-        let pool = super::super::build_module_path_index_from_witness_roots();
         let probe = "module test.claim.text_unfold_qualified_probe\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n";
-        let sources = emit_check_sources(probe, &pool);
+        let sources = super::super::entry_resolve::resolve_seeded_compile_closure(
+            vec![Rc::new(SourceFile {
+                path: super::super::emit_host::FIXTURE_SOURCE_PATH.to_string(),
+                content: probe.to_string(),
+            })],
+            &super::super::default_source_roots(),
+        )
+        .expect("the probe's authored closure loads");
         // The crossed value is the `s` argument of `take(t: s)`: the refusal is owed at its span.
         let crossed = probe.find("take(t: s)").expect("probe call") + "take(t: ".len();
         assert!(
@@ -1607,10 +1237,10 @@ pub(super) mod tests {
                 .collect::<Vec<_>>(),
             vec![refusal]
         );
-        let acquired = compile_to_provider_fixed_point(
-            sources,
-            &|m: &str| super::super::emit_host::fixture_pool_answer(m, &pool),
-            &|m: &str| super::super::emit_host::fixture_pool_closure_of(m, &pool),
+        let (_, acquired) = super::super::settle_single_source_fixture_over(
+            &super::super::default_source_roots(),
+            super::super::emit_host::FIXTURE_SOURCE_PATH,
+            probe,
         )
         .expect("acquiring compile runs");
         assert!(

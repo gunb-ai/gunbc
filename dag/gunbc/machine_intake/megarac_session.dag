@@ -1,0 +1,90 @@
+module gunbc.machine_intake.megarac_session
+
+
+type MegaRacSessionFiles {
+  bmc_host: std.types.NonEmptyStr
+  cookie_jar: std.types.NonEmptyStr
+  csrf_header_file: std.types.NonEmptyStr
+}
+
+type MegaRacSessionRun<R>
+  = MegaRacSessionRan { value: R }
+  | MegaRacSessionNotClean { cause: std.types.NonEmptyStr }
+
+data megarac_cookie_jar_file_name: std.types.PathSegment = "megarac-jar" as std.types.PathSegment
+
+data megarac_session_file_left_text: std.types.NonEmptyStr = "a file of the management controller session could not be removed from this machine"
+
+fn megarac_session_run_of_bracket<R>(bracket: gunbc.auth.private_secret_file.PrivateSecretFileBracket<MegaRacSessionRun<R>>) -> MegaRacSessionRun<R> {
+  match bracket {
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: run } => run
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } => MegaRacSessionNotClean { cause: megarac_session_file_left_text }
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause } => MegaRacSessionNotClean { cause: cause }
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause } => MegaRacSessionNotClean { cause: cause }
+  }
+}
+
+fn megarac_session_run_after_release<R>(value: R, closing: gunbc.machine_intake.megarac_media_attach.SessionRelease) -> MegaRacSessionRun<R> {
+  match closing {
+    gunbc.machine_intake.megarac_media_attach.SessionReleased => MegaRacSessionRan { value: value }
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail } => MegaRacSessionNotClean { cause: concat("the management controller session was not confirmed closed: ", detail) as std.types.NonEmptyStr }
+    gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted => MegaRacSessionNotClean { cause: "the management controller session was not closed" }
+    gunbc.machine_intake.megarac_media_attach.SessionCloseNeverRan { detail } => MegaRacSessionNotClean { cause: detail }
+  }
+}
+
+fn megarac_run_then_release<R>(files: MegaRacSessionFiles, use: fn(MegaRacSessionFiles) -> R) -> MegaRacSessionRun<R> {
+  let value = use(files)
+  megarac_session_run_after_release(
+    value: value,
+    closing: gunbc.machine_intake.megarac_media_attach.megarac_close_and_reobserve(
+      bmc_host: files.bmc_host,
+      cookie_jar: files.cookie_jar,
+      csrf_header_file: files.csrf_header_file,
+      csrf: gunbc.machine_intake.megarac_media_attach.SessionCsrfParsed,
+    ),
+  )
+}
+
+fn megarac_open_run_release<R>(
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  cookie_jar: std.types.NonEmptyStr,
+  use: fn(MegaRacSessionFiles) -> R,
+) -> MegaRacSessionRun<R> {
+  let opened = extdeps.bmc.megarac.megarac.Media.OpenSession(
+    bmc_host: bmc_host,
+    username: username,
+    password_file: password_file,
+    cookie_jar: cookie_jar,
+    max_time: gunbc.machine_intake.megarac_media_attach.megarac_media_read_max_time_operand(),
+  )
+  match gunbc.machine_intake.megarac_media_attach.megarac_session_opening(success: opened.success, exit_code: opened.exit_code, body: opened.body) {
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionRequestFailed { exit_code } =>
+      MegaRacSessionNotClean { cause: gunbc.machine_intake.megarac_media_attach.megarac_session_failed_text(exit_code: exit_code) }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionAnsweredWithoutToken => {
+      let _closed = gunbc.machine_intake.megarac_media_attach.megarac_release_unreadable_session(bmc_host: bmc_host, cookie_jar: cookie_jar)
+      MegaRacSessionNotClean { cause: gunbc.machine_intake.megarac_media_attach.megarac_session_token_unreadable_text }
+    }
+    gunbc.machine_intake.megarac_media_attach.MegaRacSessionOpenedWithToken { token } =>
+      megarac_session_run_of_bracket(bracket: gunbc.auth.private_secret_file.with_private_secret_file(
+        file_name: extdeps.bmc.megarac.megarac_csrf_header_file_name,
+        content: extdeps.bmc.megarac.megarac_csrf_header_content(token: token) as Secret,
+        use: fn(csrf_header_file) { megarac_run_then_release(files: MegaRacSessionFiles { bmc_host: bmc_host, cookie_jar: cookie_jar, csrf_header_file: csrf_header_file }, use: use) },
+      ))
+  }
+}
+
+fn megarac_in_session<R>(
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  use: fn(MegaRacSessionFiles) -> R,
+) -> MegaRacSessionRun<R> {
+  megarac_session_run_of_bracket(bracket: gunbc.auth.private_secret_file.with_private_secret_file(
+    file_name: megarac_cookie_jar_file_name,
+    content: "" as Secret,
+    use: fn(cookie_jar) { megarac_open_run_release(bmc_host: bmc_host, username: username, password_file: password_file, cookie_jar: cookie_jar, use: use) },
+  ))
+}

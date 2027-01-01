@@ -703,7 +703,7 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
     let slot_bindings = decl.params |> enumerate |> fold(init: empty_map(), f: (acc, pair) =>
       let idx = pair.first
       let slot_name = v1.std.core.authored_name_at(source_indices: env.source_indices, node: pair.second)
-      match resolved_args |> enumerate |> filter(p => p.first == idx) |> map(p => p.second) |> first {
+      match get(xs: resolved_args, index: idx) {
         Present { value: arg } => map_insert(acc, slot_name, arg)
         Absent => acc
       }
@@ -805,24 +805,10 @@ fn resolve_node_bounded(n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv,
             && v1.std.core.qualified_last_segment(name: v1.compiler.infer_env.authored_name(env: env, node: shape)) != v1.std.core.qualified_last_segment(name: type_name)
           let cardinal_shape = if is_optional { v1.std.core.with_optional_cardinality(n: shape) } else { shape }
           let final_resolved = if shape_is_alias_expansion { cardinal_shape } else { qualified_reference_with_declaration(n: cardinal_shape, type_name: type_name, env: env) }
-          let measure_refusal = if masked
-            && type_ref_hit_ne_bind_measure_active()
-            && std.types.is_kernel_type(name: type_name) == false
-            && v1.std.core.resolved_reference_is_kernel_name(node: final_resolved, name: v1.std.core.qualified_last_segment(name: type_name)) == false {
-            match v1.compiler.infer_env.type_ref_measure_binding_authority(env: env, name: type_name) {
-              v1.compiler.infer_env.TypeRefMeasureBound => []
-              v1.compiler.infer_env.TypeRefMeasureUnbound => [v1.std.core.make_error_node(diagnostic: v1.compiler.infer_env.bare_name_miss_diagnostic(env: env, name: type_name, span: type_reference_report_span(env: env, n: n, name: type_name)), module_name: module_name)]
-              v1.compiler.infer_env.TypeRefMeasureDisagreesWithProduction => [v1.std.core.make_error_node(diagnostic: v1.std.core.TypeRefMeasureBindingDisagreement { name: type_name, production_route: "v1.compiler.infer_env lookup_qualified_module_projection (exact symbol_index hit on the qualified name)", span: n.span }, module_name: module_name)]
-            }
+          let unlisted_diags = if masked && map_is_empty(m: env.source_visible_names) == false && map_has(m: env.source_visible_names, key: type_name) == false && v1.std.core.resolved_node_is_kernel_identity_for_name(node: n, name: type_name) == false {
+            [v1.std.core.make_error_node(diagnostic: v1.std.core.UnlistedImportUse { name: type_name, span: n.span }, module_name: module_name)]
           } else { [] }
-          if measure_refusal |> count > 0 {
-            NodeResolveResult { resolved: final_resolved, diagnostics: measure_refusal }
-          } else {
-            let unlisted_diags = if masked && map_is_empty(m: env.source_visible_names) == false && map_has(m: env.source_visible_names, key: type_name) == false && v1.std.core.resolved_node_is_kernel_identity_for_name(node: n, name: type_name) == false {
-              [v1.std.core.make_error_node(diagnostic: v1.std.core.UnlistedImportUse { name: type_name, span: n.span }, module_name: module_name)]
-            } else { [] }
-            NodeResolveResult { resolved: final_resolved, diagnostics: unlisted_diags }
-          }
+          NodeResolveResult { resolved: final_resolved, diagnostics: unlisted_diags }
         Absent =>
           let n_is_error = if n.inferred != none { v1.std.core.is_compiler_error(inferred: n.inferred.value) } else { false }
           let n_is_type_var = if n.inferred != none { is_type_variable(inferred: n.inferred.value) } else { false }

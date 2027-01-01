@@ -6,16 +6,17 @@ data b4a_unread_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet
 
 fn base_roster() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevHostRoster> {
   [
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings() },
-    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_6ce85c), host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a), host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: test.claim.serving.card_fixtures.srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230), host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: test.claim.serving.card_fixtures.srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv4) },
   ]
 }
 
 fn extra_host_naming(prefix: String, row: gunbc.serving.serving_layout.ServingCardRow, port: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
   gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
-    group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)),
-    model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
+    group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.serving_deployment.machine_names(m: gunbc.serving.serving_deployment.machine_ab7230), bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)),
+    turn: std.optional.Absent, takes_traffic: true, variant: gunbc.serving.serving_deployment.served_variant(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada), 
+    model: test.claim.serving.card_fixtures.srv3.setup.serves.name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps,
     port: port, tls_name: std.optional.Absent,
     anchor: anchor, retiring: [],
   }
@@ -23,24 +24,24 @@ fn extra_host_naming(prefix: String, row: gunbc.serving.serving_layout.ServingCa
 
 fn extra_host_namings(prefix: String, port_0: std.nat.Nat, port_1: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   [
-    extra_host_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_0, port: port_0, anchor: anchor),
-    extra_host_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_1, port: port_1, anchor: anchor),
+    extra_host_naming(prefix: prefix, row: test.claim.serving.card_fixtures.row(p: test.claim.serving.card_fixtures.srv4, card: 0), port: port_0, anchor: anchor),
+    extra_host_naming(prefix: prefix, row: test.claim.serving.card_fixtures.row(p: test.claim.serving.card_fixtures.srv4, card: 1), port: port_1, anchor: anchor),
   ]
 }
 
 fn extra_read_host() -> gunbc.serving.router_dev_policy.RouterDevHostRoster {
   gunbc.serving.router_dev_policy.RouterDevHostRoster {
-    host: b4a_read_identity,
-    layout: gunbc.serving.serving_layout.srv4_layout,
-    namings: extra_host_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0) }),
+    address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: b4a_read_identity), host: b4a_read_identity,
+    layout: test.claim.serving.card_fixtures.srv4.layout,
+    namings: extra_host_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: test.claim.serving.card_fixtures.replica(p: test.claim.serving.card_fixtures.srv3, card: 0) }),
   }
 }
 
 fn extra_unread_host() -> gunbc.serving.router_dev_policy.RouterDevHostRoster {
   gunbc.serving.router_dev_policy.RouterDevHostRoster {
-    host: b4a_unread_identity,
-    layout: gunbc.serving.serving_layout.srv4_layout,
-    namings: extra_host_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv_strata_profile_unread }),
+    address: gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: b4a_unread_identity), host: b4a_unread_identity,
+    layout: test.claim.serving.card_fixtures.srv4.layout,
+    namings: extra_host_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: test.claim.serving.card_fixtures.unread_profile }),
   }
 }
 
@@ -73,11 +74,11 @@ fn host_rows(host: product.host_identity.HostIdentity, layout: gunbc.serving.ser
 }
 
 fn srv3_rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
-  host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings())
+  host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: test.claim.serving.card_fixtures.srv3.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv3))
 }
 
 fn srv4_rows() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream> {
-  host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings())
+  host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: test.claim.serving.card_fixtures.srv4.layout, namings: gunbc.serving.router_dev_policy.router_dev_plan_namings(plan: test.claim.serving.card_fixtures.srv4))
 }
 
 test fn witness_a_fourth_host_joins_the_first_party_router_as_a_data_row() -> Bool {
@@ -121,11 +122,9 @@ fn short_anchor_figures() -> gunbc.serving.serving_replica_profile.ReplicaFigure
 }
 
 fn short_anchor_srv4_namings() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
-  map([gunbc.serving.serving_layout.srv4_card_0, gunbc.serving.serving_layout.srv4_card_1], r => gunbc.serving.router_dev_policy.router_dev_card_naming(
-    names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: r,
-    profile: gunbc.serving.serving_replica_profile.qwen4_card_profile(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, names: gunbc.serving.strata_names.srv4_strata_names, grant: gunbc.serving.serving_layout.srv4_grant, layout: gunbc.serving.serving_layout.srv4_layout, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, row: r, figures: short_anchor_figures()),
-    retiring: [],
-  ))
+  let plan = test.claim.serving.card_fixtures.srv4
+  map(plan.deployments, d => gunbc.serving.router_dev_policy.router_dev_card_naming(d: d, row: test.claim.serving.card_fixtures.row(p: plan, card: d.card),
+    profile: gunbc.serving.serving_replica_profile.card_profile(plan: plan, row: test.claim.serving.card_fixtures.row(p: plan, card: d.card), figures: short_anchor_figures())))
 }
 
 test fn witness_srv4_card_rows_serve_on_their_long_context_reading() -> Bool {
@@ -134,7 +133,7 @@ test fn witness_srv4_card_rows_serve_on_their_long_context_reading() -> Bool {
 }
 
 test fn witness_a_card_read_only_at_short_context_is_named_and_waits_out_of_service() -> Bool {
-  let rs = host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: short_anchor_srv4_namings())
+  let rs = host_rows(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: test.claim.serving.card_fixtures.srv4.layout, namings: short_anchor_srv4_namings())
   count(rs) == 2
     && row_present(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0) as String) && row_present(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1) as String)
     && !row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 0) as String) && !row_in_service(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv4, card: 1) as String)
@@ -188,10 +187,10 @@ test fn witness_each_card_row_serves_the_card_class_model_on_its_own_port() -> B
   match row_named(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 0) as String) {
     std.optional.Present { value: a } => match row_named(rs, gunbc.serving.serving_card_name.machine_card_name(machine: gunbc.hostname_allocation.fleet_machine_srv3, card: 1) as String) {
       std.optional.Present { value: b } =>
-        a.model == (gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String)
+        a.model == (test.claim.serving.card_fixtures.srv3.setup.serves.name as String)
           && b.model == a.model
           && a.port != b.port
-          && a.max_model_len == (std.measure.token_count_value(t: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.max_context) as Int)
+          && a.max_model_len == (std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) as Int)
       std.optional.Absent => false
     }
     std.optional.Absent => false
@@ -203,11 +202,17 @@ test fn witness_every_row_is_named_for_the_machine_it_runs_on() -> Bool {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
       count(rs) > 0
+        && all(rs, u => count(filter(rs, other => other.name == u.name)) == 1)
         && all(rs, u => match split(s: u.host, delimiter: ".") |> first {
           std.optional.Absent => false
-          std.optional.Present { value: machine } => u.name.starts_with(concat(machine, "-"))
+          std.optional.Present { value: m } =>
+            u.host == concat(m, ".tailecbe08.ts.net")
+              && u.name.starts_with(concat(m, "-"))
+              && match parse_int(s: substring(s: u.name, start: string_length(s: m) + 1, end: string_length(s: u.name))) {
+                std.optional.Present { value: k } => k >= 0
+                std.optional.Absent => false
+              }
         })
-        && all(rs, u => count(filter(rs, other => other.name == u.name)) == 1)
   }
 }
 
@@ -239,14 +244,14 @@ test fn witness_every_renamed_row_still_answers_for_its_old_name() -> Bool {
   }
 }
 
-test fn witness_every_row_has_one_set_of_turn_figures_and_no_figures_lack_a_row() -> Bool {
-  let turns = gunbc.serving.router_card_turns.router_card_turns()
+test fn witness_every_row_carries_the_speeds_of_its_own_benchmark() -> Bool {
   match gunbc.serving.router_dev_policy.router_dev_first_party() {
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
     gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } =>
-      count(rs) == count(turns)
-        && all(rs, u => count(filter(turns, t => t.card == u.name)) == 1)
-        && all(turns, t => std.measure.tokens_per_second_count(r: t.turn.prefill.rate) > 0 && std.measure.second_count(s: gunbc.serving.router_card_turns.reply_seconds(figure: t.turn.reply)) > 0)
+      count(rs) > 0 && all(rs, u => match u.turn {
+        std.optional.Present { value: t } => std.measure.tokens_per_second_count(r: t.prefill) > 0 && std.measure.second_count(s: t.reply) > 0
+        std.optional.Absent => false
+      })
   }
 }
 

@@ -590,16 +590,19 @@ fn fleet_converge_scoped_plan_wet(scope: gunbc.fleet.fleet_converge_scope.FleetC
     gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d } =>
       std.process.exit_failure(reason: join(["fleet_converge_plan: RunUnbound — ", v, " ", d, "; the plan mode mints a run-bound receipt and runs only inside the fleet-converge workflow"], ""))
     gunbc.actions_run_binding.ActionsRunBound { binding: run } =>
-      match gunbc.actions_run_binding.admit_optional_expected_revision(binding: run) {
-        gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } =>
+      match gunbc.actions_run_binding.admit_optional_expected_revision(
+        binding: run,
+        descending: fn(dispatch_tip, plan_revision) { gunbc.fleet.fleet_converge_plan_cli.fleet_converge_no_plan_reuse(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+      ) {
+        gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
           std.process.exit_failure(reason: join(["fleet_converge_plan: RunRevisionRefused — expected ", e, " but this run checked out ", o], ""))
-        gunbc.actions_run_binding.RunRevisionAdmitted { revision: _ } =>
+        gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
       match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
         gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
           std.process.exit_failure(reason: join(["fleet_converge_plan: ExpectedHostAbsent — ", v, " ", d], ""))
         gunbc.actions_run_binding.ActionsVariablePresent { value: expected_host } =>
           fleet_converge_plan_scoped_bound_wet(
-            run: run,
+            admitted: admitted,
             expected_host: expected_host,
             scope: scope,
           )
@@ -609,11 +612,12 @@ fn fleet_converge_scoped_plan_wet(scope: gunbc.fleet.fleet_converge_scope.FleetC
 }
 
 fn fleet_converge_plan_scoped_bound_wet(
-  run: gunbc.actions_run_binding.ActionsRunBinding,
+  admitted: gunbc.actions_run_binding.AdmittedRunRevision,
   expected_host: String,
   scope: gunbc.fleet.fleet_converge_scope.FleetConvergeScope,
 ) -> std.process.ProcessExit
 {
+  let run = admitted.binding
   match gunbc.host_convergence_protocol.canonical_protocol_gate(standing: gunbc.host_convergence_protocol.bind_canonical_protocol()) {
     gunbc.host_convergence_protocol.CanonicalProtocolRefused { standing: why } =>
       std.process.exit_failure(reason: concat(
@@ -783,10 +787,13 @@ fn fleet_converge_apply_wet() -> std.process.ProcessExit
     gunbc.actions_run_binding.ActionsRunUnbound { variable: v, detail: d } =>
       std.process.exit_failure(reason: join(["fleet_converge_apply: RunUnbound — ", v, " ", d, "; the apply mode mints a run-bound receipt and runs only inside the fleet-converge workflow"], ""))
     gunbc.actions_run_binding.ActionsRunBound { binding: run } =>
-      match admit_apply_revision_at_plan_wet(binding: run) {
-        ApplyRevisionRefused { expected: e, observed: o, descending_cause: c } =>
+      match gunbc.actions_run_binding.admit_optional_expected_revision(
+        binding: run,
+        descending: fn(dispatch_tip, plan_revision) { gunbc.fleet.fleet_converge_plan_cli.fleet_converge_apply_plan_reuse(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+      ) {
+        gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: c } =>
           std.process.exit_failure(reason: apply_revision_refusal_text(expected: e, observed: o, descending_cause: c))
-        ApplyRevisionAdmitted { revision: admitted_r } =>
+        gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
       match gunbc.actions_run_binding.actions_variable_read(name: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_run_id_env_name) {
         gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } =>
           std.process.exit_failure(reason: join(["fleet_converge_apply: PlanRunIdAbsent — ", v, " ", d], ""))
@@ -801,7 +808,7 @@ fn fleet_converge_apply_wet() -> std.process.ProcessExit
             gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: why } =>
               std.process.exit_failure(reason: join(["fleet_converge_apply: PlanReceiptUnreadable — ", why, " (a plan artifact minted before the typed plan receipt joined the bundle will not carry one)"], ""))
             gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
-              fleet_converge_apply_bound_wet(run: run, plan_run_id: plan_run_id, plan_receipt: plan_receipt, expected_revision_admitted: admitted_r, dir: artifact_dir)
+              gunbc.fleet.fleet_converge_plan_cli.fleet_converge_apply_bound_wet(admitted: admitted, plan_run_id: plan_run_id, plan_receipt: plan_receipt, dir: artifact_dir)
           }
           }
       }
@@ -1053,15 +1060,24 @@ fn fleet_converge_local_plan_wet(scope: String) -> std.process.ProcessExit
         OperatorLocalRunUnbound { reason: why } =>
           std.process.exit_failure(reason: concat("fleet_converge_local_plan: RunUnbound — ", why))
         OperatorLocalRunBound { binding: run } =>
+          match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+            read: gunbc.actions_run_binding.ExpectedRevisionAbsent { variable: gunbc.actions_run_binding.rlm_expected_revision_env_name, detail: "a local run names no expected revision" },
+            binding: run,
+            descending: fn(dispatch_tip, plan_revision) { gunbc.fleet.fleet_converge_plan_cli.fleet_converge_no_plan_reuse(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+          ) {
+            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
+              std.process.exit_failure(reason: join(["fleet_converge_local_plan: RunRevisionRefused — expected ", e, " but this run checked out ", o], ""))
+            gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
           match observe_host_short_wet() {
             std.optional.Absent =>
               std.process.exit_failure(reason: "fleet_converge_local_plan: HostObservationFailed — hostname probe did not succeed or returned empty output")
             std.optional.Present { value: host } =>
-              fleet_converge_plan_scoped_bound_wet(
-                run: run,
+              gunbc.fleet.fleet_converge_plan_cli.fleet_converge_plan_scoped_bound_wet(
+                admitted: admitted,
                 expected_host: host as String,
                 scope: decoded,
               )
+          }
           }
       }
   }
@@ -1185,13 +1201,16 @@ fn fleet_converge_local_apply_wet(plan_run_id: String, plan_hash: String) -> std
           gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: why } =>
             std.process.exit_failure(reason: concat("fleet_converge_local_apply: PlanReceiptUnreadable — ", why))
           gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: plan_receipt } =>
-            fleet_converge_apply_bound_wet(
-              run: run,
-              plan_run_id: plan_run_id,
-              plan_receipt: plan_receipt,
-              expected_revision_admitted: run.execution_revision,
-              dir: artifact_dir,
-            )
+            match gunbc.actions_run_binding.admit_optional_expected_revision_given(
+              read: gunbc.actions_run_binding.ExpectedRevisionAbsent { variable: gunbc.actions_run_binding.rlm_expected_revision_env_name, detail: "a local run names no expected revision" },
+              binding: run,
+              descending: fn(dispatch_tip, plan_revision) { gunbc.fleet.fleet_converge_plan_cli.fleet_converge_no_plan_reuse(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
+            ) {
+              gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
+                std.process.exit_failure(reason: join(["fleet_converge_local_apply: RunRevisionRefused — expected ", e, " but this run checked out ", o], ""))
+              gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
+                gunbc.fleet.fleet_converge_plan_cli.fleet_converge_apply_bound_wet(admitted: admitted, plan_run_id: plan_run_id, plan_receipt: plan_receipt, dir: artifact_dir)
+            }
         }
       }
         }
@@ -1344,8 +1363,10 @@ fn allocation_demo_plan_wet() -> std.process.ProcessExit {
   fleet_converge_local_plan_wet(scope: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly))
 }
 
-fn fleet_converge_apply_bound_wet(run: gunbc.actions_run_binding.ActionsRunBinding, plan_run_id: String,
-  plan_receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt, expected_revision_admitted: String, dir: String) -> std.process.ProcessExit {
+fn fleet_converge_apply_bound_wet(admitted: gunbc.actions_run_binding.AdmittedRunRevision, plan_run_id: String,
+  plan_receipt: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt, dir: String) -> std.process.ProcessExit {
+  let run = admitted.binding
+  let expected_revision_admitted = admitted.revision
   let body = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_body_path(dir: dir))
   let noop = body.success && count(filter(split(s: body.content, delimiter: "\n"), row => row == "commissioning-already-committed:true")) == 1
   if plan_receipt.scope_wire == gunbc.workspace_commissioning_executor_plan.workspace_executor_scope_wire && body.success && gunbc.host.host_kernel_dependency_wire.host_kernel_dependency_in_plan_body(body: body.content) {
@@ -1439,25 +1460,23 @@ fn fleet_converge_workspace_allocation_plan_wet() -> std.process.ProcessExit {
   fleet_converge_scoped_plan_wet(scope: gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly)
 }
 
-fn admit_apply_revision_at_plan_wet(binding: gunbc.actions_run_binding.ActionsRunBinding) -> ApplyRevisionDecision {
-  match gunbc.actions_run_binding.admit_optional_expected_revision(binding: binding) {
-    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => ApplyRevisionAdmitted { revision: r }
-    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } =>
-      match descending_plan_reuse_verdict(dispatch_tip: e, plan_revision: o) {
-        gunbc.fleet.fleet_converge_plan_revision.DescendingMainReusable { checkout: _, plan_revision: _ } => ApplyRevisionAdmitted { revision: o }
-        refused =>
-          ApplyRevisionRefused {
-            expected: e,
-            observed: o,
-            descending_cause: std.optional.Present { value: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: refused) },
-          }
-      }
+fn plan_revision_reuse_of(verdict: gunbc.fleet.fleet_converge_plan_revision.DescendingMainVerdict) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  match verdict {
+    gunbc.fleet.fleet_converge_plan_revision.DescendingMainReusable { checkout: _, plan_revision: _ } => gunbc.actions_run_binding.PlanRevisionReusable
+    gunbc.fleet.fleet_converge_plan_revision.DescendingMainAdmissionRefused { admission: _ } =>
+      gunbc.actions_run_binding.PlanRevisionNotReusable { cause: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: verdict) }
+    gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: _ } =>
+      gunbc.actions_run_binding.PlanRevisionNotReusable { cause: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: verdict) }
   }
 }
 
-type ApplyRevisionDecision
-  = ApplyRevisionAdmitted { revision: String }
-  | ApplyRevisionRefused { expected: String, observed: String, descending_cause: std.optional.Optional<String> }
+fn fleet_converge_apply_plan_reuse(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.fleet.fleet_converge_plan_cli.plan_revision_reuse_of(verdict: gunbc.fleet.fleet_converge_plan_cli.descending_plan_reuse_verdict(dispatch_tip: dispatch_tip, plan_revision: plan_revision))
+}
+
+fn fleet_converge_no_plan_reuse(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.actions_run_binding.PlanRevisionNotReusable { cause: "fleet_converge_plan: no descending plan is asked here" }
+}
 
 fn apply_revision_refusal_text(
   expected: String,

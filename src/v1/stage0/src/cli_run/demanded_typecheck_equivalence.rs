@@ -3,79 +3,26 @@
 //! refuse nothing the full typecheck does not. Run on a real closure from the repository: the full
 //! chain and the demanded chain each thread their own module index, as `cli_run` does.
 use crate::v1_compiler_infer::{self as infer, DeclarationDemand};
-use crate::v1_std_core::{
-    authored_name_at, build_newline_index, empty_intern_table, module_items, qualified_last_segment,
-};
+use crate::v1_std_core::{authored_name_at, module_items, qualified_last_segment};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-fn closure_of(entry: &str) -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
-    closure_of_scoped(entry, &["dag".to_string()])
-}
-
-// The closure over an EXPLICIT source-root set. fleet_roster_entry_resolve_witness passes the
-// exact `gunbc run --source-root` argv of the production fleet-converge entries (dag + src/v2);
-// the sibling witnesses keep the dag-only default through closure_of.
-pub(super) fn closure_of_scoped(
-    entry: &str,
-    source_roots: &[String],
-) -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
-    // NO chdir: the working directory is process-global and cargo runs tests in parallel, so a
-    // helper that moved it would redirect a sibling test's relative reads (the race recorded at
-    // `cli_run` `entry_admission_tests`). The entry is read at the corpus root and keeps its
-    // workspace-relative path as its identity; the pool roots anchor at the workspace root.
-    let root = corpus_root();
-    let seed = Rc::new(crate::v1_compiler_compile::SourceFile {
-        path: entry.to_string(),
-        content: std::fs::read_to_string(root.join(entry)).unwrap(),
-    });
-    let mut v =
-        super::entry_resolve::resolve_seeded_compile_closure(vec![seed], source_roots).unwrap();
-    v.sort_by(|a, b| a.path.cmp(&b.path));
-    v
+pub(super) fn on_demand_stack(mib: usize, test: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(mib << 20)
+        .spawn(test)
+        .expect("spawn demand control")
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure));
 }
 
 #[test]
 fn demanded_set_types_every_demanded_declaration_as_a_full_typecheck_does() {
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(body)
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(256, body);
 }
 
 fn body() {
-    let sources = closure_of("dag/std/pareto.dag");
-    let mut intern = empty_intern_table();
-    let mut parsed = Vec::new();
-    let mut si = crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>();
-    for s in &sources {
-        let idx = build_newline_index(s.path.clone(), s.content.clone());
-        si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize_module(
-            s.content.clone(),
-            s.path.clone(),
-            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-        );
-        let p = crate::v1_compiler_parse::parse_with_table(
-            toks,
-            crate::v1_rt::rc_map_insert(
-                crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
-                idx.file.clone(),
-                idx.clone(),
-            ),
-            intern.clone(),
-        );
-        intern = p.intern_table.clone();
-        parsed.push(
-            p.result
-                .module
-                .clone()
-                .unwrap_or_else(|| panic!("parse {}", s.path)),
-        );
-    }
-    let graph = crate::v1_compiler_resolve::resolve_modules(Rc::new(parsed.into()), si.clone());
+    let FixtureGraph { graph, intern, si } = graph_from("dag/std/pareto.dag");
     let entry_module = graph.modules.last().unwrap().clone();
     let seeds: Vec<String> = module_items(entry_module.module.clone())
         .iter()
@@ -173,112 +120,85 @@ fn body() {
 // reached must refuse exactly as the whole-closure typecheck refuses it, and a read that crosses
 // out of the realized set must refuse by name rather than answer 'no such declaration'.
 
-fn grain_fixture_graph() -> (
-    Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-    Rc<crate::v1_std_core::InternTable>,
-    Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
-) {
-    let (sources, intern, si, modules, _graph) =
-        graph_from("dag/test/fixture/demanded_scope/declaration_grain.dag");
-    (sources, intern, si, modules)
+pub(super) struct FixtureGraph {
+    pub(super) graph: Rc<crate::v1_compiler_resolve::ModuleGraph>,
+    pub(super) si: Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    intern: Rc<crate::v1_std_core::InternTable>,
 }
 
-// The same graph, from any entry: the realization witnesses below also run against real corpus
-// files, because a fixture can only show the shape a failure has, not that the failure is gone.
-// pub(super): the ONE parse/resolve pipeline for grain witnesses -- fleet_roster_entry_resolve_witness
-// reuses it rather than copying it (root_generalization: no second implementation of one rule).
-pub(super) fn graph_from(
-    entry: &str,
-) -> (
-    Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-    Rc<crate::v1_std_core::InternTable>,
-    Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
-    Rc<crate::v1_compiler_resolve::ModuleGraph>,
-) {
+fn grain_fixture_graph() -> FixtureGraph {
+    graph_from("dag/test/fixture/demanded_scope/declaration_grain.dag")
+}
+
+fn graph_from(entry: &str) -> FixtureGraph {
     graph_from_scoped(entry, &["dag".to_string()])
 }
 
-// graph_from over an EXPLICIT source-root set -- the one pipeline, scoped (root_generalization:
-// fleet_roster_entry_resolve_witness passes the production `gunbc run` argv roots through here
-// rather than rebuilding the pipeline).
-pub(super) fn graph_from_scoped(
-    entry: &str,
-    source_roots: &[String],
-) -> (
-    Vec<Rc<crate::v1_compiler_compile::SourceFile>>,
-    Rc<crate::v1_std_core::InternTable>,
-    Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    Rc<im::Vector<Rc<crate::v1_compiler_resolve::ResolvedModule>>>,
-    Rc<crate::v1_compiler_resolve::ModuleGraph>,
-) {
-    let sources = closure_of_scoped(entry, source_roots);
-    let mut intern = empty_intern_table();
-    let mut parsed = Vec::new();
-    let mut si = crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>();
-    for s in &sources {
-        let idx = build_newline_index(s.path.clone(), s.content.clone());
-        si = crate::v1_rt::rc_map_insert(si, s.path.clone(), idx.clone());
-        let toks = crate::v1_compiler_tokenize::tokenize_module(
-            s.content.clone(),
-            s.path.clone(),
-            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-        );
-        let p = crate::v1_compiler_parse::parse_with_table(
-            toks,
-            crate::v1_rt::rc_map_insert(
-                crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
-                idx.file.clone(),
-                idx.clone(),
-            ),
-            intern.clone(),
-        );
-        intern = p.intern_table.clone();
-        parsed.push(
-            p.result
-                .module
-                .clone()
-                .unwrap_or_else(|| panic!("parse {}", s.path)),
-        );
+// Keep the same entry spelling and source order in both arms. The compiler
+// owns tokenization, interning and occurrence identities across these files.
+pub(super) fn graph_from_scoped(entry: &str, source_roots: &[String]) -> FixtureGraph {
+    let seed = Rc::new(crate::v1_compiler_compile::SourceFile {
+        path: entry.to_string(),
+        content: std::fs::read_to_string(corpus_root().join(entry)).unwrap(),
+    });
+    let mut sources =
+        super::entry_resolve::resolve_seeded_compile_closure(vec![seed], source_roots).unwrap();
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
+    let count = sources.len();
+    let front = crate::v1_compiler_compile::front_end_sources(Rc::new(sources.into()));
+    let graph = front
+        .graph
+        .clone()
+        .unwrap_or_else(|| panic!("resolve {entry}: {:?}", front.diagnostics));
+    assert_eq!(
+        graph.modules.len(),
+        count,
+        "incomplete closure for {entry}: {:?}",
+        front.diagnostics
+    );
+    FixtureGraph {
+        graph,
+        si: front.source_indices.clone(),
+        intern: front.intern_table.clone(),
     }
-    let graph = crate::v1_compiler_resolve::resolve_modules(Rc::new(parsed.into()), si.clone());
-    (sources, intern, si, graph.modules.clone(), graph)
 }
 
-// PRODUCTION-ROUTE EQUIVALENCE. `gunbc run` types an entry through v1.compiler.infer
-// `typecheck_scoped` (src/v1/04_infer.dag, `fn typecheck_scoped`) with `DeclarationScope::ReachableFrom { requested }`;
-// the demanded realization AND the service census both come from the graph the pass is handed
-// (`build_symbol_index_census` over graph.modules -- the same reason a hand-assembled
-// empty-symbol-index pass could see a registry the production pass does not). Handing BOTH scopes the
-// SAME graph isolates the scope itself: any diagnostic the demanded pass adds that the
-// EveryDeclaration pass does not is a read the realization wave dropped, not a graph difference.
-fn route_messages(
-    graph: &Rc<crate::v1_compiler_resolve::ModuleGraph>,
-    intern: &Rc<crate::v1_std_core::InternTable>,
-    si: &Rc<im::HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    requested: &[&str],
-) -> Vec<String> {
-    let scope = if requested.is_empty() {
-        Rc::new(infer::DeclarationScope::EveryDeclaration)
-    } else {
-        Rc::new(infer::DeclarationScope::ReachableFrom {
-            requested: Rc::new(requested.iter().map(|s| s.to_string()).collect()),
-        })
-    };
-    let graph = if requested.is_empty() {
-        graph.clone()
-    } else {
-        Rc::new(crate::v1_compiler_resolve::ModuleGraph {
-            modules: super::demand_acquire::fixture_projection(&graph.modules, requested, si),
-            ..(**graph).clone()
-        })
+// Run typecheck_scoped with either the entry's projection or all declarations.
+// Seeding a service as well as the caller would hide a missing demand edge.
+fn route_messages(input: &FixtureGraph, entry: Option<&str>) -> Vec<String> {
+    let FixtureGraph { graph, si, intern } = input;
+    let (graph, scope) = match entry {
+        None => (graph.clone(), infer::DeclarationScope::EveryDeclaration),
+        Some(name) => {
+            let owner = graph
+                .modules
+                .iter()
+                .find(|m| {
+                    module_items(m.module.clone()).iter().any(|item| {
+                        crate::v1_compiler_resolve::get_item_name(item.clone(), si.clone()) == name
+                    })
+                })
+                .unwrap_or_else(|| panic!("no declaration of {name}"));
+            let root = crate::std_decl_ref::decl_ref(
+                authored_name_at(si.clone(), owner.module.clone()),
+                name.to_owned(),
+            );
+            (
+                Rc::new(crate::v1_compiler_resolve::ModuleGraph {
+                    modules: super::demand_acquire::fixture_projection(&graph.modules, &[name], si),
+                    ..(**graph).clone()
+                }),
+                infer::DeclarationScope::ReachableFrom {
+                    requested: Rc::new(im::vector![root]),
+                },
+            )
+        }
     };
     let pass = infer::typecheck_scoped(
-        graph.clone(),
+        graph,
         si.clone(),
         intern.clone(),
-        scope,
+        Rc::new(scope),
         true,
         Rc::new(im::Vector::new()),
     );
@@ -379,7 +299,8 @@ fn fixture_module_messages(messages: &[String], needle: &str) -> Vec<String> {
 /// broken one whose refusal is the whole point of leaving it out.
 #[test]
 fn declaration_grain_realizes_only_what_a_demanded_declaration_names() {
-    let (_sources, _intern, si, modules) = grain_fixture_graph();
+    let FixtureGraph { graph, si, .. } = grain_fixture_graph();
+    let modules = graph.modules.clone();
     let demand = grain_demand(&modules, &["reached_entry"], &si);
     let realization = match &*demand {
         DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
@@ -412,7 +333,8 @@ fn declaration_grain_realizes_only_what_a_demanded_declaration_names() {
 /// it really would have: the same module, the same declaration, two very different runs.
 #[test]
 fn declaration_grain_leaves_an_unreached_broken_declaration_unseen() {
-    let (_sources, intern, si, modules) = grain_fixture_graph();
+    let FixtureGraph { graph, si, intern } = grain_fixture_graph();
+    let modules = graph.modules.clone();
     let full = grain_typecheck(
         &modules,
         &intern,
@@ -444,7 +366,8 @@ fn declaration_grain_leaves_an_unreached_broken_declaration_unseen() {
 /// refusal arrives. A cut that also dropped errors would pass the test above and fail this one.
 #[test]
 fn declaration_grain_still_refuses_a_reachable_error() {
-    let (_sources, intern, si, modules) = grain_fixture_graph();
+    let FixtureGraph { graph, si, intern } = grain_fixture_graph();
+    let modules = graph.modules.clone();
     let grain = grain_typecheck(
         &modules,
         &intern,
@@ -463,7 +386,8 @@ fn declaration_grain_still_refuses_a_reachable_error() {
 /// silence and not as 'no such declaration' -- absence and unreality are different facts.
 #[test]
 fn a_read_outside_the_realized_set_refuses_typed() {
-    let (_sources, _intern, si, modules) = grain_fixture_graph();
+    let FixtureGraph { graph, si, .. } = grain_fixture_graph();
+    let modules = graph.modules.clone();
     let seeds: Rc<im::Vector<String>> = Rc::new(im::vector!["reached_entry".to_string()]);
     let census = infer::build_symbol_index_census(modules.clone(), si.clone());
     let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
@@ -517,42 +441,17 @@ fn a_read_outside_the_realized_set_refuses_typed() {
     );
 }
 
-/// THE PRODUCER CONTROL. The hand-built-edge witnesses above only prove the AUDIT discriminates on
-/// realization: they hand `realization_audit` an `edges` vector they typed by hand, so they would still
-/// pass if `realization_edges` returned `[]` -- they never touch the code the read-inventory hoist
-/// touched. This test closes that gap. It drives `v1.compiler.infer.realization_edges` (the real
-/// PRODUCER) on a controlled declaration and feeds ITS output to an ACTIVE `realization_audit`
-/// (`inactive_realization` would make the audit read nothing, which is exactly the hole a default
-/// `compile_dag_diagnostic_census` witness falls into).
-///
-/// The declaration's field extent reaches a name only by the deep walk (`GhostDeepName`, no alias row,
-/// so the seven-family block is the sole producer of its edges) and a row that is realized by another
-/// path (`RealizedRow`, realized through `producer_entry`). The audit, active, must keep the realized
-/// read silent and refuse the declared-but-unrealized one -- same seven-family reads, opposite verdicts.
-///
-/// The last two blocks are the load-bearing proof. Drop the produced edges and the refusal vanishes
-/// (so the refusal is genuinely the producer's work, not a fixture artifact); drop one reader family
-/// and the seven-family coverage collapses (so a producer that lost a family trips the coverage
-/// assert above). Concretely, the asserts go RED on: a reader family omitted from the producer, an
-/// emitted family list that is empty, a produced edge missing the deep-only read, or an extra row-edge
-/// reader appearing on the deep-only name. (The producer-level "drop all edges" mutant is NOT a red --
-/// a bare early `return` before the fold is rejected by the crate's `deny(warnings)` as an unreachable
-/// statement, so it does not compile; the executed reds are the family-drop and the in-test drops.)
 #[test]
 fn realization_edges_producer_drives_active_audit_for_a_deep_only_read() {
     // Same 256 MB stack the sibling tests run on: the resolver and the deep extent walk recurse deeply,
     // and on the default test stack they would not be able to finish.
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(realization_edges_producer_body)
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(256, realization_edges_producer_body);
 }
 
 fn realization_edges_producer_body() {
-    let (_sources, _intern, si, modules, _graph) =
+    let FixtureGraph { graph, si, .. } =
         graph_from("dag/test/fixture/demanded_scope/realization_edges_producer.dag");
+    let modules = graph.modules.clone();
     // The controlled declaration, located by last segment. Its OWN read inventory is what we ask the
     // producer about; it is read by nobody, so neither it nor the deep-only name is realized.
     let items: Vec<_> = modules
@@ -715,7 +614,8 @@ fn realization_edges_producer_body() {
 /// is what makes the alias -- and not a name some file listed -- the thing that reached it.
 #[test]
 fn a_row_reached_only_through_an_alias_body_counts_reachable() {
-    let (_sources, intern, si, modules) = grain_fixture_graph();
+    let FixtureGraph { graph, si, intern } = grain_fixture_graph();
+    let modules = graph.modules.clone();
     let through_alias = grain_demand(&modules, &["grain_alias_entry"], &si);
     let realization = match &*through_alias {
         DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
@@ -758,526 +658,221 @@ fn a_row_reached_only_through_an_alias_body_counts_reachable() {
 /// failure but not its absence.
 #[test]
 fn a_row_named_only_through_a_demanded_signature_is_realized() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, _intern, si, modules, _graph) =
-                graph_from("dag/gunbc/auth/secret_ref_credential.dag");
-            let demand = grain_demand(&modules, &["fetch_secret_ref_credential"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            assert!(
-                realization.realized.contains_key("SecretCredentialFetch"),
-                "the return row of a demanded signature is realized"
-            );
-            assert!(
-                realization
-                    .realized
-                    .contains_key("SmResolvedVersionIdentityRefusal"),
-                "the row an arm of that return row names, two modules away, is realized"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        let FixtureGraph { graph, si, .. } = graph_from("dag/gunbc/auth/secret_ref_credential.dag");
+        let modules = graph.modules.clone();
+        let demand = grain_demand(&modules, &["fetch_secret_ref_credential"], &si);
+        let realization = match &*demand {
+            DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+            DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+        };
+        assert!(
+            realization.realized.contains_key("SecretCredentialFetch"),
+            "the return row of a demanded signature is realized"
+        );
+        assert!(
+            realization
+                .realized
+                .contains_key("SmResolvedVersionIdentityRefusal"),
+            "the row an arm of that return row names, two modules away, is realized"
+        );
+    });
 }
 
-// ---------------------------------------------------------------------------------------------
-// SERVICE-OPERATION METHOD SURFACE ON THE RUN GRAIN (#16156 second regression). A service reached
-// by a BRACELESS whole-module import, whose operation the demanded entry spells only inside a
-// `fn(_scope) { ... }` lambda subject, must still have its service row realized -- the reader needs
-// it to answer the operation. A cut that dropped it answers `receiver type Primitive(<service>)
-// establishes no method surface ... no declared frontier row admits it`, which is the refusal this
-// witness fails on at main and must not raise at head. The grain is run against the corpus file
-// itself, per the seed-growth precedent above (`a_row_named_only_through_a_demanded_signature_is_realized`),
-// because a fixture can show the shape of a failure but not its absence.
+// A missing service once made the operation fall through to the primitive
+// method lookup. Check each link even when the full closure emits no errors.
+fn assert_service_surface(path: &str, entry: &str, service: &str) {
+    let input = graph_from(path);
+    let FixtureGraph { graph, si, .. } = &input;
+    let demand = grain_demand(&graph.modules, &[entry], si);
+    let DeclarationDemand::OnlyDeclarations { realization, .. } = demand.as_ref() else {
+        panic!("expected scoped demand for {entry}");
+    };
+    let census = infer::build_symbol_index_census(graph.modules.clone(), si.clone());
+    let declared = census
+        .services
+        .get(service)
+        .unwrap_or_else(|| panic!("{entry} closure lacks {service}"));
+    let item = graph
+        .modules
+        .iter()
+        .find_map(|m| {
+            module_items(m.module.clone())
+                .iter()
+                .find(|item| item.name == service)
+                .cloned()
+        })
+        .unwrap_or_else(|| panic!("missing service item {service}"));
+    let authored = authored_name_at(si.clone(), item.clone());
+    assert_eq!(authored, service, "service key for {entry}");
+    assert!(
+        declared
+            .item
+            .children
+            .iter()
+            .any(|op| authored_name_at(si.clone(), op.clone()) == "Observe"),
+        "{service}.Observe missing from the service registry"
+    );
+    assert!(
+        realization.realized.contains_key(&authored),
+        "{entry} did not realize {service}"
+    );
+    assert!(
+        infer::declaration_demanded(demand, item, si.clone()),
+        "{entry} dropped {service} from its module"
+    );
+
+    let short = qualified_last_segment(service.to_owned());
+    for requested in [None, Some(entry)] {
+        for message in route_messages(&input, requested) {
+            assert!(
+                !(message.contains(&short)
+                    && (message.contains("method surface")
+                        || message.contains("no declared frontier row"))),
+                "{entry} (requested {requested:?}) refused {service}: {message}"
+            );
+        }
+    }
+}
 
 #[test]
 fn service_op_surface_spelled_only_in_a_lambda_subject_is_realized() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, intern, si, modules, graph) =
-                graph_from("dag/test/claim/rest_exchange_replay.dag");
-            let demand = grain_demand(&modules, &["rest_status_and_body_are_persistable"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let service_realized = realization.realized.contains_key("test.RestReplay");
-            // CENSUS-MEMBERSHIP DISCRIMINATOR. The corpus census (build_symbol_index_census over
-            // graph.modules) is what feeds scope.service_registry via
-            // service_census_registry. A `gunbc run` uses --source-root dag, so dag/test IS
-            // scanned and the probe's declaring module IS in graph.modules -- so if the census CONTAINS
-            // the service yet the demanded run still refuses the op, the drop is NOT census-membership
-            // (directory exclusion) but the demand-driven assembly of the registry: the op entries stop
-            // reaching scope.service_registry once #16156 narrowed realization. That is the fix target.
-            let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-            let census_has_service = census.services.contains_key("test.RestReplay");
-            // DECISIVE LEVER INSTRUMENT. `declaration_demanded` gates a non-function
-            // item on `map_has(realization.realized, authored_name_at(item))`, and
-            // `realized_declaration_items` filters the module CONTEXT on it. If the
-            // service item's authored key is not in `realized` while the qualified spelling is, the item
-            // is filtered out of the probe module's context, `merge_scope_from_imports`
-            // silently skips the parent entry it no longer lists, `scope.service_registry` loses the
-            // OpEntry list, and the call falls to the Primitive method-pipe (method_pipe_map_keys_values_fallback). This
-            // instrument prints the exact item-level verdict, so the fix targets the measured link.
-            let svc_probe = modules
-                .iter()
-                .flat_map(|m| module_items(m.module.clone()).iter().cloned().collect::<Vec<_>>())
-                .find(|it| qualified_last_segment(it.name.clone()) == "RestReplay")
-                .map(|it| {
-                    (
-                        it.name.clone(),
-                        authored_name_at(si.clone(), it.clone()),
-                        infer::declaration_demanded(demand.clone(), it.clone(), si.clone()),
-                        realization.realized.contains_key("RestReplay"),
-                    )
-                });
-            let svc_found = svc_probe.is_some();
-            let (svc_name, svc_authored, svc_demanded, realized_bare) =
-                svc_probe.unwrap_or((String::new(), String::new(), false, false));
-            // DEMANDED-VERSUS-CLOSURE EQUIVALENCE, via the PRODUCTION ENTRY POINTS (route_messages):
-            // both scopes see the SAME graph, so any demanded-only refusal is the realization wave, not
-            // a graph difference. The demanded chain must refuse no method surface the EveryDeclaration
-            // chain does not; the service is realized, so the closure resolves the Observe op and yields
-            // no surface refusal — GREEN below is the equivalence restored.
-            let demanded = route_messages(&graph, &intern, &si, &["rest_status_and_body_are_persistable"]);
-            let closure = route_messages(&graph, &intern, &si, &[]);
-            let surface: Vec<String> = demanded
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            let closure_surface: Vec<String> = closure
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            eprintln!(
-                "SERVICE_OP_GRAIN entry=rest_status_and_body_are_persistable service_realized={} census_has_service={} svc_found={} svc_name={} svc_authored={} svc_demanded={} realized_bare={} demanded_refusals={} closure_refusals={} surface={:?}",
-                service_realized,
-                census_has_service,
-                svc_found,
-                svc_name,
-                svc_authored,
-                svc_demanded,
-                realized_bare,
-                surface.len(),
-                closure_surface.len(),
-                surface
-            );
-            // The instrument's values are ASSERTIONS, not just a dump: each names a link the refusal
-            // would sever, and each must hold for the witness to mean what it says. The census (what
-            // `--source-root dag` scans) must contain the service, so a refusal cannot be blamed on
-            // directory exclusion; the declaring item must be found, be DEMANDED (that is the gate
-            // `realized_declaration_items` applies before `merge_scope_from_imports` lists the parent
-            // entry), and its authored key must be in `realized` -- the exact chain whose break produced
-            // the misattributed `no method surface` refusal.
-            assert!(
-                census_has_service,
-                "the census over graph.modules must contain the service; otherwise this witness is measuring directory exclusion, not the demand wave"
-            );
-            assert!(
-                svc_found,
-                "the service item must be present in its declaring module's item list"
-            );
-            assert!(
-                svc_demanded,
-                "the service item's authored key must pass declaration_demanded, else merge_scope_from_imports silently skips it and the op falls to the Primitive method-pipe"
-            );
-            assert!(
-                realization.realized.contains_key(&svc_authored),
-                "the service item's authored key must be in realized, the gate declaration_demanded applies to it: svc_authored={svc_authored:?}"
-            );
-            assert!(
-                service_realized,
-                "the service whose operation the demanded entry spells inside its lambda subject must be realized"
-            );
-            assert!(
-                surface.iter().all(|m| closure_surface.contains(m)),
-                "the demanded grain must refuse no method surface the full closure does not: demanded={surface:?} closure={closure_surface:?}"
-            );
-            assert!(
-                closure_surface.is_empty(),
-                "the full-closure grain must refuse no service method surface: closure={closure_surface:?}"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        assert_service_surface(
+            "dag/test/claim/rest_exchange_replay.dag",
+            "rest_status_and_body_are_persistable",
+            "test.RestReplay",
+        )
+    });
 }
 
-// THE BODY ARM OF THE PAIR: the SAME operation of the SAME service, reached through the SAME braceless
-// whole-module import, spelled DIRECTLY in an entry body. It is the control that decides whether the
-// lambda-subject position is the discriminator. Measured: BOTH this arm and the lambda arm refuse at main
-// (quick-newt BB 20375b92 / a96b05f2) and both resolve at e1dd6b50, so position is NOT the axis -- the
-// arm is retained as a permanent guard that a body-spelled service op also passes the demanded-vs-closure
-// equivalence, so a future fix cannot fix only the lambda extent and miss the body extent.
 #[test]
 fn service_op_surface_spelled_in_an_entry_body_is_realized() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, intern, si, modules, graph) =
-                graph_from("dag/test/fixture/demanded_scope/service_op_grain.dag");
-            let demand = grain_demand(&modules, &["service_op_spelled_in_entry_body"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let service_realized = realization.realized.contains_key("test.RestReplay");
-            // Demanded-vs-closure through the PRODUCTION ENTRY POINTS (route_messages): same graph,
-            // two scopes; a demanded-only refusal is the realization wave.
-            let demanded = route_messages(&graph, &intern, &si, &["service_op_spelled_in_entry_body"]);
-            let closure = route_messages(&graph, &intern, &si, &[]);
-            let surface: Vec<String> = demanded
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            let closure_surface: Vec<String> = closure
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            eprintln!(
-                "SERVICE_OP_GRAIN_BODY entry=service_op_spelled_in_entry_body service_realized={} demanded_refusals={} closure_refusals={} surface={:?}",
-                service_realized,
-                surface.len(),
-                closure_surface.len(),
-                surface
-            );
-            assert!(
-                service_realized,
-                "the service whose operation the demanded entry spells directly in its body must be realized"
-            );
-            assert!(
-                surface.iter().all(|m| closure_surface.contains(m)),
-                "the demanded grain must refuse no method surface the full closure does not: demanded={surface:?} closure={closure_surface:?}"
-            );
-            assert!(
-                closure_surface.is_empty(),
-                "the full-closure grain must refuse no service method surface: closure={closure_surface:?}"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        assert_service_surface(
+            "dag/test/fixture/demanded_scope/service_op_grain.dag",
+            "service_op_spelled_in_entry_body",
+            "test.RestReplay",
+        )
+    });
 }
 
-// THE ALIGNED SHAPE CONTROL: the SAME entry-body position and braceless whole-module import, but the
-// service is authored under its own module's namespace (`service_op_grain_aligned_probe.SvcAligned`, spine
-// first segment == the import's local name), mirroring the green production shape `import extdeps.shell` /
-// `shell.Env.Get(...)`. This arm guards that production-aligned shape: a future cut that breaks the
-// namespace-aligned spelling while the other arms still pass fails HERE. It consumes
-// dag/test/fixture/demanded_scope/service_op_grain_aligned_probe.dag, whose service is referenced nowhere
-// else, so nothing realizes it "for free".
 #[test]
 fn service_op_surface_spelled_in_an_aligned_namespace_entry_body_is_realized() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, intern, si, modules, graph) =
-                graph_from("dag/test/fixture/demanded_scope/service_op_grain.dag");
-            let demand =
-                grain_demand(&modules, &["service_op_spelled_in_aligned_namespace_body"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let service_realized = realization
-                .realized
-                .contains_key("service_op_grain_aligned_probe.SvcAligned");
-            // Demanded-vs-closure through the PRODUCTION ENTRY POINTS (route_messages): same graph,
-            // two scopes; a demanded-only refusal is the realization wave.
-            let demanded = route_messages(
-                &graph,
-                &intern,
-                &si,
-                &["service_op_spelled_in_aligned_namespace_body"],
-            );
-            let closure = route_messages(&graph, &intern, &si, &[]);
-            let surface: Vec<String> = demanded
-                .iter()
-                .filter(|m| {
-                    m.contains("SvcAligned")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            let closure_surface: Vec<String> = closure
-                .iter()
-                .filter(|m| {
-                    m.contains("SvcAligned")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            eprintln!(
-                "SERVICE_OP_GRAIN_ALIGNED entry=service_op_spelled_in_aligned_namespace_body service_realized={} demanded_refusals={} closure_refusals={} surface={:?}",
-                service_realized,
-                surface.len(),
-                closure_surface.len(),
-                surface
-            );
-            assert!(
-                service_realized,
-                "the namespace-aligned service whose operation the demanded entry spells directly in its body must be realized"
-            );
-            assert!(
-                surface.iter().all(|m| closure_surface.contains(m)),
-                "the demanded grain must refuse no method surface the full closure does not: demanded={surface:?} closure={closure_surface:?}"
-            );
-            assert!(
-                closure_surface.is_empty(),
-                "the full-closure grain must refuse no service method surface: closure={closure_surface:?}"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        assert_service_surface(
+            "dag/test/fixture/demanded_scope/service_op_grain.dag",
+            "service_op_spelled_in_aligned_namespace_body",
+            "service_op_grain_aligned_probe.SvcAligned",
+        )
+    });
 }
-
-// ---------------------------------------------------------------------------------------------
-// THE WITNESS-ENTRY ARM: the caebcfaa case, verbatim. The two arms above run on the harness fixture
-// `service_op_grain.dag`; a fixture shows the shape a failure has but cannot answer a real-route
-// observation with a different entry. BuildBuddy caebcfaa-a82c-4e44-af06-f455d4d27635 refused
-// `test.RestReplay.PullRequestPage()` at dag/test/claim/github_pull_request_decode_witness.dag:96 --
-// braceless whole-module import of the probe module (:57), the call inside the `fn(_scope) { ... }`
-// subject of `evaluate_in_witness_frame` (:90), reached through the ENTRY `decoded_pull_request`
-// -- and resolved at 5e315131's parent e1dd6b50. This arm drives THAT entry, in THAT file, through
-// the same production equivalence: the demanded grain must refuse no method surface the full closure
-// does not. The file's own header separates the two refusals it documents: the frame's missing
-// RUNTIME realization on the run route exists at every commit and is not this witness; what regressed
-// at 5e315131 is the TYPECHECK-stage method surface, which is what `typecheck_scoped` reports.
 
 #[test]
 fn service_op_surface_in_the_pull_request_decode_witness_entry_is_realized() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, intern, si, modules, graph) =
-                graph_from("dag/test/claim/github_pull_request_decode_witness.dag");
-            let demand = grain_demand(&modules, &["decoded_pull_request"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let service_realized = realization.realized.contains_key("test.RestReplay")
-                || realization.realized.contains_key("RestReplay");
-            let demanded = route_messages(&graph, &intern, &si, &["decoded_pull_request"]);
-            let closure = route_messages(&graph, &intern, &si, &[]);
-            let surface: Vec<String> = demanded
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            let closure_surface: Vec<String> = closure
-                .iter()
-                .filter(|m| {
-                    m.contains("RestReplay")
-                        && (m.contains("method surface") || m.contains("no declared frontier row"))
-                })
-                .cloned()
-                .collect();
-            // SIMULATED FIX MEASUREMENT: does SEEDING THE SERVICE (the reader's key) close the gap?
-            // Both key forms are tried; the one that zeroes the demanded refusals is the key form the
-            // registry's service_method_surface seed must emit. An unknown seed name is inert in the
-            // realization closure, so a wrong form costs only a pass, not a false reading.
-            let with_bare = route_messages(&graph, &intern, &si, &["decoded_pull_request", "RestReplay"]);
-            let with_dotted =
-                route_messages(&graph, &intern, &si, &["decoded_pull_request", "test.RestReplay"]);
-            let count_surface = |ms: &Vec<String>| {
-                ms.iter()
-                    .filter(|m| {
-                        m.contains("RestReplay")
-                            && (m.contains("method surface") || m.contains("no declared frontier row"))
-                    })
-                    .count()
-            };
-            let realized_bare = realization.realized.contains_key("RestReplay");
-            let realized_dotted = realization.realized.contains_key("test.RestReplay");
-            // CENSUS SHAPE at the witness graph: the census is computed identically in both scopes
-            // (from graph.modules) -- so if it carries the service under the dotted key WITH
-            // the operation children, the demanded-scope refusal is the projection never consulting
-            // it; if the entry or its children are absent, the census is the broken link.
-            let census = infer::build_symbol_index_census(graph.modules.clone(), si.clone());
-            let census_keys: Vec<String> = census
-                .services
-                .keys()
-                .filter(|k| k.contains("RestReplay"))
-                .cloned()
-                .collect();
-            let census_ops: Vec<String> = census
-                .services
-                .get("test.RestReplay")
-                .map(|e| {
-                    e.item
-                        .children
-                        .iter()
-                        .map(|c| authored_name_at(si.clone(), c.clone()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            eprintln!(
-                "SERVICE_OP_GRAIN_WITNESS entry=decoded_pull_request service_realized={} realized_bare={} realized_dotted={} demanded_refusals={} closure_refusals={} seed_bare_refusals={} seed_dotted_refusals={} census_keys={:?} census_ops={:?} surface={:?}",
-                service_realized,
-                realized_bare,
-                realized_dotted,
-                surface.len(),
-                closure_surface.len(),
-                count_surface(&with_bare),
-                count_surface(&with_dotted),
-                census_keys,
-                census_ops,
-                surface
-            );
-            assert!(
-                service_realized,
-                "the service whose operation decoded_pull_request spells inside its witness-frame subject must be realized"
-            );
-            assert!(
-                surface.iter().all(|m| closure_surface.contains(m)),
-                "the demanded grain must refuse no method surface the full closure does not: demanded={surface:?} closure={closure_surface:?}"
-            );
-            assert!(
-                closure_surface.is_empty(),
-                "the full-closure grain must refuse no service method surface: closure={closure_surface:?}"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        assert_service_surface(
+            "dag/test/claim/github_pull_request_decode_witness.dag",
+            "decoded_pull_request",
+            "test.RestReplay",
+        )
+    });
 }
 
-// MAIN-WET ARM (production victim, mgr msg 2026-11-10: quick-newt BB fcc42fff at 2b02d146).
-// `gunbc run --entry dag/gunbc/instruments/generated_artifact_gate.dag --function main_wet_one
-//  --arg path=dag/gunbc/stage0/stage0_crate_partition_generated.dag` fails on the demanded run
-// grain with NoSuchVariable { name: "github.Pulls" } since #16156 -- a real production instrument
-// (it blocks #16251's stage0 partition projection). Mirrors main.rs's run path exactly:
-// resolve -> make_eval_context (Wet, non-claim) -> bind_run_args_for_entry ->
-// evaluate_entry. RED at main (BB fcc42fff), must be GREEN at head.
 #[test]
 fn main_wet_one_evaluates_service_surface_on_the_run_grain() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let root = std::env::current_dir()
-                .unwrap()
-                .ancestors()
-                .find(|d| d.join("dag").exists() && d.join("Cargo.toml").exists())
-                .unwrap()
-                .to_path_buf();
-            std::env::set_current_dir(&root).unwrap();
-            // EXACT CLI argv (mgr's production command): every argument is load-bearing --
-            // the --source-root set drives acquisition scope and the --arg path VALUE enters
-            // the demand-acquired seed set, so a divergent argv witnesses a different fold.
-            let source_roots = vec!["dag".to_string(), "src/v1".to_string(), "src/v2".to_string()];
-            let requested = vec!["main_wet_one".to_string()];
-            let (graph, source_indices) =
-                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
-                    &source_roots,
-                    "dag/gunbc/instruments/generated_artifact_gate.dag",
-                    &requested,
-                ) {
-                    Ok(pair) => pair,
-                    Err(cause) => {
-                        panic!("main_wet_one resolve failed: {cause}");
-                    }
-                };
-            let mode = crate::cli_run::execution_mode_for(None, false, false);
-            let ctx =
-                crate::cli_run::make_eval_context(graph.as_ref(), source_indices.clone(), mode);
-            let run_args: Vec<(String, String)> = vec![(
-                "path".to_string(),
-                "provisioning/host-dc8318/gunbc-ghrunner.sudoers".to_string(),
-            )];
-            let bound = match crate::cli_run::bind_run_args_for_entry(
-                &ctx,
-                "main_wet_one",
-                &run_args,
-            ) {
-                Ok(b) => b,
-                Err(message) => {
-                    panic!("main_wet_one argv admission refused: {message}");
-                }
-            };
-            let result = crate::v1_interpreter::evaluate_entry(
-                &ctx,
-                "main_wet_one",
-                &bound,
-            );
-            eprintln!(
-                "MAIN_WET ok={} err={:?}",
-                result.is_ok(),
-                result.as_ref().err().map(|e| format!("{e:?}"))
-            );
+    use super::{load_entry_for_functions, EntrySession, ProgramEntry};
+    let root = corpus_root();
+    let artifact = "dag/gunbc/stage0/stage0_crate_partition_generated.dag";
+    let child_dir = "GUNBC_WET_ONE_TEST_DIR";
+    if let Some(dir) = std::env::var_os(child_dir) {
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(cwd, std::path::PathBuf::from(dir));
+        assert_eq!(cwd.parent().unwrap(), root.join("target"));
+        assert!(!cwd.join("dag").exists());
+        on_demand_stack(512, move || {
+            let file = root.join("dag/gunbc/instruments/generated_artifact_gate.dag");
+            let roots = ["dag".to_owned(), "src/v1".to_owned(), "src/v2".to_owned()];
+            let name = "main_wet_one";
+            let (_, ctx, _) = load_entry_for_functions(
+                &EntrySession::per_entry(&roots),
+                ProgramEntry::Path(file.to_str().unwrap()),
+                &[name],
+                super::execution_mode_for(None, false, false),
+                None,
+                None,
+            )
+            .unwrap_or_else(|cause| panic!("{name}: {cause}"));
+            let args =
+                super::bind_run_args_for_entry(&ctx, name, &[("path".into(), artifact.into())])
+                    .unwrap();
+            let result = crate::v1_interpreter::evaluate_entry(&ctx, name, &args).unwrap();
             assert!(
-                result.is_ok(),
-                "main_wet_one must evaluate on the demanded run grain (production instrument, blocks #16251)"
+                matches!(super::classify_exit(&result), super::ExitClass::Success),
+                "{result:?}"
             );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+        });
+        return;
+    }
+
+    // The instrument writes a fixed relative path. Give it a private working
+    // directory without changing the test process cwd or overwriting the checkout.
+    let probe =
+        super::emitted_closure_compile_host::create_private_probe_root(&root.join("target"))
+            .unwrap();
+    std::os::unix::fs::symlink(root.join("artifacts"), probe.join("artifacts")).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "cli_run::demanded_typecheck_equivalence::main_wet_one_evaluates_service_surface_on_the_run_grain",
+            "--exact",
+            "--nocapture",
+        ])
+        .current_dir(probe.path())
+        .env(child_dir, probe.path())
+        .output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The drift gate owns agreement with the checked-in copy. Here the
+    // demanded call must actually write the requested file in the empty probe.
+    let generated = std::fs::read_to_string(probe.join(artifact)).unwrap();
+    assert!(!generated.trim().is_empty(), "empty output for {artifact}");
 }
-// #16156 witness (silent-otter-754, msg_9de1e557; adapted to this file's helper shapes) — a
-// realized fn reaches a service op (here inside a lambda subject); the demanded grain gunbc run
-// uses must agree with the whole-closure grain on the service op method surface. RED on main
-// (closure refuses nothing, demanded refuses Observe); GREEN once the demanded grain binds
-// reachable service op surfaces at the scope/ctx grain.
+
+// A service operation reached through a lambda subject must have the
+// same method surface in demanded and whole-closure checks (#16156).
 #[test]
 fn demanded_grain_realizes_service_op_surface_reached_via_lambda_subject() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, intern, si, _modules, graph) =
-                graph_from("dag/test/claim/rest_exchange_replay.dag");
-            let entry = "rest_replay_missing_fixture_refuses_without_network_fallback";
-            let realization = grain_demand(&graph.modules, &[entry], &si);
-            assert!(
-                matches!(
-                    realization.as_ref(),
-                    crate::v1_compiler_infer::DeclarationDemand::OnlyDeclarations { realization, .. }
-                        if realization.realized.get("test.RestReplay").copied().unwrap_or(false)
-                ),
-                "reachable service must be realized under the demanded grain"
-            );
-            let closure_messages = grain_typecheck(
-                &graph.modules,
-                &intern,
-                &si,
-                Rc::new(crate::v1_compiler_infer::DeclarationDemand::AllDeclarations),
-            );
-            let demanded_messages = grain_typecheck(&graph.modules, &intern, &si, realization);
-            let closure_refuses = sdo_observe_refusal_present(&closure_messages);
-            let demanded_refuses = sdo_observe_refusal_present(&demanded_messages);
-            assert_eq!(
-                demanded_refuses, closure_refuses,
-                "demanded grain must agree with closure grain on the RestReplay.Observe method surface"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        let FixtureGraph { graph, intern, si } =
+            graph_from("dag/test/claim/rest_exchange_replay.dag");
+        let entry = "rest_replay_missing_fixture_refuses_without_network_fallback";
+        let realization = grain_demand(&graph.modules, &[entry], &si);
+        assert!(
+            matches!(
+                realization.as_ref(),
+                crate::v1_compiler_infer::DeclarationDemand::OnlyDeclarations { realization, .. }
+                    if realization.realized.get("test.RestReplay").copied().unwrap_or(false)
+            ),
+            "reachable service must be realized under the demanded grain"
+        );
+        let closure_messages = grain_typecheck(
+            &graph.modules,
+            &intern,
+            &si,
+            Rc::new(crate::v1_compiler_infer::DeclarationDemand::AllDeclarations),
+        );
+        let demanded_messages = grain_typecheck(&graph.modules, &intern, &si, realization);
+        let closure_refuses = sdo_observe_refusal_present(&closure_messages);
+        let demanded_refuses = sdo_observe_refusal_present(&demanded_messages);
+        assert_eq!(
+            demanded_refuses, closure_refuses,
+            "demanded grain must agree with closure grain on the RestReplay.Observe method surface"
+        );
+    });
 }
 
 fn sdo_observe_refusal_present(messages: &[String]) -> bool {
@@ -1328,7 +923,7 @@ fn declared_key_row_names() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
         .expect("the declaring .dag file must exist");
     let start = text
-        .find("data http_ingress_host_read_folds: List<String> = [")
+        .find("data http_ingress_host_read_folds: std.types.List<String> = [")
         .expect("the declared key row must exist in the .dag");
     let end = text[start..]
         .find(']')
@@ -1343,69 +938,45 @@ fn declared_key_row_names() -> std::collections::BTreeSet<String> {
 /// loaded_index_keyed_call) seeds them.
 #[test]
 fn serve_entry_realizes_the_host_declared_key_row() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let row = declared_key_row_names();
-            assert!(!row.is_empty(), "the declared key row must list the host's by-name folds");
-            let (_sources, _intern, si, modules, _graph) =
-                graph_from("dag/gunbc/roadmap/roadmap_ingress.dag");
-            let demand = grain_demand(&modules, &["roadmap_ingress"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let mut missing: Vec<String> = row
-                .iter()
-                .filter(|n| !realization.realized.contains_key(n.as_str()))
-                .cloned()
-                .collect();
-            if !realization.realized.contains_key("http_ingress_host_read_folds") {
-                missing.push("http_ingress_host_read_folds".to_string());
-            }
-            eprintln!(
-                "LOADED_INDEX_KEYED_CALL entry=roadmap_ingress missing={:?} total={}",
-                missing,
-                row.len()
-            );
-            assert!(
+    on_demand_stack(512, || {
+        let row = declared_key_row_names();
+        assert!(
+            !row.is_empty(),
+            "the declared key row must list the host's by-name folds"
+        );
+        let FixtureGraph { graph, si, .. } = graph_from("dag/gunbc/roadmap/roadmap_ingress.dag");
+        let modules = graph.modules.clone();
+        let demand = grain_demand(&modules, &["roadmap_ingress"], &si);
+        let realization = match &*demand {
+            DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+            DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+        };
+        let mut missing: Vec<String> = row
+            .iter()
+            .filter(|n| !realization.realized.contains_key(n.as_str()))
+            .cloned()
+            .collect();
+        if !realization
+            .realized
+            .contains_key("http_ingress_host_read_folds")
+        {
+            missing.push("http_ingress_host_read_folds".to_string());
+        }
+        eprintln!(
+            "LOADED_INDEX_KEYED_CALL entry=roadmap_ingress missing={:?} total={}",
+            missing,
+            row.len()
+        );
+        assert!(
                 missing.is_empty(),
                 "the host's declared key row (gunbc.http_ingress http_ingress_host_read_folds), the row itself, and every fold the row lists must be realized for the serve entry: missing {missing:?}"
             );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    });
 }
 
-/// THE OTHER HALF OF THAT CLASS, measured on srv1 with the binary built from 819918c4 and re-measured
-/// on this seed: the ingress host also consults the served HANDLER by name (`qualified_function_exists`,
-/// src/v1/stage0/src/cli_run/http_ingress_host.rs realize_in), and the handler a deployment starts with
-/// arrives on the command line (`gunbc run --arg handler=...`, rendered from the
-/// gunbc.live_deploy.served_ingress dashboard_serve_ingress row). No declaration names it, so the demanded run does not realize
-/// it and the unit refuses at startup -- `REFUSED: ingress binding: runtime-keyed reads not realized by
-/// this execution's loaded index: gunbc.roadmap.roadmap_serve.roadmap_serve_handle`, which stopped the
-/// production roadmap deploy (T6 step 5b). The repair is the SAME declared route as the fold row above:
-/// each serve entry declares the handlers it serves as a data row beside its binding, and the registry
-/// (runtime_key_readers, the `loaded_index_runtime_named_handler_*` instances) seeds the row and every
-/// key it lists. Seeding is not loading: each key is the handler's full path, so the file's reference
-/// reading (entry_resolve `declared_key_row_chains`) carries the key as a dependency edge and the
-/// loader acquires the handler module even when no expression in the entry names it -- the state
-/// #18431 left the fabric storage and approval broker entries in, which refused the fabric storage
-/// unit at startup.
-///
-/// THE SETS ARE READ FROM SOURCE, NEVER TRANSCRIBED (review 93610): the rows are found by scanning the
-/// corpus for `*_served_handlers` data rows, their keys are read from the declaring file, the registry
-/// instances from src/v1/04_infer.dag, and the handlers the roadmap deployment launches from the
-/// instance roster that renders them. An entry that gains a row without a registry instance, or a row
-/// whose keys the demanded run does not realize, turns this RED; so does a roster instance whose
-/// serve_function the serve entry cannot serve -- which is the gap that took production down.
-/// The repository root, found by walking up from the test process's directory: these controls read
-/// corpus and seed SOURCE files -- the same files a run resolves -- so they must not depend on which
-/// directory cargo started the test binary in. A root that holds no corpus panics: a scan that found
-/// nothing because it looked in the wrong place is a green that measures nothing
-/// (gunbc.design_argument::fail_closed).
-fn corpus_root() -> std::path::PathBuf {
+/// Locate the checked-out sources even when Cargo runs a test from a subdirectory.
+/// A missing corpus must fail the control, since an empty scan could pass vacuously.
+pub(super) fn corpus_root() -> std::path::PathBuf {
     let mut dir = std::env::current_dir().expect("a test process has a working directory");
     loop {
         if dir.join("dag/gunbc/http_ingress.dag").exists()
@@ -1613,11 +1184,9 @@ fn defined_function_names(text: &str) -> Vec<String> {
 /// entry cannot serve is RED, which is exactly the state production was in.
 #[test]
 fn serve_entries_realize_the_handlers_their_rows_declare() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let rows = served_handler_row_declarations();
-            assert!(
+    on_demand_stack(512, || {
+        let rows = served_handler_row_declarations();
+        assert!(
                 rows.len() >= 4,
                 "the scan must find the serve entries' declared handler rows (roadmap, fabric storage, \
                  approval broker, the serve seam): four entries name their handler from argv today; \
@@ -1625,189 +1194,189 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                  worse than a red)",
                 rows.len()
             );
-            let root = corpus_root();
-            let registry = std::fs::read_to_string(root.join("src/v1/04_infer.dag"))
-                .expect("the runtime-key registry seed must exist");
-            for (file, module, row, keys) in &rows {
-                assert!(
-                    registry.contains(&format!("reader_module: \"{module}\""))
-                        && registry.contains(&format!("row_name: \"{row}\"")),
-                    "the served-handler row {module} {row} is not seeded by the runtime-key registry \
+        let root = corpus_root();
+        let registry = std::fs::read_to_string(root.join("src/v1/04_infer.dag"))
+            .expect("the runtime-key registry seed must exist");
+        for (file, module, row, keys) in &rows {
+            assert!(
+                registry.contains(&format!("reader_module: \"{module}\""))
+                    && registry.contains(&format!("row_name: \"{row}\"")),
+                "the served-handler row {module} {row} is not seeded by the runtime-key registry \
                      (src/v1/04_infer.dag runtime_key_readers): a row no instance seeds realizes \
                      nothing, and the entry that declares it refuses its own launch"
-                );
-                assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
-                let text = std::fs::read_to_string(root.join(file))
-                    .expect("the declaring entry file must exist");
-                let entry_fns = defined_function_names(&text);
-                let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
-                let (sources, _intern, si, modules, _graph) = graph_from(&file);
-                let _ = sources;
-                let demand = grain_demand(&modules, &seeds, &si);
-                let realization = match &*demand {
-                    DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                    DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-                };
-                // A key is held only when the run both REALIZES it and has LOADED a module that
-                // DECLARES it. `realized` alone is vacuous for a row key: the registry seeds every key
-                // into it whether or not any loaded module declares the name, which is how this
-                // control stayed green while the fabric storage unit refused its handler -- the
-                // handler's module had left the closure. `declared` is what the loaded modules
-                // declare, so a key whose module the closure omits is missing here.
-                let mut missing: Vec<String> = Vec::new();
-                if !realization.realized.contains_key(row.as_str()) {
-                    missing.push(row.clone());
-                }
-                for key in keys {
-                    if !realization.realized.contains_key(key.as_str())
-                        || !realization.declared.contains_key(key.as_str())
-                    {
-                        missing.push(key.clone());
-                    }
-                }
-                eprintln!(
-                    "LOADED_INDEX_RUNTIME_NAMED_HANDLER entry={file} row={row} missing={:?} total={}",
-                    missing,
-                    keys.len()
-                );
-                assert!(
-                    missing.is_empty(),
-                    "a demanded run of {module} must realize its served-handler row {row} and every \
-                     handler it lists, or the ingress host refuses the unit at startup \
-                     (qualified_function_exists, http_ingress_host.rs realize_in): missing {missing:?}"
-                );
-            }
-
-            // THE DEPLOYMENT SIDE: every handler the roadmap instance roster serves must be realizable
-            // by the roadmap serve entry. Read from the roster's source, not transcribed.
-            let roster = std::fs::read_to_string(
-                root.join("dag/gunbc/roadmap/roadmap_dashboard_instance.dag"),
-            )
-            .expect("the roadmap instance roster must exist");
-            let mut served: Vec<String> = Vec::new();
-            let mut cursor = 0;
-            while let Some(rel) = roster[cursor..].find("serve_function: \"") {
-                let start = cursor + rel + "serve_function: \"".len();
-                cursor = start;
-                let end = roster[start..]
-                    .find('"')
-                    .map(|e| start + e)
-                    .expect("an opened serve_function literal must close");
-                served.push(roster[start..end].to_string());
-            }
-            assert!(!served.is_empty(), "the roster must declare serve_function values");
-            let roadmap_handler_modules = handler_module_literals(
-                &std::fs::read_to_string(root.join("dag/gunbc/roadmap/roadmap_ingress.dag"))
-                    .expect("the roadmap serve entry must exist"),
             );
-            assert_eq!(
-                roadmap_handler_modules.len(),
-                1,
-                "the roadmap serve entry must bind exactly one handler_module, the module every \
-                 roster serve_function is served from"
-            );
-            let roadmap_handler_module = &roadmap_handler_modules[0];
-            let (sources, _intern, si, modules, _graph) =
-                graph_from("dag/gunbc/roadmap/roadmap_ingress.dag");
-            let _ = sources;
-            let demand = grain_demand(&modules, &["roadmap_ingress"], &si);
+            assert!(!keys.is_empty(), "{module} {row} lists no handler to serve");
+            let text = std::fs::read_to_string(root.join(file))
+                .expect("the declaring entry file must exist");
+            let entry_fns = defined_function_names(&text);
+            let seeds: Vec<&str> = entry_fns.iter().map(|s| s.as_str()).collect();
+            let FixtureGraph { graph, si, .. } = graph_from(file);
+            let modules = graph.modules.clone();
+            let demand = grain_demand(&modules, &seeds, &si);
             let realization = match &*demand {
                 DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
                 DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
             };
-            let unserverable: Vec<String> = served
-                .iter()
-                .map(|h| format!("{roadmap_handler_module}.{h}"))
-                .filter(|h| {
-                    !realization.realized.contains_key(h.as_str())
-                        || !realization.declared.contains_key(h.as_str())
-                })
-                .collect();
+            // A key is held only when the run both REALIZES it and has LOADED a module that
+            // DECLARES it. `realized` alone is vacuous for a row key: the registry seeds every key
+            // into it whether or not any loaded module declares the name, which is how this
+            // control stayed green while the fabric storage unit refused its handler -- the
+            // handler's module had left the closure. `declared` is what the loaded modules
+            // declare, so a key whose module the closure omits is missing here.
+            let mut missing: Vec<String> = Vec::new();
+            if !realization.realized.contains_key(row.as_str()) {
+                missing.push(row.clone());
+            }
+            for key in keys {
+                if !realization.realized.contains_key(key.as_str())
+                    || !realization.declared.contains_key(key.as_str())
+                {
+                    missing.push(key.clone());
+                }
+            }
             eprintln!(
-                "SERVE_ENTRY_SERVES_ROSTER roster={:?} unserverable={:?}",
-                served, unserverable
+                "LOADED_INDEX_RUNTIME_NAMED_HANDLER entry={file} row={row} missing={:?} total={}",
+                missing,
+                keys.len()
             );
             assert!(
-                unserverable.is_empty(),
-                "every roadmap instance's serve_function -- what the deployment launches this entry \
+                missing.is_empty(),
+                "a demanded run of {module} must realize its served-handler row {row} and every \
+                     handler it lists, or the ingress host refuses the unit at startup \
+                     (http_ingress_host::realize, qualified_function_exists): missing {missing:?}"
+            );
+        }
+
+        // THE DEPLOYMENT SIDE: every handler the roadmap instance roster serves must be realizable
+        // by the roadmap serve entry. Read from the roster's source, not transcribed.
+        let roster =
+            std::fs::read_to_string(root.join("dag/gunbc/roadmap/roadmap_dashboard_instance.dag"))
+                .expect("the roadmap instance roster must exist");
+        let mut served: Vec<String> = Vec::new();
+        let mut cursor = 0;
+        while let Some(rel) = roster[cursor..].find("serve_function: \"") {
+            let start = cursor + rel + "serve_function: \"".len();
+            cursor = start;
+            let end = roster[start..]
+                .find('"')
+                .map(|e| start + e)
+                .expect("an opened serve_function literal must close");
+            served.push(roster[start..end].to_string());
+        }
+        assert!(
+            !served.is_empty(),
+            "the roster must declare serve_function values"
+        );
+        let roadmap_handler_modules = handler_module_literals(
+            &std::fs::read_to_string(root.join("dag/gunbc/roadmap/roadmap_ingress.dag"))
+                .expect("the roadmap serve entry must exist"),
+        );
+        assert_eq!(
+            roadmap_handler_modules.len(),
+            1,
+            "the roadmap serve entry must bind exactly one handler_module, the module every \
+                 roster serve_function is served from"
+        );
+        let roadmap_handler_module = &roadmap_handler_modules[0];
+        let FixtureGraph { graph, si, .. } = graph_from("dag/gunbc/roadmap/roadmap_ingress.dag");
+        let modules = graph.modules.clone();
+        let demand = grain_demand(&modules, &["roadmap_ingress"], &si);
+        let realization = match &*demand {
+            DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+            DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+        };
+        let unserverable: Vec<String> = served
+            .iter()
+            .map(|h| format!("{roadmap_handler_module}.{h}"))
+            .filter(|h| {
+                !realization.realized.contains_key(h.as_str())
+                    || !realization.declared.contains_key(h.as_str())
+            })
+            .collect();
+        eprintln!(
+            "SERVE_ENTRY_SERVES_ROSTER roster={:?} unserverable={:?}",
+            served, unserverable
+        );
+        assert!(
+            unserverable.is_empty(),
+            "every roadmap instance's serve_function -- what the deployment launches this entry \
                  with -- must be realized by a demanded run of roadmap_ingress; refused handlers: \
                  {unserverable:?}"
-            );
+        );
 
-            // THE ELEMENT SIDE (review 95559): a row is written rather than folded because the seed's row
-            // reader reads literal string elements -- the gap is declared and dated in
-            // dag/gunbc/rung_drop/serve_handler_rows_are_written_literals.dag -- so what has to make it
-            // honest is that NOTHING IN IT IS FREE TO DECIDE. Two directions, both read from source:
-            // every element must be a function the entry's own `handler_module` declares (a name
-            // invented for a row is a red), and for an entry whose handlers come from the instance
-            // roster, every element must be a roster serve_function or a roster serve_function with one
-            // of the two door suffixes gunbc.live_deploy.spec declares (a name no authority decides is a
-            // red). This is where the tailnet door's membership is checked: its existence is read from
-            // per-host deployment names, so judging it inside the entry would judge a deployment other
-            // than the emitted one; its NAME is still derived here from the roster times the spec's
-            // suffix, and a missing one is refused by the host at that unit's first start.
-            let spec = std::fs::read_to_string(root.join("dag/gunbc/live_deploy/spec.dag"))
-                .expect("the live-deploy spec must exist");
-            let door_suffixes: Vec<String> = Vec::new()
-                .into_iter()
-                .chain(declared_string_data(
-                    &spec,
-                    "deployment_tailnet_door_function_suffix",
-                ))
-                .chain(declared_string_data(
-                    &spec,
-                    "deployment_agent_door_function_suffix",
-                ))
-                .collect();
-            assert_eq!(
-                door_suffixes.len(),
-                2,
-                "both door suffixes must be READ from gunbc.live_deploy.spec (a missing one would let \
+        // THE ELEMENT SIDE (review 95559): a row is written rather than folded because the seed's row
+        // reader reads literal string elements -- the gap is declared and dated in
+        // dag/gunbc/rung_drop/serve_handler_rows_are_written_literals.dag -- so what has to make it
+        // honest is that NOTHING IN IT IS FREE TO DECIDE. Two directions, both read from source:
+        // every element must be a function the entry's own `handler_module` declares (a name
+        // invented for a row is a red), and for an entry whose handlers come from the instance
+        // roster, every element must be a roster serve_function or a roster serve_function with one
+        // of the two door suffixes gunbc.live_deploy.spec declares (a name no authority decides is a
+        // red). This is where the tailnet door's membership is checked: its existence is read from
+        // per-host deployment names, so judging it inside the entry would judge a deployment other
+        // than the emitted one; its NAME is still derived here from the roster times the spec's
+        // suffix, and a missing one is refused by the host at that unit's first start.
+        let spec = std::fs::read_to_string(root.join("dag/gunbc/live_deploy/spec.dag"))
+            .expect("the live-deploy spec must exist");
+        let door_suffixes: Vec<String> = Vec::new()
+            .into_iter()
+            .chain(declared_string_data(
+                &spec,
+                "deployment_tailnet_door_function_suffix",
+            ))
+            .chain(declared_string_data(
+                &spec,
+                "deployment_agent_door_function_suffix",
+            ))
+            .collect();
+        assert_eq!(
+            door_suffixes.len(),
+            2,
+            "both door suffixes must be READ from gunbc.live_deploy.spec (a missing one would let \
                  this check stop knowing what a door handler name is)"
-            );
-            for (file, module, row, keys) in &rows {
-                let text = std::fs::read_to_string(root.join(file))
-                    .expect("the declaring entry file must exist");
-                let handler_modules = handler_module_literals(&text);
-                assert!(
+        );
+        for (file, module, row, keys) in &rows {
+            let text = std::fs::read_to_string(root.join(file))
+                .expect("the declaring entry file must exist");
+            let handler_modules = handler_module_literals(&text);
+            assert!(
                     !handler_modules.is_empty(),
                     "{module} {row}: an entry that declares a served-handler row must say which module \
                      its handlers live in (the handler_module it passes http_ingress_binding), or the \
                      row's names have no module to be checked against"
                 );
-                // Each key is the handler's FULL PATH: `<handler_module>.<fn>`, where handler_module
-                // is a literal this entry passes http_ingress_binding. A key is held when it splits
-                // into such a module and a function that module's own file declares; the bare
-                // function name the deployment launches with is the key with that prefix stripped.
-                let bare_of = |key: &str| -> Option<(String, String)> {
-                    handler_modules.iter().find_map(|m| {
-                        key.strip_prefix(m.as_str())
-                            .and_then(|rest| rest.strip_prefix('.'))
-                            .filter(|f| !f.is_empty() && !f.contains('.'))
-                            .map(|f| (m.clone(), f.to_string()))
-                    })
-                };
-                let mut undeclared: Vec<String> = Vec::new();
-                for key in keys {
-                    let declared = bare_of(key).is_some_and(|(m, f)| {
-                        module_source_path(&root, &m)
-                            .and_then(|p| std::fs::read_to_string(p).ok())
-                            .map(|t| {
-                                t.lines().any(|line| {
-                                    line.strip_prefix("fn ")
-                                        .map(|rest| rest.split('(').next().unwrap_or("") == f)
-                                        .unwrap_or(false)
-                                })
+            // Each key is the handler's FULL PATH: `<handler_module>.<fn>`, where handler_module
+            // is a literal this entry passes http_ingress_binding. A key is held when it splits
+            // into such a module and a function that module's own file declares; the bare
+            // function name the deployment launches with is the key with that prefix stripped.
+            let bare_of = |key: &str| -> Option<(String, String)> {
+                handler_modules.iter().find_map(|m| {
+                    key.strip_prefix(m.as_str())
+                        .and_then(|rest| rest.strip_prefix('.'))
+                        .filter(|f| !f.is_empty() && !f.contains('.'))
+                        .map(|f| (m.clone(), f.to_string()))
+                })
+            };
+            let mut undeclared: Vec<String> = Vec::new();
+            for key in keys {
+                let declared = bare_of(key).is_some_and(|(m, f)| {
+                    module_source_path(&root, &m)
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .map(|t| {
+                            t.lines().any(|line| {
+                                line.strip_prefix("fn ")
+                                    .map(|rest| rest.split('(').next().unwrap_or("") == f)
+                                    .unwrap_or(false)
                             })
-                            .unwrap_or(false)
-                    });
-                    if !declared {
-                        undeclared.push(key.clone());
-                    }
+                        })
+                        .unwrap_or(false)
+                });
+                if !declared {
+                    undeclared.push(key.clone());
                 }
-                let outside_authority: Vec<String> = if text
-                    .contains("public_builtin_dashboard_instances")
-                {
+            }
+            let outside_authority: Vec<String> =
+                if text.contains("public_builtin_dashboard_instances") {
                     keys.iter()
                         .filter(|key| {
                             let Some((_, k)) = bare_of(key) else {
@@ -1825,15 +1394,15 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                 } else {
                     Vec::new()
                 };
-                eprintln!(
-                    "SERVE_ENTRY_ROW_ELEMENTS file={file} row={row} handler_modules={:?} \
+            eprintln!(
+                "SERVE_ENTRY_ROW_ELEMENTS file={file} row={row} handler_modules={:?} \
                      undeclared={:?} outside_authority={:?} total={}",
-                    handler_modules,
-                    undeclared,
-                    outside_authority,
-                    keys.len()
-                );
-                assert!(
+                handler_modules,
+                undeclared,
+                outside_authority,
+                keys.len()
+            );
+            assert!(
                     undeclared.is_empty() && outside_authority.is_empty(),
                     "every element of {module} {row} must be the full path <handler_module>.<fn> of a \
                      function its own handler_module declares, and where an instance roster decides the handlers, either a roster serve_function or \
@@ -1841,11 +1410,8 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
                      (gunbc.design_argument::single_authority: a written row may restate an authority, \
                      it may not add to one); undeclared={undeclared:?} outside_authority={outside_authority:?}"
                 );
-            }
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+        }
+    });
 }
 
 /// THE SET-EqualITY CHECK (review 93610): the host's by-name call sites and the .dag row are the
@@ -1876,15 +1442,8 @@ fn the_host_by_name_call_sites_equal_the_declared_key_row() {
     );
 }
 
-/// STRUCTURAL PIN for the startup fail-fast ordering (reviews 93623, 93635): the key-set sweep
-/// must run BEFORE any fallible consult -- including the `http_ingress_handler_identity` consult
-/// whose absence is the srv1 crash-loop it was written for -- or the loud refusal is unreachable
-/// for its own case. This arm is a SOURCE-ORDER scan over code tokens (not a comment banner), so
-/// legitimate renames of the pinned shape turn it RED on purpose; it is NOT a live startup run --
-/// nothing here executes `realize_in` -- and the live coverage of the fail-fast path is the srv1
-/// serve-unit deployment that only happens AFTER this PR lands (manager rule: the serve unit is
-/// not deployed from main before then). It pins what the fix promised, at the rung a text scan
-/// can establish, and says so.
+/// Check source order only. The sweep must precede the first fallible
+/// handler lookup so startup names all missing keys (#93623, #93635).
 #[test]
 fn the_startup_key_set_check_precedes_the_first_fallible_consult() {
     let host = std::fs::read_to_string(
@@ -1906,153 +1465,86 @@ fn the_startup_key_set_check_precedes_the_first_fallible_consult() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
-// WIRE-CONTRACT READ SEEDING (the #16241 family, extended). The run host reads wire-contract rows it does
-// not spell: the interpreter's coproduct index enumerates every `CoproductWireContract` row by SHAPE and its
-// module-encoding resolver reads each module's `wire_contract` default by that host key, following a var-body
-// default's alias chain recursively (fuel 32). A declaration-grain cut that realizes only what demanded
-// declarations name hides those rows from the host scan, and the REST decode then answers
-// `no CoproductWireContract row names this coproduct` for a row that exists -- a SILENT MISS of the kind
-// gunbc.design_argument::fail_closed forbids. The seeding
-// (#v1.compiler.infer::realization_wire_contract_read_row, #v1.compiler.infer::realization_wire_contract_read_names,
-// which since this PR also follows the whole alias chain via #v1.compiler.infer::realization_wire_contract_alias_chain)
-// is the declared edge from those reads to the rows; these tests pin that the seeding is real in both
-// directions: read rows are realized though nothing demands them, and an ordinary undemanded data declaration
-// stays unrealized (the category seed is not a blanket rule).
+/// Resolve one requested root as the run host does. In particular, retain
+/// omitted declarations so an unloaded operation cannot look undeclared.
+fn load_demanded(
+    entry: &str,
+    root: &str,
+) -> (HashSet<String>, crate::v1_interpreter::InterpContext) {
+    use super::{load_entry_for_functions, EntrySession, ProgramEntry};
+    let path = corpus_root().join(entry);
+    let roots = ["dag".to_owned(), "src/v2".to_owned()];
+    let (graph, ctx, _) = load_entry_for_functions(
+        &EntrySession::per_entry(&roots),
+        ProgramEntry::Path(path.to_str().unwrap()),
+        &[root],
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+        None,
+        None,
+    )
+    .unwrap_or_else(|cause| panic!("{entry}::{root}: {cause}"));
+    let mut names = HashSet::new();
+    for m in graph.modules.iter() {
+        for item in module_items(m.module.clone()).iter() {
+            names.insert(format!("{}.{}", m.type_env.module_path, item.name));
+        }
+    }
+    (names, ctx)
+}
 
 #[test]
 fn grain_seeds_wire_contract_read_rows_so_the_decode_index_resolves_actor_spelling() {
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(wire_contract_read_seed_body)
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-fn wire_contract_read_seed_body() {
-    let (_sources, intern, si, modules, _graph) =
-        graph_from("dag/extdeps/github/workflow_runs.dag");
-    let seed_fn = "github_workflow_run_id_is_positive";
-    let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-    let realization = fixture_realization(
-        modules.clone(),
-        Rc::new(im::vector![seed_fn.to_string()]),
-        census,
-        si.clone(),
-    );
-    // Positive control: the grant tool's GetRun decode reads `run.actor.type` at
-    // (extdeps.github.github, UserType). No demanded declaration names this row; the read-row seed must.
-    assert!(
-        realization.realized.contains_key("user_type_wire_contract"),
-        "the CoproductWireContract row for UserType must be seeded by the read-row seed"
-    );
-    assert!(
-        realization
-            .realized
-            .contains_key("workflow_run_status_wire_contract"),
-        "the ListWorkflowRuns decode rows must be seeded by the read-row seed too"
-    );
-    assert!(
-        realization.realized.contains_key("wire_contract"),
-        "the module `wire_contract` default is read by the host (resolve_module_encoding)"
-    );
-    // Negative control: an ordinary data declaration in the same closure that no demanded
-    // declaration names and no host read reaches stays UNREALIZED. If this ever realizes, the
-    // read-row seed became a blanket rule and the cut stopped being a cut.
-    assert!(
-        !realization
-            .realized
-            .contains_key("extdeps_external_authority_anchor"),
-        "read-row seeding must not re-widen realization to all data declarations"
-    );
-    // The index the REST decode consults, built exactly the way the interpreter builds it.
-    let demand = Rc::new(DeclarationDemand::OnlyDeclarations {
-        names: realization.realized.clone(),
-        realization: realization.clone(),
-    });
-    let mut typed_map = crate::v1_rt::rc_empty_map::<String, Rc<infer::TypedModule>>();
-    let mut surfaces = crate::v1_rt::rc_empty_map::<String, Rc<infer::VariantExportSurface>>();
-    let mut eq = crate::v1_rt::rc_empty_map::<String, bool>();
-    for m in modules.iter() {
-        let r = infer::typecheck_module_demanded(
-            m.clone(),
-            typed_map.clone(),
-            surfaces.clone(),
-            si.clone(),
-            intern.clone(),
-            crate::v1_compiler_infer_env::empty_symbol_index(),
-            crate::v1_rt::rc_empty_map(),
-            eq.clone(),
-            demand.clone(),
-            None,
-            true,
-            Rc::new(im::Vector::new()),
-        );
-        let path = authored_name_at(si.clone(), r.typed.module.clone());
-        let vs = infer::build_variant_export_surface(r.typed.clone(), surfaces.clone(), si.clone());
-        surfaces = crate::v1_rt::rc_map_insert(surfaces, path.clone(), vs);
-        eq = infer::equality_table_with_module(eq.clone(), r.typed.clone(), si.clone());
-        typed_map = crate::v1_rt::rc_map_insert(typed_map, path, r.typed.clone());
-    }
-    let typed: Vec<Rc<infer::TypedModule>> = typed_map.values().cloned().collect();
-    let graph = crate::v1_compiler_infer_items::ResolvedGraph {
-        modules: Rc::new(typed.into()),
-        item_registry: Rc::new(im::HashMap::new()),
-        item_leaf_owner_modules: Rc::new(im::HashMap::new()),
-        diagnostics: Rc::new(im::vector![]),
-    };
-    let ctx = crate::v1_interpreter::InterpContext::new(
-        &graph,
-        si.clone(),
-        crate::v1_interpreter::ExecutionMode::Hermetic,
-    );
-    // The same resolution the REST decode now performs: find the coproduct's DECLARATION, then the
-    // contract row that names it. A resolution that cannot see the row answers with the default
-    // tagged form, which is exactly the silent miss this assertion guards.
-    use crate::v1_compiler_emit_rust::policy_is_string_variant;
-    let string_variant_policy = |written: &str| -> bool {
-        match crate::v1_interpreter::wire_type_candidates(&ctx, written).as_slice() {
-            [(module, item)] => {
-                let leaf = written.rsplit('.').next().unwrap_or(written);
-                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
-                    &ctx, module, leaf, item,
-                ))
-            }
-            [] => false,
-            more => panic!("{written} names {} declarations", more.len()),
+    on_demand_stack(256, || {
+        // The service response demands two coproducts. Their wire rows are
+        // implicit reads. Asking only about an integer ID needs neither row.
+        let entry = "dag/extdeps/github/workflow_runs.dag";
+        let (names, ctx) = load_demanded(entry, "WorkflowRun");
+        let (unrelated, _) = load_demanded(entry, "github_workflow_run_id_is_positive");
+        for row in [
+            "extdeps.github.github.user_type_wire_contract",
+            "extdeps.github.workflow_runs.workflow_run_status_wire_contract",
+            "extdeps.github.github_contracts.wire_contract",
+        ] {
+            assert!(names.contains(row), "missing {row}");
+            assert!(!unrelated.contains(row), "unrelated ID demands {row}");
         }
-    };
-    assert!(
-        string_variant_policy("extdeps.github.github.UserType"),
-        "the decode reads the UserType spelling; a resolution that cannot see its CoproductWireContract row is a silent miss"
-    );
-    assert!(
-        string_variant_policy("extdeps.github.workflow_runs.WorkflowRunStatus")
-            || string_variant_policy("extdeps.github.github.WorkflowRunStatus"),
-        "the list decode reads the WorkflowRunStatus spelling; its row must resolve too"
-    );
+        assert!(!names.contains("extdeps.github.workflow_runs.extdeps_external_authority_anchor"));
+        use crate::v1_compiler_rust_wire::policy_is_string_variant;
+        for written in [
+            "extdeps.github.github.UserType",
+            "extdeps.github.workflow_runs.WorkflowRunStatus",
+        ] {
+            let candidates = crate::v1_interpreter::wire_type_candidates(&ctx, written);
+            let [(module, item)] = candidates.as_slice() else {
+                panic!("{written} names {} declarations", candidates.len())
+            };
+            let leaf = written.rsplit('.').next().unwrap();
+            assert!(
+                policy_is_string_variant(crate::v1_interpreter::wire_coproduct_policy(
+                    &ctx, module, leaf, item
+                )),
+                "{written} must decode through its string variant contract"
+            );
+        }
+    });
 }
 
-// THE ALIAS CHAIN, END TO END, INSIDE THE HOST'S OWN SCOPE. v1_interpreter::resolve_module_encoding
-// looks a name up among the DEFINING module's data items first and only then falls through to that
-// module's SPECIFIC imports, following `data x = other` var bodies (fuel 32); the seed walks the same
-// scope (review 93386). Two shapes pin the walk's coverage:
-//   * the chain leaves the demanded module through a SPECIFIC import (`alias_imported` arrives from
-//     ..._remote); the host reads it there, so the seed must realize it there;
-//   * an unimported module spells its own `alias_left` with a var body (..._homonym) FIRST in the
-//     module list: a walk that searched the closure by bare name would take that branch instead of
-//     the demanded module's item. NOTE: this shape cannot serve as a refusal witness -- the realized
-//     set is keyed by BARE name and the demand wave expands every item sharing a realized name, so
-//     `homonym_body_owner` is over-realized regardless of the walk (cost, not unsoundness: a bare key
-//     the host can ask for is never missing). The discriminating negative is the name-UNIQUE sidecar
-//     below, which stays unrealized -- proof the seed is still a seed, not the old blanket rule.
+// The first module also declares alias_left. Only the defining module's
+// branch reaches alias_imported through the qualified reference.
 #[test]
 fn grain_seeds_the_wire_contract_alias_chain_in_the_host_module_scope() {
-    let (_sources, _intern, si_real, modules_real, _graph_real) =
-        graph_from("dag/test/fixture/demanded_scope/wire_contract_alias_chain.dag");
-    let (_h_sources, _h_intern, si_hom, modules_hom, _graph_hom) =
-        graph_from("dag/test/fixture/demanded_scope/wire_contract_alias_chain_homonym.dag");
+    let FixtureGraph {
+        graph: graph_real,
+        si: si_real,
+        ..
+    } = graph_from("dag/test/fixture/demanded_scope/wire_contract_alias_chain.dag");
+    let modules_real = graph_real.modules.clone();
+    let FixtureGraph {
+        graph: graph_hom,
+        si: si_hom,
+        ..
+    } = graph_from("dag/test/fixture/demanded_scope/wire_contract_alias_chain_homonym.dag");
+    let modules_hom = graph_hom.modules.clone();
     // The homonym module FIRST: a seed that searched the closure by bare name in list order would
     // take its `alias_left` and never walk the demanded module's real chain.
     let mut merged: Vec<Rc<crate::v1_compiler_resolve::ResolvedModule>> =
@@ -2075,16 +1567,12 @@ fn grain_seeds_the_wire_contract_alias_chain_in_the_host_module_scope() {
     ] {
         assert!(
             realization.realized.contains_key(link),
-            "{link} must be seeded by the read-row seed (alias chain -- through the module's own items and its specific import -- and row), got {:?}",
+            "{link} missing from the demanded encoding chain, got {:?}",
             realization.realized.keys().collect::<Vec<_>>()
         );
     }
-    assert!(
-        !realization
-            .realized
-            .contains_key("unreached_sidecar_note"),
-        "an undemanded, unread data declaration with a name nothing shares must stay UNREALIZED: the seed is a seed, not the old blanket rule"
-    );
+    assert!(!realization.realized.contains_key("unreached_sidecar_note"));
+    assert!(!realization.realized.contains_key("homonym_body_owner"));
 }
 
 #[test]
@@ -2141,7 +1629,7 @@ fn witness_frame_host_reads_row() -> std::collections::BTreeSet<String> {
     let text = std::fs::read_to_string(corpus_root().join("src/v2/std/witness_evaluation.dag"))
         .expect("the frame module must exist");
     let start = text
-        .find("data witness_frame_host_reads: List<String> = [")
+        .find("data witness_frame_host_reads: std.types.List<String> = [")
         .expect("the frame module must declare its host reads");
     let end = start + text[start..].find(']').expect("the row must close");
     text[start..end]
@@ -2177,39 +1665,42 @@ fn witness_frame_host_reads_match_the_declared_row() {
 /// realized from this seed, which is the `NoSuchFunction` the frame claims failed on.
 #[test]
 fn a_frame_claim_realizes_the_witness_frame_host_reads() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let row = witness_frame_host_reads_row();
-            assert_eq!(row.len(), 8, "the row lists the frame's host reads: {row:?}");
-            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
-                "dag/test/claim/rest_exchange_replay.dag",
-                &["dag".to_string(), "src/v2".to_string()],
-            );
-            let demand = grain_demand(&modules, &["rest_success_reaches_the_answered_arm"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let mut missing: Vec<String> = row
-                .iter()
-                .filter(|path| {
-                    let declaration = path.rsplit('.').next().unwrap_or(path);
-                    !realization.realized.contains_key(declaration)
-                })
-                .cloned()
-                .collect();
-            if !realization.realized.contains_key("witness_frame_host_reads") {
-                missing.push("witness_frame_host_reads".to_string());
-            }
-            assert!(
+    on_demand_stack(512, || {
+        let row = witness_frame_host_reads_row();
+        assert_eq!(
+            row.len(),
+            8,
+            "the row lists the frame's host reads: {row:?}"
+        );
+        let FixtureGraph { graph, si, .. } = graph_from_scoped(
+            "dag/test/claim/rest_exchange_replay.dag",
+            &["dag".to_string(), "src/v2".to_string()],
+        );
+        let modules = graph.modules.clone();
+        let demand = grain_demand(&modules, &["rest_success_reaches_the_answered_arm"], &si);
+        let realization = match &*demand {
+            DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+            DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+        };
+        let mut missing: Vec<String> = row
+            .iter()
+            .filter(|path| {
+                let declaration = path.rsplit('.').next().unwrap_or(path);
+                !realization.realized.contains_key(declaration)
+            })
+            .cloned()
+            .collect();
+        if !realization
+            .realized
+            .contains_key("witness_frame_host_reads")
+        {
+            missing.push("witness_frame_host_reads".to_string());
+        }
+        assert!(
                 missing.is_empty(),
                 "a frame claim's demanded run must realize the frame's host-read row and every declaration it lists: missing {missing:?}"
             );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    });
 }
 
 /// A full path in a declared-key row designates one declaration, so a path that names none refuses
@@ -2218,68 +1709,62 @@ fn a_frame_claim_realizes_the_witness_frame_host_reads() {
 /// nothing and refused nothing.
 #[test]
 fn a_host_read_path_that_names_no_declaration_refuses() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
-                "dag/test/claim/rest_exchange_replay.dag",
-                &["dag".to_string(), "src/v2".to_string()],
-            );
-            let seeds: Rc<im::Vector<String>> = Rc::new(im::vector![
-                "rest_success_reaches_the_answered_arm".to_string()
-            ]);
-            let census = infer::build_symbol_index_census(modules.clone(), si.clone());
-            let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
-            let edge = |name: &str| {
-                Rc::new(infer::RealizationEdge {
-                    reader: "witness_frame_host_reads".to_string(),
-                    name: name.to_string(),
-                    span: Rc::new(crate::v1_std_core::SourceSpan {
-                        file: "test.dag".to_string(),
-                        start: 0,
-                        end: 1,
-                    }),
-                })
-            };
-            let audit = |names: &[&str]| -> Vec<String> {
-                infer::realization_audit(
-                    realization.clone(),
-                    Rc::new(names.iter().map(|n| edge(n)).collect()),
-                    "v2.std.witness_evaluation".to_string(),
-                )
-                .iter()
-                .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
-                .collect()
-            };
-            let resolved = audit(&["v2.std.operation_realization.operation_realization_duplicate"]);
-            assert!(
-                resolved.is_empty(),
-                "a resolving path is silent: {resolved:?}"
-            );
-            let misspelled =
-                audit(&["v2.std.operation_realization.operation_realization_duplicat"]);
-            assert_eq!(
-                misspelled.len(),
-                1,
-                "a path naming nothing refuses once: {misspelled:?}"
-            );
-            assert!(
-                misspelled[0].contains("unresolved qualified reference")
-                    && misspelled[0].contains("operation_realization_duplicat'"),
-                "the refusal names the path: {}",
-                misspelled[0]
-            );
-            let wrong_module =
-                audit(&["v2.std.witness_evaluation.operation_realization_duplicate"]);
-            assert_eq!(
-                wrong_module.len(),
-                1,
-                "a path whose declaration lives in another module refuses: {wrong_module:?}"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, || {
+        let FixtureGraph { graph, si, .. } = graph_from_scoped(
+            "dag/test/claim/rest_exchange_replay.dag",
+            &["dag".to_string(), "src/v2".to_string()],
+        );
+        let modules = graph.modules.clone();
+        let seeds: Rc<im::Vector<String>> = Rc::new(im::vector![
+            "rest_success_reaches_the_answered_arm".to_string()
+        ]);
+        let census = infer::build_symbol_index_census(modules.clone(), si.clone());
+        let realization = fixture_realization(modules.clone(), seeds, census, si.clone());
+        let edge = |name: &str| {
+            Rc::new(infer::RealizationEdge {
+                reader: "witness_frame_host_reads".to_string(),
+                name: name.to_string(),
+                span: Rc::new(crate::v1_std_core::SourceSpan {
+                    file: "test.dag".to_string(),
+                    start: 0,
+                    end: 1,
+                }),
+            })
+        };
+        let audit = |names: &[&str]| -> Vec<String> {
+            infer::realization_audit(
+                realization.clone(),
+                Rc::new(names.iter().map(|n| edge(n)).collect()),
+                "v2.std.witness_evaluation".to_string(),
+            )
+            .iter()
+            .map(|d| crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone()))
+            .collect()
+        };
+        let resolved = audit(&["v2.std.operation_realization.operation_realization_duplicate"]);
+        assert!(
+            resolved.is_empty(),
+            "a resolving path is silent: {resolved:?}"
+        );
+        let misspelled = audit(&["v2.std.operation_realization.operation_realization_duplicat"]);
+        assert_eq!(
+            misspelled.len(),
+            1,
+            "a path naming nothing refuses once: {misspelled:?}"
+        );
+        assert!(
+            misspelled[0].contains("unresolved qualified reference")
+                && misspelled[0].contains("operation_realization_duplicat'"),
+            "the refusal names the path: {}",
+            misspelled[0]
+        );
+        let wrong_module = audit(&["v2.std.witness_evaluation.operation_realization_duplicate"]);
+        assert_eq!(
+            wrong_module.len(),
+            1,
+            "a path whose declaration lives in another module refuses: {wrong_module:?}"
+        );
+    });
 }
 
 // THE OPERATION REFERENCE A DEMANDED FRAME BINDING WRITES. A witness frame admits each binding by the
@@ -2291,101 +1776,40 @@ fn a_host_read_path_that_names_no_declaration_refuses() {
 const FRAME_REFERENCE_FIXTURE: &str =
     "dag/test/fixture/demanded_scope/frame_operation_reference.dag";
 
-fn frame_reference_roots() -> Vec<String> {
-    vec!["dag".to_string(), "src/v2".to_string()]
-}
-
-/// Run one fixture root the way `gunbc run` runs an entry function: the demand-acquired,
-/// demand-scoped resolve of that root alone (the run route's own diagnostic gate), then a hermetic
-/// evaluation.
 fn with_frame_reference_run(
     root: &'static str,
     check: impl FnOnce(crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value>)
         + Send
         + 'static,
 ) {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(move || {
-            // The entry is passed anchored at the corpus root, never by moving the process-global
-            // working directory: the entry reader opens the anchored path and records its
-            // workspace-relative filename, so the declaring-path identity admission checks
-            // (`dag/extdeps/shell.dag`) is the one the run route sees from any directory.
-            let entry = corpus_root().join(FRAME_REFERENCE_FIXTURE);
-            let (graph, source_indices) =
-                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
-                    &frame_reference_roots(),
-                    &entry.to_string_lossy(),
-                    &[root.to_string()],
-                ) {
-                    Ok(pair) => pair,
-                    Err(cause) => panic!("the run route resolves {root}: {cause}"),
-                };
-            let ctx = crate::cli_run::make_eval_context(
-                graph.as_ref(),
-                source_indices.clone(),
-                crate::v1_interpreter::ExecutionMode::Hermetic,
-            );
-            check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    on_demand_stack(512, move || {
+        let (_, ctx) = load_demanded(FRAME_REFERENCE_FIXTURE, root);
+        check(crate::v1_interpreter::evaluate_entry(&ctx, root, &[]));
+    });
 }
 
-/// A demanded frame binding brings in the service its literal names: the failing modeled-filesystem
-/// claim realizes every shell service `filesystem_bindings` names; in the fixture, a root that writes
-/// a literal reference realizes its service, while a root that reaches no literal reference, or one
-/// whose service is not a literal, gains no service from this reader. The edge does not ask whether
-/// the reference becomes a binding, so a root that only reads a literal reference still realizes
-/// its service; this control does not claim otherwise.
 #[test]
 fn a_demanded_frame_binding_realizes_the_service_its_reference_names() {
-    std::thread::Builder::new()
-        .stack_size(512 << 20)
-        .spawn(|| {
-            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
-                "dag/test/claim/modeled_filesystem_witness.dag",
-                &frame_reference_roots(),
-            );
-            let demand = grain_demand(&modules, &["a_listing_is_sorted_immediate_children"], &si);
-            let realization = match &*demand {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            let missing: Vec<&str> = ["shell.Move", "shell.Mkdir", "shell.Path"]
-                .into_iter()
-                .filter(|service| !realization.realized.contains_key(*service))
-                .collect();
+    on_demand_stack(512, || {
+        let (names, _) = load_demanded(
+            "dag/test/claim/modeled_filesystem_witness.dag",
+            "a_listing_is_sorted_immediate_children",
+        );
+        for service in ["shell.Move", "shell.Mkdir", "shell.Path"] {
             assert!(
-                missing.is_empty(),
-                "a frame claim's demanded run realizes every service its bindings name: missing {missing:?}"
+                names.contains(&format!("extdeps.shell.{service}")),
+                "missing {service}"
             );
-
-            let (_sources, _intern, si, modules, _graph) =
-                graph_from_scoped(FRAME_REFERENCE_FIXTURE, &frame_reference_roots());
-            let realizes_move = |root: &str| match &*grain_demand(&modules, &[root], &si) {
-                DeclarationDemand::OnlyDeclarations { realization, .. } => {
-                    realization.realized.contains_key("shell.Move")
-                }
-                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
-            };
-            assert!(
-                realizes_move("a_literal_reference_is_admitted"),
-                "a literal reference realizes its service"
-            );
-            assert!(
-                !realizes_move("unrelated"),
-                "a root that reaches no literal reference gains no service from this reader"
-            );
-            assert!(
-                !realizes_move("a_computed_reference_is_admitted"),
-                "a service that is not a literal is no key, so nothing realizes it"
-            );
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+        }
+        let realizes_move = |root| {
+            load_demanded(FRAME_REFERENCE_FIXTURE, root)
+                .0
+                .contains("extdeps.shell.shell.Move")
+        };
+        assert!(realizes_move("a_literal_reference_is_admitted"));
+        assert!(!realizes_move("unrelated"));
+        assert!(!realizes_move("a_computed_reference_is_admitted"));
+    });
 }
 
 /// A valid literal reference is admitted on the demanded route: the frame returns its subject.

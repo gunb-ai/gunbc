@@ -54,6 +54,22 @@ fn algebra_named_return(method: String) -> v1.std.core.Node {
   }
 }
 
+fn builtin_operands_close_over_the_result(name: String) -> Bool {
+  match builtin_signature(name: name) {
+    Absent => false
+    Present { value: sig } =>
+      let operands_are_self = (sig.params |> count) > 0
+        && sig.params |> all(p => match p.ty { std.algebra.ReceiverSelf => true  _ => false })
+      let result_is_self = match std.algebra.all_algebra_profiles()
+        |> flat_map(p => std.algebra.algebra_templates_for_profile(profile: p) |> filter(t => t.name == name))
+        |> first {
+        Present { value: t } => match t.return_type { std.algebra.ReceiverSelf => true  _ => false }
+        Absent => false
+      }
+      operands_are_self && result_is_self
+  }
+}
+
 fn derived_signature_and_return(names: List<String>, method: String) -> BuiltinSignature {
   derived_signature(names: names, method: method, returns: algebra_named_return(method: method))
 }
@@ -126,7 +142,6 @@ data builtin_function_registry: Map<String, BuiltinSignature> = {
   "record_host_text_chars_conversion": BuiltinSignature { params: [], returns: v1.std.core.unit_type },
   "resolution_silent_pick_is_enabled": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
   "name_resolution_policy_is_namespace_only": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
-  "type_ref_hit_ne_bind_measure_active": BuiltinSignature { params: [], returns: v1.std.core.bool_type },
   "resolution_type_lookup_miss": BuiltinSignature { params: [BuiltinParam { name: "owner", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "start", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "file", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.unit_type },
   "resolution_silent_pick_record_global_bare_lcp_pick": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: std.algebra.NamedTemplate { name: "Int" } }, BuiltinParam { name: "chosen_module_path", ty: std.algebra.NamedTemplate { name: "String" } }], returns: v1.std.core.unit_type },
   "resolution_silent_pick_record_global_bare_lcp_tie": BuiltinSignature { params: [BuiltinParam { name: "env_module_path", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "name", ty: std.algebra.NamedTemplate { name: "String" } }, BuiltinParam { name: "candidate_count", ty: std.algebra.NamedTemplate { name: "Int" } }], returns: v1.std.core.unit_type },

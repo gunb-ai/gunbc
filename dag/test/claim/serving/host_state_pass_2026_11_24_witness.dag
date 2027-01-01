@@ -7,11 +7,11 @@ test fn the_live_router_config_compares_as_recorded() -> Bool {
 }
 
 test fn every_live_row_is_the_rendered_row() -> Bool {
-  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28)
+  gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: gunbc.serving.router_dev_policy.srv1_router_live_rows)
 }
 
 test fn a_live_row_the_render_lacks_or_changes_is_not_accepted() -> Bool {
-  let live = gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28
+  let live = gunbc.serving.router_dev_policy.srv1_router_live_rows
   let changed = map(live, r => gunbc.serving.router_dev_policy.RouterLiveRow { name: r.name, host: r.host, port: r.port, cap: r.cap + 1, retain: r.retain, in_service: r.in_service, retiring: r.retiring })
   !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: changed)
     && !gunbc.serving.router_dev_policy.live_rows_are_the_rendered_rows(live: std.algebra.skip(live, 1))
@@ -19,7 +19,7 @@ test fn a_live_row_the_render_lacks_or_changes_is_not_accepted() -> Bool {
 
 test fn the_row_removed_at_the_2026_11_24_pass_is_not_live() -> Bool {
   gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
-    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r => !any(gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_12_28, l => l.name == (r.name as String)))
+    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r => !any(gunbc.serving.router_dev_policy.srv1_router_live_rows, l => l.name == (r.name as String)))
 }
 
 test fn the_router_boot_unit_is_recorded_by_digest_with_the_gap_named() -> Bool {

@@ -1,0 +1,172 @@
+module test.claim.fleet.site_pxe_edge_live_build_relation_local_wet
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data census_user_data_fixture: std.types.NonEmptyStr = "#cloud-config\nautoinstall:\n  version: 1\n  interactive-sections:\n    - \"*\"\n  early-commands:\n    - sh /cdrom/gunbc-census/capture.sh\n" as std.types.NonEmptyStr
+
+fn wet_input() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  gunbc.machine_intake.mtcollins1_census_image.census_seeded_image_input(
+    image_stem: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem,
+    volume_id: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_volume_id,
+    user_data_body: census_user_data_fixture,
+    grub_kernel_cmdline: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_grub_cmdline,
+    nocloud_dir: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_nocloud_dir,
+    program_file: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_program_file,
+    program_content: gunbc.machine_intake.mtcollins1_census_image.census_capture_program(machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device, halt_command: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_halt_command, stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages),
+  )
+}
+
+fn image_bytes() -> String {
+  "gunbc-live-image-bytes"
+}
+
+fn other_image_bytes() -> String {
+  "gunbc-live-image-other-bytes"
+}
+
+fn host() -> gunbc.host_command_binding.CommandHost {
+  gunbc.host_command_binding.LocalCommandHost
+}
+
+fn record_path_of(dir_path: String) -> std.types.NonEmptyStr {
+  extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: dir_path as std.types.NonEmptyStr, input: wet_input())
+}
+
+fn cas_image_path_of(dir_path: String, digest: String) -> std.types.NonEmptyStr {
+  concat(concat(concat(dir_path, "/live/"), digest), "/live.iso") as std.types.NonEmptyStr
+}
+
+fn cas_image_dir_of(dir_path: String, digest: String) -> String {
+  concat(concat(dir_path, "/live/"), digest)
+}
+
+fn flat_image_path_of(dir_path: String, digest: String) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
+    export_dir: dir_path as std.types.NonEmptyStr,
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(
+      image_stem: wet_input().image_stem,
+      output_digest: digest as std.types.NonEmptyStr,
+    ),
+  )
+}
+
+fn mkdir_p(target: String) -> Bool {
+  gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: target),
+    transport: extdeps.exec.command.LocalExec,
+  ).exit_code == 0
+}
+
+data temp_dir_prefix: std.types.NonEmptyStr = "/tmp/gunbc-live-relation."
+
+fn temp_dir_usable(path: String) -> Bool {
+  path != "" && starts_with(s: path, prefix: temp_dir_prefix as String)
+}
+
+fn with_guarded_temp_dir(scenario: fn(String) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(temp_dir_prefix as String, "XXXXXX") as std.types.FilePath)
+  let dir_path = dir.path as String
+  if dir.success == false || !temp_dir_usable(path: dir_path) {
+    false
+  } else {
+    let observed = scenario(dir_path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+    observed && cleaned
+  }
+}
+
+fn wrote(path: String, content: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content).success
+}
+
+fn wrote_record(dir_path: String, digest: String) -> Bool {
+  wrote(record_path_of(dir_path) as String, concat(digest, "\n"))
+}
+
+fn digest_of_written_probe(dir_path: String, content: String) -> std.types.NonEmptyStr {
+  let probe = concat(dir_path, "/probe") as std.types.NonEmptyStr
+  if wrote(probe as String, content) {
+    match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: probe) {
+      extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => "unreadable" as std.types.NonEmptyStr
+      extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex
+    }
+  } else {
+    "unreadable" as std.types.NonEmptyStr
+  }
+}
+
+fn relation_reads(dir_path: String, served_path: std.types.NonEmptyStr, want_path: String) -> Bool {
+  match gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(
+    host: host(),
+    input: wet_input(),
+    dir: dir_path as std.types.NonEmptyStr,
+    served_path: served_path,
+  ) {
+    gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationRead { relation: r } => (r.path as String) == want_path
+    _ => false
+  }
+}
+
+fn relation_unread_matching(dir_path: String, served_path: std.types.NonEmptyStr, want: String) -> Bool {
+  match gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(
+    host: host(),
+    input: wet_input(),
+    dir: dir_path as std.types.NonEmptyStr,
+    served_path: served_path,
+  ) {
+    gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: reason } => string_contains(s: reason, pattern: want)
+    _ => false
+  }
+}
+
+fn relation_diverged(dir_path: String, served_path: std.types.NonEmptyStr, recorded: String, observed: String) -> Bool {
+  let expected = concat(concat(concat(concat("the derivation record names ", recorded), " but "), served_path as String), concat(" measures ", observed))
+  match gunbc.fleet.site_pxe_edge_live_build_relation.site_pxe_edge_live_build_relation_on(
+    host: host(),
+    input: wet_input(),
+    dir: dir_path as std.types.NonEmptyStr,
+    served_path: served_path,
+  ) {
+    gunbc.fleet.site_pxe_edge_live_build_relation.BuildRelationUnread { reason: reason } => reason == expected
+    _ => false
+  }
+}
+
+test fn the_relation_reads_a_served_image_at_its_content_addressed_path_by_real_execution() -> Bool {
+  with_guarded_temp_dir(scenario: dir_path => {
+    let bytes = image_bytes()
+    let digest = digest_of_written_probe(dir_path, bytes)
+    let made = mkdir_p(cas_image_dir_of(dir_path, digest as String))
+    let served = cas_image_path_of(dir_path, digest as String)
+    let wrote_image = wrote(served as String, bytes)
+    let wrote_record = wrote_record(dir_path, digest as String)
+    let holds = relation_reads(dir_path, served, served as String)
+    (digest as String) != "unreadable" && made && wrote_image && wrote_record && holds
+  })
+}
+
+test fn a_served_image_present_only_at_the_flat_name_is_unread_by_real_execution() -> Bool {
+  with_guarded_temp_dir(scenario: dir_path => {
+    let bytes = image_bytes()
+    let digest = digest_of_written_probe(dir_path, bytes)
+    let wrote_record = wrote_record(dir_path, digest as String)
+    let wrote_flat = wrote(flat_image_path_of(dir_path, digest as String) as String, bytes)
+    let served = cas_image_path_of(dir_path, digest as String)
+    let unread = relation_unread_matching(dir_path, served, "absent")
+    (digest as String) != "unreadable" && wrote_record && wrote_flat && unread
+  })
+}
+
+test fn a_record_that_disagrees_with_the_served_image_is_refused_by_real_execution() -> Bool {
+  with_guarded_temp_dir(scenario: dir_path => {
+    let recorded_digest = digest_of_written_probe(dir_path, image_bytes())
+    let made = mkdir_p(cas_image_dir_of(dir_path, recorded_digest as String))
+    let served = cas_image_path_of(dir_path, recorded_digest as String)
+    let wrote_mismatched = wrote(served as String, other_image_bytes())
+    let wrote_record = wrote_record(dir_path, recorded_digest as String)
+    let observed_digest = digest_of_written_probe(dir_path, other_image_bytes())
+    let refused = relation_diverged(dir_path, served, recorded_digest as String, observed_digest as String)
+    (recorded_digest as String) != "unreadable" && (observed_digest as String) != "unreadable" && (recorded_digest as String) != (observed_digest as String) && made && wrote_mismatched && wrote_record && refused
+  })
+}

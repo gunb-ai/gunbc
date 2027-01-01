@@ -145,6 +145,22 @@ fn fabric_storage_fault_wire(fault: FabricStorageFault) -> String {
   }
 }
 
+fn fabric_storage_fault_kind_words(fault: FabricStorageFault) -> String {
+  match fault {
+    std.fabric_storage.FabricStoreUnreachable { detail: _ } => "store-access-not-completed"
+    std.fabric_storage.FabricStoreRefused { cause: c } => match c {
+      std.durable_compare_and_set.CasSlotObservationRefused { cause: _ } => "store-read-refused-or-unreadable"
+      std.durable_compare_and_set.CasGenerationPublicationRefused { detail: _ } => "store-publication-refused"
+      std.durable_compare_and_set.CasGenerationSpaceExhausted { head: _ } => "store-generation-space-exhausted"
+    }
+    std.fabric_storage.FabricObjectMissing { object: o } => join(["object-missing ", std.fabric_storage.fabric_object_ref_wire(object: o) as String], "")
+    std.fabric_storage.FabricObjectCorrupt { object: o, detail: _ } => join(["object-corrupt ", std.fabric_storage.fabric_object_ref_wire(object: o) as String], "")
+    std.fabric_storage.FabricReplyUndecodable { detail: _ } => "reply-undecodable"
+    std.fabric_storage.FabricHeadNameRefused { name: _ } => "head-name-refused"
+    std.fabric_storage.FabricWriterRefused { refusal: _ } => "writer-refused"
+  }
+}
+
 type FabricObjectDecoded {
   object: FabricObject
   rest: String

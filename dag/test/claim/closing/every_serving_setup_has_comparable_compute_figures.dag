@@ -1,0 +1,40 @@
+module test.claim.closing.every_serving_setup_has_comparable_compute_figures
+
+
+fn owed(setup: gunbc.serving.compute_benchmark_coverage.ServingSetup) -> std.types.List<String> {
+  let workload = gunbc.serving.compute_benchmark_coverage.speed_workload_v1
+  let cells = gunbc.serving.compute_benchmark_results.covered(results: gunbc.serving.compute_benchmark_20261231.results, setup: setup, workload: workload, runs: [])
+  map(gunbc.serving.compute_benchmark_records.owed_runs(cells: cells, workload: workload), r => join([gunbc.serving.compute_benchmark_records.number(t: r.prompt), "x", to_string(r.width), "o", gunbc.serving.compute_benchmark_records.number(t: r.output), " ", gunbc.serving.compute_benchmark_records.reason_text(why: r.why)], ""))
+}
+
+test fn john_v100_16_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_v100_16) == ["100400x1o512 resume probe missing"] }
+
+test fn john_v100_32_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32) == ["100400x1o512 resume probe missing"] }
+
+test fn john_v100_32_balanced_is_complete() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced) == [] }
+
+test fn john_p100_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_p100) == ["47000x1o512 nothing saved", "47000x4o512 nothing saved", "100400x1o512 resume probe missing", "100400x2o512 nothing saved"] }
+
+test fn john_three_cards_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.john_three_cards) == ["6300x4o2048 replies too short", "100400x1o512 resume probe missing"] }
+
+test fn srv1_blackwell_is_complete() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.srv1_blackwell) == [] }
+
+test fn dan_r9700_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.dan_r9700) == ["100400x1o512 resume probe missing"] }
+
+test fn ken_three_t10_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.ken_three_t10) == ["100400x1o512 resume probe missing"] }
+
+test fn srv3_ada_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.srv3_ada) == ["47000x1o512 nothing saved"] }
+
+test fn srv4_ada_is_complete() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.srv4_ada) == [] }
+
+test fn lionel_t10_owes_only_its_named_deferrals() -> Bool { owed(setup: gunbc.serving.compute_benchmark_coverage.lionel_t10) == ["47000x1o512 nothing saved"] }
+
+test fn dan_t10_is_deferred_whole() -> Bool {
+  let own = filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => (s.name as String) == "dan T10")
+  count(own) == 1 && all(own, s => owed(setup: s) == ["6300x1o512 nothing saved", "6300x2o512 nothing saved", "100400x1o512 nothing saved", "100400x2o512 nothing saved"])
+}
+
+test fn no_other_setup_joins_the_fleet_unnoticed() -> Bool {
+  let checked = [gunbc.serving.compute_benchmark_coverage.john_v100_32_balanced.name, gunbc.serving.compute_benchmark_coverage.john_v100_16.name, gunbc.serving.compute_benchmark_coverage.john_v100_32.name, gunbc.serving.compute_benchmark_coverage.john_p100.name, gunbc.serving.compute_benchmark_coverage.john_three_cards.name, gunbc.serving.compute_benchmark_coverage.srv1_blackwell.name, gunbc.serving.compute_benchmark_coverage.dan_r9700.name, gunbc.serving.compute_benchmark_coverage.ken_three_t10.name, gunbc.serving.compute_benchmark_coverage.srv3_ada.name, gunbc.serving.compute_benchmark_coverage.srv4_ada.name]
+  map(filter(gunbc.serving.compute_benchmark_coverage.fleet_setups, s => !any(checked, c => c == s.name)), s => s.name as String) == ["dan T10", "lionel T10"]
+}

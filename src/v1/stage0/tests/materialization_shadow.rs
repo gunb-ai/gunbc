@@ -37,25 +37,12 @@ struct Reading {
 struct Experiment {
     source_roots: Vec<PathBuf>,
     repo: PathBuf,
-    dir: PathBuf,
+    dir: v1_compiler::cli_run::PrivateProbeRoot,
 }
 
 fn create_experiment() -> Experiment {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap();
-    let target = repo.join("target");
-    fs::create_dir_all(&target).unwrap();
-    let dir = target.join(format!(
-        "materialization-shadow-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir(&dir).unwrap();
+    let repo = v1_compiler::cli_run::workspace_root();
+    let dir = v1_compiler::cli_run::create_private_probe_root(&repo.join("target")).unwrap();
     fs::create_dir(dir.join("src")).unwrap();
     fs::write(dir.join("src/entry.dag"), ENTRY).unwrap();
     fs::write(
@@ -243,7 +230,6 @@ fn a_new_provider_under_an_admitted_root_refuses_before_shadow_observation() {
 
     fs::remove_file(competing).unwrap();
     original_hits(&run(&case, Some(&store), 0));
-    fs::remove_dir_all(&case.dir).unwrap();
 }
 
 #[test]
@@ -354,7 +340,6 @@ fn fresh_process_predictions_match_observed_compiler_results() {
     let disabled = run(&case, None, 0);
     assert!(disabled.events.is_empty());
     assert_eq!(disabled.stdout, baseline.stdout);
-    fs::remove_dir_all(&case.dir).unwrap();
 }
 
 // ELF permits trailing bytes. This control executes two distinct images with identical code and
@@ -394,7 +379,6 @@ fn identical_answers_from_a_different_compiler_image_refuse_the_pairing() {
     assert_eq!(fresh.stdout, stale.stdout);
     let reason = require_producer_image(&stale, producer).unwrap_err();
     assert!(reason.starts_with("compiler image mismatch:"), "{reason}");
-    fs::remove_dir_all(case.dir).unwrap();
 }
 
 /// Independent of the shadow observer: compare fresh, typed compiler answers over a controlled

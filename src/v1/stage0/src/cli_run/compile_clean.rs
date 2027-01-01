@@ -1,49 +1,3 @@
-// Split from cli_run.rs (pure code motion; no semantic change).
-// CLIPPY ROSTER -- 18 finding(s) this module trips today, listed one lint per line with
-// its count. Until this commit the generated crate root allowed `clippy::all` plus six
-// rustc groups on behalf of every module under it, so `cargo clippy --all-targets -- -D
-// warnings` decided nothing here; the root now excuses only the generated modules it
-// speaks for (v1.compiler.emit_rust generated_rust_lint_relaxations), and this is what
-// that leaves visible. The list is MONOTONE NON-INCREASING: a name leaves when its last
-// site is repaired, and a lint not named below reds the build, which is the whole point.
-#![allow(
-    clippy::disallowed_macros,  // 14
-    clippy::manual_unwrap_or,  // 1
-    dead_code,  // 3
-)]
-// cli_run.rs is this module's PARENT, and an `#![allow]` there reaches every module
-// under it -- the same cascade this commit removed at the crate root, one level down.
-// These are the names its roster carries that this module does not trip, restored to
-// warn so `-D warnings` still judges them here. A name moves from this list to the
-// allow list above only with a counted site, never silently.
-#![warn(
-    unused_imports,
-    clippy::assertions_on_constants,
-    clippy::clone_on_copy,
-    clippy::cloned_ref_to_slice_refs,
-    clippy::collapsible_str_replace,
-    clippy::doc_lazy_continuation,
-    clippy::empty_line_after_doc_comments,
-    clippy::enum_variant_names,
-    clippy::iter_kv_map,
-    clippy::manual_is_multiple_of,
-    clippy::manual_strip,
-    clippy::map_identity,
-    clippy::missing_const_for_thread_local,
-    clippy::needless_borrow,
-    clippy::needless_lifetimes,
-    clippy::only_used_in_recursion,
-    clippy::ptr_arg,
-    clippy::redundant_closure,
-    clippy::single_char_add_str,
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::unnecessary_to_owned,
-    clippy::unneeded_struct_pattern,
-    clippy::useless_vec,
-    unused_mut
-)]
-
 use super::*;
 use crate::v1_compiler_compile;
 use crate::v1_interpreter;
@@ -75,8 +29,7 @@ fn compile_clean_policy_blocks_at(roots: &[String], entry: &str) -> Result<bool,
     match v1_interpreter::evaluate_entry(&ctx, "compile_clean_unlisted_import_use_blocks", &[]) {
         Ok(v1_interpreter::Value::Bool(b)) => Ok(b),
         Ok(other) => Err(format!(
-            "compile_clean_unlisted_import_use_blocks returned `{}`, expected Bool",
-            ctx.format_value(&other)
+            "compile_clean_unlisted_import_use_blocks returned `{other}`, expected Bool"
         )),
         Err(e) => Err(format!("compile_clean_unlisted_import_use_blocks: {e}")),
     }
@@ -114,182 +67,132 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
     use crate::v1_std_core::CompilerDiagnostic;
     match d.diagnostic.as_ref() {
         CompilerDiagnostic::UnlistedImportUse { .. } => {
-            match compile_clean_unlisted_import_use_blocks_cached() {
-                Ok(blocks) => blocks,
-                Err(_) => true,
-            }
+            compile_clean_unlisted_import_use_blocks_cached().unwrap_or(true)
         }
         _ => crate::v1_std_core::is_interpreter_blocking_diagnostic(d.diagnostic.clone()),
     }
 }
 
-/// Keep the histogram and fixture labels in one exhaustive projection. The
-/// class is the DAG variant spelling. Only rendered type shapes form a pair
-/// (an arity also has expected and got fields, but those are counts).
-pub(crate) fn compile_clean_diagnostic_histogram_key(
-    d: &ErrorNode,
-) -> (String, String, Option<(&str, &str)>) {
+pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
     use crate::v1_std_core::CompilerDiagnostic;
 
+    // Most subjects are one string field. Group them by the field they expose,
+    // keeping the compiler's exhaustive check and the concrete class on each arm.
     macro_rules! project {
-        ($($variant:ident { $($fields:tt)* } => $subject:expr, $pair:expr;)*) => {
+        (
+            by_field { $($field:ident => [$($direct:ident),+ $(,)?];)* }
+            $($variant:ident { $($fields:tt)* } => $subject:expr;)*
+        ) => {
             match d.diagnostic.as_ref() {
+                $($(CompilerDiagnostic::$direct { $field, .. } =>
+                    (stringify!($direct).to_owned(), $field.clone()),)+)*
                 $(CompilerDiagnostic::$variant { $($fields)* } =>
-                    (stringify!($variant).to_owned(), $subject, $pair),)*
+                    (stringify!($variant).to_owned(), $subject),)*
             }
         };
     }
 
     project! {
-        UnresolvedImport { module_path, .. } => module_path.clone(), None;
-        MissingExport { name, .. } => name.clone(), None;
-        ImportShadowedByLocalDefinition { name, .. } => name.clone(), None;
-        ImportCollidesWithKernelName { name, .. } => name.clone(), None;
-        KernelMintDeclarationAmbiguousAtImport { name, .. } => name.clone(), None;
-        UnresolvedType { name, .. } => name.clone(), None;
-        UnresolvedQualifiedReference { path, .. } => path.clone(), None;
-        TypeRefMeasureBindingDisagreement { name, .. } => name.clone(), None;
-        UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => name.clone(), None;
-        TypeMismatch { expected, got, .. } => got.clone(), Some((expected.as_str(), got.as_str()));
-        ArityMismatch { name, .. } => name.clone(), None;
-        VariantNotFound { variant, .. } => variant.clone(), None;
-        FieldNotFound { field, .. } => field.clone(), None;
-        MethodNotFound { method, .. } => method.clone(), None;
-        MethodExistenceUndecided { method, .. } => method.clone(), None;
-        MethodExistenceFrontierAdmitted { method, .. } => method.clone(), None;
-        ReceiverTypeUnestablished { method, .. } => method.clone(), None;
-        TextRepresentationUnidentifiedAtBoundary { position, .. } => position.clone(), None;
-        TextCrossingHasNoImplicitRoute { route, expected, got, .. } =>
-            route.clone(), Some((expected.as_str(), got.as_str()));
+        by_field {
+            module_path => [UnresolvedImport];
+            name => [
+                MissingExport, ImportShadowedByLocalDefinition, ImportCollidesWithKernelName,
+                KernelMintDeclarationAmbiguousAtImport, UnresolvedType,
+                TypeRefMeasureBindingDisagreement, UnitVariantPhantomIdentityEvidenceUnavailable,
+                ArityMismatch, DuplicateModule, DuplicateDeclaration, UnlistedImportUse,
+                UnlistedVariantValueUse, ReferenceDerivedImportProviderUnknown,
+                ReferenceDerivedImportExportUnproven, AmbiguousReference,
+                SharedTypeSharingDisagreement, EffectfulSelfRecursionUnrealized,
+                TypeParameterInValuePosition, ContainerSpellingUnrecognized,
+                DeclarationRealizationGap,
+            ];
+            path => [UnresolvedQualifiedReference];
+            got => [TypeMismatch];
+            variant => [VariantNotFound, VariantCollision];
+            field => [
+                FieldNotFound, MissingField, BareNoneNotAdmittedByFieldType,
+                ServiceConfigReferenceJudgmentDeferred,
+            ];
+            method => [
+                MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted,
+                ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded,
+            ];
+            position => [
+                TextRepresentationUnidentifiedAtBoundary, DeclaredTypeNotInhabited,
+                DeclaredTypeInhabitanceUndecided, DeclaredTypeInhabitanceUnmodeled,
+            ];
+            route => [TextCrossingHasNoImplicitRoute];
+            referrer => [TestCodeReferenced];
+            fn_name => [MissingAnnotation];
+            func_name => [ComplexityUnknown];
+            type_name => [
+                SoleConstructorViolation, TypeArgumentArityMismatch, TypeArgumentKindMismatch,
+                EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType,
+                TypeNameCarriesNoRecordConstructor,
+            ];
+            declaration_name => [KernelMintShapeMismatch];
+            source_type => [OptionalCastNotEliminated];
+            constructor_decl_name => [ConstructorCallAdmissionRefused, AdmitCallersEntryNotDeclRef];
+            operation => [
+                ArithmeticWithoutCarrier, ArithmeticAmbiguousCarrier, ArithmeticUndecidedCarrier,
+            ];
+            filename => [ModuleFilenameCollision];
+            symbol => [EmittedSymbolCollision];
+            caller => [
+                EffectSummaryIncompleteAtFunctionValue, EffectSummaryIncompleteAtLocalBinding,
+            ];
+            argument => [
+                CallArgumentNameUnknown, CallArgumentDuplicate, CallNamedArgOnFunctionValue,
+            ];
+            callee => [CallPositionalSurplus];
+            parameter => [CallPositionalDeficit];
+            optional_side => [EqualityOptionalityMismatch];
+            declaration => [
+                EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
+            ];
+            target => [RefinementCastRefused];
+            missing_realization_fact => [CastRealizationRefused];
+            receiver_type => [AlgebraApplicationEvidenceUnavailable];
+            construct => [SiblingOperandEffectOrderUndetermined];
+            pattern => [PresentArmScrutineeTypeUnresolved];
+            grain => [DeclarationRealizationProfile];
+            // The module a partition refused to adopt is the identity of the refusal.
+            module_basename => [Stage0PartitionOwnerEmissionRefused];
+        }
         GeneratedProviderUnavailable { declaration, .. } =>
-            format!("{}.{}", declaration.module_path, declaration.decl_name), None;
-        FrontierOccurrenceBudgetExceeded { method, .. } => method.clone(), None;
-        TestCodeReferenced { referrer, .. } => referrer.clone(), None;
-        MissingField { field, .. } => field.clone(), None;
-        NonExhaustiveMatch { .. } => "(non-exhaustive)".to_string(), None;
-        CircularDependency { .. } => "(cycle)".to_string(), None;
-        DuplicateModule { name, .. } => name.clone(), None;
-        TypeAliasCycle { .. } => "(alias cycle)".to_string(), None;
-        DuplicateDeclaration { name, .. } => name.clone(), None;
-        MissingAnnotation { fn_name, .. } => fn_name.clone(), None;
-        ParseError { message, .. } => truncate_histogram_label(message, 80), None;
-        InternalError { message, .. } => compile_clean_internal_error_histogram_name(message), None;
-        ComplexityUnknown { func_name, .. } => func_name.clone(), None;
-        WhereRefinementUnenforced { predicate, reason, .. } => format!("{predicate}: {reason}"), None;
-        VariantCollision { variant, .. } => variant.clone(), None;
-        SoleConstructorViolation { type_name, .. } => type_name.clone(), None;
-        KernelMintShapeMismatch { declaration_name, .. } => declaration_name.clone(), None;
-        OptionalCastNotEliminated { source_type, .. } => source_type.clone(), None;
-        BareNoneNotAdmittedByFieldType { field, .. } => field.clone(), None;
-        ConstructorCallAdmissionRefused { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
-        AdmitCallersEntryNotDeclRef { constructor_decl_name, .. } => constructor_decl_name.clone(), None;
-        DeclaredTypeNotInhabited { position, expected, got, .. } =>
-            position.clone(), Some((expected.as_str(), got.as_str()));
-        DeclaredTypeInhabitanceUndecided { position, .. } => position.clone(), None;
-        DeclaredTypeInhabitanceUnmodeled { position, .. } => position.clone(), None;
-        ArithmeticWithoutCarrier { operation, .. } => operation.clone(), None;
-        ArithmeticAmbiguousCarrier { operation, .. } => operation.clone(), None;
-        ArithmeticUndecidedCarrier { operation, .. } => operation.clone(), None;
-        UnlistedImportUse { name, .. } => name.clone(), None;
-        UnlistedVariantValueUse { name, .. } => name.clone(), None;
-        ReferenceDerivedImportProviderUnknown { name, .. } => name.clone(), None;
-        ReferenceDerivedImportExportUnproven { name, .. } => name.clone(), None;
-        AmbiguousReference { name, .. } => name.clone(), None;
-        SharedTypeSharingDisagreement { name, .. } => name.clone(), None;
-        AmbiguousAnonymousRecordLiteral { candidates, .. } =>
-            candidates.iter().cloned().collect::<Vec<_>>().join("|"), None;
-        EffectfulSelfRecursionUnrealized { name, .. } => name.clone(), None;
-        ModuleFilenameCollision { filename, .. } => filename.clone(), None;
-        EmittedSymbolCollision { symbol, .. } => symbol.clone(), None;
+            format!("{}.{}", declaration.module_path, declaration.decl_name);
+        NonExhaustiveMatch { .. } => "(non-exhaustive)".to_string();
+        CircularDependency { .. } => "(cycle)".to_string();
+        TypeAliasCycle { .. } => "(alias cycle)".to_string();
+        ParseError { message, .. } => fixture_message_subject(message);
+        InternalError { message, .. } => [("function '", "function"), ("undefined variable '", "variable")]
+            .into_iter()
+            .find_map(|(prefix, kind)| {
+                let (name, _) = message.strip_prefix(prefix)?.split_once('\'')?;
+                Some(format!("{kind}:{name}"))
+            })
+            .unwrap_or_else(|| fixture_message_subject(message));
+        WhereRefinementUnenforced { predicate, reason, .. } => format!("{predicate}: {reason}");
         NativeEffectRealizationRefused { entry, refusals, .. } =>
-            format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; ")), None;
+            format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; "));
         NativeIngressProgramRefused { program, reasons, .. } =>
-            format!("{program}: {}", reasons.iter().cloned().collect::<Vec<_>>().join("; ")), None;
-        EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone(), None;
-        EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone(), None;
-        CallArgumentNameUnknown { argument, .. } => argument.clone(), None;
-        CallPositionalSurplus { callee, .. } => callee.clone(), None;
-        CallPositionalDeficit { parameter, .. } => parameter.clone(), None;
-        CallArgumentDuplicate { argument, .. } => argument.clone(), None;
-        CallNamedArgOnFunctionValue { argument, .. } => argument.clone(), None;
-        TypeArgumentArityMismatch { type_name, .. } => type_name.clone(), None;
-        TypeArgumentKindMismatch { type_name, .. } => type_name.clone(), None;
-        TypeParameterInValuePosition { name, .. } => name.clone(), None;
-        EqualityOnFunctionMember { type_name, .. } => type_name.clone(), None;
-        EqualityMemberUnjudgeable { type_name, .. } => type_name.clone(), None;
-        EqualityOnInadmissibleType { type_name, .. } => type_name.clone(), None;
-        EqualityOptionalityMismatch { optional_side, .. } => optional_side.clone(), None;
-        EqualityInstantiationBlindGenericSite { declaration, .. } => declaration.clone(), None;
-        CollectionKeyReachesEqualityRoute { declaration, .. } => declaration.clone(), None;
-        OccurrenceTransportViolation { .. } => "(occurrence-transport-refusal)".to_string(), None;
-        ContainerSpellingUnrecognized { name, .. } => name.clone(), None;
-        TransportEmissionNotModeled { service, operation, .. } => format!("{service}.{operation}"), None;
-        RefinementCastRefused { target, .. } => target.clone(), None;
-        CastRealizationRefused { missing_realization_fact, .. } => missing_realization_fact.clone(), None;
-        ServiceConfigReferenceJudgmentDeferred { field, .. } => field.clone(), None;
-        AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => receiver_type.clone(), None;
-        SiblingOperandEffectOrderUndetermined { construct, .. } => construct.clone(), None;
-        PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone(), None;
-        TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone(), None;
-        DeclarationRealizationGap { name, .. } => name.clone(), None;
-        DeclarationRealizationProfile { grain, .. } => grain.clone(), None;
-        // The module a partition refused to adopt is the identity of the refusal.
-        Stage0PartitionOwnerEmissionRefused { module_basename, .. } => module_basename.clone(), None;
+            format!("{program}: {}", reasons.iter().cloned().collect::<Vec<_>>().join("; "));
+        CompilerPipelineEntryAmbiguous { modules, .. } =>
+            modules.iter().cloned().collect::<Vec<_>>().join(", ");
+        CompilerPipelineEntryDriverUnrecognised { module, driver_reading, .. } =>
+            format!("{module}: {driver_reading}");
+        OccurrenceTransportViolation { .. } => "(occurrence-transport-refusal)".to_string();
+        TransportEmissionNotModeled { service, operation, .. } => format!("{service}.{operation}");
     }
 }
 
-pub(crate) fn compile_clean_internal_error_histogram_name(message: &str) -> String {
-    if let Some(rest) = message.strip_prefix("function '") {
-        if let Some(name) = rest.split_once('\'').map(|(n, _)| n) {
-            return format!("function:{name}");
-        }
+fn fixture_message_subject(message: &str) -> String {
+    const LIMIT: usize = 80;
+    if message.len() <= LIMIT {
+        return message.to_owned();
     }
-    if let Some(rest) = message.strip_prefix("undefined variable '") {
-        if let Some(name) = rest.split_once('\'').map(|(n, _)| n) {
-            return format!("variable:{name}");
-        }
-    }
-    truncate_histogram_label(message, 80)
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_norm(path: &str) -> &str {
-    path.strip_prefix("./").unwrap_or(path)
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_docs_only(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).starts_with("docs/")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_touched_path_is_dag_source(path: &str) -> bool {
-    compile_clean_touched_path_norm(path).ends_with(".dag")
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_verdict_affecting_touch(touched_paths: &[String]) -> bool {
-    !touched_paths.is_empty()
-        && !touched_paths
-            .iter()
-            .all(|p| compile_clean_touched_path_is_docs_only(p))
-        && touched_paths
-            .iter()
-            .any(|p| compile_clean_touched_path_is_dag_source(p))
-}
-
-#[cfg(test)]
-pub(crate) fn compile_clean_broad_stop_line_blocks_skip(
-    entry_path: &str,
-    touched_paths: &[String],
-) -> bool {
-    if !compile_clean_verdict_affecting_touch(touched_paths) {
-        return false;
-    }
-    let entry_rel = workspace_relative_repo_path(entry_path);
-    [COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY]
-        .iter()
-        .any(|check| workspace_relative_repo_path(check) == entry_rel)
+    let end = message.floor_char_boundary(LIMIT - '…'.len_utf8());
+    format!("{}…", &message[..end])
 }
 
 #[cfg(test)]
@@ -297,77 +200,22 @@ mod diagnostic_policy_tests {
     use super::*;
 
     #[test]
-    fn census_counts_distinct_type_pairs_and_excludes_arity_counts() {
-        use crate::v1_std_core::{no_span, CompilerDiagnostic::*};
-        let mismatch = |expected: &str| TypeMismatch {
-            expected: expected.into(),
-            got: "Bool".into(),
-            span: no_span(),
-        };
-        let diagnostics = [
-            mismatch("Int"),
-            mismatch("Int"),
-            mismatch("String"),
-            DeclaredTypeNotInhabited {
-                position: "return".into(),
-                expected: "Int".into(),
-                got: "Int".into(),
-                span: no_span(),
-            },
-            TextCrossingHasNoImplicitRoute {
-                route: "text".into(),
-                expected: "String".into(),
-                got: "List".into(),
-                span: no_span(),
-            },
-            ArityMismatch {
-                name: "f".into(),
-                expected: 2,
-                got: 1,
-                span: no_span(),
-            },
-        ]
-        .into_iter()
-        .map(|diagnostic| {
-            Rc::new(ErrorNode {
-                diagnostic: Rc::new(diagnostic),
-                module_name: "fixture".into(),
-            })
-        })
-        .collect();
-        let rows = compile_diagnostic_census_rows(&diagnostics);
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].diagnostic_class, "TypeMismatch");
-        assert_eq!(rows[0].subject_name, "Bool");
-        assert_eq!(rows[0].count, 3);
+    fn fixture_message_subject_respects_utf8_boundaries() {
+        let at_limit = "é".repeat(40);
+        assert_eq!(fixture_message_subject(&at_limit), at_limit);
         assert_eq!(
-            rows[0].rendered_pair,
-            Some(RenderedPair::Varied {
-                distinct_pair_count: 2
-            })
+            fixture_message_subject(&"é".repeat(41)),
+            format!("{}…", "é".repeat(38))
         );
-        for (row, subject, expected, got) in [
-            (&rows[1], "return", "Int", "Int"),
-            (&rows[2], "text", "String", "List"),
-        ] {
-            assert_eq!(row.subject_name, subject);
-            assert_eq!(
-                row.rendered_pair,
-                Some(RenderedPair::Uniform {
-                    expected: expected.into(),
-                    got: got.into()
-                })
-            );
-        }
-        assert_eq!(rows[3].rendered_pair, None);
+        assert_eq!(
+            fixture_message_subject(&"a".repeat(81)),
+            format!("{}…", "a".repeat(77))
+        );
     }
 
     #[test]
     fn the_policy_reads_its_reference_only_provider_and_checks_every_body() {
-        let dir = process_workspace_root()
-            .join("target")
-            .join(format!("diagnostic-policy-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = test_source_tree(&process_workspace_root(), &[]);
         let roots = [dir.to_string_lossy().into_owned()];
         let entry = dir.join("policy.dag");
         let provider = dir.join("setting.dag");
@@ -408,6 +256,5 @@ mod diagnostic_policy_tests {
         std::fs::remove_file(&entry).unwrap();
         let missing = compile_clean_policy_blocks_at(&roots, &entry.to_string_lossy()).unwrap_err();
         assert!(missing.contains("policy.dag"), "{missing}");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

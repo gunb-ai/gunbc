@@ -406,8 +406,8 @@ fn restricted_compile_serving_program(identity: gunbc.compute.remote_build_serve
   }
 }
 
-fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, slots: std.nat.Nat) -> RestrictedCompileEnvironment {
-  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
+fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, slots: std.nat.Nat, cotenancy: gunbc.compute.restricted_compile_capacity.RestrictedCompileCotenancy) -> RestrictedCompileEnvironment {
+  match gunbc.compute.restricted_compile_units.restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots, cotenancy: cotenancy) {
     gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRefused { reason } => RestrictedCompileEnvironmentUnread { reason: reason }
     gunbc.compute.restricted_compile_units.RestrictedCompileUnitsRendered { units } =>
       match restricted_compile_serving_program(identity: gunbc.compute.remote_build_serve.read_serve_binary_identity(serve_binary: serve_binary)) {
@@ -796,7 +796,7 @@ fn restricted_compile_in_repository(instance: gunbc.roadmap.roadmap_dashboard_in
 }
 
 fn restricted_compile_with_environment(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String) -> gunbc.cli_wire.CliWireResponse {
-  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance)) {
+  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity)) {
     RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
     RestrictedCompileEnvironmentRead { digest: before } => {
       let service = instance.repo_root as String
@@ -817,19 +817,24 @@ fn restricted_compile_with_environment(instance: gunbc.roadmap.roadmap_dashboard
               match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_request(tree: tree, observed: observed, composition: restricted_compile_operation_composition(work: work)) {
                 std.optional.Absent => restricted_compile_cannot_serve(text: "the observed toolchain carries no environment, so the submitted tree has no source subject key")
                 std.optional.Present { value: subject_request } =>
-                  match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_read(store: store, request: subject_request) {
-                    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the source subject lookup: ", detail))
-                    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectFound { subject: known } =>
-                      if !restricted_compile_entries_declared(work: work, paths: known.paths) {
-                        restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
-                      } else {
-                        match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
-                          std.optional.Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
-                          std.optional.Absent => restricted_compile_admitted(instance: instance, attempt: attempt, work: work, tree: tree, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, known: known, observed: observed, before: before, store: store)
-                        }
+                  match restricted_compile_source_obtained(
+                    instance: instance, store: store, request: subject_request, consumer: attempt.key as String, holder: scratch,
+                    derive: _ => restricted_compile_derived(instance: instance, work: work, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, git: git, src: src, before: before),
+                  ) {
+                    gunbc.compute.prerequisites.Stopped { engine: _, error, note: _ } => error
+                    gunbc.compute.prerequisites.Supplied { engine, note } =>
+                      match gunbc.compute.prerequisites.available(engine: engine, id: restricted_compile_source_demand(request: subject_request)) {
+                        std.optional.Absent => restricted_compile_cannot_serve(text: "the source subject demand settled without a subject")
+                        std.optional.Present { value: prepared } =>
+                          if !restricted_compile_entries_declared(work: work, paths: prepared.subject.paths) {
+                            restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
+                          } else {
+                            match (if prepared.checked_out { none } else { restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) }) {
+                              std.optional.Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
+                              std.optional.Absent => restricted_compile_admitted(instance: instance, attempt: attempt, work: work, tree: tree, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, known: prepared.subject, observed: observed, before: before, store: store, prepared: note)
+                            }
+                          }
                       }
-                    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectAbsent =>
-                      restricted_compile_derived(instance: instance, attempt: attempt, work: work, tree: tree, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, git: git, src: src, observed: observed, before: before, store: store, subject_request: subject_request)
                   }
               }
           }
@@ -860,39 +865,203 @@ fn restricted_compile_operation_composition(work: gunbc.compute.remote_build.Rem
   }
 }
 
-fn restricted_compile_derived(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String, observed: gunbc.compute.work_request.WorkToolchainIdentity, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, subject_request: std.materialization_provider.ArtifactRequest) -> gunbc.cli_wire.CliWireResponse {
+type RestrictedCompilePreparedSource {
+  subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject
+  checked_out: Bool
+}
+
+data restricted_compile_source_production_bound: std.measure.Second = gunbc.fleet.fleet_known_hosts_anchor.serving_request_pre_reservation_read
+
+data restricted_compile_source_publish_allowance: std.measure.Second = std.measure.second(count: std.measure.second_count(s: extdeps.realization.materialization_store_local.local_store_hold_wait) + 60)
+
+fn restricted_compile_source_key(request: std.materialization_provider.ArtifactRequest) -> String {
+  std.materialization_provider.request_canonical_digest(req: request).hex as String
+}
+
+fn restricted_compile_source_demand(request: std.materialization_provider.ArtifactRequest) -> std.judgment_contract.DemandIdentity {
+  gunbc.compute.prerequisites.identity(kind: "compute-source-subject", subject: restricted_compile_source_key(request: request))
+}
+
+fn restricted_compile_prepared_read(read: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectRead) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource> {
+  match read {
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectRefused { detail } => gunbc.compute.prerequisites.Refused { detail: concat("the private result store refused the source subject lookup: ", detail) }
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectAbsent => gunbc.compute.prerequisites.Missing
+    gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectFound { subject } => gunbc.compute.prerequisites.Restored { product: RestrictedCompilePreparedSource { subject: subject, checked_out: false } }
+  }
+}
+
+fn restricted_compile_source_obtained(
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  store: gunbc.compute.work_provider_local.ComputeStore,
+  request: std.materialization_provider.ArtifactRequest,
+  consumer: String,
+  holder: String,
+  derive: fn(Bool) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>,
+) -> gunbc.compute.prerequisites.Acquisition<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  let id = restricted_compile_source_demand(request: request)
+  let empty: v2.std.demand_engine.DemandEngine<RestrictedCompilePreparedSource> = v2.std.demand_engine.demand_engine_empty()
+  let read: fn(Bool) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource> = _ => restricted_compile_prepared_read(read: gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_read(store: store, request: request))
+  gunbc.compute.prerequisites.obtain(
+    engine: gunbc.compute.prerequisites.plan(empty: empty, needs: [gunbc.compute.prerequisites.work_need(key: consumer, inputs: [id])]),
+    id: id, seats: 1, read: read,
+    produce: _ => restricted_compile_source_produced(
+      read: read,
+      lease: _ => restricted_compile_producer(instance: instance, identity: restricted_compile_source_key(request: request), holder: holder, term: std.measure.second_count(s: restricted_compile_source_production_bound) as Int),
+      derive: derive,
+      publish: (leases, hold, prepared) => restricted_compile_source_published(leases: leases, hold: hold, now: gunbc.fabric.fabric_event_log_host.now_epoch_seconds(), store: store, request: request, prepared: prepared),
+      remaining: std.measure.second_count(s: restricted_compile_source_production_bound),
+    ),
+    reject: detail => restricted_compile_cannot_serve(text: detail),
+    reused: _ => "source subject served from the store; ",
+  )
+}
+
+type RestrictedCompileSourcePublication
+  = SourcePublished
+  | SourceLeaseLost { detail: String }
+  | SourcePublishRefused { detail: String }
+
+fn restricted_compile_source_published(leases: gunbc.compute.compute_producer_lease.ComputeProducerLeases, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold, now: std.types.EpochSecs?, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, prepared: RestrictedCompilePreparedSource) -> RestrictedCompileSourcePublication {
+  match now {
+    std.optional.Absent => SourceLeaseLost { detail: "the host clock could not be read, so the lease's term is unknown" }
+    std.optional.Present { value: at } =>
+      match gunbc.compute.compute_producer_lease.compute_producer_lease_publish_admission(leases: leases, hold: hold, now: at, allowance: restricted_compile_source_publish_allowance) {
+        gunbc.compute.compute_producer_lease.ComputeProducerLeasePublishRefused { detail } => SourceLeaseLost { detail: detail }
+        gunbc.compute.compute_producer_lease.ComputeProducerLeasePublishAdmitted =>
+          match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_commit(store: store, request: request, subject: prepared.subject) {
+            gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitRefused { detail } => SourcePublishRefused { detail: detail }
+            gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitted => SourcePublished
+          }
+      }
+  }
+}
+
+type RestrictedCompileSourceTurn
+  = SourceTurnEnded { production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> }
+  | SourceTurnStored { derived: RestrictedCompilePreparedSource, production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> }
+  | SourceTurnSuperseded { derived: RestrictedCompilePreparedSource, detail: String }
+
+fn restricted_compile_source_read_else<T>(read: gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>, settled: fn(gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>) -> T, missing: fn(Bool) -> T) -> T {
+  match read {
+    gunbc.compute.prerequisites.Restored { product } => settled(gunbc.compute.prerequisites.Produced { value: product, note: "source subject derived by another request; " })
+    gunbc.compute.prerequisites.Refused { detail } => settled(gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: detail) })
+    gunbc.compute.prerequisites.Missing => missing(true)
+  }
+}
+
+fn restricted_compile_source_agreed(read: gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>, derived: RestrictedCompilePreparedSource) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource> {
+  match read {
+    gunbc.compute.prerequisites.Restored { product } =>
+      if product.subject.manifest.hex == derived.subject.manifest.hex && product.subject.build_manifest.hex == derived.subject.build_manifest.hex && product.subject.paths == derived.subject.paths {
+        gunbc.compute.prerequisites.Restored { product: derived }
+      } else {
+        gunbc.compute.prerequisites.Refused { detail: "two producers derived different source subjects for one source key" }
+      }
+    gunbc.compute.prerequisites.Refused { detail: _ } => read
+    gunbc.compute.prerequisites.Missing => read
+  }
+}
+
+fn restricted_compile_source_turn(
+  production: gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>,
+  publish: fn(RestrictedCompilePreparedSource) -> RestrictedCompileSourcePublication,
+) -> RestrictedCompileSourceTurn {
+  match production {
+    gunbc.compute.prerequisites.Failed { error: _ } => SourceTurnEnded { production: production }
+    gunbc.compute.prerequisites.Produced { value, note: _ } =>
+      match publish(value) {
+        SourcePublished => SourceTurnStored { derived: value, production: production }
+        SourcePublishRefused { detail } => SourceTurnEnded { production: gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the private result store refused the source subject record: ", detail)) } }
+        SourceLeaseLost { detail } => SourceTurnSuperseded { derived: value, detail: concat("the derived source subject was not published: ", detail) }
+      }
+  }
+}
+
+fn restricted_compile_source_produced(
+  read: fn(Bool) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>,
+  lease: fn(Bool) -> RestrictedCompileProducer,
+  derive: fn(Bool) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>,
+  publish: fn(gunbc.compute.compute_producer_lease.ComputeProducerLeases, gunbc.compute.compute_producer_lease.ComputeProducerHold, RestrictedCompilePreparedSource) -> RestrictedCompileSourcePublication,
+  remaining: std.nat.Nat,
+) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  match lease(true) {
+    RestrictedCompileProducerRefused { response } => gunbc.compute.prerequisites.Failed { error: response }
+    RestrictedCompileProducerHeld { leases, hold } => {
+      let turn = restricted_compile_source_read_else(
+        read: read(true),
+        settled: production => SourceTurnEnded { production: production },
+        missing: _ => restricted_compile_source_turn(production: derive(true), publish: prepared => publish(leases, hold, prepared)),
+      )
+      let confirmed: fn(RestrictedCompilePreparedSource, String) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> = (derived, detail) => {
+        let response = restricted_compile_cannot_serve(text: detail)
+        restricted_compile_source_waited(
+          read: asked => restricted_compile_source_agreed(read: read(asked), derived: derived), lease: lease,
+          derive: _ => gunbc.compute.prerequisites.Failed { error: response }, publish: publish, remaining: remaining, response: response,
+        )
+      }
+      match gunbc.compute.compute_producer_lease.compute_producer_lease_release_held(leases: leases, hold: hold, released_by: "restricted compile source settled") {
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseKept { detail } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the source subject's producer lease could not be released: ", detail)) }
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseReleased => match turn {
+          SourceTurnEnded { production } => production
+          SourceTurnStored { derived: _, production } => production
+          SourceTurnSuperseded { derived, detail } => confirmed(derived, detail)
+        }
+        gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseSuperseded { detail: why } => match turn {
+          SourceTurnEnded { production } => production
+          SourceTurnStored { derived, production: _ } => confirmed(derived, concat("the source subject was stored and its producer lease superseded: ", why))
+          SourceTurnSuperseded { derived, detail } => confirmed(derived, detail)
+        }
+      }
+    }
+    RestrictedCompileProducerOccupied { response } => restricted_compile_source_waited(read: read, lease: lease, derive: derive, publish: publish, remaining: remaining, response: response)
+  }
+}
+
+fn restricted_compile_source_waited(
+  read: fn(Bool) -> gunbc.compute.prerequisites.Lookup<RestrictedCompilePreparedSource>,
+  lease: fn(Bool) -> RestrictedCompileProducer,
+  derive: fn(Bool) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse>,
+  publish: fn(gunbc.compute.compute_producer_lease.ComputeProducerLeases, gunbc.compute.compute_producer_lease.ComputeProducerHold, RestrictedCompilePreparedSource) -> RestrictedCompileSourcePublication,
+  remaining: std.nat.Nat,
+  response: gunbc.cli_wire.CliWireResponse,
+) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
+  restricted_compile_source_read_else(
+    read: read(true),
+    settled: production => production,
+    missing: _ =>
+      if remaining == 0 || !extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1)) {
+        gunbc.compute.prerequisites.Failed { error: response }
+      } else {
+        restricted_compile_source_produced(read: read, lease: lease, derive: derive, publish: publish, remaining: remaining - 1)
+      },
+  )
+}
+
+fn restricted_compile_derived(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, work: gunbc.compute.remote_build.RemoteBuildWork, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, git: gunbc.compute.remote_build_serve.RemoteBuildServingGit, src: String, before: std.content_hash.Sha256Digest) -> gunbc.compute.prerequisites.Production<RestrictedCompilePreparedSource, gunbc.cli_wire.CliWireResponse> {
   let commit_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: work.commit) as String
   match gunbc.compute.remote_build_serve.remote_build_serving_git_exec(git: git, args: extdeps.git.git_ls_tree_recursive_z_args(tree_ish: commit_hex as std.types.NonEmptyStr)) {
-    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr)) }
     gunbc.compute.compute_exec.ComputeExecOk { stdout: listing, stderr: _ } =>
-      match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: std.bytes.utf8_encode_bytes(s: listing), format: extdeps.git.object_store.GitObjectFormatSha1) {
-        gunbc.compute.restricted_compile_source.RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
+      match gunbc.compute.restricted_compile_source.restricted_compile_tree_admission(listing: listing, format: extdeps.git.object_store.GitObjectFormatSha1) {
+        gunbc.compute.restricted_compile_source.RestrictedCompileTreeRefused { reason } => gunbc.compute.prerequisites.Failed { error: restricted_compile_refused(text: concat("the submitted tree is refused: ", reason)) }
         gunbc.compute.restricted_compile_source.RestrictedCompileTreeAdmitted { files: admitted } => {
           let composition = restricted_compile_operation_composition(work: work)
-          let files = restricted_compile_composed_files(composition: composition, files: admitted)
-          if !restricted_compile_entries_declared(work: work, paths: gunbc.compute.restricted_compile_source.restricted_compile_source_paths(files: files)) {
-            restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
-          } else {
-            match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
-              std.optional.Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
-              std.optional.Absent =>
-                match restricted_compile_keyed(bundle: bundle, src: src, composition: composition, paths: gunbc.compute.restricted_compile_source.restricted_compile_source_paths(files: files)) {
-                  RestrictedCompileSubjectCannotServe { text } => restricted_compile_cannot_serve(text: text)
-                  RestrictedCompileSubjectRefused { text } => restricted_compile_refused(text: text)
-                  RestrictedCompileSubjectDerived { subject: derived } => {
-                    let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
-                    if !restricted_compile_environment_unchanged(standing: restricted_compile_environment_standing(before: before, after: after)) {
-                      restricted_compile_cannot_serve(text: "the build environment changed or could not be read again while the submitted tree was derived")
-                    } else {
-                      match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_commit(store: store, request: subject_request, subject: derived) {
-                        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the source subject record: ", detail))
-                        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitted =>
-                          restricted_compile_admitted(instance: instance, attempt: attempt, work: work, tree: tree, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, known: derived, observed: observed, before: before, store: store)
-                      }
-                    }
+          let paths = gunbc.compute.restricted_compile_source.restricted_compile_source_paths(files: restricted_compile_composed_files(composition: composition, files: admitted))
+          match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
+            std.optional.Present { value: why } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why)) }
+            std.optional.Absent =>
+              match restricted_compile_keyed(bundle: bundle, src: src, composition: composition, paths: paths) {
+                RestrictedCompileSubjectCannotServe { text } => gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: text) }
+                RestrictedCompileSubjectRefused { text } => gunbc.compute.prerequisites.Failed { error: restricted_compile_refused(text: text) }
+                RestrictedCompileSubjectDerived { subject: derived } => {
+                  let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
+                  if !restricted_compile_environment_unchanged(standing: restricted_compile_environment_standing(before: before, after: after)) {
+                    gunbc.compute.prerequisites.Failed { error: restricted_compile_cannot_serve(text: "the build environment changed or could not be read again while the submitted tree was derived") }
+                  } else {
+                    gunbc.compute.prerequisites.Produced { value: RestrictedCompilePreparedSource { subject: derived, checked_out: true }, note: "source subject derived and stored; " }
                   }
                 }
-            }
+              }
           }
         }
       }
@@ -952,13 +1121,6 @@ fn restricted_compile_checkout(work: gunbc.compute.remote_build.RemoteBuildWork,
   }
 }
 
-fn restricted_compile_digest_of(paths: std.types.List<String>, digests: std.types.List<extdeps.crypto.hash.Digest>, path: String) -> String {
-  match std.algebra.zip_map(a: paths, b: digests, f: (p, d) => if p == path { [d.hex as String] } else { [] as std.types.List<String> }) |> flat_map(x => x) |> first {
-    std.optional.Present { value: h } => h
-    std.optional.Absent => ""
-  }
-}
-
 type RestrictedCompileSubjectDerivation
   = RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject }
   | RestrictedCompileSubjectRefused { text: String }
@@ -968,26 +1130,24 @@ fn restricted_compile_keyed(bundle: gunbc.compute.restricted_compile_units.Restr
   match gunbc.compute.work_provider_local.compute_digest_batches(directory: src, paths: paths) {
     gunbc.compute.work_provider_local.SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the checked-out files could not be digested: ", detail) }
     gunbc.compute.work_provider_local.SubjectDigestsRead { digests } =>
-      match gunbc.compute.work_provider_local.compute_digest_batches(directory: gunbc.compute.restricted_compile_units.restricted_compile_bundle_root(bundle: bundle), paths: ["Cargo.lock"]) {
-        gunbc.compute.work_provider_local.SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the bundle's Cargo.lock could not be digested: ", detail) }
-        gunbc.compute.work_provider_local.SubjectDigestsRead { digests: approved } => {
-          let submitted_lock = restricted_compile_digest_of(paths: paths, digests: digests, path: "Cargo.lock")
-          let approved_lock = restricted_compile_digest_of(paths: ["Cargo.lock"], digests: approved, path: "Cargo.lock")
-          if submitted_lock == "" || submitted_lock != approved_lock {
-            RestrictedCompileSubjectRefused { text: "Cargo.lock does not match the approved bundle's exactly; dependency changes wait for a new approved bundle" }
-          } else {
-            match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
-              gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
-              gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
-                RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
-            }
+      if !(paths |> any(path => path == "Cargo.lock")) { RestrictedCompileSubjectRefused { text: "the submitted tree has no Cargo.lock" } } else {
+        let lock = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(src, "/Cargo.lock"))
+        if !lock.success { RestrictedCompileSubjectCannotServe { text: concat("the submitted Cargo.lock could not be read: ", lock.error) } } else {
+          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: lock.content)) {
+            std.optional.Present { value: why } => RestrictedCompileSubjectRefused { text: why }
+            std.optional.Absent =>
+              match gunbc.compute.work_provider_local.compute_subject_manifests(composition: composition, paths: paths, digests: digests) {
+                gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
+                gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
+                  RestrictedCompileSubjectDerived { subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
+              }
           }
         }
       }
   }
 }
 
-fn restricted_compile_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, known: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject, observed: gunbc.compute.work_request.WorkToolchainIdentity, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore) -> gunbc.cli_wire.CliWireResponse {
+fn restricted_compile_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, tree: extdeps.git.object_store.GitObjectId, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, known: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject, observed: gunbc.compute.work_request.WorkToolchainIdentity, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, prepared: String) -> gunbc.cli_wire.CliWireResponse {
   let toolchain_file = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(src, "/rust-toolchain.toml"))
   match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: if toolchain_file.success { (std.optional.Present { value: toolchain_file.content }) } else { none }, target_triple: observed.target_triple) {
     gunbc.compute.work_request.ToolchainRequirementRefused { cause } => restricted_compile_refused(text: cause)
@@ -996,29 +1156,29 @@ fn restricted_compile_admitted(instance: gunbc.roadmap.roadmap_dashboard_instanc
         gunbc.compute.work_request.ToolchainMismatch { field: _, declared, observed: seen } => restricted_compile_refused(text: join(["the submitted toolchain requirement ", declared as String, " is not the approved bundle's ", seen as String], ""))
         gunbc.compute.work_request.ToolchainAdmitted { admitted } =>
           restricted_compile_served_or_built(instance: instance, attempt: attempt, work: work, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: known.paths,
-            subject: gunbc.compute.work_request.WorkSubject { manifest: known.manifest, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: tree } }, build_manifest: known.build_manifest, toolchain: admitted, before: before, store: store)
+            subject: gunbc.compute.work_request.WorkSubject { manifest: known.manifest, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: tree } }, build_manifest: known.build_manifest, toolchain: admitted, before: before, store: store, prepared: prepared)
       }
   }
 }
 
-fn restricted_compile_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore) -> gunbc.cli_wire.CliWireResponse {
+fn restricted_compile_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, prepared: String) -> gunbc.cli_wire.CliWireResponse {
   match work.operation {
     gunbc.compute.remote_build.RemoteCompileEntry { entry } =>
-      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: gunbc.compute.work_request.CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
+      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: gunbc.compute.work_request.CompileEntry { entry: entry }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store, prepared: prepared,
         run_of: (op, identity, request) => RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request, compiler: CompilerUnnamed })
     gunbc.compute.remote_build.RemoteRunDeclared { row } =>
       if count(gunbc.compute.declared_operation.declared_operation_outputs(key: row)) != 0 {
         restricted_compile_refused(text: join(["the declared operation ", gunbc.compute.declared_operation_key.declared_operation_word(key: row) as String, " declares outputs, and this route returns none yet: its answer would drop them"], ""))
       } else {
-      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: gunbc.compute.work_request.RunDeclared { row: row }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store,
+      restricted_compile_single_served_or_built(instance: instance, attempt: attempt, work: work, op: gunbc.compute.work_request.RunDeclared { row: row }, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store, prepared: prepared,
         run_of: (op, identity, request) => RestrictedDeclaredRun { row: row, subject: subject, op: op, identity: identity, request: request })
       }
     gunbc.compute.remote_build.RemoteRunClaims { modules } =>
-      restricted_compile_claims_served_or_built(instance: instance, attempt: attempt, work: work, modules: modules, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
+      restricted_compile_claims_served_or_built(instance: instance, attempt: attempt, work: work, modules: modules, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store, prepared: prepared)
   }
 }
 
-fn restricted_compile_single_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, op: gunbc.compute.work_request.WorkOperation, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, run_of: fn(gunbc.compute.work_request.WorkOperation, String, std.materialization_provider.ArtifactRequest) -> RestrictedCompileRun) -> gunbc.cli_wire.CliWireResponse {
+fn restricted_compile_single_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, op: gunbc.compute.work_request.WorkOperation, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, prepared: String, run_of: fn(gunbc.compute.work_request.WorkOperation, String, std.materialization_provider.ArtifactRequest) -> RestrictedCompileRun) -> gunbc.cli_wire.CliWireResponse {
   let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
   let identity = gunbc.compute.work_provider_local.compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
   match gunbc.compute.work_provider_local.compute_store_read(store: store, req: request) {
@@ -1029,17 +1189,19 @@ fn restricted_compile_single_served_or_built(instance: gunbc.roadmap.roadmap_das
     gunbc.compute.work_provider_local.ComputeStoreAbsent => {
       let run = run_of(op, identity, request)
       restricted_compile_seated(instance: instance, attempt: attempt, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: _ =>
-        restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store))
+        restricted_compile_built_consumed(prefix: prepared, built: restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)))
     }
   }
 }
 
 type RestrictedCompileProducerAdmission
   = RestrictedCompileProducerAdmitted { hold: gunbc.compute.compute_producer_lease.ComputeProducerHold }
+  | RestrictedCompileProducerInFlight { response: gunbc.cli_wire.CliWireResponse }
   | RestrictedCompileProducerAnswered { response: gunbc.cli_wire.CliWireResponse }
 
 type RestrictedCompileProducer
   = RestrictedCompileProducerHeld { leases: gunbc.compute.compute_producer_lease.ComputeProducerLeases, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold }
+  | RestrictedCompileProducerOccupied { response: gunbc.cli_wire.CliWireResponse }
   | RestrictedCompileProducerRefused { response: gunbc.cli_wire.CliWireResponse }
 
 data restricted_compile_producer_unheld_text: String = "no producer lease was taken for the request's identity, so no build is started: "
@@ -1052,13 +1214,22 @@ fn restricted_compile_producer_admission(identity: String, acquired: gunbc.compu
   match acquired {
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold } => RestrictedCompileProducerAdmitted { hold: hold }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold } => RestrictedCompileProducerAdmitted { hold: hold }
-    gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder } => RestrictedCompileProducerAnswered { response: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: holder)) }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder } => RestrictedCompileProducerInFlight { response: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: holder)) }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseContended { detail } => RestrictedCompileProducerInFlight { response: gunbc.compute.remote_build_serve_answer.remote_build_serve_answer(ending: gunbc.compute.remote_build_wire.ServeWorkInFlight, text: restricted_compile_in_flight_text(identity: identity, holder: detail)) }
     gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail } => RestrictedCompileProducerAnswered { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, detail)) }
   }
 }
 
 fn restricted_compile_private_directory(path: String) -> gunbc.compute.compute_exec.ComputeExec {
   gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.env.env_absolute_program().invocation as String, workdir: "/", args: ["mkdir", "-p", "-m", "0700", path])
+}
+
+fn restricted_compile_producer_of(leases: gunbc.compute.compute_producer_lease.ComputeProducerLeases, admission: RestrictedCompileProducerAdmission) -> RestrictedCompileProducer {
+  match admission {
+    RestrictedCompileProducerAdmitted { hold } => RestrictedCompileProducerHeld { leases: leases, hold: hold }
+    RestrictedCompileProducerInFlight { response } => RestrictedCompileProducerOccupied { response: response }
+    RestrictedCompileProducerAnswered { response } => RestrictedCompileProducerRefused { response: response }
+  }
 }
 
 fn restricted_compile_producer(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, identity: String, holder: String, term: Int) -> RestrictedCompileProducer {
@@ -1072,10 +1243,7 @@ fn restricted_compile_producer(instance: gunbc.roadmap.roadmap_dashboard_instanc
             std.optional.Absent => RestrictedCompileProducerRefused { response: restricted_compile_cannot_serve(text: concat(restricted_compile_producer_unheld_text, "the host clock could not be read, so the lease has no term")) }
             std.optional.Present { value: now } => {
               let owner = gunbc.compute.compute_producer_lease.compute_producer_lease_owner(holder_line: join(["holder ", holder, "\n"], ""), term_expires_at: now + term, detail: join(["restricted-compile ", identity, "\n"], ""))
-              match restricted_compile_producer_admission(identity: identity, acquired: gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: leases, identity: identity, owner: owner, now: now)) {
-                RestrictedCompileProducerAdmitted { hold } => RestrictedCompileProducerHeld { leases: leases, hold: hold }
-                RestrictedCompileProducerAnswered { response } => RestrictedCompileProducerRefused { response: response }
-              }
+              restricted_compile_producer_of(leases: leases, admission: restricted_compile_producer_admission(identity: identity, acquired: gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: leases, identity: identity, owner: owner, now: now)))
             }
           }
       }
@@ -1097,6 +1265,7 @@ type RestrictedCompileSeated {
 
 fn restricted_compile_seated(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, identity: String, build: fn(Bool) -> RestrictedCompileBuilt) -> gunbc.cli_wire.CliWireResponse {
   match restricted_compile_producer(instance: instance, identity: identity, holder: scratch, term: gunbc.compute.restricted_compile_units.restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) {
+    RestrictedCompileProducerOccupied { response } => response
     RestrictedCompileProducerRefused { response } => response
     RestrictedCompileProducerHeld { leases, hold } => {
       let seated = restricted_compile_seated_held(instance: instance, attempt: attempt, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, build: build)
@@ -1257,11 +1426,14 @@ fn restricted_compile_run_path_text(run: RestrictedCompileRun) -> String {
   }
 }
 
-fn restricted_compile_run_runs_gunbc(run: RestrictedCompileRun) -> Bool {
+fn restricted_compile_needs(run: RestrictedCompileRun, input: std.judgment_contract.DemandIdentity) -> std.types.List<gunbc.compute.prerequisites.Requirement> {
   match run {
-    RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: _, request: _, compiler: _ } => true
-    RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members: _, attached: _, compiler: _ } => true
-    RestrictedDeclaredRun { row: _, subject: _, op: _, identity: _, request: _ } => false
+    RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity, request: _, compiler: _ } =>
+      [gunbc.compute.prerequisites.work_need(key: identity, inputs: [input])]
+    RestrictedClaimRunSet { subject: _, toolchain: _, identity: _, members, attached: _, compiler: _ } =>
+      map(members, m => gunbc.compute.prerequisites.work_need(key: m.identity, inputs: [input]))
+    RestrictedDeclaredRun { row: _, subject: _, op: _, identity, request: _ } =>
+      [gunbc.compute.prerequisites.work_need(key: identity, inputs: [])]
   }
 }
 
@@ -1592,7 +1764,7 @@ fn restricted_compile_transfer(instance: gunbc.roadmap.roadmap_dashboard_instanc
       let time = RestrictedUnitTimeGrant { per_command_seconds: command_seconds, elapsed_upper_seconds: restricted_unit_elapsed_upper_seconds(launched: launched, answered: extdeps.clock.clock_unix_millis_read()) }
       let reading = answered.reading
       let transfer = exchange.transfer
-      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
       let environment = restricted_compile_environment_standing(before: before, after: after)
       match transfer {
         TransferNeverConnected { exit_code } =>
@@ -2066,7 +2238,7 @@ fn restricted_claim_module_lookup(store: gunbc.compute.work_provider_local.Compu
   }
 }
 
-fn restricted_compile_claims_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore) -> gunbc.cli_wire.CliWireResponse {
+fn restricted_compile_claims_served_or_built(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, modules: std.types.List<gunbc.compute.remote_build.RemoteClaimModule>, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, prepared: String) -> gunbc.cli_wire.CliWireResponse {
   let looked = map(modules, m => restricted_claim_module_lookup(store: store, subject: subject, toolchain: toolchain, claim_module: m))
   let refusals = flat_map(looked, l => match l { RestrictedClaimLookupRefused { detail } => [detail]  _ => [] as std.types.List<String> })
   let attached = flat_map(looked, l => match l { RestrictedClaimLookupAttached { result } => [result]  _ => [] as std.types.List<RestrictedClaimModuleResult> })
@@ -2080,7 +2252,7 @@ fn restricted_compile_claims_served_or_built(instance: gunbc.roadmap.roadmap_das
         let identity = restricted_claim_attempt_identity(identities: map(members, m => m.identity))
         let run = RestrictedClaimRunSet { subject: subject, toolchain: toolchain, identity: identity, members: members, attached: attached, compiler: CompilerUnnamed }
         restricted_compile_seated(instance: instance, attempt: attempt, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: _ =>
-          restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store))
+          restricted_compile_built_consumed(prefix: prepared, built: restricted_compile_build(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)))
       }
   }
 }
@@ -2202,68 +2374,18 @@ fn restricted_compile_compiler_request(subject: gunbc.compute.work_request.WorkS
 }
 
 fn restricted_compile_compiler_identity(subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain) -> String {
-  gunbc.compute.work_provider_local.compute_work_identity(subject: restricted_compile_compiler_subject(subject: subject, build_manifest: build_manifest), op: gunbc.compute.work_request.work_default_build(), toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
+  std.materialization_provider.request_canonical_digest(req: restricted_compile_compiler_request(subject: subject, build_manifest: build_manifest, toolchain: toolchain)).hex as String
 }
 
-type RestrictedCompilerResolution
-  = RestrictedCompilerStored { compiler: RestrictedCompiler }
-  | RestrictedCompilerAbsent
-  | RestrictedCompilerRefused { detail: String }
-
-fn restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.ComputeDependencyRead, identity: String, build_manifest: std.content_hash.Sha256Digest) -> RestrictedCompilerResolution {
+fn restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.ComputeDependencyRead, identity: String, build_manifest: std.content_hash.Sha256Digest) -> gunbc.compute.prerequisites.Lookup<RestrictedCompiler> {
   match read {
-    gunbc.compute.work_provider_local.ComputeDependencyAbsent => RestrictedCompilerAbsent
-    gunbc.compute.work_provider_local.ComputeDependencyRefused { detail } => RestrictedCompilerRefused { detail: join(["the stored compiler build ", identity, " is unreadable or does not verify, so it is refused and not rebuilt: ", detail], "") }
+    gunbc.compute.work_provider_local.ComputeDependencyAbsent => gunbc.compute.prerequisites.Missing
+    gunbc.compute.work_provider_local.ComputeDependencyRefused { detail } => gunbc.compute.prerequisites.Refused { detail: join(["the stored compiler build ", identity, " is unreadable or does not verify, so it is refused and not rebuilt: ", detail], "") }
     gunbc.compute.work_provider_local.ComputeDependencyResolved { dependency } =>
       match dependency {
-        gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => RestrictedCompilerStored { compiler: RestrictedCompiler { identity: identity, build_manifest: build_manifest, gunbc: gunbc } }
-        gunbc.compute.work_provider_local.NoComputeDependency => RestrictedCompilerRefused { detail: join(["the stored compiler build ", identity, " resolved to no binary"], "") }
+        gunbc.compute.work_provider_local.VerifiedBuildBinaries { gunbc } => gunbc.compute.prerequisites.Restored { product: RestrictedCompiler { identity: identity, build_manifest: build_manifest, gunbc: gunbc } }
+        gunbc.compute.work_provider_local.NoComputeDependency => gunbc.compute.prerequisites.Refused { detail: join(["the stored compiler build ", identity, " resolved to no binary"], "") }
       }
-  }
-}
-
-type RestrictedCompilerStanding
-  = CompilerStandingStored
-  | CompilerStandingAbsent
-  | CompilerStandingRefused { detail: String }
-
-fn restricted_compile_compiler_standing(resolution: RestrictedCompilerResolution) -> RestrictedCompilerStanding {
-  match resolution {
-    RestrictedCompilerStored { compiler: _ } => CompilerStandingStored
-    RestrictedCompilerAbsent => CompilerStandingAbsent
-    RestrictedCompilerRefused { detail } => CompilerStandingRefused { detail: detail }
-  }
-}
-
-fn restricted_compile_stored_compiler(resolution: RestrictedCompilerResolution) -> RestrictedCompiler? {
-  match resolution {
-    RestrictedCompilerStored { compiler } => std.optional.Present { value: compiler }
-    _ => none
-  }
-}
-
-type RestrictedCompilerPlan
-  = CompilerPlanOperationOnly { supplies_gunbc: Bool }
-  | CompilerPlanBuildThenOperation
-  | CompilerPlanRefused { detail: String }
-
-fn restricted_compile_compiler_plan(runs_gunbc: Bool, standing: RestrictedCompilerStanding) -> RestrictedCompilerPlan {
-  if !runs_gunbc {
-    CompilerPlanOperationOnly { supplies_gunbc: false }
-  } else {
-    match standing {
-      CompilerStandingStored => CompilerPlanOperationOnly { supplies_gunbc: true }
-      CompilerStandingAbsent => CompilerPlanBuildThenOperation
-      CompilerStandingRefused { detail } => CompilerPlanRefused { detail: detail }
-    }
-  }
-}
-
-fn restricted_compile_plan_connections(plan: RestrictedCompilerPlan) -> std.types.List<gunbc.compute.restricted_compile_units.RestrictedCompileConnection> {
-  match plan {
-    CompilerPlanOperationOnly { supplies_gunbc: _ } => [gunbc.compute.restricted_compile_units.OperationConnection]
-    CompilerPlanBuildThenOperation => [gunbc.compute.restricted_compile_units.CompilerBuildConnection, gunbc.compute.restricted_compile_units.OperationConnection]
-    CompilerPlanRefused { detail: _ } => []
   }
 }
 
@@ -2272,10 +2394,6 @@ fn restricted_compile_connection_identity_text(connection: gunbc.compute.restric
     gunbc.compute.restricted_compile_units.CompilerBuildConnection => gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: build_manifest_hex)
     gunbc.compute.restricted_compile_units.OperationConnection => ""
   }
-}
-
-fn restricted_compile_cargo_builds_planned(plan: RestrictedCompilerPlan, build_manifest_hex: std.types.NonEmptyStr) -> Int {
-  count(restricted_compile_plan_connections(plan: plan) |> filter(c => restricted_compile_connection_identity_text(connection: c, build_manifest_hex: build_manifest_hex) != ""))
 }
 
 type RestrictedCompilerFrame {
@@ -2493,50 +2611,73 @@ fn restricted_compile_built_consumed(prefix: String, built: RestrictedCompileBui
 }
 
 fn restricted_compile_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, work: gunbc.compute.remote_build.RemoteBuildWork, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, toolchain: gunbc.compute.work_request.AdmittedToolchain, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore) -> RestrictedCompileBuilt {
-  let identity = restricted_compile_compiler_identity(subject: subject, build_manifest: build_manifest, toolchain: toolchain)
   let request = restricted_compile_compiler_request(subject: subject, build_manifest: build_manifest, toolchain: toolchain)
-  let named = if restricted_compile_run_runs_gunbc(run: run) { CompilerBuildNamed { identity: identity, build_manifest: build_manifest } } else { CompilerUnnamed }
-  let resolution = if restricted_compile_run_runs_gunbc(run: run) { restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest) } else { RestrictedCompilerAbsent }
-  match restricted_compile_compiler_plan(runs_gunbc: restricted_compile_run_runs_gunbc(run: run), standing: restricted_compile_compiler_standing(resolution: resolution)) {
-    CompilerPlanRefused { detail } =>
-      restricted_compile_run_infrastructure(run: restricted_compile_run_compiler_named(run: run, compiler: named), transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: detail }, detail: detail)
-    CompilerPlanOperationOnly { supplies_gunbc } =>
-      match restricted_compile_stored_compiler(resolution: resolution) {
-        std.optional.Absent =>
-          if supplies_gunbc {
-            restricted_compile_run_infrastructure(run: restricted_compile_run_compiler_named(run: run, compiler: named), transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: "the plan supplies a stored compiler and the store's resolution carries none" }, detail: "the plan supplies a stored compiler and the store's resolution carries none")
-          } else {
-            restricted_compile_operation(instance: instance, attempt: attempt, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store, supplied: none)
-          }
-        std.optional.Present { value: compiler } =>
-          restricted_compile_built_consumed(prefix: concat(restricted_compile_compiler_consumption(compiler: restricted_compiler_naming(compiler: compiler)), "served from the store; "),
-            built: restricted_compile_operation(instance: instance, attempt: attempt, work: work, run: restricted_compile_run_compiler_named(run: run, compiler: restricted_compiler_naming(compiler: compiler)), bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store, supplied: compiler))
-      }
-    CompilerPlanBuildThenOperation =>
-      match restricted_compile_compiler_build(instance: instance, attempt: attempt, run: restricted_compile_run_compiler_named(run: run, compiler: named), bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity) {
-        RestrictedCompilerNotBuilt { built } => built
-        RestrictedCompilerReady { compiler, consumption } =>
-          restricted_compile_built_consumed(prefix: consumption,
-            built: restricted_compile_operation(instance: instance, attempt: attempt, work: work, run: restricted_compile_run_compiler_named(run: run, compiler: restricted_compiler_naming(compiler: compiler)), bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store, supplied: compiler))
+  let identity = std.materialization_provider.request_canonical_digest(req: request).hex as String
+  let input = gunbc.compute.prerequisites.product_id(key: identity)
+  let needs = restricted_compile_needs(run: run, input: input)
+  let empty: v2.std.demand_engine.DemandEngine<RestrictedCompiler> = v2.std.demand_engine.demand_engine_empty()
+  let graph = gunbc.compute.prerequisites.plan(empty: empty, needs: needs)
+  let resolved: gunbc.compute.prerequisites.Acquisition<RestrictedCompiler, RestrictedCompileBuilt> = if gunbc.compute.prerequisites.batch_ready(engine: graph, needs: needs) {
+    gunbc.compute.prerequisites.Supplied { engine: graph, note: "" }
+  } else {
+    let named = restricted_compile_run_compiler_named(run: run, compiler: CompilerBuildNamed { identity: identity, build_manifest: build_manifest })
+    gunbc.compute.prerequisites.obtain(
+      engine: graph, id: input, seats: 1,
+      read: _ => restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest),
+      produce: _ => match restricted_compile_compiler_build(commit: work.commit, instance: instance, attempt: attempt, run: named, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity) {
+        RestrictedCompilerNotBuilt { built } => gunbc.compute.prerequisites.Failed { error: built }
+        RestrictedCompilerReady { compiler, consumption } => gunbc.compute.prerequisites.Produced { value: compiler, note: consumption }
+      },
+      reject: detail => restricted_compile_run_infrastructure(run: named, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: detail }, detail: detail),
+      reused: compiler => concat(restricted_compile_compiler_consumption(compiler: restricted_compiler_naming(compiler: compiler)), "served from the store; "),
+    )
+  }
+  match resolved {
+    gunbc.compute.prerequisites.Stopped { engine: _, error, note } => restricted_compile_built_consumed(prefix: note, built: error)
+    gunbc.compute.prerequisites.Supplied { engine, note: prefix } =>
+      if !gunbc.compute.prerequisites.batch_ready(engine: engine, needs: needs) {
+        restricted_compile_run_unprepared(run: run, detail: "the operation has an unsatisfied prerequisite")
+      } else {
+        let supplied = gunbc.compute.prerequisites.available(engine: engine, id: input)
+        let consumer = match supplied {
+          std.optional.Absent => run
+          std.optional.Present { value: compiler } => restricted_compile_run_compiler_named(run: run, compiler: restricted_compiler_naming(compiler: compiler))
+        }
+        let begin = extdeps.clock.clock_unix_millis_read()
+        let built = restricted_compile_operation(instance: instance, attempt: attempt, work: work, run: consumer, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, before: before, store: store, supplied: supplied)
+        let end = extdeps.clock.clock_unix_millis_read()
+        let batch = match run {
+          RestrictedCompileEntryRun { entry: _, subject: _, op: _, identity: key, request: _, compiler: _ } => key
+          RestrictedClaimRunSet { subject: _, toolchain: _, identity: key, members: _, attached: _, compiler: _ } => key
+          RestrictedDeclaredRun { row: _, subject: _, op: _, identity: key, request: _ } => key
+        }
+        let span = gunbc.compute.prerequisites.timing_record(name: "operation-batch", key: batch, started: begin, ended: end)
+        restricted_compile_built_consumed(prefix: join([prefix, span], "\n"), built: built)
       }
   }
 }
 
-fn restricted_compile_compiler_build(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String) -> RestrictedCompilerBuild {
+fn restricted_compile_compiler_build(commit: extdeps.git.object_store.GitObjectId, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: gunbc.compute.restricted_request_attempt.RestrictedRequestAttemptHeld, run: RestrictedCompileRun, bundle: gunbc.compute.restricted_compile_units.RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: std.types.List<String>, subject: gunbc.compute.work_request.WorkSubject, build_manifest: std.content_hash.Sha256Digest, before: std.content_hash.Sha256Digest, store: gunbc.compute.work_provider_local.ComputeStore, request: std.materialization_provider.ArtifactRequest, identity: String) -> RestrictedCompilerBuild {
   match restricted_compile_producer(instance: instance, identity: identity, holder: scratch, term: gunbc.compute.restricted_compile_units.restricted_compile_connection_transfer_seconds(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, limits: limits, command_seconds: command_seconds)) {
+    RestrictedCompileProducerOccupied { response } =>
+      RestrictedCompilerNotBuilt { built: RestrictedCompileBuilt { transfer: TransferNeverLaunched, unit: none, ending: RestrictedCompileAnsweredBy { response: response }, consumption: join(["no result: no producer lease was taken for compiler build ", identity], "") } }
     RestrictedCompileProducerRefused { response } =>
       RestrictedCompilerNotBuilt { built: RestrictedCompileBuilt { transfer: TransferNeverLaunched, unit: none, ending: RestrictedCompileAnsweredBy { response: response }, consumption: join(["no result: no producer lease was taken for compiler build ", identity], "") } }
     RestrictedCompileProducerHeld { leases, hold } =>
       match restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest) {
-        RestrictedCompilerStored { compiler } => restricted_compile_compiler_stored_under_lease(run: run, leases: leases, hold: hold, compiler: compiler)
-        RestrictedCompilerRefused { detail } => restricted_compile_compiler_refused_under_lease(run: run, leases: leases, hold: hold, detail: detail)
-        RestrictedCompilerAbsent => {
+        gunbc.compute.prerequisites.Restored { product: compiler } => restricted_compile_compiler_stored_under_lease(run: run, leases: leases, hold: hold, compiler: compiler)
+        gunbc.compute.prerequisites.Refused { detail } => restricted_compile_compiler_refused_under_lease(run: run, leases: leases, hold: hold, detail: detail)
+        gunbc.compute.prerequisites.Missing => {
+          let published = gunbc.compute.prerequisite_admission.publish(instance: instance, key: gunbc.compute.prerequisite_admission.compiler_scope(commit: extdeps.git.object_store.git_object_id_wire_hex(oid: commit) as String), hold: hold)
           let connected = restricted_compile_compiler_connection(instance: instance, attempt: attempt, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, before: before, store: store, request: request, identity: identity)
           if !restricted_compile_build_end_releases(end: connected.end) {
             RestrictedCompilerNotBuilt { built: restricted_compile_compiler_unconfirmed(run: run, connected: connected) }
           } else {
             match restricted_compile_producer_release(leases: leases, hold: hold) {
-              std.optional.Absent => connected.build
+              std.optional.Absent => match connected.build {
+                RestrictedCompilerReady { compiler, consumption } => RestrictedCompilerReady { compiler: compiler, consumption: concat(if published { "prerequisite advertised\n" } else { "prerequisite advertisement missed\n" }, consumption) }
+                _ => connected.build
+              }
               std.optional.Present { value: why } =>
                 RestrictedCompilerNotBuilt { built: restricted_compile_run_infrastructure(run: run, transfer: TransferNeverLaunched, unit: none, cause: _ => gunbc.compute.work_request.StoreUnavailable { detail: concat("the compiler build ended and then ", why) }, detail: concat("the compiler build ended and then ", why)) }
             }
@@ -2644,7 +2785,7 @@ fn restricted_compile_compiler_transfer(instance: gunbc.roadmap.roadmap_dashboar
       let build_unit = if head.success { restricted_compile_answer_unit_of_head(head: head.text) } else { none }
       let time = RestrictedUnitTimeGrant { per_command_seconds: command_seconds, elapsed_upper_seconds: restricted_unit_elapsed_upper_seconds(launched: launched, answered: extdeps.clock.clock_unix_millis_read()) }
       let end = restricted_compile_build_end_awaited(workdir: scratch, transfer: exchange.transfer, unit: build_unit, limits: limits, command_seconds: command_seconds)
-      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance), cotenancy: gunbc.compute.restricted_compile_capacity.restricted_compile_cotenancy_for_host(host: instance.host_identity as product.host_identity.HostIdentity))
       let build = restricted_compile_compiler_answered(run: run, exchange: exchange, build_unit: build_unit, answer: answer, bound: bound, scratch: scratch, limits: limits, time: time, environment: restricted_compile_environment_standing(before: before, after: after), subject: subject, build_manifest: build_manifest, store: store, request: request, identity: identity)
       RestrictedCompilerConnected { build: build, transfer: exchange.transfer, unit: build_unit, end: end }
     }
@@ -2714,9 +2855,9 @@ fn restricted_compile_compiler_emitted(run: RestrictedCompileRun, transfer: Rest
             RestrictedCompileNotStored { detail } => restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: concat("the compiler was built and verified, but not stored, so it is not used: ", detail) }, consumption: consumption)
             RestrictedCompileStored =>
               match restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.compute_dependency_read(store: store, build: request), identity: identity, build_manifest: build_manifest) {
-                RestrictedCompilerAbsent => restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: "the compiler was stored and does not read back" }, consumption: consumption)
-                RestrictedCompilerRefused { detail } => restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: detail }, consumption: consumption)
-                RestrictedCompilerStored { compiler } =>
+                gunbc.compute.prerequisites.Missing => restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: "the compiler was stored and does not read back" }, consumption: consumption)
+                gunbc.compute.prerequisites.Refused { detail } => restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: detail }, consumption: consumption)
+                gunbc.compute.prerequisites.Restored { product: compiler } =>
                   if (restricted_compiler_digest(compiler: compiler).hex as String) != (frame.digest.hex as String) {
                     restricted_compile_compiler_refused(run: run, transfer: transfer, build_unit: build_unit, cause: gunbc.compute.work_request.StoreUnavailable { detail: join(["the stored compiler reads back as sha256 ", restricted_compiler_digest(compiler: compiler).hex as String, ", not the ", frame.digest.hex as String, " the build unit digested"], "") }, consumption: consumption)
                   } else {

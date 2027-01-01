@@ -28,7 +28,7 @@ fn step_named(job: extdeps.github.actions.Job, name: String) -> extdeps.github.a
   }
 }
 
-fn step_named_in(job_o: Outcome<extdeps.github.actions.Job>, name: String) -> extdeps.github.actions.Step? {
+fn step_named_in(job_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, name: String) -> extdeps.github.actions.Step? {
   match v2.std.diagnostic.outcome_accepted_value(job_o) {
     std.optional.Present { value: job } => step_named(job: job, name: name)
     std.optional.Absent => none
@@ -49,21 +49,21 @@ fn step_if_text(step: extdeps.github.actions.Step) -> String {
   }
 }
 
-fn step_name_of(step_o: Outcome<extdeps.github.actions.Step>) -> String {
+fn step_name_of(step_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step_o) {
     std.optional.Present { value: step } => step_name_text(step: step)
     std.optional.Absent => ""
   }
 }
 
-fn step_if_of(step_o: Outcome<extdeps.github.actions.Step>) -> String {
+fn step_if_of(step_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(step_o) {
     std.optional.Present { value: step } => step_if_text(step: step)
     std.optional.Absent => ""
   }
 }
 
-fn is_accepted_step(step_o: Outcome<extdeps.github.actions.Step>) -> Bool {
+fn is_accepted_step(step_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>) -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(step_o) {
     std.optional.Present { value: _ } => true
     std.optional.Absent => false
@@ -87,28 +87,28 @@ fn concurrency_group_text(job: extdeps.github.actions.Job) -> String {
   }
 }
 
-fn runs_on_text_of(job_o: Outcome<extdeps.github.actions.Job>) -> String {
+fn runs_on_text_of(job_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(job_o) {
     std.optional.Present { value: job } => runs_on_text(job: job)
     std.optional.Absent => ""
   }
 }
 
-fn concurrency_group_text_of(job_o: Outcome<extdeps.github.actions.Job>) -> String {
+fn concurrency_group_text_of(job_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> String {
   match v2.std.diagnostic.outcome_accepted_value(job_o) {
     std.optional.Present { value: job } => concurrency_group_text(job: job)
     std.optional.Absent => ""
   }
 }
 
-fn step_names_of(job_o: Outcome<extdeps.github.actions.Job>) -> std.types.List<String> {
+fn step_names_of(job_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> std.types.List<String> {
   match v2.std.diagnostic.outcome_accepted_value(job_o) {
     std.optional.Present { value: job } => step_names(job: job)
     std.optional.Absent => []
   }
 }
 
-fn mode_steps_of(job_o: Outcome<extdeps.github.actions.Job>) -> std.types.List<extdeps.github.actions.Step> {
+fn mode_steps_of(job_o: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>) -> std.types.List<extdeps.github.actions.Step> {
   match v2.std.diagnostic.outcome_accepted_value(job_o) {
     std.optional.Present { value: job } => mode_steps(job: job)
     std.optional.Absent => []
@@ -144,27 +144,11 @@ test fn the_emitter_produces_the_peer_run_job() -> Bool {
   runs_on_text_of(job_o: job) != ""
 }
 
-test fn the_job_runs_on_the_executing_peer_not_on_the_target() -> Bool {
-  let job = gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job()
-  std.algebra.string_contains(s: runs_on_text_of(job_o: job), pattern: "github.event.inputs.host")
-    && !std.algebra.string_contains(s: runs_on_text_of(job_o: job), pattern: "github.event.inputs.subject_host")
-    && std.algebra.string_contains(s: runs_on_text_of(job_o: job), pattern: gunbc.host.host_hostname_converge.hostname_converge_peer_input_name as String)
-}
-
-test fn the_peer_pin_is_the_standard_host_pin() -> Bool {
-  let job = gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job()
-  runs_on_text_of(job_o: job) == gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression
-}
-
-test fn the_peer_pin_is_an_expression_over_the_dispatch() -> Bool {
-  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job()) {
-    std.optional.Absent => false
-    std.optional.Present { value: job } =>
-      match job.runner {
-        extdeps.github.actions.RunsOnExpression { expression: e } => std.algebra.string_contains(s: e, pattern: "fromJSON(format(")
-        _ => false
-      }
-  }
+test fn the_job_runs_on_the_peer_the_dispatch_names_not_on_the_target() -> Bool {
+  let runs_on = runs_on_text_of(job_o: gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job())
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_placement(mode: gunbc.fleet.fleet_converge_workflow.HostnameConverge) == gunbc.fleet.fleet_converge_executor.DispatchChoosesMachine
+    && std.algebra.string_contains(s: runs_on, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_host_runner_expression_body)
+    && !std.algebra.string_contains(s: runs_on, pattern: "inputs.subject_host")
 }
 
 test fn the_job_carries_plan_apply_read_back_and_adopt() -> Bool {
@@ -449,7 +433,7 @@ test fn the_target_and_the_peer_are_read_from_different_declared_fields() -> Boo
       let peer = step_env_value(step: plan, key: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name as String)
       let act = step_env_value(step: plan, key: gunbc.host.host_hostname_converge.hostname_converge_act_env_name as String)
       target == gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_target_input_name as String)
-        && peer == gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_peer_input_name as String)
+        && peer == gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_executor_host_value(mode: gunbc.fleet.fleet_converge_workflow.HostnameConverge)
         && act == gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_input_interpolation(input: gunbc.host.host_hostname_converge.hostname_converge_act_input_name as String)
         && (gunbc.host.host_hostname_converge.hostname_converge_target_input_name as String) != (gunbc.host.host_hostname_converge.hostname_converge_peer_input_name as String)
         && (gunbc.host.host_hostname_converge.hostname_converge_target_input_name as String) != (gunbc.host.host_hostname_converge.hostname_converge_act_input_name as String)

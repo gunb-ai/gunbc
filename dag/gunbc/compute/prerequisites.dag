@@ -1,0 +1,161 @@
+module gunbc.compute.prerequisites
+
+
+type Requirement {
+  consumer: std.judgment_contract.DemandIdentity
+  inputs: std.types.List<std.judgment_contract.DemandIdentity>
+}
+
+fn identity(kind: std.cache_identity.ArtifactKindId, subject: String) -> std.judgment_contract.DemandIdentity {
+  std.judgment_contract.DemandIdentity {
+    kind: kind,
+    subject: std.judgment_contract.identity_text_component(content: subject as std.types.NonEmptyStr),
+    declared_inputs: [],
+  }
+}
+
+fn attach<V>(engine: v2.std.demand_engine.DemandEngine<V>, need: Requirement) -> v2.std.demand_engine.DemandEngine<V> {
+  let inputs = fold(need.inputs, init: engine, f: (e, id) =>
+    v2.std.demand_engine.demand_engine_request(e: e, id: id, nature: std.materialization_ladder.IdempotentEffect))
+  let consumer = v2.std.demand_engine.demand_engine_request(e: inputs, id: need.consumer, nature: std.materialization_ladder.FreshEffect)
+  fold(need.inputs, init: consumer, f: (e, id) =>
+    v2.std.demand_engine.demand_engine_relate(e: e, relation: v2.std.dependency.DependencyRelation {
+      prerequisite: id, dependent: need.consumer, kind: v2.std.dependency.DataDependsOn,
+    }))
+}
+
+fn plan<V>(empty: v2.std.demand_engine.DemandEngine<V>, needs: std.types.List<Requirement>) -> v2.std.demand_engine.DemandEngine<V> {
+  v2.std.demand_engine.demand_engine_seal(e: fold(needs, init: empty, f: (e, need) => attach(engine: e, need: need)))
+}
+
+fn next<V>(engine: v2.std.demand_engine.DemandEngine<V>, seats: Int) -> std.judgment_contract.DemandIdentity? {
+  match v2.std.demand_engine.demand_engine_next(e: engine, offer: v2.std.demand_engine.DemandLeaseOffer { seats: seats }) {
+    v2.std.demand_engine.DemandNotAdmitted { cause: _ } => none
+    v2.std.demand_engine.DemandAdmitted { identity: id } => std.optional.Present { value: id }
+  }
+}
+
+fn available<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> V? {
+  match v2.std.demand_engine.demand_engine_entry(e: engine, id: id) {
+    std.optional.Absent => none
+    std.optional.Present { value: entry } => match entry.state {
+      v2.std.demand_engine.DemandAvailable { value } => std.optional.Present { value: value }
+      _ => none
+    }
+  }
+}
+
+fn finish<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity, result: V?) -> v2.std.demand_engine.DemandEngine<V> {
+  match v2.std.demand_engine.demand_engine_entry(e: engine, id: id) {
+    std.optional.Absent => engine
+    std.optional.Present { value: entry } =>
+      if v2.std.demand_engine.demand_state_is_running(s: entry.state) {
+        v2.std.demand_engine.demand_engine_settle(e: engine, id: id, state: match result {
+          std.optional.Present { value } => v2.std.demand_engine.DemandAvailable { value: value }
+          std.optional.Absent => v2.std.demand_engine.DemandRefused
+        })
+      } else { engine }
+  }
+}
+
+fn ready<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> Bool {
+  match v2.std.demand_engine.demand_engine_entry(e: engine, id: id) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => v2.std.demand_engine.demand_state_is_ready(s: entry.state)
+  }
+}
+
+type Lookup<V>
+  = Missing
+  | Restored { product: V }
+  | Refused { detail: String }
+
+fn resolve<V>(engine: v2.std.demand_engine.DemandEngine<V>, id: std.judgment_contract.DemandIdentity, lookup: Lookup<V>) -> v2.std.demand_engine.DemandEngine<V> {
+  if !ready(engine: engine, id: id) {
+    engine
+  } else {
+    match lookup {
+      Missing => engine
+      Restored { product } => v2.std.demand_engine.demand_engine_settle(e: engine, id: id, state: v2.std.demand_engine.DemandAvailable { value: product })
+      Refused { detail: _ } => v2.std.demand_engine.demand_engine_settle(e: engine, id: id, state: v2.std.demand_engine.DemandRefused)
+    }
+  }
+}
+
+fn work_need(key: String, inputs: std.types.List<std.judgment_contract.DemandIdentity>) -> Requirement {
+  Requirement { consumer: identity(kind: "compute-operation", subject: key), inputs: inputs }
+}
+
+fn product_id(key: String) -> std.judgment_contract.DemandIdentity {
+  identity(kind: "compute-product", subject: key)
+}
+
+fn batch_ready<V>(engine: v2.std.demand_engine.DemandEngine<V>, needs: std.types.List<Requirement>) -> Bool {
+  count(needs) > 0 && all(needs, n => ready(engine: engine, id: n.consumer))
+}
+
+fn timing_record(name: String, key: String, started: extdeps.clock.ClockUnixMillisRead, ended: extdeps.clock.ClockUnixMillisRead) -> String {
+  match started {
+    extdeps.clock.ClockUnixMillisObserved { millis: a } => match ended {
+      extdeps.clock.ClockUnixMillisObserved { millis: b } =>
+        if (b as Int) < (a as Int) { "" } else {
+          join(["demand-span ", name, " ", key, " ", to_string(value: a as Int), " ", to_string(value: b as Int), "\n"], "")
+        }
+      _ => ""
+    }
+    _ => ""
+  }
+}
+
+type Production<V, E>
+  = Produced { value: V, note: String }
+  | Failed { error: E }
+
+type Acquisition<V, E>
+  = Supplied { engine: v2.std.demand_engine.DemandEngine<V>, note: String }
+  | Stopped { engine: v2.std.demand_engine.DemandEngine<V>, error: E, note: String }
+
+fn obtain<V, E>(
+  engine: v2.std.demand_engine.DemandEngine<V>,
+  id: std.judgment_contract.DemandIdentity,
+  seats: Int,
+  read: fn(Bool) -> Lookup<V>,
+  produce: fn(Bool) -> Production<V, E>,
+  reject: fn(String) -> E,
+  reused: fn(V) -> String
+) -> Acquisition<V, E> {
+  if !ready(engine: engine, id: id) {
+    match available(engine: engine, id: id) {
+      std.optional.Present { value } => Supplied { engine: engine, note: reused(value) }
+      std.optional.Absent => Stopped { engine: engine, error: reject("the required product is not ready"), note: "" }
+    }
+  } else {
+    let key = v2.std.demand_engine.demand_identity_key(id: id)
+    let started = extdeps.clock.clock_unix_millis_read()
+    let lookup = read(true)
+    let checked = extdeps.clock.clock_unix_millis_read()
+    let looked = resolve(engine: engine, id: id, lookup: lookup)
+    let trace = timing_record(name: "lookup", key: key, started: started, ended: checked)
+    match lookup {
+      Refused { detail } => Stopped { engine: looked, error: reject(detail), note: trace }
+      Restored { product } => Supplied { engine: looked, note: concat(trace, reused(product)) }
+      Missing =>
+        if next(engine: looked, seats: seats) != (std.optional.Present { value: id }) {
+          Stopped { engine: looked, error: reject("the required product was not admitted"), note: trace }
+        } else {
+          let running = v2.std.demand_engine.demand_engine_start(e: looked, id: id)
+          let result = produce(true)
+          let prefix = concat(trace, timing_record(name: "acquire", key: key, started: checked, ended: extdeps.clock.clock_unix_millis_read()))
+          match result {
+            Failed { error } => {
+              let failed = finish(engine: running, id: id, result: none)
+              let blocked = v2.std.demand_engine.demand_engine_all_entries(e: failed) |> filter(e => v2.std.demand_engine.demand_state_is_blocked(s: e.state))
+              Stopped { engine: failed, error: error, note: join([prefix, "blocked consumers=", to_string(value: count(blocked)), "\n"], "") }
+            }
+            Produced { value, note } =>
+              Supplied { engine: finish(engine: running, id: id, result: std.optional.Present { value: value }), note: concat(prefix, note) }
+          }
+        }
+    }
+  }
+}

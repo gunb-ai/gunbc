@@ -4,8 +4,7 @@
 use self::ParsedOccurrenceBindingSource::*;
 use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::*;
 pub use crate::std_occurrence_binding_candidates::{
-    AuthoredOrderRow, DeclarationExposureGrounding, DeclarationExposureRow,
-    OccurrenceBindingCandidateInputs, OccurrenceModulePathRow,
+    AuthoredOrderRow, DeclarationExposureGrounding, OccurrenceBindingCandidateInputs,
 };
 pub use crate::std_occurrence_identity::{
     DeclarationOccurrence, OccurrenceId, OccurrenceIndexEntry, OccurrenceTransport,
@@ -109,15 +108,15 @@ pub fn occurrence_binding_inputs_from_transport(
     grounding: DeclarationExposureGrounding,
 ) -> Rc<OccurrenceBindingCandidateInputs> {
     Rc::new(crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs {
-    module_paths: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<OccurrenceModulePathRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::OccurrenceModulePathRow {
+    module_paths: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::OccurrenceModulePathRow {
     occurrence: entry.projection.occurrence.clone(),
     module_path: module_path.clone(),
 })]), acc))),
-    exposure_rows: v1_rt::reverse(transport.declarations.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<DeclarationExposureRow>>>, declaration: Rc<crate::std_occurrence_identity::DeclarationOccurrence>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::DeclarationExposureRow {
+    exposure_rows: v1_rt::reverse(transport.declarations.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::DeclarationExposureRow>>>, declaration: Rc<crate::std_occurrence_identity::DeclarationOccurrence>| v1_rt::concat(Rc::new(vec![Rc::new(crate::std_occurrence_binding_candidates::DeclarationExposureRow {
     occurrence: declaration.occurrence.clone(),
     exposure: crate::std_occurrence_binding_candidates::declaration_exposure_from_containment(module_path.clone(), declaration.containment.clone(), grounding.clone(), declaration.bind_slot.clone()),
 })]), acc))),
-    authored_order_rows: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<AuthoredOrderRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![authored_order_row_from_entry(entry.clone())]), acc))),
+    authored_order_rows: v1_rt::reverse(transport.index.entries.clone().iter().cloned().fold(Rc::new(vec![]), |acc: Rc<Vec<Rc<crate::std_occurrence_binding_candidates::AuthoredOrderRow>>>, entry: Rc<crate::std_occurrence_identity::OccurrenceIndexEntry>| v1_rt::concat(Rc::new(vec![authored_order_row_from_entry(entry.clone())]), acc))),
 })
 }
 
@@ -151,7 +150,7 @@ pub fn references_named(
             match index_entry_for_occurrence(transport.clone(), reference.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
-                    true => v1_rt::concat(acc.clone(), Rc::new(vec![reference.clone()])),
+                    true => v1_rt::rc_list_push(acc.clone(), reference.clone()),
                     false => acc.clone(),
                 },
             }
@@ -170,7 +169,7 @@ pub fn declarations_named(
             match index_entry_for_occurrence(transport.clone(), declaration.occurrence.clone()) {
                 std::option::Option::None => acc.clone(),
                 Some(entry) => match (entry.projection.authored_name.clone() == name.clone()) {
-                    true => v1_rt::concat(acc.clone(), Rc::new(vec![declaration.clone()])),
+                    true => v1_rt::rc_list_push(acc.clone(), declaration.clone()),
                     false => acc.clone(),
                 },
             }

@@ -60,6 +60,7 @@ test fn a_wrong_presented_key_refuses_the_transport() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: join([gunbc.fleet.fleet_host_keys.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", wrong_public_key_base64], "")) {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
@@ -111,6 +112,7 @@ test fn an_empty_presented_line_never_binds() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: "") {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: observed } => observed == ""
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
@@ -131,6 +133,7 @@ test fn an_unanchored_host_refuses_the_transport() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: "mtcollins1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITOTALGARBAGEKEY0") {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "not the endpoint of any managed host")
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
@@ -156,6 +159,7 @@ test fn no_anchor_refuses_the_transport() -> Bool {
           std.optional.Absent => false
           std.optional.Present { value: t } =>
             match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: anchored_fixture_row()))) {
+              gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
               gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: cause } =>
                 std.algebra.string_contains(s: cause, pattern: "Read obligation")
                 && std.algebra.string_contains(s: cause, pattern: "mtcollins1-ssh-host-key")
@@ -182,6 +186,7 @@ test fn matching_presented_key_binds_the_anchored_host() -> Bool {
     std.optional.Present { value: t } =>
       let outcome = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row)))
       match outcome {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: outcome) == "bound; not a refusal"
         gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
@@ -203,6 +208,7 @@ test fn a_transport_to_another_machine_never_binds_the_anchored_host() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row))) {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "is not the endpoint of any managed host")
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: cause } => std.algebra.string_contains(s: cause, pattern: "srv2") && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
@@ -221,6 +227,7 @@ test fn a_transport_to_another_machine_never_binds_the_anchored_host() -> Bool {
 test fn a_local_shell_refuses_before_any_key_is_read() -> Bool {
   let row = anchored_fixture_row()
   match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: gunbc.host.host_effect.LocalShell, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: the_present_anchor(row: row))) {
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "local shell")
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
@@ -278,6 +285,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         provenance: foreign_address_anchor.provenance,
       }
       let host_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: host_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: host_sibling)) {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
@@ -291,6 +299,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
       let address_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: address_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_keys.known_hosts_line(k: address_sibling)) {
+        gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
         gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
         gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
@@ -315,6 +324,7 @@ fn anchored_pairing_refused(b: gunbc.host.anchored_host_transport.AnchoredHostBi
   std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
 ] {
   match b {
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: cause } => cause == expected
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
     gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
@@ -459,6 +469,7 @@ fn per_boot_pin_ok(boot_id: String, key_b64: String) -> gunbc.host.per_boot_cons
 
 fn per_boot_binding_kind(b: gunbc.host.anchored_host_transport.AnchoredHostBinding) -> String {
   match b {
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: _ } => "scan-unregistered"
     gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => "bound"
     gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => "not-the-anchored-host"
     gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => "anchor-not-for-row"
@@ -796,5 +807,54 @@ test fn an_unestablished_current_install_never_binds_a_provisioned_pin() -> Bool
         std.algebra.string_contains(s: why, pattern: "latest complete install")
       _ => false
     }
+  }
+}
+
+test fn the_scan_wet_refuses_a_host_the_registry_entry_does_not_name() -> Bool {
+  let text = gunbc.host.anchored_host_transport.anchored_host_key_scan_wet(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9)
+  std.algebra.string_contains(s: text, pattern: "scan refused")
+  && std.algebra.string_contains(s: text, pattern: "registry entry for anchored_host_key_scan_wet names")
+  && std.algebra.string_contains(s: text, pattern: "host-4a10df")
+  && std.algebra.string_contains(s: text, pattern: "not host-ba61f9")
+  && !std.algebra.string_contains(s: text, pattern: "prepared argv")
+  && !std.algebra.string_contains(s: text, pattern: "ssh-keyscan")
+}
+
+test fn the_scan_registration_guard_passes_the_registered_host_only() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_key_scan_registration_refusal(host: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host) {
+    std.optional.Absent => match gunbc.host.anchored_host_transport.anchored_host_key_scan_registration_refusal(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
+      std.optional.Present { value: refusal } =>
+        std.algebra.string_contains(s: refusal, pattern: "registry entry for anchored_host_key_scan_wet names")
+        && std.algebra.string_contains(s: refusal, pattern: "host-4a10df")
+        && !std.algebra.string_contains(s: refusal, pattern: "prepared argv")
+      _ => false
+    }
+    _ => false
+  }
+}
+
+test fn the_scan_registry_row_names_the_registered_host() -> Bool {
+  let rows = filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => std.decl_ref.declaration_ref_eq(a: r.site, b: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet")))
+  count(rows) == 1
+  && all(rows, r => std.algebra.string_contains(s: r.effect.subject as String, pattern: gunbc.host.anchored_host_transport.anchored_host_key_scan_registered_host as String))
+}
+
+test fn the_live_per_boot_route_refuses_an_unregistered_host_without_dispatching_the_scan() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_transport_live_per_boot(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, attempt_raw: "scan-refusal-claim", host_key: std.optional.Absent, expected_boot_id: "boot-x") {
+    gunbc.host.anchored_host_transport.AnchoredBindingScanUnregistered { cause: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "registry entry for anchored_host_key_scan_wet names")
+      && std.algebra.string_contains(s: cause, pattern: "host-4a10df")
+      && std.algebra.string_contains(s: cause, pattern: "not host-ba61f9")
+      && !std.algebra.string_contains(s: cause, pattern: "ssh-keyscan")
+    _ => false
+  }
+}
+
+test fn the_scan_dispatch_itself_refuses_an_unregistered_host() -> Bool {
+  match gunbc.host.anchored_host_transport.anchored_host_key_scan_dispatch(host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9) {
+    gunbc.host.anchored_host_transport.ScanUnregistered { cause: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "registry entry for anchored_host_key_scan_wet names")
+      && std.algebra.string_contains(s: cause, pattern: "not host-ba61f9")
+    _ => false
   }
 }

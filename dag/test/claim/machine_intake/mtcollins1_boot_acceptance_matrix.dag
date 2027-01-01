@@ -260,7 +260,7 @@ fn healthy_media() -> gunbc.megarac_media_model.MegaRacMediaWorld {
     withdraw_at: none,
     withdraw_after_ready: none,
     error_after_ready: none,
-    error_clears_on_stop: false, stop_at_ready: none, close_releases: true,
+    error_clears_on_stop: false, stop_at_ready: none, close_releases: true, fans: gunbc.megarac_media_model.megarac_fans_left_to_the_board,
   }
 }
 
@@ -332,7 +332,7 @@ fn is_hold_write(r: v2.std.operation_realization.DispatchRecord) -> Bool {
 data controller_writes: std.types.List<String> = [
   "diagnostic.ipmi.Tool.ChassisPowerControl", "diagnostic.ipmi.Tool.ChassisBootDevWithOptions",
   "diagnostic.ipmi.Tool.ChassisBootOptionsClear",
-  "megarac.Media.StartMedia", "megarac.Media.StopMedia", "diagnostic.ipmi.Tool.SolDeactivate",
+  "megarac.Media.StartMedia", "megarac.Media.StopMedia", "megarac.Media.SetFanManagerStatus", "megarac.Media.SetFanSpeed", "diagnostic.ipmi.Tool.SolDeactivate",
   "gunbc.machine_intake.sol_hold.ActivateHeld",
 ]
 
@@ -416,8 +416,14 @@ test fn a_healthy_census_completes_and_releases_its_collector() -> Bool {
         && precedes(route: route, earlier: "gunbc.machine_intake.sol_hold.ReleaseHeld", later: "Filesystem.Delete")
         && count_named(route: route, name: "Filesystem.Delete") == 2
         && controller_writes_are_under_the_hold(route: route)
+        && the_fans_are_held_before_the_power_action(route: route)
     _ => false
   }
+}
+
+fn the_fans_are_held_before_the_power_action(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
+  precedes(route: route, earlier: "megarac.Media.SetFanSpeed", later: "diagnostic.ipmi.Tool.ChassisPowerControl")
+    && precedes(route: route, earlier: "megarac.Media.GetFanInfo", later: "diagnostic.ipmi.Tool.ChassisPowerControl")
 }
 
 fn gate_admits(a: gunbc.machine_intake.mtcollins1_boot_run.SolHandoffAdmission) -> Bool {
@@ -463,7 +469,7 @@ fn held_unit_other_running() -> gunbc.machine_intake.mtcollins1_boot_dry_realiza
 
 fn held_unit_prior_acquire(key: std.types.NonEmptyStr) -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
   v2.std.witness_evaluation.evaluate_in_witness_frame(
-    frame: matrix_frame(world: held_unit_other_running()),
+    frame: matrix_frame_over(realization: ui_frame_bindings_of_ui_calls(realization: gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: held_unit_other_running(), epoch: v2.std.operation_realization.virtual_clock_origin()))),
     subject: fn(_scope) { gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()), slot_key: key, requested_owner: gunbc.host.managed_host_unit_hold.boot_run_owner(run_id: "4141" as std.types.NonEmptyStr, process: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: worker_boot_id as std.types.NonEmptyStr, pid: 2900, start_time: "100" as std.types.NonEmptyStr }, pid_namespace: worker_pid_namespace as std.types.NonEmptyStr)) }
   )
 }
@@ -494,7 +500,7 @@ fn media_varied(media: gunbc.megarac_media_model.MegaRacMediaWorld) -> gunbc.mac
 fn media_with(images: std.types.List<gunbc.megarac_media_model.MegaRacImage>, share: gunbc.megarac_media_model.MegaRacShare, cd: gunbc.megarac_media_model.MegaRacCdRow, ready_after: Int, withdraw_after_ready: std.measure.Second?) -> gunbc.megarac_media_model.MegaRacMediaWorld {
   gunbc.megarac_media_model.MegaRacMediaWorld {
     sessions: [], next_session: 1, share: share, mount_cd: 1, cd_error_code: 0, images: images, cd: cd,
-    ready_after: std.measure.second(count: ready_after), withdraw_at: none, withdraw_after_ready: withdraw_after_ready, error_after_ready: none, error_clears_on_stop: false, stop_at_ready: none, close_releases: true,
+    ready_after: std.measure.second(count: ready_after), withdraw_at: none, withdraw_after_ready: withdraw_after_ready, error_after_ready: none, error_clears_on_stop: false, stop_at_ready: none, close_releases: true, fans: gunbc.megarac_media_model.megarac_fans_left_to_the_board,
   }
 }
 
@@ -721,7 +727,7 @@ test fn the_right_filename_on_the_wrong_share_refuses_before_any_power_action() 
   match run_attempt(world: media_varied(media: media_with(images: [(gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 })], share: wrong, cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(), ready_after: 12, withdraw_after_ready: no_withdrawal()))) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
       string_contains(s: outcome_reason(a: value), pattern: "remote-media share is not this unit's boot share")
-        && string_contains(s: outcome_reason(a: value), pattern: "observed 192.168.1.99:/srv/bmc")
+        && !string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "192.168.1.99")
         && count_named(route: route, name: "megarac.Media.StartMedia") == 0
         && reached_no_power_action(route: route)
     _ => false
@@ -732,8 +738,8 @@ test fn a_listing_that_names_the_image_twice_starts_nothing() -> Bool {
   let twice = [gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 }, gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 6 }]
   match run_attempt(world: media_varied(media: media_with(images: twice, share: real_share, cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(), ready_after: 12, withdraw_after_ready: no_withdrawal()))) {
     v2.std.witness_evaluation.WitnessReturned { value, route } =>
-      string_contains(s: outcome_reason(a: value), pattern: "more than once (image_index 5, 6)")
-        && !string_contains(s: outcome_reason(a: value), pattern: "not valid JSON")
+      string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "more than once (2 image_index values are listed for it)")
+        && !string_contains(s: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.outcome_reason(a: value), pattern: "could not be read as an images list")
         && count_named(route: route, name: "megarac.Media.StartMedia") == 0
         && reached_no_power_action(route: route)
     _ => false
@@ -1034,6 +1040,41 @@ fn named_reads_lie_within_the_hold(route: std.types.List<v2.std.operation_realiz
   }
 }
 
+type OwnHoldWindow { acquired: Int, released: Int }
+
+fn own_hold_window(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> std.optional.Optional<OwnHoldWindow> {
+  let holds = ordinals_where(route: route, keep: is_hold_write)
+  match holds.last() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: released } =>
+      match filter(holds, o => o < released).last() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: acquired } => std.optional.Present { value: OwnHoldWindow { acquired: acquired, released: released } }
+      }
+  }
+}
+
+fn named_reads_lie_within_the_own_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>, name: String) -> Bool {
+  match own_hold_window(route: route) {
+    std.optional.Absent => false
+    std.optional.Present { value: window } => {
+      let reads = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name })
+      !is_empty(reads) && all(reads, o => window.acquired < o && o < window.released)
+    }
+  }
+}
+
+fn named_read_follows_within_the_own_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>, after: String, name: String) -> Bool {
+  match own_hold_window(route: route) {
+    std.optional.Absent => false
+    std.optional.Present { value: window } => {
+      let earlier = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == after })
+      let later = ordinals_where(route: route, keep: fn(r) { operation_name(r: r) == name })
+      any(later, o => window.acquired < o && o < window.released && any(earlier, e => e < o))
+    }
+  }
+}
+
 fn no_controller_call_outlives_the_hold(route: std.types.List<v2.std.operation_realization.DispatchRecord>) -> Bool {
   match ordinals_where(route: route, keep: is_hold_write).last() {
     Present { value: released } => all(ordinals_where(route: route, keep: is_controller_call), o => o < released)
@@ -1082,6 +1123,7 @@ test fn the_closing_diagnostics_are_taken_while_the_unit_hold_is_held() -> Bool 
         && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
         && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
         && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
+        && named_read_follows_within_the_own_hold(route: route, after: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached", name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
         && no_controller_call_outlives_the_hold(route: route)
     _ => false
   }
@@ -1108,9 +1150,12 @@ test fn a_recovered_dead_holder_still_takes_its_closing_diagnostics() -> Bool {
     Present { value: v2.std.witness_evaluation.WitnessReturned { value: bundle, route } } =>
       !string_contains(s: bundle.outcome, pattern: "is held by")
         && closing_was_read(v: bundle.sel_after)
-        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
-        && named_reads_lie_within_the_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
-        && named_reads_lie_within_the_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached") >= 2
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SelListAuthenticatedCached")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached")
+        && named_read_follows_within_the_own_hold(route: route, after: "diagnostic.ipmi.Tool.SdrElistAuthenticatedCached", name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
+        && named_reads_lie_within_the_own_hold(route: route, name: "redfish.Http.GetResourceByPath")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.MasterWriteReadAuthenticated")
         && no_controller_call_outlives_the_hold(route: route)
     _ => false
   }
@@ -1158,7 +1203,7 @@ fn media_errored(code: Int, clears: Bool, after_ready: Int?, cd: gunbc.megarac_m
     sessions: [], next_session: 1, share: real_share, mount_cd: 1, cd_error_code: code,
     images: [gunbc.megarac_media_model.MegaRacImage { image_name: desired_image(), image_index: 5 }], cd: cd,
     ready_after: std.measure.second(count: 12), withdraw_at: none, withdraw_after_ready: none,
-    error_after_ready: after_ready, error_clears_on_stop: clears, stop_at_ready: none, close_releases: true,
+    error_after_ready: after_ready, error_clears_on_stop: clears, stop_at_ready: none, close_releases: true, fans: gunbc.megarac_media_model.megarac_fans_left_to_the_board,
   }
 }
 
@@ -1167,7 +1212,7 @@ fn media_stopping(code: Int) -> gunbc.megarac_media_model.MegaRacMediaWorld {
   gunbc.megarac_media_model.MegaRacMediaWorld {
     sessions: w.sessions, next_session: w.next_session, share: w.share, mount_cd: w.mount_cd, cd_error_code: w.cd_error_code,
     images: w.images, cd: w.cd, ready_after: w.ready_after, withdraw_at: w.withdraw_at, withdraw_after_ready: w.withdraw_after_ready,
-    error_after_ready: w.error_after_ready, error_clears_on_stop: w.error_clears_on_stop, stop_at_ready: Present { value: code }, close_releases: w.close_releases,
+    error_after_ready: w.error_after_ready, error_clears_on_stop: w.error_clears_on_stop, stop_at_ready: Present { value: code }, close_releases: w.close_releases, fans: w.fans,
   }
 }
 
@@ -1240,7 +1285,7 @@ fn host_on_with_stale(close_releases: Bool) -> gunbc.machine_intake.mtcollins1_b
     sessions: m.sessions, next_session: m.next_session, share: m.share, mount_cd: m.mount_cd, cd_error_code: m.cd_error_code,
     images: m.images, cd: m.cd, ready_after: m.ready_after, withdraw_at: m.withdraw_at, withdraw_after_ready: m.withdraw_after_ready,
     error_after_ready: m.error_after_ready, error_clears_on_stop: m.error_clears_on_stop, stop_at_ready: m.stop_at_ready,
-    close_releases: close_releases,
+    close_releases: close_releases, fans: m.fans,
   })
   gunbc.machine_intake.mtcollins1_boot_dry_realization.with_bmc(w: w, bmc: gunbc.bmc_model.bmc_with_power(world: w.bmc, power: gunbc.bmc_model.BmcPowerOn))
 }
@@ -1603,8 +1648,8 @@ fn matrix_cold_reset_receipt(state: gunbc.machine_intake.mtcollins1_boot_dry_rea
 
 data matrix_cold_reset_baseline_available_line: String = "mc_before=available, firmware 0.45"
 data matrix_cold_reset_loss_by_no_response: String = "lost after 1 poll(s) (no response (no reply to Get Channel Authentication Capabilities (exit 1)"
-data matrix_cold_reset_verbose_unanswered_record: String = "poll=exit 1; stderr: Get Auth Capabilities error | Error issuing Get Channel Authentication Capabilities request | Error: Unable to establish IPMI v2 / RMCP+ session"
-data matrix_cold_reset_answered_record: String = "poll=exit 0; stderr: (none)"
+data matrix_cold_reset_verbose_unanswered_record: String = "poll=no response: no reply to Get Channel Authentication Capabilities (exit 1)\n"
+data matrix_cold_reset_answered_record: String = "poll=available, firmware 0.45\n"
 
 fn matrix_cold_reset_world_firmware_row_only() -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
   let w = matrix_cold_reset_world()
@@ -1788,7 +1833,7 @@ test fn an_attempt_whose_reply_was_lost_is_watched_and_reported_uncertain_never_
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) >= 2
         && count_named(route: route, name: matrix_cold_reset_chassis_status) == 2
-        && string_contains(s: receipt, pattern: "reset=attempted once; ipmitool exited nonzero, effect unknown")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "reset=attempted once; ipmitool exited 124, effect unknown")) == 1
         && string_contains(s: receipt, pattern: "UNCERTAIN")
         && string_contains(s: receipt, pattern: matrix_cold_reset_baseline_available_line)
         && string_contains(s: receipt, pattern: matrix_cold_reset_loss_by_no_response)
@@ -1821,7 +1866,7 @@ test fn a_reset_window_answered_only_by_the_read_deadline_at_one_v_is_never_read
       !matrix_cold_reset_exited_success(exit: value)
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) == gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_bounds.drop_polls
-        && string_contains(s: receipt, pattern: "poll=exit 124; stderr: (none)")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) >= 1
         && string_contains(s: receipt, pattern: "no loss of availability was observed")
         && !string_contains(s: receipt, pattern: "recovered after the attempt")
     }
@@ -1875,7 +1920,7 @@ test fn a_silent_controller_refusing_with_icmp_is_a_missing_response_inside_the_
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && string_contains(s: receipt, pattern: matrix_cold_reset_loss_by_no_response)
         && string_contains(s: receipt, pattern: matrix_cold_reset_verbose_unanswered_record)
-        && !string_contains(s: receipt, pattern: "poll=exit 124")
+        && !std.algebra.string_contains(s: receipt, pattern: "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")
         && string_contains(s: receipt, pattern: "observed=recovered after the attempt and stayed available through the window: available before")
     }
     _ => false
@@ -1893,7 +1938,7 @@ test fn a_slow_controller_that_never_reset_hitting_the_deadline_is_a_failed_prob
       !matrix_cold_reset_exited_success(exit: value)
         && count_named(route: route, name: matrix_cold_reset_attempt) == 1
         && matrix_cold_reset_count_after(route: route, name: matrix_cold_reset_mc_info, after: attempt) == gunbc.machine_intake.mtcollins1_bmc_cold_reset.mtcollins1_bmc_cold_reset_bounds.drop_polls
-        && string_contains(s: receipt, pattern: "poll=exit 124; stderr: (none)")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=probe failed: -v mc info reached its read deadline with neither an answered line nor an unanswered stage (timeout exit 124)")) >= 1
         && string_contains(s: receipt, pattern: "no loss of availability was observed")
         && string_contains(s: receipt, pattern: "last: available, firmware 0.45")
         && !string_contains(s: receipt, pattern: "recovered after the attempt")
@@ -2033,7 +2078,7 @@ test fn a_pacing_sleep_failing_inside_the_window_refuses_on_the_pacing_and_polls
         && count_named(route: route, name: matrix_cold_reset_chassis_status) == 1
         && string_contains(s: receipt, pattern: "a pacing sleep before a poll failed")
         && string_contains(s: receipt, pattern: " answer(s) into the window)")
-        && string_contains(s: receipt, pattern: "poll=pacing sleep failed; no poll taken")
+        && count(filter(split(s: receipt, delimiter: "\n"), l => l == "poll=pacing sleep failed; no poll taken")) == 1
         && !string_contains(s: receipt, pattern: "monotonic clock was not established")
     }
     _ => false
@@ -2227,6 +2272,1153 @@ test fn a_matching_parameter_five_read_issues_power_once() -> Bool {
       count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") == 1
         && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 1
         && !string_contains(s: outcome_reason(a: value), pattern: "is not one-shot next-boot")
+    _ => false
+  }
+}
+
+data fan_claim_receipt_path: String = gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observation_receipt_path
+
+data fan_hold_store_prefix: String = gunbc.host.managed_host_unit_hold.unit_hold_store_path(tree: gunbc.host_state_root.host_state_tree()) as String
+
+fn fan_claim_lines(text: String) -> std.types.List<String> {
+  gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: gunbc.machine_intake.host_capture_envelope.HostCaptureCompletedTranscript { text: text })
+}
+
+fn fan_claim_first_line(text: String) -> String {
+  match std.list.first_where(xs: fan_claim_lines(text: text), keep: fn(_line) { true }) {
+    std.optional.Present { value: line } => line
+    std.optional.Absent => ""
+  }
+}
+
+fn fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+    bmc: base.bmc,
+    media: base.media,
+    fs: gunbc.filesystem_model.ModeledFilesystem {
+      files: base.fs.files,
+      directories: concat(xs: base.fs.directories, ys: ["target"]),
+      refused_reads: base.fs.refused_reads,
+      stats: base.fs.stats,
+    },
+    environment: concat(xs: [
+      gunbc.process_environment_model.ModeledVariable { name: gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_credential_path_env as String, value: credential_path },
+    ], ys: base.environment),
+    clock: base.clock,
+    agent: base.agent,
+    remote_hosts: base.remote_hosts,
+    worker: base.worker,
+    console: base.console, mktemp_refused: base.mktemp_refused
+  }
+}
+
+fn fan_claim_receipt_of(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> String {
+  match gunbc.filesystem_model.fs_file(fs: w.fs, path: gunbc.filesystem_model.fs_resolved(cwd: gunbc.machine_intake.mtcollins1_boot_dry_realization.dry_worker_checkout, path: fan_claim_receipt_path)) {
+    std.optional.Present { value: f } => f.content
+    std.optional.Absent => ""
+  }
+}
+
+fn run_fan_claim(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame(world: world), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observe_boot_phase_wet() })
+}
+
+fn run_fan_claim_over(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: realization), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observe_boot_phase_wet() })
+}
+
+fn fan_claim_production_realization(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: world, epoch: v2.std.operation_realization.virtual_clock_origin())
+}
+
+fn fan_slot_recorded_by_this_run(fs: gunbc.filesystem_model.ModeledFilesystem, path: String) -> Bool {
+  match gunbc.filesystem_model.fs_file(fs: fs, path: path) {
+    std.optional.Present { value: f } => string_contains(s: f.content, pattern: "boot-run:4242@")
+    std.optional.Absent => false
+  }
+}
+
+fn fan_controller_call_seen(fs: gunbc.filesystem_model.ModeledFilesystem) -> Bool {
+  match gunbc.filesystem_model.fs_file(fs: fs, path: "target/fan-claim-controller-call-sentinel") {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+fn fan_release_stolen(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: map(realization.bindings, b => v2.std.operation_realization.OperationBinding { at: b.at, handler: fn(state, call) {
+      let inner = b.handler
+      let is_controller = any(controller_call_prefixes, p => starts_with(s: concat(concat(b.at.service, "."), b.at.operation), prefix: p))
+      if is_controller {
+        match inner(state, call) {
+          v2.std.operation_realization.OperationObserved { observation: o, state: s, elapsed: e } =>
+            v2.std.operation_realization.OperationObserved { observation: o, state: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: s, fs: gunbc.filesystem_model.fs_with_file(fs: s.fs, path: "target/fan-claim-controller-call-sentinel", content: "seen")), elapsed: e }
+          other => other
+        }
+      } else {
+        match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+          std.optional.Present { value: path } =>
+            if starts_with(s: path, prefix: fan_hold_store_prefix) && fan_slot_recorded_by_this_run(fs: state.fs, path: path) && fan_controller_call_seen(fs: state.fs)
+            { inner(gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: state, fs: gunbc.filesystem_model.fs_without_file(fs: state.fs, path: path)), call) }
+            else { inner(state, call) }
+          std.optional.Absent => inner(state, call)
+        }
+      }
+    } }),
+  }
+}
+
+test fn all_fan_reads_lie_inside_the_unit_hold_of_the_run_that_took_them() -> Bool {
+  match run_fan_claim(world: fan_claim_world_over(base: world_with_console(lines: []))) {
+    v2.std.witness_evaluation.WitnessReturned { state: Present { value: after }, route } =>
+      (fan_claim_first_line(text: fan_claim_receipt_of(w: after)) == gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix
+        || fan_claim_first_line(text: fan_claim_receipt_of(w: after)) == gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line)
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.ChassisStatus")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SdrTypeList")
+        && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisStatus") == 6
+        && no_controller_call_outlives_the_hold(route: route)
+    _ => false
+  }
+}
+
+test fn a_fan_observation_denied_the_hold_by_a_live_run_reads_no_controller() -> Bool {
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject } =>
+      match held_unit_prior_acquire(key: subject.key) {
+        v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
+          match run_fan_claim(world: fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs))) {
+            v2.std.witness_evaluation.WitnessReturned { state: Present { value: after }, route } =>
+              count(filter(route, r => is_controller_call(r: r))) == 0
+                && count(filter(route, r => is_hold_write(r: r))) == 0
+                && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: "4141"))) == 1
+                && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_hold_refusal_line)
+                && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "is held by 'boot-run:4141@")
+                && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "which is alive")
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_fan_observation_whose_release_was_refused_is_not_reported_observed() -> Bool {
+  match run_fan_claim_over(realization: fan_release_stolen(realization: fan_claim_production_realization(world: fan_claim_world_over(base: world_with_console(lines: []))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      value == std.process.ExitSuccess
+        && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_release_refusal_line)
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "release not confirmed")
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "the slot no longer showed this run's hold")
+        && fan_claim_first_line(text: fan_claim_receipt_of(w: after)) != gunbc.machine_intake.fan_observe.fan_boot_phase_taken_prefix
+        && fan_claim_first_line(text: fan_claim_receipt_of(w: after)) != gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line
+        && string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_boot_phase_unestablished_host_off_line)
+        && any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => l == "  round=0 fan=FAN4_0_Speed status=ok reading=5700 RPM")
+        && count(filter(route, r => is_hold_write(r: r))) == 1
+    _ => false
+  }
+}
+
+test fn a_normal_fan_observation_leaves_the_unit_hold_free_for_the_boot_run() -> Bool {
+  match run_fan_claim(world: fan_claim_world_over(base: healthy_census_world())) {
+    v2.std.witness_evaluation.WitnessReturned { state: Present { value: after } } =>
+      match run_attempt(world: after) {
+        v2.std.witness_evaluation.WitnessReturned { value, route } =>
+          !string_contains(s: outcome_reason(a: value), pattern: "is held by")
+            && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 1
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn fan_verbose_synthetic_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "synthetic verbose sdr elist reply for the fan hold claim\n", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn fan_standalone_verbose_replaced(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let verbose_op = gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrElistVerbose")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == verbose_op.service && b.at.operation == verbose_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: verbose_op, handler: fan_verbose_synthetic_handler }]),
+  }
+}
+
+fn run_fan_standalone_claim(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  run_fan_standalone_claim_over(realization: fan_standalone_verbose_replaced(realization: gunbc.machine_intake.mtcollins1_boot_dry_realization.mtcollins1_boot_dry_realization(identity: realization_identity, initial: world, epoch: v2.std.operation_realization.virtual_clock_origin())))
+}
+
+fn run_fan_standalone_claim_over(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: realization), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_fan_observe.mtcollins1_fan_observe_wet() })
+}
+
+test fn all_standalone_fan_reads_lie_inside_the_unit_hold_of_the_run_that_took_them() -> Bool {
+  match run_fan_standalone_claim(world: fan_claim_world_over(base: healthy_census_world())) {
+    v2.std.witness_evaluation.WitnessReturned { state: Present { value: after }, route } =>
+      fan_claim_receipt_of(w: after) != ""
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.ChassisStatus")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SdrTypeList")
+        && named_reads_lie_within_the_own_hold(route: route, name: "diagnostic.ipmi.Tool.SdrElistVerbose")
+        && no_controller_call_outlives_the_hold(route: route)
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_denied_the_hold_by_a_live_run_reads_no_controller() -> Bool {
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject } =>
+      match held_unit_prior_acquire(key: subject.key) {
+        v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
+          match run_fan_standalone_claim(world: fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs))) {
+            v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitFailure { code: _, reason: refusal_reason }, state: Present { value: after }, route } =>
+              count(filter(route, r => is_controller_call(r: r))) == 0
+                && count(filter(route, r => is_hold_write(r: r))) == 0
+                && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: "4141"))) == 1
+                && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_unit_hold_refusal_line)
+                && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "is held by 'boot-run:4141@")
+                && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "which is alive")
+                && starts_with(s: refusal_reason as String, prefix: gunbc.machine_intake.fan_observe.fan_unit_hold_exit_refusal_prefix)
+                && string_contains(s: refusal_reason as String, pattern: "is held by 'boot-run:4141@")
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_whose_release_was_refused_keeps_the_readings_and_says_so() -> Bool {
+  match run_fan_standalone_claim_over(realization: fan_release_stolen(realization: fan_standalone_verbose_replaced(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: _ } =>
+          string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_unit_hold_release_refusal_line)
+            && any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => l == "  round=0 fan=FAN4_0_Speed status=ok reading=5700 RPM")
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "synthetic verbose sdr elist reply for the fan hold claim")
+            && count(filter(route, r => is_hold_write(r: r))) == 1
+            && count(filter(route, r => is_controller_call(r: r))) > 0
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn fan_receipt_parent_dir() -> String {
+  gunbc.filesystem_model.fs_parent(path: gunbc.filesystem_model.fs_resolved(cwd: gunbc.machine_intake.mtcollins1_boot_dry_realization.dry_worker_checkout, path: fan_claim_receipt_path))
+}
+
+fn fan_receipt_write_lost(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: w, fs: gunbc.filesystem_model.ModeledFilesystem {
+    files: w.fs.files,
+    directories: filter(w.fs.directories, d => d != "target" && d != fan_receipt_parent_dir()),
+    refused_reads: w.fs.refused_reads,
+    stats: w.fs.stats,
+  })
+}
+
+test fn a_fan_observation_denied_the_hold_with_a_lost_refusal_receipt_names_hold_and_write() -> Bool {
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject } =>
+      match held_unit_prior_acquire(key: subject.key) {
+        v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
+          match run_fan_claim(world: fan_receipt_write_lost(fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs)))) {
+            v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+              match value {
+                std.process.ExitSuccess => false
+                std.process.ExitFailure { code: _, reason: reason } =>
+                  string_contains(s: reason, pattern: "is held by 'boot-run:4141@")
+                    && string_contains(s: reason, pattern: "which is alive")
+                    && string_contains(s: reason, pattern: "receipt could not be written")
+                    && string_contains(s: reason, pattern: "No such file or directory")
+                    && count(filter(route, r => is_controller_call(r: r))) == 0
+                    && count(filter(route, r => is_hold_write(r: r))) == 0
+                    && fan_claim_receipt_of(w: after) == ""
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_fan_observation_with_a_refused_release_and_a_lost_receipt_names_both() -> Bool {
+  match run_fan_claim_over(realization: fan_release_stolen(realization: fan_claim_production_realization(world: fan_receipt_write_lost(fan_claim_world_over(base: world_with_console(lines: [])))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: reason } =>
+          string_contains(s: reason, pattern: "release not confirmed")
+            && string_contains(s: reason, pattern: "the slot no longer showed this run's hold")
+            && string_contains(s: reason, pattern: "receipt could not be written")
+            && string_contains(s: reason, pattern: "No such file or directory")
+            && fan_claim_receipt_of(w: after) == ""
+            && count(filter(route, r => is_hold_write(r: r))) == 1
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_denied_the_hold_with_a_lost_refusal_receipt_names_both() -> Bool {
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject } =>
+      match held_unit_prior_acquire(key: subject.key) {
+        v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
+          match run_fan_standalone_claim(world: fan_receipt_write_lost(fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs)))) {
+            v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+              match value {
+                std.process.ExitSuccess => false
+                std.process.ExitFailure { code: _, reason: reason } =>
+                  string_contains(s: reason, pattern: "is held by 'boot-run:4141@")
+                    && string_contains(s: reason, pattern: "which is alive")
+                    && string_contains(s: reason, pattern: "receipt could not be written")
+                    && string_contains(s: reason, pattern: "No such file or directory")
+                    && count(filter(route, r => is_controller_call(r: r))) == 0
+                    && count(filter(route, r => is_hold_write(r: r))) == 0
+                    && fan_claim_receipt_of(w: after) == ""
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_with_a_refused_release_and_a_lost_receipt_names_both() -> Bool {
+  match run_fan_standalone_claim_over(realization: fan_release_stolen(realization: fan_standalone_verbose_replaced(realization: fan_claim_production_realization(world: fan_receipt_write_lost(fan_claim_world_over(base: healthy_census_world())))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: reason } =>
+          string_contains(s: reason, pattern: "unit hold release")
+            && string_contains(s: reason, pattern: "receipt could not be written")
+            && string_contains(s: reason, pattern: "No such file or directory")
+            && fan_claim_receipt_of(w: after) == ""
+            && count(filter(route, r => is_hold_write(r: r))) == 1
+            && count(filter(route, r => is_controller_call(r: r))) > 0
+        _ => false
+      }
+    _ => false
+  }
+}
+
+fn fan_chassis_unreadable_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "ipmitool: Get Chassis Status failed: channel 0 not supported\n" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn fan_chassis_unreadable(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let status_op = gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisStatus")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == status_op.service && b.at.operation == status_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: status_op, handler: fan_chassis_unreadable_handler }]),
+  }
+}
+
+test fn a_fan_observation_of_an_unreadable_chassis_is_refused_with_no_word_about_the_hold() -> Bool {
+  match run_fan_claim_over(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
+      value == std.process.ExitSuccess
+        && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix)
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "channel 0 not supported")
+        && !string_contains(s: fan_claim_receipt_of(w: after), pattern: "unit hold")
+        && match run_fan_claim_over(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: after))) {
+             v2.std.witness_evaluation.WitnessReturned { state: std.optional.Present { value: after2 } } =>
+               starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after2)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix)
+                 && !string_contains(s: fan_claim_receipt_of(w: after2), pattern: "unit hold")
+             _ => false
+           }
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_of_an_unreadable_chassis_is_refused_with_no_word_about_the_hold() -> Bool {
+  match run_fan_standalone_claim_over(realization: fan_standalone_verbose_replaced(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: "fan observation refused:")
+            && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "channel 0 not supported")
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "synthetic verbose sdr elist reply for the fan hold claim")
+            && !string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_unit_hold_release_refusal_line)
+            && starts_with(s: reason as String, prefix: "fan observation: ")
+            && string_contains(s: reason as String, pattern: "channel 0 not supported")
+            && !string_contains(s: reason as String, pattern: "unit hold")
+            && match run_attempt(world: after) {
+                 v2.std.witness_evaluation.WitnessReturned { value: boot_value } => !string_contains(s: outcome_reason(a: boot_value), pattern: "is held by")
+                 _ => false
+               }
+      }
+    _ => false
+  }
+}
+
+test fn a_fan_observation_with_a_refused_series_and_a_refused_release_names_both() -> Bool {
+  match run_fan_claim_over(realization: fan_release_stolen(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
+      value == std.process.ExitSuccess
+        && starts_with(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_release_refusal_line)
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "release not confirmed")
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "the slot no longer showed this run's hold")
+        && string_contains(s: fan_claim_first_line(text: fan_claim_receipt_of(w: after)), pattern: "step outcome was: failure:")
+        && any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => starts_with(s: l, prefix: gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix) && string_contains(s: l, pattern: "channel 0 not supported") && !string_contains(s: l, pattern: "unit hold release"))
+    _ => false
+  }
+}
+
+test fn a_standalone_fan_observation_with_a_refused_series_and_a_refused_release_names_both() -> Bool {
+  match run_fan_standalone_claim_over(realization: fan_release_stolen(realization: fan_standalone_verbose_replaced(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: reason } =>
+          any(fan_claim_lines(text: fan_claim_receipt_of(w: after)), l => starts_with(s: l, prefix: "fan observation refused:") && string_contains(s: l, pattern: "channel 0 not supported"))
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: gunbc.machine_intake.fan_observe.fan_unit_hold_release_refusal_line)
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "release not confirmed")
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "the slot no longer showed this run's hold")
+            && string_contains(s: fan_claim_receipt_of(w: after), pattern: "step outcome was: failure:")
+            && starts_with(s: reason as String, prefix: "fan observation: unit hold release: ")
+            && string_contains(s: reason as String, pattern: "channel 0 not supported")
+      }
+    _ => false
+  }
+}
+
+test fn a_normal_standalone_fan_observation_leaves_the_unit_hold_free_for_the_boot_run() -> Bool {
+  match run_fan_standalone_claim(world: fan_claim_world_over(base: healthy_census_world())) {
+    v2.std.witness_evaluation.WitnessReturned { state: Present { value: after } } =>
+      match run_attempt(world: after) {
+        v2.std.witness_evaluation.WitnessReturned { value, route } =>
+          !string_contains(s: outcome_reason(a: value), pattern: "is held by")
+            && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 1
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_standalone_refused_observation_with_a_lost_receipt_names_the_chassis_cause_and_the_write_error() -> Bool {
+  match run_fan_standalone_claim_over(realization: fan_standalone_verbose_replaced(realization: fan_chassis_unreadable(realization: fan_claim_production_realization(world: fan_receipt_write_lost(fan_claim_world_over(base: healthy_census_world())))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: std.optional.Present { value: after } } =>
+      match value {
+        std.process.ExitSuccess => false
+        std.process.ExitFailure { code: _, reason: reason } =>
+          string_contains(s: reason, pattern: "channel 0 not supported")
+            && string_contains(s: reason, pattern: "could not be written")
+            && !string_contains(s: reason, pattern: "unit hold")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+data ui_fixture_page: String = "<html><head><script src=\"app.js\"></script></head><body></body></html>"
+
+data ui_fixture_asset: String = "/*function r(e)\{return e.redirection_status===0&&e.media_type===1?0:\"Ejected\":1:\"Inserted\"\}"
+
+data ui_claim_receipt_path: String = gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_status_asset_observation_receipt_path
+
+fn ui_get_resource_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset } else { ui_fixture_page }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_get_resource_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_handler }]),
+  }
+}
+
+data ui_fixture_asset_without_branch: String = "/*function r(e)\{return e.media_type===1?0:1\}\""
+
+fn ui_get_resource_without_branch_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset_without_branch } else { ui_fixture_page }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_no_branch_asset_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_without_branch_handler }]),
+  }
+}
+
+fn ui_claim_receipt_of(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> String {
+  match gunbc.filesystem_model.fs_file(fs: w.fs, path: gunbc.filesystem_model.fs_resolved(cwd: gunbc.machine_intake.mtcollins1_boot_dry_realization.dry_worker_checkout, path: ui_claim_receipt_path)) {
+    std.optional.Present { value: f } => f.content
+    std.optional.Absent => ""
+  }
+}
+
+fn ui_receipt_is_complete(text: String) -> Bool {
+  string_contains(s: text, pattern: "EXCERPT release=")
+    && string_contains(s: text, pattern: "label=Ejected")
+    && string_contains(s: text, pattern: "excerpt windows=1 closing ordinary_ok=1")
+    && !string_contains(s: text, pattern: "partial=1")
+}
+
+fn ui_receipt_has_line(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, pattern: String) -> Bool {
+  any(fan_claim_lines(text: ui_claim_receipt_of(w: w)), l => string_contains(s: l, pattern: pattern))
+}
+
+fn run_ui_claim(world: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  run_ui_claim_over(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: world)))
+}
+
+data ui_called_operations: std.types.List<String> = ["megarac.Media.OpenSession", "megarac.Media.GetUiResource", "megarac.Media.CloseSession", "Filesystem.Read", "Filesystem.List", "Filesystem.Delete", "Filesystem.Write", "Filesystem.WriteOwnerOnly", "Filesystem.WriteCreateNew", "Filesystem.WriteCreateNewWithMode", "shell.Env.Get", "shell.Exec.RunArgv", "os.Hostname.ReadShort", "shell.Mktemp.DirWithTemplate", "shell.Remove.FileForce", "shell.Remove.EmptyDirectory"]
+
+fn ui_frame_bindings_of_ui_calls(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: filter(realization.bindings, b => any(ui_called_operations, o => o == concat(concat(b.at.service, "."), b.at.operation))),
+  }
+}
+
+fn run_ui_claim_over(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(frame: matrix_frame_over(realization: ui_frame_bindings_of_ui_calls(realization: realization)), subject: fn(_scope) { gunbc.machine_intake.mtcollins1_ui_status_asset_observation.mtcollins1_ui_status_asset_observation_wet() })
+}
+
+test fn all_ui_asset_reads_lie_inside_the_unit_hold_of_the_run_that_took_them() -> Bool {
+  match run_ui_claim(world: fan_claim_world_over(base: healthy_census_world())) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      value == std.process.ExitSuccess
+        && ui_receipt_is_complete(text: ui_claim_receipt_of(w: after))
+        && named_reads_lie_within_the_own_hold(route: route, name: "megarac.Media.OpenSession")
+        && named_reads_lie_within_the_own_hold(route: route, name: "megarac.Media.GetUiResource")
+        && named_reads_lie_within_the_own_hold(route: route, name: "megarac.Media.CloseSession")
+        && no_controller_call_outlives_the_hold(route: route)
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_denied_the_hold_by_a_live_run_reads_no_controller() -> Bool {
+  match gunbc.host.managed_host_unit_hold.unit_hold_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
+    gunbc.host.managed_host_unit_hold.UnitHoldHostAdmitted { subject } =>
+      match held_unit_prior_acquire(key: subject.key) {
+        v2.std.witness_evaluation.WitnessReturned { value: gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: _ }, state: Present { value: held } } =>
+          match run_ui_claim(world: fan_claim_world_over(base: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: held_unit_other_running(), fs: held.fs))) {
+            v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitFailure { code: _, reason: refusal_reason }, state: Present { value: after }, route } =>
+              count(filter(route, r => is_controller_call(r: r))) == 0
+                && count(filter(route, r => is_hold_write(r: r))) == 0
+                && count(filter(after.fs.files, f => starts_with(s: f.path, prefix: fan_hold_store_prefix) && string_contains(s: f.content, pattern: "4141"))) == 1
+                && any(fan_claim_lines(text: ui_claim_receipt_of(w: after)), l => l == "refused_at=hold")
+                && any(fan_claim_lines(text: ui_claim_receipt_of(w: after)), l => string_contains(s: l, pattern: "is held by 'boot-run:4141@") && string_contains(s: l, pattern: "which is alive"))
+                && starts_with(s: refusal_reason as String, prefix: "mtcollins1 UI asset observation: ")
+                && string_contains(s: refusal_reason as String, pattern: "is held by 'boot-run:4141@")
+            _ => false
+          }
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_whose_release_was_refused_is_not_reported_observed() -> Bool {
+  match run_ui_claim_over(realization: fan_release_stolen(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: fan_claim_first_line(text: ui_claim_receipt_of(w: after)), prefix: gunbc.machine_intake.mtcollins1_ui_status_asset_observation.ui_unit_hold_release_refusal_line)
+            && string_contains(s: fan_claim_first_line(text: ui_claim_receipt_of(w: after)), pattern: "release not confirmed")
+            && string_contains(s: fan_claim_first_line(text: ui_claim_receipt_of(w: after)), pattern: "no longer showed this run's hold")
+            && string_contains(s: fan_claim_first_line(text: ui_claim_receipt_of(w: after)), pattern: "step outcome was: success")
+            && ui_receipt_is_complete(text: ui_claim_receipt_of(w: after))
+            && any(fan_claim_lines(text: ui_claim_receipt_of(w: after)), l => starts_with(s: l, prefix: "page ") && string_contains(s: l, pattern: "status=200") && string_contains(s: l, pattern: "refs=1") && string_contains(s: l, pattern: "why="))
+            && starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release: ")
+            && string_contains(s: reason, pattern: "no longer showed this run's hold")
+            && string_contains(s: reason, pattern: "step outcome was: success")
+            && count(filter(route, r => is_hold_write(r: r))) == 1
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_normal_ui_asset_observation_leaves_the_unit_hold_free_for_the_boot_run() -> Bool {
+  match run_ui_claim(world: fan_claim_world_over(base: healthy_census_world())) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after } } =>
+      value == std.process.ExitSuccess
+        && match run_attempt(world: as_another_run(w: after, run_id: "4243")) {
+          v2.std.witness_evaluation.WitnessReturned { value: boot_value, route } =>
+            !string_contains(s: outcome_reason(a: boot_value), pattern: "is held by")
+              && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 1
+          _ => false
+        }
+    _ => false
+  }
+}
+
+fn ui_receipt_path_blocked(w: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: w, fs: gunbc.filesystem_model.ModeledFilesystem {
+    files: w.fs.files,
+    directories: concat(xs: w.fs.directories, ys: [gunbc.filesystem_model.fs_resolved(cwd: gunbc.machine_intake.mtcollins1_boot_dry_realization.dry_worker_checkout, path: ui_claim_receipt_path)]),
+    refused_reads: w.fs.refused_reads,
+    stats: w.fs.stats,
+  })
+}
+
+test fn a_ui_asset_observation_with_no_branch_and_a_lost_receipt_names_both() -> Bool {
+  match run_ui_claim_over(realization: ui_no_branch_asset_bound(realization: fan_claim_production_realization(world: ui_receipt_path_blocked(fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the assets")
+              && !string_contains(s: reason, pattern: "no rendering branch")
+              && !string_contains(s: reason, pattern: "status-0 branch")
+              && !string_contains(s: reason, pattern: "did not open")
+              && string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: reason, pattern: "Is a directory")
+              && ui_claim_receipt_of(w: after) == ""
+          _ => false
+        }
+    _ => false
+  }
+}
+
+fn ui_login_failed_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 7, stdout: "", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_login_failed_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let session_op = gunbc.bmc_dry_realization.megarac_operation(operation: "OpenSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == session_op.service && b.at.operation == session_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: session_op, handler: ui_login_failed_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_failed_login_and_a_lost_receipt_names_the_login_and_the_write() -> Bool {
+  match run_ui_claim_over(realization: ui_login_failed_bound(realization: fan_claim_production_realization(world: ui_receipt_path_blocked(fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 0
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "ended at the login")
+              && !string_contains(s: reason, pattern: "the login request failed")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !string_contains(s: reason, pattern: "branch")
+              && string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: reason, pattern: "Is a directory")
+              && ui_claim_receipt_of(w: after) == ""
+          _ => false
+        }
+    _ => false
+  }
+}
+
+data ui_fixture_page_without_assets: String = "<html><head><script></script></head><body></body></html>"
+
+fn ui_page_without_assets_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset } else { ui_fixture_page_without_assets }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_page_without_assets_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_page_without_assets_handler }]),
+  }
+}
+
+fn ui_token_unreadable_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "{}", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_token_unreadable_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let session_op = gunbc.bmc_dry_realization.megarac_operation(operation: "OpenSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == session_op.service && b.at.operation == session_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: session_op, handler: ui_token_unreadable_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_a_page_with_no_asset_reference_names_the_reference_deficit() -> Bool {
+  match run_ui_claim_over(realization: ui_page_without_assets_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing ordinary_ok=1")
+        && no_controller_call_outlives_the_hold(route: route)
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the pages")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "no reference was derived from it")
+              && !string_contains(s: reason, pattern: "no reference was derived")
+              && !string_contains(s: reason, pattern: "no page answered with a reference to an asset")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !string_contains(s: reason, pattern: "no page or asset was read")
+              && !string_contains(s: reason, pattern: "CSRF token could not be read")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_with_an_unreadable_token_names_the_token_and_not_the_session() -> Bool {
+  match run_ui_claim_over(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the session token")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "the session was open")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !string_contains(s: reason, pattern: "no page answered with a reference to an asset")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+
+
+data ui_fixture_asset_no_zero: String = "/*function r(e)\{return e.redirection_status===0&&e.media_type===1?1:\"Ejected\":2:\"Inserted\"\}"
+
+fn ui_get_resource_no_zero_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset_no_zero } else { ui_fixture_page }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_no_status_branch_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_no_zero_handler }]),
+  }
+}
+
+fn ui_get_resource_broken_transfer_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  if string_contains(s: path, pattern: "app.js") {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 18, stdout: concat(ui_fixture_asset, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  } else {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(ui_fixture_page, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  }
+}
+
+fn ui_broken_transfer_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_broken_transfer_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_an_asset_without_a_zero_branch_names_the_no_status_branch() -> Bool {
+  match run_ui_claim_over(realization: ui_no_status_branch_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the assets")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "no 0: mapping with a quoted label was found in the window")
+              && !string_contains(s: reason, pattern: "no 0: mapping with a quoted label was found in the window")
+              && !string_contains(s: reason, pattern: "transport broke")
+              && !string_contains(s: reason, pattern: "no rendering branch to quote")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !ui_receipt_is_complete(text: ui_claim_receipt_of(w: after))
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_with_a_broken_transfer_at_200_names_the_transport_and_not_a_branch() -> Bool {
+  match run_ui_claim_over(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: ui_receipt_path_blocked(fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the assets")
+              && !string_contains(s: reason, pattern: "the transport broke after the controller answered 200")
+              && !string_contains(s: reason, pattern: "the body is partial")
+              && !string_contains(s: reason, pattern: "no 0: mapping")
+              && !string_contains(s: reason, pattern: "did not open")
+              && string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: reason, pattern: "Is a directory")
+              && ui_claim_receipt_of(w: after) == ""
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_broken_transfer_answering_200_reports_the_asset_refusal_in_the_receipt() -> Bool {
+  match run_ui_claim_over(realization: ui_broken_transfer_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the assets")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && !string_contains(s: reason, pattern: "could not be written")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the transport broke after the controller answered 200")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "the body is partial")
+              && !string_contains(s: ui_claim_receipt_of(w: after), pattern: "no 0: mapping")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+fn ui_get_resource_404_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  if string_contains(s: path, pattern: "app.js") {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 28, stdout: concat(ui_fixture_asset, "\n404"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  } else {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(ui_fixture_page, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  }
+}
+
+fn ui_404_asset_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_404_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_a_404_asset_names_the_status_and_not_a_transport() -> Bool {
+  match run_ui_claim_over(realization: ui_404_asset_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the assets")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "the controller answered the asset with status 404, not 200")
+              && !string_contains(s: reason, pattern: "the controller answered the asset with status 404, not 200")
+              && !string_contains(s: reason, pattern: "the transport broke")
+              && !string_contains(s: reason, pattern: "did not open")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+fn ui_get_resource_no_answer_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  if string_contains(s: path, pattern: "app.js") {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 7, stdout: "", stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  } else {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(ui_fixture_page, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  }
+}
+
+fn ui_no_answer_asset_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_no_answer_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_an_asset_with_no_answer_names_no_answer() -> Bool {
+  match run_ui_claim_over(realization: ui_no_answer_asset_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the assets")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "no readable HTTP status, so no mapping was read")
+              && !string_contains(s: reason, pattern: "no readable HTTP status")
+              && !string_contains(s: reason, pattern: "the controller gave no answer")
+              && !string_contains(s: reason, pattern: "the transport broke after the controller answered")
+              && !string_contains(s: reason, pattern: "did not open")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+fn ui_get_resource_200_broken_page_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  if string_contains(s: path, pattern: "app.js") {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(ui_fixture_asset, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  } else {
+    v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 18, stdout: concat(ui_fixture_page, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+  }
+}
+
+fn ui_200_broken_page_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_200_broken_page_handler }]),
+  }
+}
+
+test fn a_ui_asset_observation_of_a_200_page_with_a_broken_transfer_names_the_transport_and_the_pages() -> Bool {
+  match run_ui_claim_over(realization: ui_200_broken_page_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the pages")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "status=200 curl_ok=0")
+              && ui_receipt_has_line(w: after, pattern: "no page whose transfer completed with 200 supplied a usable reference")
+              && !string_contains(s: reason, pattern: "curl_ok")
+              && !string_contains(s: reason, pattern: "status=200")
+              && !string_contains(s: reason, pattern: "did not open")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_with_an_unreadable_token_and_a_refused_header_file_names_the_token_and_the_header() -> Bool {
+  match run_ui_claim_over(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: with_mktemp_refused(w: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 0
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the header file for the closing request")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "may be open")
+              && ui_receipt_has_line(w: after, pattern: "the CSRF header file could not be staged")
+              && !string_contains(s: reason, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "the CSRF header file could not be staged")
+              && !string_contains(s: reason, pattern: "did not open")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_that_cannot_stage_its_header_file_reports_the_session_open_and_no_page() -> Bool {
+  match run_ui_claim_over(realization: fan_claim_production_realization(world: with_mktemp_refused(w: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.OpenSession") >= 1
+        && count_named(route: route, name: "megarac.Media.GetUiResource") == 0
+        && count_named(route: route, name: "megarac.Media.CloseSession") == 0
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            string_contains(s: reason, pattern: "at the header file for the reads")
+              && string_contains(s: reason, pattern: "the lines are in the receipt")
+              && ui_receipt_has_line(w: after, pattern: "the CSRF header file could not be staged")
+              && !string_contains(s: reason, pattern: "the CSRF header file could not be staged")
+              && !string_contains(s: reason, pattern: "may be open")
+              && !string_contains(s: reason, pattern: "did not open")
+              && !string_contains(s: reason, pattern: "no page answered with a reference to an asset")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+data ui_fixture_page_with_two_refs: String = "<html><head><script src=\"app.js\"></script><script src=\"app.js?v=1\"></script></head><body></body></html>"
+
+data ui_fixture_asset_no_mapping: String = "/* this asset carries no status mapping to quote */"
+
+fn ui_get_resource_disclosure_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let path = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+  let body = if string_contains(s: path, pattern: "app.js") { ui_fixture_asset_no_mapping } else { ui_fixture_page_with_two_refs }
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(body, "\n200"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
+}
+
+fn ui_disclosure_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let ui_op = gunbc.bmc_dry_realization.megarac_operation(operation: "GetUiResource")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == ui_op.service && b.at.operation == ui_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: ui_op, handler: ui_get_resource_disclosure_handler }]),
+  }
+}
+
+data ui_disclosure_jar_path: String = "/tmp/gunbc-192.168.1.228-megarac-ui-asset-jar-observe"
+
+data ui_disclosure_jar_content: String = "# Netscape HTTP Cookie File\n192.168.1.228\tFALSE\t/\tFALSE\t0\tSID\tSYNTHCOOKIEVALUE9"
+
+fn ui_disclosure_world() -> gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld {
+  let w = fan_claim_world_over(base: healthy_census_world())
+  gunbc.machine_intake.mtcollins1_boot_dry_realization.with_fs(w: w, fs: gunbc.filesystem_model.fs_with_file(fs: w.fs, path: ui_disclosure_jar_path, content: ui_disclosure_jar_content))
+}
+
+fn ui_disclosure_release_hides_references(value: std.process.ProcessExit, after: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld) -> Bool {
+  match value {
+    std.process.ExitFailure { code: _, reason: reason } =>
+      starts_with(s: reason, prefix: "mtcollins1 UI asset observation: unit hold release:")
+        && ui_receipt_has_line(w: after, pattern: "raw=app.js resolved=/app.js")
+        && ui_receipt_has_line(w: after, pattern: "raw=app.js?v=1 resolved=query_or_fragment")
+        && ui_receipt_has_line(w: after, pattern: "disposition=admitted")
+        && ui_receipt_has_line(w: after, pattern: "disposition=query_or_fragment")
+        && ui_receipt_has_line(w: after, pattern: "step outcome was: failure:")
+        && ui_receipt_has_line(w: after, pattern: "at the assets")
+        && !string_contains(s: reason, pattern: "app.js")
+        && !string_contains(s: reason, pattern: "v=1")
+        && !string_contains(s: reason, pattern: "disposition=")
+        && !string_contains(s: reason, pattern: "raw=")
+        && !string_contains(s: reason, pattern: "resolved=")
+        && !string_contains(s: reason, pattern: "asset_ref")
+        && !string_contains(s: reason, pattern: "sha256")
+        && !string_contains(s: reason, pattern: "jar")
+    _ => false
+  }
+}
+
+test fn a_ui_asset_observation_with_a_refused_release_hides_the_references_from_the_reason() -> Bool {
+  match run_ui_claim_over(realization: fan_release_stolen(realization: ui_disclosure_bound(realization: fan_claim_production_realization(world: ui_disclosure_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && ui_disclosure_release_hides_references(value: value, after: after)
+    _ => false
+  }
+}
+
+fn ui_close_session_failing_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let cookie = gunbc.bmc_dry_realization.call_text(call: call, name: "cookie_jar")
+  let header = gunbc.bmc_dry_realization.megarac_read_header(fs: state.fs, cwd: "", header_file: gunbc.bmc_dry_realization.call_text(call: call, name: "csrf_header_file"))
+  gunbc.bmc_dry_realization.curl_answer(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_media(w: state, media: gunbc.megarac_media_model.megarac_close_session_by_header(world: state.media, cookie_jar: cookie, header_content: header)), exit_code: 1, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
+}
+
+fn ui_close_session_answered_handler(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let cookie = gunbc.bmc_dry_realization.call_text(call: call, name: "cookie_jar")
+  let header = gunbc.bmc_dry_realization.megarac_read_header(fs: state.fs, cwd: "", header_file: gunbc.bmc_dry_realization.call_text(call: call, name: "csrf_header_file"))
+  gunbc.bmc_dry_realization.curl_answer(state: gunbc.machine_intake.mtcollins1_boot_dry_realization.with_media(w: state, media: gunbc.megarac_media_model.megarac_close_session_by_header(world: state.media, cookie_jar: cookie, header_content: header)), exit_code: 0, stdout: extdeps.bmc.megarac_observed_output.megarac_write_ack_body, stderr: "")
+}
+
+fn ui_close_session_answered_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let close_op = gunbc.bmc_dry_realization.megarac_operation(operation: "CloseSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == close_op.service && b.at.operation == close_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: close_op, handler: ui_close_session_answered_handler }]),
+  }
+}
+
+fn ui_close_session_failing_bound(realization: v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld>) -> v2.std.operation_realization.OperationRealization<gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  let close_op = gunbc.bmc_dry_realization.megarac_operation(operation: "CloseSession")
+  v2.std.operation_realization.OperationRealization {
+    identity: realization.identity, initial: realization.initial, epoch: realization.epoch, advance: realization.advance,
+    bindings: concat(xs: filter(realization.bindings, b => !(b.at.service == close_op.service && b.at.operation == close_op.operation)), ys: [v2.std.operation_realization.OperationBinding { at: close_op, handler: ui_close_session_failing_handler }]),
+  }
+}
+
+test fn a_ui_observation_with_a_failed_closing_command_reports_the_closing_command_in_the_receipt() -> Bool {
+  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: ui_get_resource_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      count_named(route: route, name: "megarac.Media.GetUiResource") >= 1
+        && count_named(route: route, name: "megarac.Media.CloseSession") >= 1
+        && match value {
+          std.process.ExitSuccess => false
+          std.process.ExitFailure { code: _, reason: reason } =>
+            starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the assets")
+              && string_contains(s: reason, pattern: "the closing command did not succeed")
+              && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing ordinary_ok=0")
+          _ => false
+        }
+    _ => false
+  }
+}
+
+test fn a_ui_login_failure_reports_the_closing_as_not_attempted() -> Bool {
+  match run_ui_claim_over(realization: ui_login_failed_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world())))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: ended at the login")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing not_attempted")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_ui_unreadable_token_with_a_succeeded_sentinel_close_reports_the_sentinel_command() -> Bool {
+  match run_ui_claim_over(realization: ui_close_session_answered_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the session token")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing sentinel_ok=1")
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn a_ui_unreadable_token_with_a_failed_closing_command_reports_the_sentinel_command() -> Bool {
+  match run_ui_claim_over(realization: ui_close_session_failing_bound(realization: ui_token_unreadable_bound(realization: fan_claim_production_realization(world: fan_claim_world_over(base: healthy_census_world()))))) {
+    v2.std.witness_evaluation.WitnessReturned { value, state: Present { value: after }, route } =>
+      match value {
+        std.process.ExitFailure { code: _, reason: reason } =>
+          starts_with(s: reason, prefix: "mtcollins1 UI asset observation: at the session token")
+            && string_contains(s: ui_claim_receipt_of(w: after), pattern: "closing sentinel_ok=0")
+        _ => false
+      }
     _ => false
   }
 }

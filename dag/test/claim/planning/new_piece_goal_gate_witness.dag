@@ -1,0 +1,93 @@
+module test.claim.planning.new_piece_goal_gate_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn piece(id: String, results: std.types.List<String>, needs: std.types.List<String>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)), owner: gunbc.planning.piece.PlanningOwner, name: id, produces: [], delivers: map(results, r => gunbc.planning.piece.rid(s: r)), needs: map(needs, n => gunbc.planning.piece.pid(s: n)), checks: [] }
+}
+
+fn sample() -> gunbc.planning.piece.Plan {
+  gunbc.planning.piece.Plan { pieces: [
+    piece(id: "goal-top", results: ["held"], needs: ["middle-step"]),
+    piece(id: "middle-step", results: [], needs: ["deep-step"]),
+    piece(id: "deep-step", results: [], needs: []),
+    piece(id: "old-stray", results: [], needs: []),
+    piece(id: "new-stray", results: [], needs: ["deep-step"]),
+  ] }
+}
+
+fn path(name: String) -> String { join(["dag/gunbc/planning/piece/", name, ".dag"], "") }
+
+fn verdict(added: std.types.List<String>) -> gunbc.instruments.new_piece_goal_gate.NewPieceVerdict {
+  gunbc.instruments.new_piece_goal_gate.new_piece_verdict(plan: sample(), added: added)
+}
+
+fn passes(v: gunbc.instruments.new_piece_goal_gate.NewPieceVerdict) -> Bool {
+  match gunbc.instruments.new_piece_goal_gate.verdict_exit(verdict: v) { std.process.ExitSuccess => true  _ => false }
+}
+
+test fn only_pieces_outside_every_results_needs_lead_nowhere() -> Bool {
+  map(gunbc.planning.result.pieces_leading_nowhere(plan: sample()), id => id as String) == ["old-stray", "new-stray"]
+}
+
+test fn a_new_piece_that_a_result_needs_passes_at_any_depth() -> Bool {
+  passes(v: verdict(added: [path(name: "goal_top"), path(name: "middle_step"), path(name: "deep_step"), "dag/std/other.dag"]))
+}
+
+test fn a_new_piece_that_leads_nowhere_is_refused_by_name() -> Bool {
+  let v = verdict(added: [path(name: "deep_step"), path(name: "new_stray")])
+  !passes(v: v) && match v { gunbc.instruments.new_piece_goal_gate.NewPiecesLeadNowhere { pieces } => pieces == ["new-stray"]  _ => false }
+}
+
+test fn an_old_stray_does_not_refuse_another_change() -> Bool { passes(v: verdict(added: [path(name: "middle_step")])) && passes(v: verdict(added: [])) }
+
+test fn a_new_piece_file_named_apart_from_its_id_is_refused() -> Bool {
+  match verdict(added: [path(name: "stray_under_another_name")]) { gunbc.instruments.new_piece_goal_gate.NewPieceFilesUnmatched { paths } => paths == [path(name: "stray_under_another_name")]  _ => false }
+}
+
+fn making(id: String, produces: std.types.List<gunbc.planning.piece.Produced>) -> gunbc.planning.piece.Piece {
+  gunbc.planning.piece.Piece { id: gunbc.planning.piece.pid(s: id), identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)), owner: gunbc.planning.piece.PlanningOwner, name: id, produces: produces, delivers: [gunbc.planning.piece.rid(s: "held")], needs: [], checks: [] }
+}
+
+fn made_new(module_path: String) -> gunbc.planning.piece.Produced { gunbc.planning.piece.Creates { module_path: module_path as std.types.NonEmptyStr } }
+
+fn made_change(module_path: String) -> gunbc.planning.piece.Produced { gunbc.planning.piece.Changes { declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: "user") } }
+
+fn verdict_on(produces: std.types.List<gunbc.planning.piece.Produced>) -> gunbc.instruments.new_piece_goal_gate.NewPieceVerdict {
+  gunbc.instruments.new_piece_goal_gate.new_piece_verdict(plan: gunbc.planning.piece.Plan { pieces: [making(id: "new-base", produces: produces)] }, added: [path(name: "new_base")])
+}
+
+fn refused_as_alone(v: gunbc.instruments.new_piece_goal_gate.NewPieceVerdict) -> Bool {
+  !passes(v: v) && match v { gunbc.instruments.new_piece_goal_gate.NewPiecesStandAlone { pieces } => pieces == ["new-base"]  _ => false }
+}
+
+test fn a_new_piece_that_only_creates_code_is_refused_by_name() -> Bool { refused_as_alone(v: verdict_on(produces: [made_new(module_path: "std.new_base")])) }
+
+test fn a_new_base_with_its_first_user_passes() -> Bool { passes(v: verdict_on(produces: [made_new(module_path: "std.new_base"), made_change(module_path: "gunbc.existing_user")])) }
+
+test fn a_changed_test_or_plan_is_no_user() -> Bool {
+  refused_as_alone(v: verdict_on(produces: [made_new(module_path: "std.new_base"), made_change(module_path: "test.claim.base_witness")]))
+    && refused_as_alone(v: verdict_on(produces: [made_new(module_path: "std.new_base"), made_change(module_path: "gunbc.planning.plan")]))
+}
+
+test fn new_tests_and_cited_facts_need_no_user() -> Bool {
+  passes(v: verdict_on(produces: [made_new(module_path: "test.claim.base_witness"), made_new(module_path: "extdeps.vendor.new_vendor")]))
+}
+
+test fn an_old_piece_standing_alone_does_not_refuse_another_change() -> Bool {
+  passes(v: gunbc.instruments.new_piece_goal_gate.new_piece_verdict(plan: gunbc.planning.piece.Plan { pieces: [making(id: "old-base", produces: [made_new(module_path: "std.old_base")])] }, added: []))
+}
+
+test fn an_unreadable_change_is_refused() -> Bool {
+  !passes(v: gunbc.instruments.new_piece_goal_gate.observed_verdict(plan: sample(), observation: gunbc.extdeps_scope_frontier.DiffObserveFailed))
+    && !passes(v: gunbc.instruments.new_piece_goal_gate.observed_verdict(plan: sample(), observation: gunbc.extdeps_scope_frontier.DiffParseTruncated))
+}
+
+test fn the_program_goal_reaches_writing_and_typing() -> Bool {
+  let reached = gunbc.planning.piece.pieces_needed_by(plan: gunbc.planning.plan.plan, piece: gunbc.planning.piece.native_gunbc_runs_an_entry.native_gunbc_runs_an_entry.id)
+  all([
+    gunbc.planning.piece.a_field_read_is_written_as_the_targets_field_access.a_field_read_is_written_as_the_targets_field_access.id,
+    gunbc.planning.piece.an_application_types_from_its_declared_return.an_application_types_from_its_declared_return.id,
+  ], id => gunbc.planning.piece.id_in(ids: reached, id: id))
+}

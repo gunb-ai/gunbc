@@ -209,5 +209,6 @@ test fn the_observe_secret_role_has_one_spelling_across_both_models() -> Bool {
 
 test fn the_operator_credential_only_secrets_are_exactly_the_router_credentials() -> Bool {
   let only = filter(declared_secrets(), s => match gunbc.auth.gcp_iam_bootstrap_model.secret_iam_owner(secret: s as std.types.NonEmptyStr) { std.optional.Present { value: o } => match o { gunbc.auth.gcp_iam_bootstrap_model.OperatorCredentialOnly { reason: _ } => true  gunbc.auth.gcp_iam_bootstrap_model.BootstrapRostered => false  gunbc.auth.gcp_iam_bootstrap_model.CeremonyTrustRoot { reason: _ } => false }  std.optional.Absent => false })
-  count(only) == 2 && any(only, s => s == "router-01-admin-password") && any(only, s => s == "router-01-tailscale-auth-key")
+  let wanted = ["router-01-admin-password", "router-01-tailscale-auth-key", "stanley-admin-password", "stanley-tailscale-auth-key", "brad-admin-password", "brad-tailscale-auth-key"]
+  count(only) == count(wanted) && all(wanted, w => any(only, s => s == w))
 }

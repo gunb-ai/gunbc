@@ -47,6 +47,13 @@ fn serving_co_tenancy_class_wire(c: ServingCoTenancyClass) -> std.types.NonEmpty
   }
 }
 
+fn serving_co_tenancy_class_demand_objective(class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> product.fabric.demand.DemandObjective {
+  match class {
+    gunbc.serving.turn_admission.InteractiveQualitySensitive => product.fabric.demand.latency_sensitive_objective
+    gunbc.serving.turn_admission.BatchQualityTolerant => product.fabric.demand.debt_payoff_objective
+  }
+}
+
 type ServingSeatStanding
   = SeatStandingRead { quality_held: std.nat.Nat, tolerant_held: std.nat.Nat }
   | SeatStandingUnread { obligation: std.types.NonEmptyStr }

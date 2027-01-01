@@ -8,9 +8,9 @@ use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_emit::BoundOperation;
 use crate::v1_compiler_emit::BoundOperation::*;
 pub use crate::v1_compiler_emit_core_support::{EmitResult, EmittedCarrierBinding, TestProjection};
-pub use crate::v1_compiler_infer::InferScope;
 pub use crate::v1_compiler_infer_env::TypeEnv;
 pub use crate::v1_compiler_infer_items::{ItemInfo, ResolvedGraph, TypedModule};
+pub use crate::v1_compiler_infer_queries::InferScope;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::v1_std_core::Connective::*;
@@ -26,7 +26,7 @@ pub fn go_emit_module_root() -> String {
 }
 
 pub fn go_v2rt_import_path() -> String {
-    v1_rt::concat(go_emit_module_root(), "/v2rt".to_string())
+    [(go_emit_module_root()).as_str(), "/v2rt"].concat()
 }
 
 pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
@@ -68,8 +68,8 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         });
         let test_files = Rc::new({
             let mut __result = Vec::new();
-            for f in Rc::new({
-                let mut __result = Vec::new();
+            for f in {
+                let mut __result = std::vec::Vec::new();
                 for tm in typed.modules.clone().iter().cloned() {
                     __result.push(emit_go_test_file(
                         crate::v1_std_core::authored_name_at(
@@ -93,9 +93,8 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
                     ));
                 }
                 __result
-            })
-            .iter()
-            .cloned()
+            }
+            .into_iter()
             {
                 if (v1_rt::string_length(&f.content.clone()) > 0) {
                     __result.push(f);
@@ -123,7 +122,7 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
 
 pub fn emit_go_v2rt_module() -> Rc<TextFile> {
     Rc::new(crate::v1_std_core::TextFile {
-        path: v1_rt::concat(go_emit_module_root(), "/v2rt/v2rt.go".to_string()),
+        path: [(go_emit_module_root()).as_str(), "/v2rt/v2rt.go"].concat(),
         content: crate::v1_compiler_runtime_go::go_runtime_source(),
     })
 }
@@ -138,10 +137,7 @@ pub fn emit_go_mod(module_name: String) -> Rc<TextFile> {
                 Some(path) => path.clone(),
                 std::option::Option::None => "go.mod".to_string(),
             };
-        let content = v1_rt::concat(
-            v1_rt::concat("module ".to_string(), module_name.clone()),
-            "\n\ngo 1.21\n".to_string(),
-        );
+        let content = ["module ", (module_name).as_str(), "\n\ngo 1.21\n"].concat();
         Rc::new(crate::v1_std_core::TextFile {
             path: manifest_path.clone(),
             content: content.clone(),
@@ -205,52 +201,46 @@ pub fn go_test_signature_comment(projection: Rc<TestProjection>) -> String {
         let params_str = Rc::new({
             let mut __result = Vec::new();
             for p in projection.params.clone().iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_std_core::param_node_name_at(
+                __result.push(
+                    [
+                        (crate::v1_std_core::param_node_name_at(
                             p.clone(),
                             projection.source_indices.clone(),
-                        ),
-                        " ".to_string(),
-                    ),
-                    crate::v1_compiler_emit::emit_node_type(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        RenderTarget::Go,
-                        projection.source_indices.clone(),
-                    ),
-                ));
+                        ))
+                        .as_str(),
+                        " ",
+                        (crate::v1_compiler_emit::emit_node_type(
+                            crate::v1_std_core::param_node_type_expr(p.clone()),
+                            RenderTarget::Go,
+                            projection.source_indices.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         })
         .join(&", ".to_string());
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    "// Signature: ".to_string(),
-                                    crate::v1_compiler_emit_core_support::sanitize_service_name(
-                                        projection.service_name.clone(),
-                                    ),
-                                ),
-                                ".".to_string(),
-                            ),
-                            projection.operation_name.clone(),
-                        ),
-                        "(".to_string(),
-                    ),
-                    params_str.clone(),
-                ),
-                ") ".to_string(),
-            ),
-            crate::v1_compiler_emit::emit_node_type(
+        [
+            "// Signature: ",
+            (crate::v1_compiler_emit_core_support::sanitize_service_name(
+                projection.service_name.clone(),
+            ))
+            .as_str(),
+            ".",
+            (projection.operation_name.clone()).as_str(),
+            "(",
+            (params_str).as_str(),
+            ") ",
+            (crate::v1_compiler_emit::emit_node_type(
                 projection.inferred.clone(),
                 RenderTarget::Go,
                 projection.source_indices.clone(),
-            ),
-        )
+            ))
+            .as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -274,43 +264,23 @@ pub fn emit_go_test_file(
                 __result
             })
             .join(&"\n\n".to_string());
-            let content = v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    "// Generated tests -- do not edit.\n"
-                                                        .to_string(),
-                                                    "// Source module: ".to_string(),
-                                                ),
-                                                module_name.clone(),
-                                            ),
-                                            "\n\n".to_string(),
-                                        ),
-                                        crate::v1_compiler_emit_core_support::language_spec(
-                                            RenderTarget::Go,
-                                        )
-                                        .items
-                                        .module_keyword
-                                        .clone(),
-                                    ),
-                                    " ".to_string(),
-                                ),
-                                package_name.clone(),
-                            ),
-                            "\n\n".to_string(),
-                        ),
-                        go_test_import_block(projections.clone()),
-                    ),
-                    tests_str.clone(),
-                ),
-                "\n".to_string(),
-            );
+            let content = [
+                "// Generated tests -- do not edit.\n// Source module: ",
+                (module_name).as_str(),
+                "\n\n",
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .module_keyword
+                    .clone())
+                .as_str(),
+                " ",
+                (package_name).as_str(),
+                "\n\n",
+                (go_test_import_block(projections.clone())).as_str(),
+                (tests_str).as_str(),
+                "\n",
+            ]
+            .concat();
             Rc::new(crate::v1_std_core::TextFile {
                 path: crate::v1_compiler_emit::test_file_path(
                     module_name.clone(),
@@ -345,7 +315,29 @@ pub fn emit_go_operation_test(projection: Rc<TestProjection>, depth: i64) -> Str
             __result
         })
         .join(&"\n".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.func_keyword.clone(), " ".to_string()), test_name.clone()), "(t *testing.T) {\n".to_string()), indent.clone()), go_test_signature_comment(projection.clone())), "\n".to_string()), indent.clone()), "_ = ".to_string()), struct_name.clone()), "{}\n".to_string()), indent.clone()), mock_setup.clone()), "\n".to_string()), indent.clone()), "// TODO: add dry-run support to Go service emission for full invocation tests\n".to_string()), "}".to_string())
+        [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .func_keyword
+                .clone())
+            .as_str(),
+            " ",
+            (test_name).as_str(),
+            "(t *testing.T) {\n",
+            (indent).as_str(),
+            (go_test_signature_comment(projection.clone())).as_str(),
+            "\n",
+            (indent).as_str(),
+            "_ = ",
+            (struct_name).as_str(),
+            "{}\n",
+            (indent).as_str(),
+            (mock_setup).as_str(),
+            "\n",
+            (indent).as_str(),
+            "// TODO: add dry-run support to Go service emission for full invocation tests\n}",
+        ]
+        .concat()
     }
 }
 
@@ -354,23 +346,21 @@ pub fn emit_go_mock_prop_setup(
     depth: i64,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            crate::v1_compiler_emit::emit_ident(
-                crate::v1_std_core::field_init_node_name_at(
-                    mock_prop.clone(),
-                    source_indices.clone(),
-                ),
-                RenderTarget::Go,
-            ),
-            " := ".to_string(),
-        ),
-        crate::v1_compiler_emit::emit_simple_expr(
+    [
+        (crate::v1_compiler_emit_core_support::emit_ident(
+            crate::v1_std_core::field_init_node_name_at(mock_prop.clone(), source_indices.clone()),
+            RenderTarget::Go,
+        ))
+        .as_str(),
+        " := ",
+        (crate::v1_compiler_emit::emit_simple_expr(
             crate::v1_std_core::field_init_node_value(mock_prop.clone()),
             RenderTarget::Go,
             source_indices.clone(),
-        ),
-    )
+        ))
+        .as_str(),
+    ]
+    .concat()
 }
 
 pub fn emit_go_module(
@@ -379,20 +369,20 @@ pub fn emit_go_module(
 ) -> Rc<TextFile> {
     {
         let m = typed_module.module.clone();
-        let scope = crate::v1_compiler_emit::module_emit_scope(typed_module.clone());
+        let scope = crate::v1_compiler_emit_core_support::module_emit_scope(typed_module.clone());
         let si = typed_module.type_env.source_indices.clone();
         let mod_name_str = crate::v1_std_core::authored_name_at(si.clone(), m.clone());
         let pkg_name = go_package_name(mod_name_str.clone());
-        let pkg_decl = v1_rt::concat(
-            v1_rt::concat(
-                crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                    .items
-                    .module_keyword
-                    .clone(),
-                " ".to_string(),
-            ),
-            pkg_name.clone(),
-        );
+        let pkg_decl = [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .module_keyword
+                .clone())
+            .as_str(),
+            " ",
+            (pkg_name).as_str(),
+        ]
+        .concat();
         let imports_str = emit_go_imports(
             typed_module.items.clone(),
             crate::v1_std_core::module_imports(m.clone()),
@@ -401,7 +391,7 @@ pub fn emit_go_module(
         let imports_section = if (imports_str.clone() == "".to_string()) {
             "".to_string()
         } else {
-            v1_rt::concat("\n\n".to_string(), imports_str.clone())
+            ["\n\n", (imports_str).as_str()].concat()
         };
         let items_str = Rc::new({
             let mut __result = Vec::new();
@@ -417,47 +407,30 @@ pub fn emit_go_module(
         .join(&"\n\n".to_string());
         let mod_dir = crate::gunbc_rust_emitted_edge::module_to_filename(mod_name_str.clone());
         let filename = mod_dir.clone();
-        let content = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "// Generated by v1 compiler -- do not edit.\n".to_string(),
-                                        "// Source module: ".to_string(),
-                                    ),
-                                    mod_name_str.clone(),
-                                ),
-                                "\n\n".to_string(),
-                            ),
-                            pkg_decl.clone(),
-                        ),
-                        imports_section.clone(),
-                    ),
-                    "\n\n".to_string(),
-                ),
-                items_str.clone(),
-            ),
-            "\n".to_string(),
-        );
+        let content = [
+            "// Generated by v1 compiler -- do not edit.\n// Source module: ",
+            (mod_name_str).as_str(),
+            "\n\n",
+            (pkg_decl).as_str(),
+            (imports_section).as_str(),
+            "\n\n",
+            (items_str).as_str(),
+            "\n",
+        ]
+        .concat();
         Rc::new(crate::v1_std_core::TextFile {
-            path: v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(go_emit_module_root(), "/".to_string()),
-                            mod_dir.clone(),
-                        ),
-                        "/".to_string(),
-                    ),
-                    filename.clone(),
-                ),
-                crate::v1_compiler_languages::scaffold_for_target(RenderTarget::Go)
+            path: [
+                (go_emit_module_root()).as_str(),
+                "/",
+                (mod_dir).as_str(),
+                "/",
+                (filename).as_str(),
+                (crate::v1_compiler_languages::scaffold_for_target(RenderTarget::Go)
                     .source_file_extension
-                    .clone(),
-            ),
+                    .clone())
+                .as_str(),
+            ]
+            .concat(),
             content: content.clone(),
         })
     }
@@ -523,16 +496,14 @@ pub fn emit_go_imports(
                     let mod_name = crate::gunbc_rust_emitted_edge::module_to_filename(
                         crate::v1_std_core::authored_name_at(source_indices.clone(), imp.clone()),
                     );
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat("\t\"".to_string(), go_emit_module_root()),
-                                "/".to_string(),
-                            ),
-                            mod_name.clone(),
-                        ),
-                        "\"".to_string(),
-                    )
+                    [
+                        "\t\"",
+                        (go_emit_module_root()).as_str(),
+                        "/",
+                        (mod_name).as_str(),
+                        "\"",
+                    ]
+                    .concat()
                 });
             }
             __result
@@ -543,10 +514,7 @@ pub fn emit_go_imports(
         } else {
             {
                 let imports_str = all_imports.clone().join(&"\n".to_string());
-                v1_rt::concat(
-                    v1_rt::concat("import (\n".to_string(), imports_str.clone()),
-                    "\n)".to_string(),
-                )
+                ["import (\n", (imports_str).as_str(), "\n)"].concat()
             }
         }
     }
@@ -569,10 +537,9 @@ pub fn collect_go_std_imports(
         };
         let rt_import = if go_module_needs_v2rt_import(has_services.clone(), has_functions.clone())
         {
-            Rc::new(vec![v1_rt::concat(
-                v1_rt::concat("\t\"".to_string(), go_v2rt_import_path()),
-                "\"".to_string(),
-            )])
+            Rc::new(vec![
+                ["\t\"", (go_v2rt_import_path()).as_str(), "\""].concat()
+            ])
         } else {
             Rc::new(vec![])
         };
@@ -710,25 +677,19 @@ pub fn emit_go_typed_item(
 }
 
 pub fn emit_go_item_refusal(item_text: String, reason: String) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                            .items
-                            .func_keyword
-                            .clone(),
-                        " init() { panic(\"EMIT REFUSED: ".to_string(),
-                    ),
-                    reason.clone(),
-                ),
-                ": ".to_string(),
-            ),
-            item_text.clone(),
-        ),
-        "\") }".to_string(),
-    )
+    [
+        (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+            .items
+            .func_keyword
+            .clone())
+        .as_str(),
+        " init() { panic(\"EMIT REFUSED: ",
+        (reason).as_str(),
+        ": ",
+        (item_text).as_str(),
+        "\") }",
+    ]
+    .concat()
 }
 
 pub fn emit_go_type_def_from_connective(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
@@ -749,28 +710,23 @@ pub fn emit_go_struct_from_children(
     env: Rc<TypeEnv>,
 ) -> String {
     if ((children.clone().len() as i64) == 0) {
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .type_alias_keyword
-                                .clone(),
-                            " ".to_string(),
-                        ),
-                        name.clone(),
-                    ),
-                    " ".to_string(),
-                ),
-                crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                    .items
-                    .struct_keyword
-                    .clone(),
-            ),
-            "{}".to_string(),
-        )
+        [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .type_alias_keyword
+                .clone())
+            .as_str(),
+            " ",
+            (name).as_str(),
+            " ",
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .struct_keyword
+                .clone())
+            .as_str(),
+            "{}",
+        ]
+        .concat()
     } else {
         {
             let field_lines = Rc::new({
@@ -781,36 +737,25 @@ pub fn emit_go_struct_from_children(
                 __result
             });
             let fields_str = field_lines.clone().join(&"\n".to_string());
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        crate::v1_compiler_emit_core_support::language_spec(
-                                            RenderTarget::Go,
-                                        )
-                                        .items
-                                        .type_alias_keyword
-                                        .clone(),
-                                        " ".to_string(),
-                                    ),
-                                    name.clone(),
-                                ),
-                                " ".to_string(),
-                            ),
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .struct_keyword
-                                .clone(),
-                        ),
-                        " {\n".to_string(),
-                    ),
-                    fields_str.clone(),
-                ),
-                "\n}".to_string(),
-            )
+            [
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .type_alias_keyword
+                    .clone())
+                .as_str(),
+                " ",
+                (name).as_str(),
+                " ",
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .struct_keyword
+                    .clone())
+                .as_str(),
+                " {\n",
+                (fields_str).as_str(),
+                "\n}",
+            ]
+            .concat()
         }
     }
 }
@@ -823,23 +768,20 @@ pub fn emit_go_struct_field_from_child(child: Rc<Node>, env: Rc<TypeEnv>) -> Str
             RenderTarget::Go,
             env.source_indices.clone(),
         );
-        let json_tag = v1_rt::concat(
-            v1_rt::concat(
-                " `json:\"".to_string(),
-                crate::v1_compiler_emit_core_support::to_snake(child_text.clone()),
-            ),
-            "\"`".to_string(),
-        );
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat("\t".to_string(), go_export_ident(child_text.clone())),
-                    " ".to_string(),
-                ),
-                ty.clone(),
-            ),
-            json_tag.clone(),
-        )
+        let json_tag = [
+            " `json:\"",
+            (crate::v1_compiler_emit_core_support::to_snake(child_text.clone())).as_str(),
+            "\"`",
+        ]
+        .concat();
+        [
+            "\t",
+            (go_export_ident(child_text.clone())).as_str(),
+            " ",
+            (ty).as_str(),
+            (json_tag).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -861,27 +803,19 @@ pub fn emit_go_sum_from_children(
         };
         if has_data.clone() {
             {
-                let iface = v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    crate::v1_compiler_emit_core_support::language_spec(
-                                        RenderTarget::Go,
-                                    )
-                                    .items
-                                    .type_alias_keyword
-                                    .clone(),
-                                    " ".to_string(),
-                                ),
-                                name.clone(),
-                            ),
-                            " interface {\n\tis".to_string(),
-                        ),
-                        name.clone(),
-                    ),
-                    "()\n}".to_string(),
-                );
+                let iface = [
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .type_alias_keyword
+                        .clone())
+                    .as_str(),
+                    " ",
+                    (name).as_str(),
+                    " interface {\n\tis",
+                    (name).as_str(),
+                    "()\n}",
+                ]
+                .concat();
                 let variant_structs = Rc::new({
                     let mut __result = Vec::new();
                     for child in children.iter().cloned() {
@@ -894,39 +828,28 @@ pub fn emit_go_sum_from_children(
                     __result
                 });
                 let structs_str = variant_structs.clone().join(&"\n\n".to_string());
-                v1_rt::concat(
-                    v1_rt::concat(iface.clone(), "\n\n".to_string()),
-                    structs_str.clone(),
-                )
+                [(iface).as_str(), "\n\n", (structs_str).as_str()].concat()
             }
         } else {
             {
-                let type_decl = v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .enum_keyword
-                                .clone(),
-                            " ".to_string(),
-                        ),
-                        name.clone(),
-                    ),
-                    " int".to_string(),
-                );
+                let type_decl = [
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .enum_keyword
+                        .clone())
+                    .as_str(),
+                    " ",
+                    (name).as_str(),
+                    " int",
+                ]
+                .concat();
                 let variant_consts = Rc::new({
                     let mut __result = Vec::new();
-                    for pair in Rc::new(
-                        children
-                            .clone()
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                            .collect::<Vec<_>>(),
-                    )
-                    .iter()
-                    .cloned()
+                    for pair in children
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(i, v)| (i as i64, v))
                     {
                         __result.push({
                             let child = pair.1.clone();
@@ -935,37 +858,30 @@ pub fn emit_go_sum_from_children(
                                 child.clone(),
                             );
                             if (pair.0.clone() == 0) {
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat("\t".to_string(), name.clone()),
-                                                child_text.clone(),
-                                            ),
-                                            " ".to_string(),
-                                        ),
-                                        name.clone(),
-                                    ),
-                                    " = iota".to_string(),
-                                )
+                                [
+                                    "\t",
+                                    (name).as_str(),
+                                    (child_text).as_str(),
+                                    " ",
+                                    (name).as_str(),
+                                    " = iota",
+                                ]
+                                .concat()
                             } else {
-                                v1_rt::concat(
-                                    v1_rt::concat("\t".to_string(), name.clone()),
-                                    child_text.clone(),
-                                )
+                                ["\t", (name).as_str(), (child_text).as_str()].concat()
                             }
                         });
                     }
                     __result
                 });
                 let consts_str = variant_consts.clone().join(&"\n".to_string());
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(type_decl.clone(), "\n\nconst (\n".to_string()),
-                        consts_str.clone(),
-                    ),
-                    "\n)".to_string(),
-                )
+                [
+                    (type_decl).as_str(),
+                    "\n\nconst (\n",
+                    (consts_str).as_str(),
+                    "\n)",
+                ]
+                .concat()
             }
         }
     }
@@ -973,57 +889,43 @@ pub fn emit_go_sum_from_children(
 
 pub fn emit_go_variant_struct(parent_name: String, child: Rc<Node>, env: Rc<TypeEnv>) -> String {
     {
-        let struct_name = v1_rt::concat(
-            parent_name.clone(),
-            crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone()),
-        );
-        let marker_method = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .func_keyword
-                                .clone(),
-                            " (".to_string(),
-                        ),
-                        struct_name.clone(),
-                    ),
-                    ") is".to_string(),
-                ),
-                parent_name.clone(),
-            ),
-            "() {}".to_string(),
-        );
+        let struct_name = [
+            (parent_name).as_str(),
+            (crate::v1_compiler_infer_env::authored_name(env.clone(), child.clone())).as_str(),
+        ]
+        .concat();
+        let marker_method = [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .func_keyword
+                .clone())
+            .as_str(),
+            " (",
+            (struct_name).as_str(),
+            ") is",
+            (parent_name).as_str(),
+            "() {}",
+        ]
+        .concat();
         if ((child.children.clone().len() as i64) == 0) {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    crate::v1_compiler_emit_core_support::language_spec(
-                                        RenderTarget::Go,
-                                    )
-                                    .items
-                                    .type_alias_keyword
-                                    .clone(),
-                                    " ".to_string(),
-                                ),
-                                struct_name.clone(),
-                            ),
-                            " ".to_string(),
-                        ),
-                        crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                            .items
-                            .struct_keyword
-                            .clone(),
-                    ),
-                    "{}\n\n".to_string(),
-                ),
-                marker_method.clone(),
-            )
+            [
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .type_alias_keyword
+                    .clone())
+                .as_str(),
+                " ",
+                (struct_name).as_str(),
+                " ",
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .struct_keyword
+                    .clone())
+                .as_str(),
+                "{}\n\n",
+                (marker_method).as_str(),
+            ]
+            .concat()
         } else {
             {
                 let field_lines = Rc::new({
@@ -1034,7 +936,26 @@ pub fn emit_go_variant_struct(parent_name: String, child: Rc<Node>, env: Rc<Type
                     __result
                 });
                 let fields_str = field_lines.clone().join(&"\n".to_string());
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.type_alias_keyword.clone(), " ".to_string()), struct_name.clone()), " ".to_string()), crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.struct_keyword.clone()), " {\n".to_string()), fields_str.clone()), "\n}\n\n".to_string()), marker_method.clone())
+                [
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .type_alias_keyword
+                        .clone())
+                    .as_str(),
+                    " ",
+                    (struct_name).as_str(),
+                    " ",
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .struct_keyword
+                        .clone())
+                    .as_str(),
+                    " {\n",
+                    (fields_str).as_str(),
+                    "\n}\n\n",
+                    (marker_method).as_str(),
+                ]
+                .concat()
             }
         }
     }
@@ -1045,22 +966,18 @@ pub fn emit_go_type_alias(
     base: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    v1_rt::concat(
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                        .items
-                        .type_alias_keyword
-                        .clone(),
-                    " ".to_string(),
-                ),
-                name.clone(),
-            ),
-            " = ".to_string(),
-        ),
-        crate::v1_compiler_emit::emit_node_type(base, RenderTarget::Go, source_indices),
-    )
+    [
+        (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+            .items
+            .type_alias_keyword
+            .clone())
+        .as_str(),
+        " ",
+        (name).as_str(),
+        " = ",
+        (crate::v1_compiler_emit::emit_node_type(base, RenderTarget::Go, source_indices)).as_str(),
+    ]
+    .concat()
 }
 
 pub fn emit_go_fn_def(
@@ -1081,7 +998,7 @@ pub fn emit_go_fn_def(
         let ret_str =
             crate::v1_compiler_emit::emit_inferred_shared(inferred, RenderTarget::Go, si.clone());
         let body_scope =
-            crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
+            crate::v1_compiler_infer_queries::build_params_scope(scope.clone(), params.clone());
         let use_tco = crate::v1_compiler_emit::is_tco_eligible(
             Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: scope.module_name.clone(),
@@ -1109,7 +1026,23 @@ pub fn emit_go_fn_def(
                         )
                     },
                 );
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.func_keyword.clone(), " ".to_string()), go_export_ident(name.clone())), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), body_str.clone()), "\n}".to_string())
+                [
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .func_keyword
+                        .clone())
+                    .as_str(),
+                    " ",
+                    (go_export_ident(name.clone())).as_str(),
+                    "(",
+                    (params_str).as_str(),
+                    ")",
+                    (ret_str).as_str(),
+                    " {\n",
+                    (body_str).as_str(),
+                    "\n}",
+                ]
+                .concat()
             }
         } else {
             {
@@ -1120,7 +1053,23 @@ pub fn emit_go_fn_def(
                     body_scope.clone(),
                     1,
                 );
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go).items.func_keyword.clone(), " ".to_string()), go_export_ident(name.clone())), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), body_str.clone()), "\n}".to_string())
+                [
+                    (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                        .items
+                        .func_keyword
+                        .clone())
+                    .as_str(),
+                    " ",
+                    (go_export_ident(name.clone())).as_str(),
+                    "(",
+                    (params_str).as_str(),
+                    ")",
+                    (ret_str).as_str(),
+                    " {\n",
+                    (body_str).as_str(),
+                    "\n}",
+                ]
+                .concat()
             }
         }
     }
@@ -1136,7 +1085,7 @@ pub fn emit_go_func_def(
     scope: Rc<InferScope>,
 ) -> String {
     {
-        let service_names = match crate::v1_compiler_emit::lookup_item_by_identity(
+        let service_names = match crate::v1_compiler_emit_core_support::lookup_item_by_identity(
             registry.clone(),
             Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
                 owner_module_path: scope.module_name.clone(),
@@ -1158,12 +1107,12 @@ pub fn emit_go_func_def(
             scope.type_env.source_indices.clone(),
         );
         let body_scope =
-            crate::v1_compiler_infer::build_params_scope(scope.clone(), params.clone());
+            crate::v1_compiler_infer_queries::build_params_scope(scope.clone(), params.clone());
         let si = scope.type_env.source_indices.clone();
         let body_scope = uses.iter().cloned().fold(
             body_scope.clone(),
-            |s: Rc<crate::v1_compiler_infer::InferScope>, u: Rc<Node>| {
-                crate::v1_compiler_infer::extend_scope(
+            |s: Rc<crate::v1_compiler_infer_queries::InferScope>, u: Rc<Node>| {
+                crate::v1_compiler_infer_queries::extend_scope(
                     s,
                     crate::v1_std_core::resource_use_name_at(u.clone(), si.clone()),
                     crate::v1_std_core::resource_use_resource(u.clone()),
@@ -1178,39 +1127,23 @@ pub fn emit_go_func_def(
             body_scope.clone(),
             1,
         );
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat(
-                                            crate::v1_compiler_emit_core_support::language_spec(
-                                                RenderTarget::Go,
-                                            )
-                                            .items
-                                            .func_keyword
-                                            .clone(),
-                                            " ".to_string(),
-                                        ),
-                                        go_export_ident(name.clone()),
-                                    ),
-                                    "(".to_string(),
-                                ),
-                                params_str.clone(),
-                            ),
-                            ") (".to_string(),
-                        ),
-                        ret_type.clone(),
-                    ),
-                    ", error) {\n".to_string(),
-                ),
-                body_str.clone(),
-            ),
-            "\n}".to_string(),
-        )
+        [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .func_keyword
+                .clone())
+            .as_str(),
+            " ",
+            (go_export_ident(name.clone())).as_str(),
+            "(",
+            (params_str).as_str(),
+            ") (",
+            (ret_type).as_str(),
+            ", error) {\n",
+            (body_str).as_str(),
+            "\n}",
+        ]
+        .concat()
     }
 }
 
@@ -1235,36 +1168,42 @@ pub fn emit_go_func_params(
         let resource_strs = Rc::new({
             let mut __result = Vec::new();
             for u in uses.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit::emit_ident(
+                __result.push(
+                    [
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::resource_use_name_at(
                                 u.clone(),
                                 source_indices.clone(),
                             ),
                             RenderTarget::Go,
-                        ),
-                        " ".to_string(),
-                    ),
-                    crate::v1_compiler_emit::emit_node_type(
-                        crate::v1_std_core::resource_use_resource(u.clone()),
-                        RenderTarget::Go,
-                        source_indices.clone(),
-                    ),
-                ));
+                        ))
+                        .as_str(),
+                        " ",
+                        (crate::v1_compiler_emit::emit_node_type(
+                            crate::v1_std_core::resource_use_resource(u.clone()),
+                            RenderTarget::Go,
+                            source_indices.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
         let service_strs = Rc::new({
             let mut __result = Vec::new();
             for sn in service_names.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit_core_support::service_var_name(sn.clone()),
-                        " *".to_string(),
-                    ),
-                    crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone()),
-                ));
+                __result.push(
+                    [
+                        (crate::v1_compiler_emit_core_support::service_var_name(sn.clone()))
+                            .as_str(),
+                        " *",
+                        (crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone()))
+                            .as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
@@ -1353,61 +1292,43 @@ pub fn emit_go_service_struct(
                 .clone(),
         );
         if ((decls.clone().len() as i64) == 0) {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                crate::v1_compiler_emit_core_support::language_spec(
-                                    RenderTarget::Go,
-                                )
-                                .items
-                                .type_alias_keyword
-                                .clone(),
-                                " ".to_string(),
-                            ),
-                            name.clone(),
-                        ),
-                        " ".to_string(),
-                    ),
-                    crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                        .items
-                        .struct_keyword
-                        .clone(),
-                ),
-                "{}".to_string(),
-            )
+            [
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .type_alias_keyword
+                    .clone())
+                .as_str(),
+                " ",
+                (name).as_str(),
+                " ",
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .struct_keyword
+                    .clone())
+                .as_str(),
+                "{}",
+            ]
+            .concat()
         } else {
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        crate::v1_compiler_emit_core_support::language_spec(
-                                            RenderTarget::Go,
-                                        )
-                                        .items
-                                        .type_alias_keyword
-                                        .clone(),
-                                        " ".to_string(),
-                                    ),
-                                    name.clone(),
-                                ),
-                                " ".to_string(),
-                            ),
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .struct_keyword
-                                .clone(),
-                        ),
-                        " {\n".to_string(),
-                    ),
-                    decls.clone().join(&"\n".to_string()),
-                ),
-                "\n}".to_string(),
-            )
+            [
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .type_alias_keyword
+                    .clone())
+                .as_str(),
+                " ",
+                (name).as_str(),
+                " ",
+                (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                    .items
+                    .struct_keyword
+                    .clone())
+                .as_str(),
+                " {\n",
+                (decls.clone().join(&"\n".to_string())).as_str(),
+                "\n}",
+            ]
+            .concat()
         }
     }
 }
@@ -1420,58 +1341,48 @@ pub fn emit_go_shell_call(
 ) -> String {
     {
         let prefix = crate::v1_compiler_emit_core_support::make_indent(depth);
-        let cmd_line = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(prefix.clone(), "cmd := exec.Command(\"".to_string()),
-                crate::v1_compiler_emit_core_support::to_snake(op_name),
-            ),
-            "\")".to_string(),
-        );
-        let dir_line = v1_rt::concat(prefix.clone(), "cmd.Dir = c.WorkingDir".to_string());
+        let cmd_line = [
+            (prefix).as_str(),
+            "cmd := exec.Command(\"",
+            (crate::v1_compiler_emit_core_support::to_snake(op_name)).as_str(),
+            "\")",
+        ]
+        .concat();
+        let dir_line = [(prefix).as_str(), "cmd.Dir = c.WorkingDir"].concat();
         let envs = crate::v1_std_core::transport_env(transport, source_indices.clone());
         let env_lines = Rc::new({
             let mut __result = Vec::new();
             for e in envs.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    prefix.clone(),
-                                    "cmd.Env = append(cmd.Env, \"".to_string(),
-                                ),
-                                crate::v1_std_core::field_init_node_name_at(
-                                    e.clone(),
-                                    source_indices.clone(),
-                                ),
-                            ),
-                            "=\" + ".to_string(),
-                        ),
-                        crate::v1_compiler_emit::emit_simple_expr(
+                __result.push(
+                    [
+                        (prefix).as_str(),
+                        "cmd.Env = append(cmd.Env, \"",
+                        (crate::v1_std_core::field_init_node_name_at(
+                            e.clone(),
+                            source_indices.clone(),
+                        ))
+                        .as_str(),
+                        "=\" + ",
+                        (crate::v1_compiler_emit::emit_simple_expr(
                             crate::v1_std_core::field_init_node_value(e.clone()),
                             RenderTarget::Go,
                             source_indices.clone(),
-                        ),
-                    ),
-                    ")".to_string(),
-                ));
+                        ))
+                        .as_str(),
+                        ")",
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
-        let run_lines = v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(prefix.clone(), "output, err := cmd.Output()\n".to_string()),
-                "if err != nil {\n\treturn \"\", fmt.Errorf(\"running command: %w\", err)\n}\n"
-                    .to_string(),
-            ),
-            "return string(output), nil".to_string(),
-        );
-        let all_lines = v1_rt::concat(
+        let run_lines = [(prefix).as_str(), "output, err := cmd.Output()\nif err != nil {\n\treturn \"\", fmt.Errorf(\"running command: %w\", err)\n}\nreturn string(output), nil"].concat();
+        let all_lines = v1_rt::rc_list_push(
             v1_rt::concat(
                 Rc::new(vec![cmd_line.clone(), dir_line.clone()]),
                 env_lines.clone(),
             ),
-            Rc::new(vec![run_lines.clone()]),
+            run_lines.clone(),
         );
         all_lines.clone().join(&"\n".to_string())
     }
@@ -1497,25 +1408,19 @@ pub fn emit_go_resource_def(item: Rc<Node>, env: Rc<TypeEnv>) -> String {
             __result
         });
         let methods_str = methods.clone().join(&"\n".to_string());
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
-                                .items
-                                .type_alias_keyword
-                                .clone(),
-                            " ".to_string(),
-                        ),
-                        item_text.clone(),
-                    ),
-                    " interface {\n".to_string(),
-                ),
-                methods_str.clone(),
-            ),
-            "\n}".to_string(),
-        )
+        [
+            (crate::v1_compiler_emit_core_support::language_spec(RenderTarget::Go)
+                .items
+                .type_alias_keyword
+                .clone())
+            .as_str(),
+            " ",
+            (item_text).as_str(),
+            " interface {\n",
+            (methods_str).as_str(),
+            "\n}",
+        ]
+        .concat()
     }
 }
 
@@ -1524,23 +1429,26 @@ pub fn emit_go_capability_method(cap_node: Rc<Node>, depth: i64, env: Rc<TypeEnv
         let input_params = Rc::new({
             let mut __result = Vec::new();
             for p in cap_node.params.clone().iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit::emit_ident(
+                __result.push(
+                    [
+                        (crate::v1_compiler_emit_core_support::emit_ident(
                             crate::v1_std_core::param_node_name_at(
                                 p.clone(),
                                 env.source_indices.clone(),
                             ),
                             RenderTarget::Go,
-                        ),
-                        " ".to_string(),
-                    ),
-                    crate::v1_compiler_emit::emit_node_type(
-                        crate::v1_std_core::param_node_type_expr(p.clone()),
-                        RenderTarget::Go,
-                        env.source_indices.clone(),
-                    ),
-                ));
+                        ))
+                        .as_str(),
+                        " ",
+                        (crate::v1_compiler_emit::emit_node_type(
+                            crate::v1_std_core::param_node_type_expr(p.clone()),
+                            RenderTarget::Go,
+                            env.source_indices.clone(),
+                        ))
+                        .as_str(),
+                    ]
+                    .concat(),
+                );
             }
             __result
         });
@@ -1550,28 +1458,20 @@ pub fn emit_go_capability_method(cap_node: Rc<Node>, depth: i64, env: Rc<TypeEnv
             RenderTarget::Go,
             env.source_indices.clone(),
         );
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                crate::v1_compiler_emit_core_support::make_indent(depth),
-                                go_export_ident(crate::v1_compiler_infer_env::authored_name(
-                                    env.clone(),
-                                    cap_node.clone(),
-                                )),
-                            ),
-                            "(".to_string(),
-                        ),
-                        params_str.clone(),
-                    ),
-                    ") (".to_string(),
-                ),
-                ret.clone(),
-            ),
-            ", error)".to_string(),
-        )
+        [
+            (crate::v1_compiler_emit_core_support::make_indent(depth)).as_str(),
+            (go_export_ident(crate::v1_compiler_infer_env::authored_name(
+                env.clone(),
+                cap_node.clone(),
+            )))
+            .as_str(),
+            "(",
+            (params_str).as_str(),
+            ") (",
+            (ret).as_str(),
+            ", error)",
+        ]
+        .concat()
     }
 }
 
@@ -1590,19 +1490,15 @@ pub fn emit_go_data_def(
             scope.type_env.source_indices.clone(),
         );
         let val_str = emit_go_typed_expr(value, registry, scope.clone(), depth, 1024);
-        v1_rt::concat(
-            v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat("var ".to_string(), go_export_ident(name)),
-                        " ".to_string(),
-                    ),
-                    ty_str.clone(),
-                ),
-                " = ".to_string(),
-            ),
-            val_str.clone(),
-        )
+        [
+            "var ",
+            (go_export_ident(name)).as_str(),
+            " ",
+            (ty_str).as_str(),
+            " = ",
+            (val_str).as_str(),
+        ]
+        .concat()
     }
 }
 
@@ -1629,10 +1525,11 @@ pub fn go_export_ident(name: String) -> String {
                 }
                 __found
             } {
-                v1_rt::concat(
-                    result.clone(),
-                    crate::extdeps_languages_go_emit::go_reserved_escape_suffix(),
-                )
+                [
+                    (result).as_str(),
+                    (crate::extdeps_languages_go_emit::go_reserved_escape_suffix()).as_str(),
+                ]
+                .concat()
             } else {
                 result.clone()
             }

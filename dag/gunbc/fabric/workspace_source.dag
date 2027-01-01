@@ -441,7 +441,7 @@ type WorkspaceSourceEnumeration
 
 fn workspace_runner_principal() -> String {
   let id = extdeps.shell.shell.Id.UserName()
-  if id.success { trim_newline(s: id.stdout) } else { join(["unnamed (id -un failed: ", id.stderr, ")"], "") }
+  if id.success { gunbc.fabric.workspace_source.trim_newline(s: id.stdout) } else { "unnamed (id -un failed)" }
 }
 
 fn trim_newline(s: String) -> String {
@@ -508,15 +508,26 @@ fn workspace_tally_line(e: WorkspaceSourceEnumeration) -> String {
 
 fn workspace_put_words(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
   match put {
-    std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => std.fabric_blob.fabric_blob_precondition_words(p: p)
+    std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => match p {
+      std.fabric_blob.FabricBlobOverBound { address: _, size: s, bound: b } => join(["too-large: ", to_string(std.measure.measure_count(m: s)), " > ", to_string(std.measure.measure_count(m: b))], "")
+      std.fabric_blob.FabricBlobCredentialAbsent { address: _, cause: _ } => "credential unavailable"
+    }
     std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
       std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => "stored"
       std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => "already-present"
-      std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => join(["refused: ", std.fabric_blob.fabric_blob_fault_text(fault: f)], "")
-      std.delivery.ProvenNotSent { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
-      std.delivery.Uncertain { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => join(["refused: ", std.fabric_blob.fabric_blob_fault_kind_words(fault: f)], "")
+      std.delivery.ProvenNotSent { cause: _ } => "not sent"
+      std.delivery.Uncertain { cause: _ } => "outcome unknown"
     }
   }
+}
+
+data verdict_upload_not_confirmed_line: std.types.NonEmptyStr = "verdict=upload-not-confirmed\n"
+
+data verdict_upload_not_confirmed_with_residue: String = "upload-not-confirmed-with-residue"
+
+fn workspace_publish_reason(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
+  join(["workspace_source_pack: the archive is not known to be published: ", gunbc.fabric.workspace_source.workspace_put_words(put: put)], "")
 }
 
 fn workspace_put_landed(put: std.fabric_blob.FabricBlobPutVerdict) -> Bool {
@@ -535,16 +546,16 @@ fn workspace_source_receipt_head(enumerations: std.types.List<WorkspaceSourceEnu
 fn workspace_source_finish(receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
   let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: workspace_source_receipt_path, content: receipt)
   if w.success == false {
-    std.process.exit_failure(reason: join(["workspace_source_pack: receipt write failed: ", w.error, "\n", receipt], ""))
+    std.process.exit_failure(reason: join(["workspace_source_pack: receipt write failed\n", receipt], ""))
   } else {
     outcome
   }
 }
 
-fn workspace_run_ok(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
+fn workspace_run_refusal(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
   match run {
-    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => std.optional.Present { value: join([p as String, " did not run: ", c as String], "") }
-    extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: join(["exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: _ } => std.optional.Present { value: join([p as String, " could not be started"], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: concat("the command ended with exit ", to_string(o.exit_code)) } }
   }
 }
 
@@ -666,13 +677,13 @@ fn workspace_stage_placeholders(root: String, placeholders: std.types.List<Works
       let parent = join(workspace_all_but_last(xs: split(path, separator: "/")), "/")
       let made = extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath)
       if made.success == false {
-        WorkspacePlaceholdersRefused { why: concat("mkdir -p failed: ", parent) }
+        gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: "the placeholder parent directory could not be created" }
       } else {
         match extdeps.crypto.seeded_filler.seeded_filler_write(seed: p.member, size: p.size, path: path as std.types.NonEmptyStr) {
-          extdeps.crypto.seeded_filler.SeededFillerRefused { path: _, step: st, detail: d } => WorkspacePlaceholdersRefused { why: join([p.member as String, ": ", extdeps.crypto.seeded_filler.seeded_filler_step_words(step: st), ": ", d], "") }
+          extdeps.crypto.seeded_filler.SeededFillerRefused { path: _, step: st, detail: _ } => gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: join(["a placeholder filler was not completed: ", extdeps.crypto.seeded_filler.seeded_filler_step_words(step: st)], "") }
           extdeps.crypto.seeded_filler.SeededFillerWritten { path: _, size: _ } =>
             match workspace_file_digest(path: path) {
-              std.optional.Absent => WorkspacePlaceholdersRefused { why: concat("the staged placeholder could not be hashed: ", p.member as String) }
+              std.optional.Absent => gunbc.fabric.workspace_source.WorkspacePlaceholdersRefused { why: "the staged placeholder could not be hashed" }
               std.optional.Present { value: d } => workspace_stage_placeholders(root: root, placeholders: rest, staged: concat(staged, [WorkspaceStagedPlaceholder { member: p.member, size: p.size, expected_digest: d }]))
             }
         }
@@ -708,12 +719,12 @@ type WorkspacePackRefusal
   | PackRefusedReadbackFailed
   | PackRefusedPlaceholderExtractFailed
   | PackRefusedMemberCountMismatch
-  | PackRefusedExcludedMember { member: std.types.NonEmptyStr, rule: String }
-  | PackRefusedPlaceholderAbsent { member: std.types.NonEmptyStr }
-  | PackRefusedPlaceholderNotRegular { member: std.types.NonEmptyStr, type_letter: String }
-  | PackRefusedPlaceholderSize { member: std.types.NonEmptyStr, planned: std.measure.ByteSize, archived: std.measure.ByteSize }
-  | PackRefusedPlaceholderUnread { member: std.types.NonEmptyStr }
-  | PackRefusedPlaceholderDigest { member: std.types.NonEmptyStr, expected: String, archived: String }
+  | PackRefusedExcludedMember { rule: String }
+  | PackRefusedPlaceholderAbsent
+  | PackRefusedPlaceholderNotRegular
+  | PackRefusedPlaceholderSize
+  | PackRefusedPlaceholderUnread
+  | PackRefusedPlaceholderDigest
   | PackRefusedMemberNameHoldsLineFeed { which_list: std.types.NonEmptyStr, position: Int }
   | PackRefusedLinkTargetHoldsLineFeed { position: Int }
 
@@ -725,12 +736,12 @@ fn workspace_pack_refusal_words(refusal: WorkspacePackRefusal) -> String {
     PackRefusedReadbackFailed => "refused-readback-failed"
     PackRefusedPlaceholderExtractFailed => "refused-placeholder-extract-failed"
     PackRefusedMemberCountMismatch => "refused-member-count-mismatch"
-    PackRefusedExcludedMember { member: m, rule: x } => join(["refused-excluded-member member=", m as String, " rule=", x], "")
-    PackRefusedPlaceholderAbsent { member: m } => concat("refused-placeholder-absent member=", m as String)
-    PackRefusedPlaceholderNotRegular { member: m, type_letter: t } => join(["refused-placeholder-not-regular member=", m as String, " type=", t], "")
-    PackRefusedPlaceholderSize { member: m, planned: p, archived: a } => join(["refused-placeholder-size member=", m as String, " planned=", to_string(std.measure.measure_count(m: p)), " archived=", to_string(std.measure.measure_count(m: a))], "")
-    PackRefusedPlaceholderUnread { member: m } => concat("refused-placeholder-unread member=", m as String)
-    PackRefusedPlaceholderDigest { member: m, expected: e, archived: a } => join(["refused-placeholder-digest member=", m as String, " expected=", e, " archived=", a], "")
+    gunbc.fabric.workspace_source.PackRefusedExcludedMember { rule: x } => join(["refused-excluded-member rule=", x], "")
+    gunbc.fabric.workspace_source.PackRefusedPlaceholderAbsent => "refused-placeholder-not-listed"
+    gunbc.fabric.workspace_source.PackRefusedPlaceholderNotRegular => "refused-placeholder-not-regular"
+    gunbc.fabric.workspace_source.PackRefusedPlaceholderSize => "refused-placeholder-size"
+    gunbc.fabric.workspace_source.PackRefusedPlaceholderUnread => "refused-placeholder-unread"
+    gunbc.fabric.workspace_source.PackRefusedPlaceholderDigest => "refused-placeholder-digest"
     PackRefusedMemberNameHoldsLineFeed { which_list: l, position: p } => join(["refused-member-name-holds-line-feed list=", l as String, " position=", to_string(p)], "")
     PackRefusedLinkTargetHoldsLineFeed { position: p } => join(["refused-link-target-holds-line-feed position=", to_string(p)], "")
   }
@@ -779,14 +790,14 @@ fn workspace_pack_archive_of_listable_names(staging: String, members: std.types.
   let archive = join([staging, "/workspace-source.tar"], "")
   let root_made = extdeps.shell.shell.Mkdir.Parents(path: placeholder_root as std.types.FilePath)
   if root_made.success == false {
-    WorkspacePackRefused { refusal: PackRefusedPlaceholderRootUnmade, why: concat("the placeholder staging root could not be made: ", placeholder_root) }
+    gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderRootUnmade, why: "the placeholder staging root could not be made" }
   } else {
     let listed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: list_path, content: concat(join(map(members, m => m as String), "\n"), "\n"))
     let placeholder_listed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: placeholder_list_path, content: join(map(placeholders, p => concat(p.member as String, "\n")), ""))
     if listed.success == false || placeholder_listed.success == false {
-      WorkspacePackRefused { refusal: PackRefusedMemberListUnwritten, why: join(["a member list could not be written: ", listed.error, placeholder_listed.error], "") }
+      gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: gunbc.fabric.workspace_source.PackRefusedMemberListUnwritten, why: "a member list could not be written" }
     } else {
-      match workspace_run_ok(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_from_two_lists_command(archive: archive, first_directory: "/", first_list: list_path, second_directory: placeholder_root, second_list: placeholder_list_path), transport: extdeps.exec.command.LocalExec)) {
+      match gunbc.fabric.workspace_source.workspace_run_refusal(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_from_two_lists_command(archive: archive, first_directory: "/", first_list: list_path, second_directory: placeholder_root, second_list: placeholder_list_path), transport: extdeps.exec.command.LocalExec)) {
         std.optional.Present { value: why } => WorkspacePackRefused { refusal: PackRefusedTarFailed, why: concat("tar refused: ", why) }
         std.optional.Absent =>
           match workspace_archive_listings(archive: archive) {
@@ -804,7 +815,7 @@ fn workspace_pack_archive_of_listable_names(staging: String, members: std.types.
                   match r {
                     WorkspacePackClean { members: n } =>
                       if n != expected {
-                        WorkspacePackRefused { refusal: PackRefusedMemberCountMismatch, why: join(["the archive holds ", to_string(n), " members but the lists named ", to_string(expected)], "") }
+                        gunbc.fabric.workspace_source.WorkspacePackRefused { refusal: gunbc.fabric.workspace_source.PackRefusedMemberCountMismatch, why: "the archive's member count is not the number the lists named" }
                       } else {
                         WorkspacePackBuilt { archive: archive, readback: r }
                       }
@@ -834,7 +845,7 @@ fn workspace_archived_placeholder_digests(staging: String, archive: String, plac
       if made.success == false {
         none
       } else {
-        match workspace_run_ok(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_extract_listed_command(archive: archive, into_directory: into, member_list: placeholder_list), transport: extdeps.exec.command.LocalExec)) {
+        match gunbc.fabric.workspace_source.workspace_run_refusal(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_extract_listed_command(archive: archive, into_directory: into, member_list: placeholder_list), transport: extdeps.exec.command.LocalExec)) {
           std.optional.Present { value: _ } => none
           std.optional.Absent => std.optional.Present { value: fold(placeholders, init: std.algebra.empty_map(), f: (m, p) => match workspace_file_digest(path: join([into, "/", p.member as String], "")) {
             std.optional.Present { value: d } => std.algebra.map_insert(m: m, key: p.member as String, value: d.hex as String)
@@ -866,18 +877,18 @@ fn workspace_pack_clean_members(readback: WorkspacePackReadback) -> Int {
 fn workspace_pack_readback_refusal(readback: WorkspacePackReadback) -> WorkspaceReadbackRefusal? {
   match readback {
     WorkspacePackClean { members: _ } => none
-    WorkspacePackCarriesExcluded { member: m, by: x } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedExcludedMember { member: m, rule: x.spelling as String }, why: join(["the archive carries ", m as String, ", which the workspace exclusion ", x.spelling as String, " names and no placeholder stands for"], "") } }
-    WorkspacePackPlaceholderAbsent { member: m } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderAbsent { member: m }, why: concat("the archive holds no member for the transcript placeholder ", m as String) } }
-    WorkspacePackPlaceholderNotRegular { member: m, type_letter: t } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderNotRegular { member: m, type_letter: t }, why: join(["the transcript placeholder ", m as String, " is archived as type '", t, "', not a regular file"], "") } }
-    WorkspacePackPlaceholderSizeDiffers { member: m, planned: p, archived: a } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderSize { member: m, planned: p, archived: a }, why: join(["the transcript placeholder ", m as String, " is archived at ", to_string(std.measure.measure_count(m: a)), " bytes, not its planned ", to_string(std.measure.measure_count(m: p))], "") } }
-    WorkspacePackPlaceholderUnread { member: m } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderUnread { member: m }, why: concat("the archived bytes of the transcript placeholder could not be extracted and hashed: ", m as String) } }
-    WorkspacePackPlaceholderDigestDiffers { member: m, expected: e, archived: a } =>
-      std.optional.Present { value: WorkspaceReadbackRefusal { refusal: PackRefusedPlaceholderDigest { member: m, expected: e.hex as String, archived: a }, why: join(["the archived bytes of ", m as String, " are not its staged placeholder (sha256 ", a, ", expected ", e.hex as String, "); the archive may carry real transcript content"], "") } }
+    gunbc.fabric.workspace_source.WorkspacePackCarriesExcluded { member: _, by: x } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedExcludedMember { rule: x.spelling as String }, why: join(["the archive carries a member that the workspace exclusion ", x.spelling as String, " names and no placeholder stands for"], "") } }
+    gunbc.fabric.workspace_source.WorkspacePackPlaceholderAbsent { member: _ } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderAbsent, why: "the archive's listing gave no readable entry for a transcript placeholder" } }
+    gunbc.fabric.workspace_source.WorkspacePackPlaceholderNotRegular { member: _, type_letter: _ } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderNotRegular, why: "a transcript placeholder is archived under a non-regular entry type, not as a regular file" } }
+    gunbc.fabric.workspace_source.WorkspacePackPlaceholderSizeDiffers { member: _, planned: _, archived: _ } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderSize, why: "a transcript placeholder is archived at a size other than its planned one" } }
+    gunbc.fabric.workspace_source.WorkspacePackPlaceholderUnread { member: _ } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderUnread, why: "the archived bytes of a transcript placeholder could not be extracted and hashed" } }
+    gunbc.fabric.workspace_source.WorkspacePackPlaceholderDigestDiffers { member: _, expected: _, archived: _ } =>
+      std.optional.Present { value: gunbc.fabric.workspace_source.WorkspaceReadbackRefusal { refusal: gunbc.fabric.workspace_source.PackRefusedPlaceholderDigest, why: "the archived bytes of a transcript placeholder are not its staged placeholder; the archive may carry real transcript content" } }
   }
 }
 
@@ -930,7 +941,7 @@ fn workspace_archive_listings(archive: String) -> WorkspaceArchiveListings? {
 
 fn workspace_source_publish(head: String, archive: String, staging: String) -> std.process.ProcessExit {
   match std.fabric_blob.read_staged_fabric_blob(path: archive as std.types.NonEmptyStr) {
-    std.fabric_blob.FabricBlobReadRefused { fault: f } => workspace_source_finish(receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: ", std.fabric_blob.fabric_blob_fault_text(fault: f))))
+    std.fabric_blob.FabricBlobReadRefused { fault: _ } => gunbc.fabric.workspace_source.workspace_source_finish(receipt: concat(head, "verdict=refused-archive-unread\n"), outcome: std.process.exit_failure(reason: "workspace_source_pack: the staged archive could not be read for upload"))
     std.fabric_blob.FabricBlobRead { reading: r } => {
       let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
       let head2 = join([head, "address=", std.fabric_blob.fabric_blob_object_name(address: address) as String, " bytes=", to_string(std.measure.measure_count(m: std.fabric_blob.fabric_blob_reading_size(reading: r))), "\n"], "")
@@ -943,13 +954,13 @@ fn workspace_source_publish(head: String, archive: String, staging: String) -> s
           let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
           let receipt = join([head2, "upload=", workspace_put_words(put: put.verdict), " upload_span=", up_span, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], "")
           match put.credential {
-            gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: why } =>
-              workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", why as String, "\nverdict=", if workspace_put_landed(put: put.verdict) { "published-with-residue" } else { "refused-upload-with-residue" }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: the write credential was left behind and requires cleanup: ", why as String, " (upload=", workspace_put_words(put: put.verdict), ")"], "")))
+            gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: _ } =>
+              gunbc.fabric.workspace_source.workspace_source_finish(receipt: join([receipt, "credential=RESIDUE ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, "\nverdict=", if gunbc.fabric.workspace_source.workspace_put_landed(put: put.verdict) { "published-with-residue" } else { gunbc.fabric.workspace_source.verdict_upload_not_confirmed_with_residue }, "\n"], ""), outcome: std.process.exit_failure(reason: join(["workspace_source_pack: ", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause, " (upload=", gunbc.fabric.workspace_source.workspace_put_words(put: put.verdict), ")"], "")))
             gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded =>
           if workspace_put_landed(put: put.verdict) {
             workspace_source_finish(receipt: concat(receipt, "verdict=published\n"), outcome: std.process.ExitSuccess)
           } else {
-            workspace_source_finish(receipt: concat(receipt, "verdict=refused-upload\n"), outcome: std.process.exit_failure(reason: concat("workspace_source_pack: the archive was not published: ", workspace_put_words(put: put.verdict))))
+            gunbc.fabric.workspace_source.workspace_source_finish(receipt: concat(receipt, gunbc.fabric.workspace_source.verdict_upload_not_confirmed_line), outcome: std.process.exit_failure(reason: gunbc.fabric.workspace_source.workspace_publish_reason(put: put.verdict)))
           }
           }
         }
