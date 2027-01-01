@@ -11232,17 +11232,10 @@ fn infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBindi
               std.optional.Present { value: inner } =>
                 v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings)
             }
-          std.optional.Absent =>
-            match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
-              std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
-              std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
-            }
-        }
-      } else {
-        match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
-          std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
           std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
         }
+      } else {
+        v2.compiler.infer.LeadStops { head: binding.node }
       }
     v2.std.node.TypeNode { connective: _ } =>
       match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
