@@ -33,6 +33,7 @@
 //! serves the entry and never widens. With `GUNBC_NATIVE_CACHE_ROOT` unset there is no store and no
 //! host-global fallback: the preparation builds exactly as before.
 
+use crate::closure_identity::hash_field;
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 
@@ -124,10 +125,8 @@ pub(super) fn observe_whole_source_subject(subject_root: &Path) -> Result<String
         let rel = path.strip_prefix(workspace).unwrap_or(path);
         let bytes = std::fs::read(path)
             .map_err(|e| format!("NativeProductKeyUnreadable — {}: {e}", path.display()))?;
-        h.update((rel.to_string_lossy().len() as u64).to_le_bytes());
-        h.update(rel.to_string_lossy().as_bytes());
-        h.update((bytes.len() as u64).to_le_bytes());
-        h.update(&bytes);
+        hash_field(&mut h, rel.to_string_lossy().as_bytes());
+        hash_field(&mut h, &bytes);
     }
     Ok(format!("{:x}", h.finalize()))
 }
@@ -137,10 +136,8 @@ fn sources_axis(sources: &[std::rc::Rc<crate::v1_compiler_compile::SourceFile>])
     sorted.sort_by(|a, b| a.path.cmp(&b.path));
     let mut h = sha2::Sha256::new();
     for s in sorted {
-        h.update((s.path.len() as u64).to_le_bytes());
-        h.update(s.path.as_bytes());
-        h.update((s.content.len() as u64).to_le_bytes());
-        h.update(s.content.as_bytes());
+        hash_field(&mut h, s.path.as_bytes());
+        hash_field(&mut h, s.content.as_bytes());
     }
     format!("{:x}", h.finalize())
 }
@@ -1891,7 +1888,7 @@ mod tests {
         let probe = || probe_entry(&store, &workspace, &build, &roots, &admitted);
         let hit = probe().expect("unchanged entry");
         assert_eq!(hit.key.digest, k.digest);
-        assert_eq!(hit.reads.facts, reads.facts);
+        assert_eq!(hit.reads, *reads);
         assert_eq!(hit.emission.files, run.emissions[0].result.files);
         assert_eq!(hit.emission.edges, run.emissions[0].result.emitted_edges);
         assert_eq!(hit.emission.crates, run.emissions[0].result.rust_crates);

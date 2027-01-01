@@ -6091,61 +6091,36 @@ mod native_hit_evidence_tests {
         std::fs::write(path, bytes).expect("write fixture file");
     }
 
-    fn observed_build() -> EmittedBuildObserved {
-        EmittedBuildObserved {
-            cargo_argv: vec![],
-            rustflags: "-D warnings".to_string(),
-            compiler_path: "rustc".to_string(),
-            rustc_identity: "rustc 1".to_string(),
-            exit_status: 0,
-            warning_count: 0,
-            warning_headers: vec![],
-        }
-    }
-
-    /// A binary alone has neither emitted inputs nor a derived parse identity.
-    fn restored_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
-        let bin = dir.join(name);
-        write_file(&bin, bytes);
-        let prep = EmittedPreparation {
-            binary_path: bin.clone(),
-            binary_identity: "verified-binary-sha".to_string(),
-            closure_identity: "closure".to_string(),
-            parse_compiler_identity: String::new(),
-            seed_identity: "seed".to_string(),
-            build: observed_build(),
-            _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
-            emitted_workspace: None,
-            restored: true,
-        };
-        (bin, prep)
-    }
-
-    /// A fresh preparation as this run builds it: a real executable, a NON-EMPTY parse identity derived this
-    /// run, and the emitted workspace it built (`emitted_workspace: Some`).
-    fn fresh_preparation(dir: &Path, name: &str, bytes: &[u8]) -> (PathBuf, EmittedPreparation) {
-        let bin = dir.join(name);
-        write_file(&bin, bytes);
+    fn fresh_preparation(dir: &Path) -> EmittedPreparation {
+        let binary_path = dir.join("driver");
+        write_file(&binary_path, b"binary");
         let crate_dir = dir.join("emitted_crate");
         std::fs::create_dir_all(&crate_dir).expect("create emitted crate dir");
-        let prep = EmittedPreparation {
-            binary_path: bin.clone(),
+        EmittedPreparation {
+            binary_path,
             binary_identity: "verified-binary-sha".to_string(),
             closure_identity: "closure".to_string(),
             parse_compiler_identity: "identity-this-run-derived".to_string(),
             seed_identity: "seed".to_string(),
-            build: observed_build(),
+            build: EmittedBuildObserved {
+                cargo_argv: vec![],
+                rustflags: "-D warnings".to_string(),
+                compiler_path: "rustc".to_string(),
+                rustc_identity: "rustc 1".to_string(),
+                exit_status: 0,
+                warning_count: 0,
+                warning_headers: vec![],
+            },
             _probe_root: lane_emit_compile_probe_root().expect("private probe root"),
             emitted_workspace: Some((crate_dir, vec!["fx_z".into(), "fx_a".into()])),
             restored: false,
-        };
-        (bin, prep)
+        }
     }
 
     #[test]
     fn the_frontier_reports_linked_modules_across_partitions() {
         let dir = crate::cli_run::test_directory();
-        let (_, prepared) = fresh_preparation(&dir, "driver", b"binary");
+        let mut prepared = fresh_preparation(&dir);
         let root = dir.join("emitted_crate");
         for name in ["lib", "main", "emitted_population", "unlinked"] {
             write_file(&root.join(format!("src/{name}.rs")), b"");
@@ -6160,95 +6135,12 @@ mod native_hit_evidence_tests {
             self_host_frontier_verdict(&prepared, false).unwrap().1,
             "controls-not-passed\nfx_a\nfx_z\n"
         );
-        let (_, bare) = restored_preparation(&dir, "bare", b"binary");
-        assert!(self_host_frontier_verdict(&bare, true)
+        prepared.restored = true;
+        prepared.emitted_workspace = None;
+        assert!(self_host_frontier_verdict(&prepared, true)
             .unwrap_err()
             .contains("cause=SelfHostFrontierNoWorkspace"));
     }
-
-    #[test]
-    fn a_bare_binary_cannot_publish_a_parse_identity() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
-            .expect("a binary alone carries no verifiable parse identity");
-        assert!(r.contains("cli_door_live_gate"), "{r}");
-        assert!(r.contains("requires a fresh product"), "{r}");
-    }
-
-    #[test]
-    fn a_fresh_cli_product_is_admitted_to_its_live_door() {
-        // The fresh counterpart reaches its live check unchanged: this run derived its own identity, so the
-        // publishing operation's decision is None (no restored candidate to refuse).
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep),
-            None
-        );
-    }
-
-    #[test]
-    fn a_restored_cli_candidate_with_no_binary_is_refused_before_the_identity() {
-        let dir = crate::cli_run::test_directory();
-        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        std::fs::remove_file(&bin).expect("remove the restored binary");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep)
-            .expect("a product with no binary is refused");
-        assert!(r.contains("missing=binary_absent"), "{r}");
-    }
-
-    // ---- OPERATION BINDING: the SAME restored preparation is refused by the publisher and admitted by the
-    // emit-only consumer. This is the control that the decision is bound to the OPERATION, not the entry. ----
-
-    #[test]
-    fn a_restored_cli_candidate_is_refused_to_publish_yet_admitted_to_run() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        // The identity-publishing operation refuses it...
-        assert!(
-            native_hit_consumer_refusal(NativeProductConsumer::CliProduct, &prep).is_some(),
-            "the CLI-product operation must refuse an unverifiable restored hit"
-        );
-        // ...while the emit-only operation (run_v2_native_cli_emit) runs it, since it publishes no identity.
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep),
-            None,
-            "the emit-only operation must stay usable on a restored candidate"
-        );
-    }
-
-    #[test]
-    fn the_emit_only_operation_is_refused_only_when_there_is_no_binary() {
-        let dir = crate::cli_run::test_directory();
-        let (bin, prep) = restored_preparation(&dir, "bin_a", b"the-emitted-compiler-A");
-        std::fs::remove_file(&bin).expect("remove the restored binary");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::NativeProgramRun, &prep)
-            .expect("no executable to run is a refusal for the emit-only operation too");
-        assert!(r.contains("missing=binary_absent"), "{r}");
-    }
-
-    #[test]
-    fn a_bare_binary_cannot_run_calibration() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = restored_preparation(&dir, "bin_a", b"compiler-A");
-        let r = native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep)
-            .expect("a binary alone has no workspace to calibrate against");
-        assert!(r.contains("missing=calibration_evidence_absent"), "{r}");
-        assert!(r.contains("runtime_calibration_suite"), "{r}");
-    }
-
-    #[test]
-    fn a_fresh_self_host_product_is_admitted_to_its_suite() {
-        let dir = crate::cli_run::test_directory();
-        let (_bin, prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
-        assert_eq!(
-            native_hit_consumer_refusal(NativeProductConsumer::SelfHostCalibration, &prep),
-            None
-        );
-    }
-
-    // ---- P1-A: the restore installs the verified bytes EXECUTABLE and they SPAWN ------
 
     #[test]
     fn a_restored_executable_installs_executable_and_spawns() {
@@ -6315,28 +6207,38 @@ mod native_hit_evidence_tests {
 
     #[test]
     fn a_verified_restore_supplies_independent_identity_and_workspace_evidence() {
+        use NativeProductConsumer::{CliProduct, NativeProgramRun, SelfHostCalibration};
         let dir = crate::cli_run::test_directory();
-        let (_bin, mut prep) = fresh_preparation(&dir, "bin_a", b"compiler-A");
-        prep.restored = true;
-        use NativeProductConsumer::{CliProduct, SelfHostCalibration};
-        assert_eq!(native_hit_consumer_refusal(CliProduct, &prep), None);
-        assert_eq!(
-            native_hit_consumer_refusal(SelfHostCalibration, &prep),
-            None
-        );
+        let mut prep = fresh_preparation(&dir);
+        let workspace = prep.emitted_workspace.take().unwrap();
 
-        let workspace = prep.emitted_workspace.take();
-        assert_eq!(native_hit_consumer_refusal(CliProduct, &prep), None);
-        assert!(native_hit_consumer_refusal(SelfHostCalibration, &prep).is_some());
-
-        prep.emitted_workspace = workspace;
-        prep.parse_compiler_identity.clear();
-        assert_eq!(
-            native_hit_consumer_refusal(SelfHostCalibration, &prep),
-            None
-        );
-        let denial = native_hit_consumer_refusal(CliProduct, &prep).expect("missing identity");
-        assert!(denial.contains("missing=parse_compiler_identity_absent_from_emitted_inputs"));
+        // Exercise the host observations independently. The modeled rule and
+        // its witness own the verdict and message for each consumer.
+        for (name, binary) in [
+            ("driver", true),
+            ("missing", false),
+            ("emitted_crate", false),
+        ] {
+            prep.binary_path = dir.join(name);
+            for (identity, id) in [(false, ""), (true, "verified")] {
+                prep.parse_compiler_identity = id.to_string();
+                for linked in [false, true] {
+                    prep.emitted_workspace = linked.then(|| workspace.clone());
+                    for consumer in [CliProduct, NativeProgramRun, SelfHostCalibration] {
+                        prep.restored = false;
+                        assert_eq!(native_hit_consumer_refusal(consumer, &prep), None);
+                        prep.restored = true;
+                        assert_eq!(
+                            native_hit_consumer_refusal(consumer, &prep),
+                            gunbc_native_hit_evidence::native_hit_consumer_refusal(
+                                consumer, binary, identity, linked,
+                            ),
+                            "{consumer:?} path={name} identity={identity} workspace={linked}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -3,6 +3,8 @@ module gunbc.reference_closure_binder_seed_growth
 
 data reference_closure_binder_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ReferenceSlot", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "bare_reference_names", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClass", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "ExprVarClassification", field: std.decl_ref.WholeDeclaration },
     std.decl_ref.DeclarationRef { module_path: "v1_compiler.cli_run", decl_name: "binder_names_of", field: std.decl_ref.WholeDeclaration },
@@ -12,5 +14,5 @@ data reference_closure_binder_seed_growth_justification: gunbc.seed_growth.SeedG
   reason: "The v1 seed must collect references to acquire a module before it can evaluate a .dag reader. The lexical binder walk works on the parsed tree, where inference has yet to stamp binding_kind. It refuses unsupported binders and checks that every variable occurrence was counted.",
   owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete the seed walk when a v2 carrier supplies references before evaluation.",
-  current_boundary: "parsed_file_references_in_tree is the sole constructor of ExprVarClassification. It distinguishes lexical bindings, module path heads and free references. Resolution determines what free names denote. The binder fixtures exercise this same reading and vary the available module paths."
+  current_boundary: "parsed_file_references_in_tree is the sole constructor of ExprVarClassification. It distinguishes lexical bindings, module path heads and free references. The walk distinguishes record labels and receiver prefixes from whole expressions. The union of the two sets of free names supplies the bare names for edge selection. Resolution determines what free names denote. The binder fixtures exercise this same reading and vary the available module paths."
 }
