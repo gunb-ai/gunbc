@@ -1,7 +1,7 @@
 module test.claim.rest_result_carrier_declaration_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data carrier_home_source: String = "module extdeps.transports.rest\ntype RestRefusal\n  = RestStatusRefused \{ status: std.types.HttpStatus, body: String \}\n  | RestTransportRefused \{ cause: std.types.NonEmptyStr \}\n  | RestBodyUndecodable \{ status: std.types.HttpStatus, cause: std.types.NonEmptyStr \}\n  | RestCredentialRefused \{ refusal: std.access.AccessRefusal \}\n\ntype RestResult<Body>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: RestRefusal \}\n"
 
@@ -147,3 +147,46 @@ test data a_rest_call_without_the_carrier_blames_no_receiver: gunbc.instruments.
     gunbc.instruments.multi_module_compile_fixture.severity_either(),
     0
   )
+
+data service_block_source: String = "service Fetcher \{\n  config \{\n    endpoint: \"http://127.0.0.1\"\n  \}\n  operation Get \{\n    requires none\n    input \{\}\n    output \{ live: Bool from \"live\" \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/livez\" \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  let response = Fetcher.Get()\n  true\n\}\n"
+fn malformed_carrier_probe_source() -> String {
+  concat(
+    "module extdeps.transports.rest\ntype RestRefusal\n  = RestStatusRefused \{ status: std.types.HttpStatus, body: String \}\n  | RestTransportRefused \{ cause: std.types.NonEmptyStr \}\n  | RestBodyUndecodable \{ status: std.types.HttpStatus, cause: std.types.NonEmptyStr \}\n  | RestCredentialRefused \{ refusal: std.access.AccessRefusal \}\ntype RestResult<Body, Unused>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: RestRefusal \}\n\n",
+    test.claim.rest_result_carrier_declaration_witness.service_block_source
+  )
+}
+fn accepted_carrier_probe_source() -> String {
+  concat(
+    "module extdeps.transports.rest\ntype RestRefusal\n  = RestStatusRefused \{ status: std.types.HttpStatus, body: String \}\n  | RestTransportRefused \{ cause: std.types.NonEmptyStr \}\n  | RestBodyUndecodable \{ status: std.types.HttpStatus, cause: std.types.NonEmptyStr \}\n  | RestCredentialRefused \{ refusal: std.access.AccessRefusal \}\ntype RestResult<Body>\n  = RestAnswered \{ answer: Body \}\n  | RestRefused \{ refusal: RestRefusal \}\n\n",
+    test.claim.rest_result_carrier_declaration_witness.service_block_source
+  )
+}
+fn refused_probe(source: String, rendered_path: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    rendered_path: rendered_path,
+    rows: rows
+  )
+}
+fn accepted_probe(source: String, rendered_path: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    emitted_file: rendered_path,
+    includes: needles,
+    excludes: ["compile_error!("]
+  )
+}
+
+test data a_rest_carrier_with_two_type_parameters_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.rest_result_carrier_declaration_witness.refused_probe(
+      source: test.claim.rest_result_carrier_declaration_witness.malformed_carrier_probe_source(),
+      rendered_path: "src/extdeps_transports_rest.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "extdeps.transports.rest.RestResult (the declaration under this name is not a well-formed rest result carrier: it must be authored RestResult, a module type declaration, a coproduct, and carry exactly one type parameter)")],
+    ),
+    test.claim.rest_result_carrier_declaration_witness.accepted_probe(
+      source: test.claim.rest_result_carrier_declaration_witness.accepted_carrier_probe_source(),
+      rendered_path: "src/extdeps_transports_rest.rs",
+      needles: ["pub enum RestRefusal {\n    RestStatusRefused {\n        status: crate::std_types::HttpStatus,\n        body: String,\n    },\n    RestTransportRefused {\n        cause: crate::std_types::NonEmptyStr,\n    },\n    RestBodyUndecodable {\n        status: crate::std_types::HttpStatus,\n        cause: crate::std_types::NonEmptyStr,\n    },\n    RestCredentialRefused {\n        refusal: Rc<crate::std_access::AccessRefusal>,\n    },\n}", "pub enum RestResult<Body> {\n    RestAnswered {\n        answer: Body,\n    },\n    RestRefused {\n        refusal: Rc<RestRefusal>,\n    },\n}", "pub async fn probe(fetcher: &Fetcher) -> std::result::Result<bool, std::boxed::Box<dyn std::error::Error>> {\n    let response = fetcher.get().await?;\nOk(true)\n}"]
+    ),
+  ])

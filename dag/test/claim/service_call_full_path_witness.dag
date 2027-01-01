@@ -1,7 +1,7 @@
 module test.claim.service_call_full_path_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn sc_own_module_body(call: String) -> String {
   "module own\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n\nservice F {\n  operation Peek {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"peek\"] }\n  }\n}\n\nfn run() -> String {\n  let r = " + call + "\n  r.out\n}\n"
@@ -13,19 +13,19 @@ fn sc_own_run(call: String) -> gunbc.instruments.multi_module_compile_fixture.Ru
     entry: "own.dag")
 }
 
-fn sc_accepts_own(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, parameter_name: String, call_needle: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn sc_accepts_own(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, parameter_name: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
     gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "own", declaration_name: "run", parameter_name: parameter_name),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/own.rs", includes: ["async fn run", call_needle], excludes: ["unrealized host seam"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/own.rs", includes: needles, excludes: ["compile_error!(", "unrealized host seam"]),
   ])
 }
 
-fn sc_accepts_right(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn sc_accepts_right(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: fixture),
     gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(fixture: fixture, owner_module: "q", declaration_name: "run", parameter_name: "s_e"),
-    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/q.rs", includes: ["async fn run", "s_e: &crate::p::S__E", "let r = s_e.get(\"x\".to_string()).await?;"], excludes: ["unrealized host seam"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: fixture, emitted_file: "src/q.rs", includes: needles, excludes: ["compile_error!(", "unrealized host seam"]),
   ])
 }
 
@@ -46,10 +46,10 @@ fn sc_refuses(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixt
 }
 
 test data own_dotted_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", "let r = s_e.get(\"x\".to_string()).await?;")
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.s.E.Get(name: \"x\")"), "s_e", ["pub async fn run(s_e: &S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"])
 
 test data own_dotless_service_by_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.F.Peek(name: \"x\")"), "f", "let r = f.peek(\"x\".to_string()).await?;")
+  test.claim.service_call_full_path_witness.sc_accepts_own(test.claim.service_call_full_path_witness.sc_own_run("own.F.Peek(name: \"x\")"), "f", ["pub async fn run(f: &F) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = f.peek(\"x\".to_string()).await?;\nOk(r.clone())\n}"])
 
 fn sc_foreign_provider() -> String {
   "module p\n\nservice s.E {\n  operation Get {\n    input {\n      name: String\n    }\n    output {\n      out: String from \"stdout\"\n    }\n    transport shell { argv: [\"echo\", \"ok\"] }\n  }\n}\n"
@@ -67,7 +67,7 @@ fn sc_right_body(head: String) -> String {
 }
 
 test data right_module_full_path_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  test.claim.service_call_full_path_witness.sc_accepts_right(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_right_body("p.s.E")))
+  test.claim.service_call_full_path_witness.sc_accepts_right(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_right_body("p.s.E")), ["pub async fn run(s_e: &crate::p::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"])
 
 fn sc_wrong_consumer() -> String {
   test.claim.service_call_full_path_witness.sc_right_body("p.wrong.s.E")
@@ -75,3 +75,33 @@ fn sc_wrong_consumer() -> String {
 
 test data wrong_module_full_path_refused_by_name: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   test.claim.service_call_full_path_witness.sc_refuses(test.claim.service_call_full_path_witness.sc_two_modules(test.claim.service_call_full_path_witness.sc_wrong_consumer()), "p.wrong.s.E")
+
+fn sc_probe(source: String, rendered_path: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    rendered_path: rendered_path,
+    rows: rows
+  )
+}
+fn sc_probe_text(source: String, rendered_path: String, needles: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    emitted_file: rendered_path,
+    includes: needles,
+    excludes: ["compile_error!(", "unrealized host seam"]
+  )
+}
+
+test data a_service_call_at_an_undeclared_module_path_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    test.claim.service_call_full_path_witness.sc_probe(
+      "module test.scfp_probe\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.wrong.s.E.Get(name: \"x\")\n  r.out\n}\n",
+      "src/test_scfp_probe.rs",
+      [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedQualifiedReference", subject: "test.fixture.service_full_path_provider.wrong.s.E.Get")]
+    ),
+    test.claim.service_call_full_path_witness.sc_probe_text(
+      "module test.scfp_probe\n\nfn run() -> String {\n  let r = test.fixture.service_full_path_provider.s.E.Get(name: \"x\")\n  r.out\n}\n",
+      "src/test_scfp_probe.rs",
+      ["pub async fn run(s_e: &crate::test_fixture_service_full_path_provider::S__E) -> std::result::Result<String, std::boxed::Box<dyn std::error::Error>> {\n    let r = s_e.get(\"x\".to_string()).await?;\nOk(r.clone())\n}"]
+    ),
+  ])
