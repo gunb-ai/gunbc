@@ -6,25 +6,21 @@ fn expected_decides_source() -> String {
 }
 
 test data a_bare_variant_at_a_declared_coproduct_parameter_is_that_coproducts_arm: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(expected_decides_source())), "src/vex_expected.rs", ["VerdictV::Absent"], ["None"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.variant_election_by_expected_coproduct_witness.expected_decides_source())), emitted_file: "src/vex_expected.rs", includes: ["pub fn probe() -> String {\n    crate::test_fixture_variant_election_v::v_label(VerdictV::Absent)\n}"], excludes: ["None","compile_error!("])
 
 fn within_tier_source() -> String {
   "module vex.collide\n\nimport std.types { String }\nimport test.fixture.variant_election_v { VerdictV }\nimport test.fixture.variant_election_w { VerdictW }\n\nfn probe(v: VerdictV) -> String {\n  \"x\"\n}\n"
 }
 
 test data two_owners_of_one_spelling_in_the_declared_scope_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: within_tier_source())),
-    classes: ["VariantCollision"],
-    k: 1,
-  )
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.variant_election_by_expected_coproduct_witness.within_tier_source())), rendered_path: "src/vex_collide.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "Absent")])
 
 fn kernel_arm_source() -> String {
   "module vex.kernel\n\nimport std.types { Int }\n\nfn probe() -> Int? {\n  Absent\n}\n"
 }
 
 test data the_kernel_arm_applies_where_no_declared_owner_exists: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(kernel_arm_source())), "src/vex_kernel.rs", ["None"], ["VerdictV"])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(test.claim.variant_election_by_expected_coproduct_witness.kernel_arm_source())), emitted_file: "src/vex_kernel.rs", includes: ["pub fn probe() -> Option<i64> {\n    std::option::Option::None\n}"], excludes: ["VerdictV","compile_error!("])
 
 test fn each_bare_absent_is_its_parameters_arm_by_execution() -> Bool {
   test.fixture.variant_election_v.v_label(v: Absent) == "v-absent" && test.fixture.variant_election_w.w_label(v: Absent) == "w-absent"
