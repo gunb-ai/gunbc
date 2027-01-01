@@ -1,0 +1,35 @@
+module test.claim.provisioning.install_target_disk_forged_probe_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data forged_target_disk_source: String = "module probe_install_target_disk_forged\nimport gunbc.provisioning.install_target_disk { InstallTargetDisk }\nfn f(d: InstallTargetDisk) -> InstallTargetDisk { InstallTargetDisk { host: d.host, device: d.device, serial: d.serial, pin: d.pin, source: d.source, read_at: d.read_at, admitted_at: d.admitted_at } }\n"
+
+data target_disk_control_source: String = "module probe_install_target_disk_forged_control\nimport gunbc.provisioning.install_target_disk { InstallTargetDisk }\nfn keep(x: InstallTargetDisk) -> InstallTargetDisk { x }\n"
+
+
+fn fixture_of(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
+}
+
+
+test fn the_target_disk_control_emits_with_its_imports() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: fixture_of(target_disk_control_source),
+    emitted_file: "src/probe_install_target_disk_forged_control.rs",
+    includes: ["fn keep"],
+    excludes: []
+  )
+}
+
+test fn an_outside_caller_constructing_the_install_target_disk_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_row_for(
+    fixture: fixture_of(forged_target_disk_source),
+    expectation: gunbc.instruments.multi_module_compile_fixture.refusal_expected(
+      rendered_path: "src/probe_install_target_disk_forged.rs",
+      rows: [
+        gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "InstallTargetDisk"),
+      ]
+    )
+  )
+}

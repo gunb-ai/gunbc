@@ -207,7 +207,7 @@ fn admit_install_target_disk(
                         cause: InstallerViewRefused { host: host, cause: refusal },
                       }
                       extdeps.storage.installer_disk_serial.Admitted { serial: serial } => InstallTargetDiskAdmitted {
-                        target: install_target_disk_of(
+                        target: InstallTargetDisk {
                           host: host,
                           device: device,
                           serial: sn_token,
@@ -217,8 +217,8 @@ fn admit_install_target_disk(
                           ),
                           source: source,
                           read_at: read_at,
-                          decided_at: decided_at,
-                        ),
+                          admitted_at: decided_at,
+                        },
                       }
                     }
                   }
@@ -248,26 +248,6 @@ fn install_target_disk_age_cause(
     }
   } else {
     std.optional.Absent
-  }
-}
-
-fn install_target_disk_of(
-  host: product.host_identity.HostIdentity,
-  device: std.types.NonEmptyStr,
-  serial: extdeps.storage.device_identification.DeviceIdentificationToken,
-  pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
-  source: DiskIdentitySource,
-  read_at: std.types.EpochMs,
-  decided_at: std.types.EpochMs,
-) -> InstallTargetDisk {
-  InstallTargetDisk {
-    host: host,
-    device: device,
-    serial: serial,
-    pin: pin,
-    source: source,
-    read_at: read_at,
-    admitted_at: decided_at,
   }
 }
 
