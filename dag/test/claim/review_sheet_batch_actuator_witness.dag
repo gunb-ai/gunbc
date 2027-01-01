@@ -405,7 +405,7 @@ test fn an_ambiguous_commit_with_a_converged_readback_is_verified_and_keeps_the_
   }
 }
 
-fn dispatch_tag(d: WriteDispatch) -> String {
+fn dispatch_tag(d: gunbc.review_sheet_batch_actuator.WriteDispatch) -> String {
   match d {
     gunbc.review_sheet_batch_actuator.ReadbackOwed { commit: c } =>
       match c {
@@ -441,14 +441,19 @@ test fn a_not_issued_write_is_settled_not_committed_without_a_readback() -> Bool
   dispatch_tag(d: gunbc.review_sheet_batch_actuator.write_dispatch(standing: gunbc.review_sheet_batch_actuator.BatchDidNotCommit { cause: not_issued() })) == "settled:not-committed:not-issued-1"
 }
 
+data outside_caller_of_the_wire_fn_twin_source: String = "module probe_batch_wire_outside_caller_twin\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_batch_actuator { BatchMutationStanding }\nfn probe_carry(spreadsheet_id: NonEmptyStr, standing: BatchMutationStanding) -> BatchMutationStanding uses net: Network {\n  standing\n}\n"
+
 data outside_caller_of_the_wire_fn_source: String = "module probe_batch_wire_outside_caller\nimport std.types { NonEmptyStr, String }\nimport std.resources { Network }\nimport extdeps.google.sheets { ValueRangeWrite, InputRaw }\nimport gunbc.review_sheet_batch_actuator { BatchValuesRequest, BatchMutationStanding, issue_batch_request }\nfn probe_forge(spreadsheet_id: NonEmptyStr) -> BatchMutationStanding uses net: Network {\n  issue_batch_request(request: BatchValuesRequest { spreadsheet_id: spreadsheet_id, value_input_option: InputRaw, data: [ValueRangeWrite { range: \"Review!Z99\", majorDimension: \"ROWS\", values: [[\"forged\"]] }] })\n}\n"
 
 data outside_caller_of_the_plan_fn_source: String = "module probe_batch_plan_outside_caller\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_sheets { TabBoundWritePlan }\nimport gunbc.review_sheet_batch_actuator { BatchMutationStanding, perform_batch_write }\nfn probe_plan(spreadsheet_id: NonEmptyStr, bound: TabBoundWritePlan) -> BatchMutationStanding uses net: Network {\n  perform_batch_write(spreadsheet_id: spreadsheet_id, bound: bound)\n}\n"
 
 test fn an_outside_module_calling_the_wire_fn_is_refused_at_that_callee() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_wire_fn_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.review_sheet_batch_actuator_witness.outside_caller_of_the_wire_fn_source)), rendered_path: "src/probe_batch_wire_outside_caller.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "issue_batch_request")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.review_sheet_batch_actuator_witness.outside_caller_of_the_wire_fn_twin_source)), emitted_file: "src/probe_batch_wire_outside_caller_twin.rs", includes: ["fn probe_carry"], excludes: []),
+  ])
 }
 
 test fn an_outside_module_calling_the_plan_fn_is_not_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_plan_fn_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "issue_batch_request", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.review_sheet_batch_actuator_witness.outside_caller_of_the_plan_fn_source)), emitted_file: "src/probe_batch_plan_outside_caller.rs", includes: ["fn probe_plan"], excludes: [])
 }
