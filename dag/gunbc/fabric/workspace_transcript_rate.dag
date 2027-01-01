@@ -434,7 +434,7 @@ fn workspace_transcript_rate_observe_on(host: String) -> std.process.ProcessExit
     let slot_line = concat(gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: slot), "\n")
     match workspace_transcript_rate_roots(slot: slot, fixed: workspace_transcript_rate_select_roots(labels: workspace_transcript_rate_fixed_root_labels, declared: gunbc.fabric.workspace_source.workspace_source_fixed_roots)) {
       TranscriptRateRootUndeclared { label: l } => std.process.exit_failure(reason: join(["workspace_transcript_rate_observe: no fixed workspace source root is labelled '", l as String, "'"], ""))
-      TranscriptRateSlotRefused { slot: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_transcript_rate_receipt_path, receipt: join(["workspace_transcript_rate_observe host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", slot_line)))
+      gunbc.fabric.workspace_transcript_rate.TranscriptRateSlotRefused { slot: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: join(["workspace_transcript_rate_observe host=", host, "\n", slot_line, "verdict=refused-agent-state-slot\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", slot_line)))
       TranscriptRateRootsSelected { roots: roots } => {
         let head = concat(workspace_transcript_rate_receipt_head(roots: roots), slot_line)
         let observation = workspace_transcript_rate_window_of(
@@ -446,9 +446,9 @@ fn workspace_transcript_rate_observe_on(host: String) -> std.process.ProcessExit
         )
         let receipt = workspace_transcript_rate_receipt(head: head, observation: observation)
         match observation {
-          TranscriptRateObserved { rate: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.ExitSuccess)
-          TranscriptRateRefused { reason: why, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", why)))
-          TranscriptRateClockUndefined { from: _, to: _, order: o, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", workspace_transcript_rate_order_words(order: o))))
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateObserved { rate: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.ExitSuccess)
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateRefused { reason: why, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", why)))
+          gunbc.fabric.workspace_transcript_rate.TranscriptRateClockUndefined { from: _, to: _, order: o, rows: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_receipt_path, receipt: receipt, outcome: std.process.exit_failure(reason: concat("workspace_transcript_rate_observe: ", gunbc.fabric.workspace_transcript_rate.workspace_transcript_rate_order_words(order: o))))
         }
       }
     }

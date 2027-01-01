@@ -829,10 +829,10 @@ fn kopia_scan_part(scan: KopiaScan) -> WorkspaceMeasuredPart {
 
 fn workspace_checkpoint_measure_wet() -> std.process.ProcessExit {
   match workspace_run_subject() {
-    WorkspaceRunRefused { reason: r } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_measure_receipt_path, receipt: join(["workspace_checkpoint_measure verdict=refused-subject ", r, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", r)))
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRunRefused { reason: r } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: join(["workspace_checkpoint_measure verdict=refused-subject ", r, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", r)))
     WorkspaceRunAdmitted { run: run, token_source: ts } =>
       match workspace_parent() {
-        std.optional.Absent => gunbc.fabric.workspace_source.workspace_finish(path: workspace_measure_receipt_path, receipt: "workspace_checkpoint_measure verdict=refused-no-home\n", outcome: std.process.exit_failure(reason: "workspace_checkpoint_measure: HOME is unset, so the workspace has no parent"))
+        std.optional.Absent => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: "workspace_checkpoint_measure verdict=refused-no-home\n", outcome: std.process.exit_failure(reason: "workspace_checkpoint_measure: HOME is unset, so the workspace has no parent"))
         std.optional.Present { value: parent } => {
           let made = extdeps.shell.shell.Mkdir.Parents(path: parent as std.types.FilePath)
           let fs = extdeps.tools.stat.stat.File.FilesystemType(path: parent as String)
@@ -840,7 +840,7 @@ fn workspace_checkpoint_measure_wet() -> std.process.ProcessExit {
           let head = join(["workspace_checkpoint_measure host=", workspace_checkpoint_host as String, " run=", run as String, "\n", "snapshot_capability=", workspace_snapshot_capability_words(c: capability), "\n"], "")
           match capability {
             gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotAbsent { parent: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: concat(head, "verdict=refused-no-snapshot-capability\n"), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: no snapshot capability; a plain copy is not substituted: ", gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability_words(c: capability))))
-            WorkspaceSnapshotUnobserved { parent: _, detail: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_measure_receipt_path, receipt: concat(head, "verdict=refused-capability-unobserved\n"), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", workspace_snapshot_capability_words(c: capability))))
+            gunbc.fabric.workspace_checkpoint_instrument.WorkspaceSnapshotUnobserved { parent: _, detail: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: concat(head, "verdict=refused-capability-unobserved\n"), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", gunbc.fabric.workspace_checkpoint_instrument.workspace_snapshot_capability_words(c: capability))))
             WorkspaceSnapshotBtrfs { parent: p } => workspace_measure_on_btrfs(parent: p, run: run, token_source: ts, head: head)
           }
         }
@@ -860,7 +860,7 @@ fn workspace_source_address() -> std.fabric_blob.FabricBlobAddress? {
 }
 
 fn workspace_measure_fail(head: String, verdict: String, why: String, custody: WorkspaceCustody) -> std.process.ProcessExit {
-  gunbc.fabric.workspace_source.workspace_finish(path: workspace_measure_receipt_path, receipt: join([head, workspace_custody_words(c: custody), "\nverdict=", verdict, "\n"], ""), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", why)), custody: custody))
+  gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: join([head, gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: custody), "\nverdict=", verdict, "\n"], ""), outcome: gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_measure: ", why)), custody: custody))
 }
 
 fn workspace_measure_on_btrfs(parent: std.types.NonEmptyStr, run: std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.AccessTokenSource, head: String) -> std.process.ProcessExit {
@@ -973,7 +973,7 @@ fn workspace_measure_report(workspace: std.types.NonEmptyStr, snapshot: std.type
   ], "")
   let committed = match timed_commit.commit { std.optional.Present { value: c } => workspace_commit_is_committed(c: c)  std.optional.Absent => false }
   if committed {
-    gunbc.fabric.workspace_source.workspace_finish(path: workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured\n"), outcome: workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: run_custody))
+    gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: concat(receipt, "verdict=measured\n"), outcome: gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: run_custody))
   } else {
     gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_receipt_path, receipt: concat(receipt, gunbc.fabric.workspace_checkpoint_instrument.verdict_measure_commit_line), outcome: gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.exit_failure(reason: gunbc.fabric.workspace_checkpoint_instrument.workspace_measure_uncommitted_exit(receipt: receipt)), custody: run_custody))
   }
@@ -1040,12 +1040,12 @@ fn workspace_write_authored(dir: std.types.NonEmptyStr, file: WorkspaceAuthoredF
 }
 
 fn workspace_restore_fail(head: String, verdict: String, why: String, custody: WorkspaceCustody) -> std.process.ProcessExit {
-  gunbc.fabric.workspace_source.workspace_finish(path: workspace_restore_receipt_path, receipt: join([head, workspace_custody_words(c: custody), "\nverdict=", verdict, "\n"], ""), outcome: workspace_exit_with_custody(outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_restore: ", why)), custody: custody))
+  gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_receipt_path, receipt: join([head, gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: custody), "\nverdict=", verdict, "\n"], ""), outcome: gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_restore: ", why)), custody: custody))
 }
 
 fn workspace_checkpoint_restore_wet() -> std.process.ProcessExit {
   match workspace_run_subject() {
-    WorkspaceRunRefused { reason: r } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_restore_receipt_path, receipt: join(["workspace_checkpoint_restore verdict=refused-subject ", r, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_restore: ", r)))
+    gunbc.fabric.workspace_checkpoint_instrument.WorkspaceRunRefused { reason: r } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_receipt_path, receipt: join(["workspace_checkpoint_restore verdict=refused-subject ", r, "\n"], ""), outcome: std.process.exit_failure(reason: concat("workspace_checkpoint_restore: ", r)))
     WorkspaceRunAdmitted { run: run, token_source: ts } => {
       match workspace_instrument_writer(stage: "stage1", run: run) {
         std.optional.Absent => workspace_restore_fail(head: join(["workspace_checkpoint_restore host=", workspace_checkpoint_host as String, " run=", run as String, "\n"], ""), verdict: "refused-no-workspace-key", why: "this run's attempt subject or worker slot is not a safe name, so the run has no workspace to restore", custody: workspace_custody_clean)
@@ -1145,7 +1145,7 @@ fn workspace_restore_recreate(head: String, binding: gunbc.fabric.fabric_storage
                     let comparison = workspace_restore_compare(barrier: barrier, restored: restored, uncommitted: uncommitted)
                     let receipt = join([head2, "comparison=", workspace_restore_words(c: comparison), "\n"], "")
                     match comparison {
-                      RestoreByteEqual { files: _ } => gunbc.fabric.workspace_source.workspace_finish(path: workspace_restore_receipt_path, receipt: join([receipt, workspace_custody_words(c: all_custody), "\nverdict=restored-byte-equal\n"], ""), outcome: workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: all_custody))
+                      gunbc.fabric.workspace_checkpoint_instrument.RestoreByteEqual { files: _ } => gunbc.fabric.workspace_source.workspace_finish(path: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_receipt_path, receipt: join([receipt, gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: all_custody), "\nverdict=restored-byte-equal\n"], ""), outcome: gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: all_custody))
                       gunbc.fabric.workspace_checkpoint_instrument.RestoreMissingFile => gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_fail(head: receipt, verdict: "restore-differs", why: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_words(c: comparison), custody: all_custody)
                       gunbc.fabric.workspace_checkpoint_instrument.RestoreExtraFile => gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_fail(head: receipt, verdict: "restore-differs", why: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_words(c: comparison), custody: all_custody)
                       gunbc.fabric.workspace_checkpoint_instrument.RestoreBytesDiffer => gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_fail(head: receipt, verdict: "restore-differs", why: gunbc.fabric.workspace_checkpoint_instrument.workspace_restore_words(c: comparison), custody: all_custody)
