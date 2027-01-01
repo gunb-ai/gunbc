@@ -1367,39 +1367,36 @@ impl DemandAcquisition {
             .any(|r| super::same_canonical_file(r, &spelling))
             && !source_root_is_governed_layout(&spelling);
         let mut seeds = Vec::new();
+        let mut policy = None;
+        let mut consider = |name: String, source: Rc<SourceFile>| {
+            if name == "v1.compiler.seed_host_policy" {
+                policy = Some(source.clone());
+            }
+            if crate::v1_compiler_seed_host_policy::seed_module_starts_closure(name) {
+                seeds.push(source);
+            }
+        };
         if retained {
             let ws = workspace_root();
-            for source in self.custom.values() {
+            for (name, source) in &self.custom {
                 if under_source_roots(std::slice::from_ref(&spelling), &ws.join(&source.path)) {
-                    seeds.push(source.clone());
+                    consider(name.clone(), source.clone());
                 }
             }
         } else {
-            let mut entries = Vec::new();
             read_set_record("dir", &workspace_relative_repo_path(&spelling));
-            super::collect_dag_files_result(root, &mut entries)?;
-            for entry in entries {
-                let path = super::module_index_path_key(entry.path());
-                let content = entry
-                    .read()
+            for entry in super::collect_dag_files_result(root)? {
+                let source = read_acquired_source(&entry)
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
-                if !entry.is_derived() {
-                    read_set_record_consumed(&path, &content);
-                }
-                if extract_module_path(&content).is_some() {
-                    seeds.push(Rc::new(SourceFile { path, content }));
+                if let Some(name) = extract_module_path(&source.content) {
+                    consider(name, Rc::new(source));
                 }
             }
         }
         // Calls from the Rust host and its generated entry points are invisible
         // to the DAG reference walk. Give only seed assembly these extra entry
         // modules. Their own dependencies follow the ordinary closure below.
-        let policy = seeds
-            .iter()
-            .find(|source| {
-                extract_module_path(&source.content).as_deref()
-                    == Some("v1.compiler.seed_host_policy")
-            })
+        let policy = policy
             .ok_or_else(|| "seed assembly requires v1.compiler.seed_host_policy".to_owned())?;
         let inputs = super::string_list_data_from_module_source(
             &policy.path,
@@ -1916,6 +1913,19 @@ impl DemandAcquisition {
     }
 }
 
+// A derived roster is built from the reads of its members. Recording the
+// synthetic path as a file would make a replay seek a file that never existed.
+fn read_acquired_source(
+    file: &super::derived_row_roster::AcquiredDag,
+) -> std::io::Result<SourceFile> {
+    let path = super::module_index_path_key(file.path());
+    let content = file.read()?;
+    if !file.is_derived() {
+        read_set_record_consumed(&path, &content);
+    }
+    Ok(SourceFile { path, content })
+}
+
 fn claim_source_collision(first: &str, second: &str) -> String {
     super::claim_source_refusal_rendered(
         second,
@@ -1976,41 +1986,26 @@ fn layout_modules_beneath(
             read_set_record("probe", &dir_rel);
             continue;
         }
-        let mut files = Vec::new();
-        super::collect_dag_files_result(&dir, &mut files)?;
-        for acquired in files {
-            let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(declared) = extract_module_path(&content) else {
+        for acquired in super::collect_dag_files_result(&dir)? {
+            let source = read_acquired_source(&acquired)
+                .map_err(|e| format!("failed to read {}: {e}", acquired.path().display()))?;
+            let rel = &source.path;
+            let Some(declared) = extract_module_path(&source.content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
                      package declares no module"
                 ));
             };
-            if acquired.is_derived() {
-                found.push((
-                    declared,
-                    Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-                ));
-                continue;
+            if !acquired.is_derived() {
+                let expected = module_storage_relative(&declared)?;
+                if expected != *rel {
+                    return Err(format!(
+                        "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
+                         -- a module is found by its layout path, so one stored elsewhere refuses"
+                    ));
+                }
             }
-            let expected = module_storage_relative(&declared)?;
-            if expected != rel {
-                return Err(format!(
-                    "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
-                     -- a module is found by its layout path, so one stored elsewhere refuses"
-                ));
-            }
-            found.push((
-                declared,
-                Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-            ));
+            found.push((declared, Rc::new(source)));
         }
     }
     Ok(found)
@@ -2060,29 +2055,26 @@ fn demanded_module_names(
     Ok((names, imports))
 }
 
-/// The layout trees are the governed roots; every other `--source-root` is a custom
-/// tree whose files are not at `<root(a)>/b/c.dag` under the workspace. The spellings are the
-/// projection of `gunbc.source_layout` `layout_governed_roots`, so admission and the layout have
-/// one authority.
-pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
-    let spelling = root.trim_end_matches('/');
-    if layout_root_is_governed(spelling) {
-        return true;
+// A governed spelling or another path to the same directory uses layout
+// lookup. Validate a custom root once, before the caller walks its files.
+fn custom_source_root(root: &str) -> Result<Option<String>, String> {
+    if layout_root_is_governed(root.trim_end_matches('/')) {
+        return Ok(None);
     }
-    let anchored = super::anchor_source_root(root);
-    let abs = Path::new(&anchored);
-    let abs = if abs.is_absolute() {
-        abs.to_path_buf()
-    } else {
-        workspace_root().join(abs)
-    };
-    let Ok(canon) = abs.canonicalize() else {
-        return false;
-    };
-    let ws = workspace_root();
-    LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
-        matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
-    })
+    let anchored = super::admit_source_root(root)?;
+    if let Ok(canon) = Path::new(&anchored).canonicalize() {
+        let ws = workspace_root();
+        if LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
+            matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
+        }) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(anchored))
+}
+
+pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
+    matches!(custom_source_root(root), Ok(None))
 }
 
 /// Walk only non-governed roots. A wet `gunbc run --source-root dag --source-root src/v2`
@@ -2128,27 +2120,15 @@ fn custom_root_census_walk(
     let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
-        if source_root_is_governed_layout(root) {
+        let Some(anchored) = custom_source_root(root)? else {
             continue;
-        }
-        // A ROOT THAT IS NOT A DIRECTORY REFUSES; IT IS NOT SKIPPED. Skipping dropped a typo'd or
-        // uncommitted root from the population silently (review 90892); the admission is the
-        // whole-tree builder's own (`admit_source_root`).
-        let anchored = super::admit_source_root(root)?;
+        };
         read_set_record("dir", &workspace_relative_repo_path(&anchored));
-        let root_path = Path::new(&anchored);
-        let mut files = Vec::new();
-        super::collect_dag_files_result(root_path, &mut files)?;
-        for acquired in files {
+        for acquired in super::collect_dag_files_result(Path::new(&anchored))? {
             let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
+            let source = read_acquired_source(&acquired)
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(name) = extract_module_path(&content) else {
+            let Some(name) = extract_module_path(&source.content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
@@ -2159,26 +2139,25 @@ fn custom_root_census_walk(
                 }
                 continue;
             };
-            let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if existing.path != src.path {
+                if existing.path != source.path {
                     match duplicates {
                         CustomRootDuplicate::Refuse
                             if population == CustomRootPopulation::ClaimSources =>
                         {
-                            return Err(claim_source_collision(&existing.path, &src.path))
+                            return Err(claim_source_collision(&existing.path, &source.path))
                         }
                         CustomRootDuplicate::Refuse => {
                             return Err(format!(
                                 "module {name} is declared in both {} and {}",
-                                existing.path, src.path
+                                existing.path, source.path
                             ))
                         }
                         CustomRootDuplicate::FirstRootWins => continue,
                     }
                 }
             }
-            by_module.insert(name, src);
+            by_module.insert(name, Rc::new(source));
         }
     }
     Ok(by_module)

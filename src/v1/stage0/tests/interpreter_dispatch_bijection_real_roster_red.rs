@@ -87,12 +87,12 @@ fn w_red_real_roster_row_with_no_real_handler_arm_refuses_compile() {
 #[test]
 #[ignore = "Regenerates and rebuilds a copy of the workspace"]
 fn w_red_real_handler_arm_with_no_real_roster_row_refuses_compile() {
-    // Insert at the callback boundary so retiring a particular builtin cannot disable this test.
+    // Target the match itself so retiring a particular builtin cannot disable this test.
     let stderr = build_with_insertion(
         "src/v1/stage0/src/v1_interpreter.rs",
-        "$name, $positional, $ctx;",
+        "match builtin {",
         r#"
-            arm "free_call.dispatch_bijection_orphan_probe" { "dispatch_bijection_orphan_probe" } => Ok(Some(Value::Bool(true))),"#,
+            eval_builtin_inner_arm!("free_call.dispatch_bijection_orphan_probe") => Ok(Some(Value::Bool(true))),"#,
     );
     assert!(
         stderr.contains("dispatch_bijection_orphan_probe")
