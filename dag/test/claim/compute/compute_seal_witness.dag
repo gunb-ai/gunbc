@@ -5,6 +5,13 @@ fn fixture_of(content: String) -> gunbc.instruments.multi_module_compile_fixture
 
 
 
+
+fn refused_beside_baseline(baseline: String, baseline_file: String, source: String, rendered_path: String, rows: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.compute.compute_seal_witness.fixture_of(source), rendered_path: rendered_path, rows: rows),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.compute.compute_seal_witness.fixture_of(baseline), emitted_file: baseline_file, includes: ["fn f"], excludes: []),
+  ])
+}
 data lease_baseline_source: String = "module probe_lease_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeasesReading, compute_producer_leases }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 data lease_literal_source: String = "module probe_lease_literal\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeasesReading, compute_producer_leases }\nfn f(r: NonEmptyStr) -> ComputeProducerLeases {\n  ComputeProducerLeases { root: r }\n}\n"
 data lease_cast_source: String = "module probe_lease_cast\nimport std.types { NonEmptyStr }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeasesReading, compute_producer_leases }\nfn f(r: NonEmptyStr) -> ComputeProducerLeases {\n  r as ComputeProducerLeases\n}\n"
@@ -25,7 +32,7 @@ test data a_forged_lease_cast_is_refused_at_compile: gunbc.instruments.multi_mod
 
 
 test data no_lease_mint_takes_a_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.compute.compute_seal_witness.fixture_of(test.claim.compute.compute_seal_witness.lease_path_minter_source), rendered_path: "src/probe_lease_path_minter.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "root")])
+  test.claim.compute.compute_seal_witness.refused_beside_baseline(baseline: test.claim.compute.compute_seal_witness.lease_baseline_source, baseline_file: "src/probe_lease_baseline.rs", source: test.claim.compute.compute_seal_witness.lease_path_minter_source, rendered_path: "src/probe_lease_path_minter.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "root")])
 
 
 test data the_lawful_lease_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
@@ -41,7 +48,7 @@ test data a_forged_work_cast_is_refused_at_compile: gunbc.instruments.multi_modu
 
 
 test data no_work_mint_takes_a_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.compute.compute_seal_witness.fixture_of(test.claim.compute.compute_seal_witness.work_path_minter_source), rendered_path: "src/probe_work_path_minter.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "root")])
+  test.claim.compute.compute_seal_witness.refused_beside_baseline(baseline: test.claim.compute.compute_seal_witness.work_baseline_source, baseline_file: "src/probe_work_baseline.rs", source: test.claim.compute.compute_seal_witness.work_path_minter_source, rendered_path: "src/probe_work_path_minter.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "root")])
 
 
 test data the_lawful_work_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
