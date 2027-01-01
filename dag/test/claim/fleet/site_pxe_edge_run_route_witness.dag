@@ -838,6 +838,14 @@ test fn the_observe_only_edge_run_returns_over_scripted_answers() -> Bool {
     && length(edge_run_legs(run: run)) > 0
 }
 
+test fn the_scripted_tree_listing_is_accepted_by_the_serving_row() -> Bool {
+  let run = edge_daily(mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly)
+  match run {
+    EdgeRunReturned { run: r, legs: _, unanswered: _, route: _ } => r.serving.tree_answered
+    EdgeRunEnded { cause: _, legs: _ } => false
+  }
+}
+
 test fn the_proxy_dhcp_file_of_the_build_follows_the_address_read() -> Bool {
   let a = edge_build(scenario: edge_scenario(listings: [edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: true, dnsmasq_executable: true), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
   let b = edge_build(scenario: edge_scenario(listings: [edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_b, file_exists: true, file_matches: true, dnsmasq_executable: true), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
@@ -924,34 +932,6 @@ fn edge_order_run() -> EdgeRun {
   edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
 }
 
-test fn diagnostic_order_remove_after_digest() -> Bool {
-  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "member-digest")
-}
-
-test fn diagnostic_order_remove_after_exec() -> Bool {
-  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "dnsmasq-executable")
-}
-
-test fn diagnostic_order_remove_after_package() -> Bool {
-  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_last_index(run: edge_order_run(), category: "package-status")
-}
-
-test fn diagnostic_order_remove_after_first_reading() -> Bool {
-  edge_first_index(run: edge_order_run(), category: "file-remove") > edge_first_index(run: edge_order_run(), category: "tree-list")
-}
-
-test fn diagnostic_order_second_after_remove() -> Bool {
-  edge_nth_index(run: edge_order_run(), category: "tree-list", n: 1) > edge_first_index(run: edge_order_run(), category: "file-remove")
-}
-
-test fn diagnostic_order_write_after_second() -> Bool {
-  edge_first_index(run: edge_order_run(), category: "file-stage") > edge_nth_index(run: edge_order_run(), category: "tree-list", n: 1)
-}
-
-test fn diagnostic_order_tree_list_count() -> Bool {
-  length(edge_indexes_from(categories: edge_route_categories(run: edge_order_run()), category: "tree-list", i: 0)) == 2
-}
-
 test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool {
   let stray = edge_stale_unowned_path()
   let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: false)
@@ -961,81 +941,6 @@ test fn one_answer_that_closes_the_gate_sends_no_removal_and_no_write() -> Bool 
     && !edge_dispatched(run: run, needles: ["dd ", "status=none"])
     && !edge_dispatched(run: run, needles: ["mv ", "-fT"])
     && edge_answered(run: run, needles: ["systemctl", "restart"]) == false
-}
-
-test fn diagnostic_the_witness_lan_is_observed() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_address(lan: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: edge_lan_route_stdout, addr_stdout: edge_lan_addr_stdout_a)) {
-    std.optional.Present { value: a } => extdeps.network.ipv4.render_ipv4_address(addr: a) as String == "192.168.0.27"
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_daily_build_has_inputs_and_a_dhcp_file() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let dhcp = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_config_path as String
-  match build.inputs {
-    std.optional.Present { value: _ } => length(filter(build.files, f => (f.path as String) == dhcp)) == 1
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_dhcp_content_holds_the_read_address() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let dhcp = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_config_path as String
-  match first(filter(build.files, f => (f.path as String) == dhcp)) {
-    std.optional.Present { value: f } => string_contains(s: f.content, pattern: "192.168.0.27")
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_dhcp_content_holds_the_read_network() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let dhcp = gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_config_path as String
-  match first(filter(build.files, f => (f.path as String) == dhcp)) {
-    std.optional.Present { value: f } => string_contains(s: f.content, pattern: "192.168.0")
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_build_desired_set_is_known() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  match build.desired_set {
-    gunbc.fleet.site_pxe_edge_converge.DesiredSetKnown { files: fs } => length(fs) == length(build.files)
-    gunbc.fleet.site_pxe_edge_converge.DesiredSetUnknown { reason: _ } => false
-  }
-}
-
-test fn diagnostic_the_daily_remover_removes_unowned() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  build.remover == gunbc.fleet.site_pxe_edge_converge.RemovesUnowned
-}
-
-test fn diagnostic_the_run_compares_one_file_per_build_file() -> Bool {
-  let scenario = edge_scenario_daily()
-  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let build = edge_build(scenario: scenario, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  length(edge_compared_paths(run: run)) == length(build.files) && length(edge_compared_contents(run: run)) == length(build.files)
-}
-
-test fn diagnostic_the_compared_paths_equal_the_build_paths() -> Bool {
-  let scenario = edge_scenario_daily()
-  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let build = edge_build(scenario: scenario, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  edge_compared_paths(run: run) == edge_file_paths(build: build)
-}
-
-test fn diagnostic_the_compared_contents_equal_the_build_contents() -> Bool {
-  let scenario = edge_scenario_daily()
-  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeObserveOnly, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  let build = edge_build(scenario: scenario, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  edge_compared_contents(run: run) == edge_file_contents(build: build)
-}
-
-test fn diagnostic_the_apply_scenario_removes_the_stray_file() -> Bool {
-  let stray = edge_stale_unowned_path()
-  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
-  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  edge_cause(run: run) == "" && edge_dispatched(run: run, needles: ["rm ", "-f", "--", stray])
 }
 
 fn edge_apply_route() -> EdgeRun {
@@ -1060,72 +965,6 @@ fn edge_apply_stale_reason() -> String {
   }
 }
 
-test fn diagnostic_the_apply_stale_is_unobservable() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
-      match run.stale_install_files {
-        gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesUnobservable { reason: _ } => true
-        _ => false
-      }
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_stale_is_path_refused() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
-      match run.stale_install_files {
-        gunbc.fleet.site_pxe_edge_converge.StaleInstallPathRefused { path: _, kind: _ } => true
-        _ => false
-      }
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_reason_lists_the_listing_answer() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "not one type, one path and one end mark")
-}
-
-test fn diagnostic_reason_lists_outside_the_root() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "outside the listed root")
-}
-
-test fn diagnostic_reason_root_not_named_once() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "does not name the listed root itself exactly once")
-}
-
-test fn diagnostic_reason_root_not_a_directory() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "instead of a directory")
-}
-
-test fn diagnostic_reason_walk_never_ended() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "does not end with the listed root itself")
-}
-
-test fn diagnostic_reason_folder_above_missing() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "whose folder above it is not in the listing")
-}
-
-test fn diagnostic_reason_listing_failed() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "listing answered a failure")
-}
-
-test fn diagnostic_reason_listing_refused() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "listing refused")
-}
-
-test fn diagnostic_reason_listing_unanswered() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "listing gave no reply")
-}
-
-test fn diagnostic_reason_parent_unlistable() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "could not be listed")
-}
-
-test fn diagnostic_reason_root_entry_count() -> Bool {
-  string_contains(s: edge_apply_stale_reason(), pattern: "was asked for")
-}
-
 fn edge_apply_found_outcome() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeStaleOutcome> {
   match edge_apply_route() {
     EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } =>
@@ -1148,27 +987,6 @@ fn edge_apply_found_dirs() -> std.optional.Optional<gunbc.fleet.site_pxe_edge_co
   }
 }
 
-test fn diagnostic_the_apply_stale_files_were_removed() -> Bool {
-  match edge_apply_found_outcome() {
-    std.optional.Present { value: o } => match o { gunbc.fleet.site_pxe_edge_converge.StaleRemoved => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_stale_removal_was_refused() -> Bool {
-  match edge_apply_found_outcome() {
-    std.optional.Present { value: o } => match o { gunbc.fleet.site_pxe_edge_converge.StaleRemovalRefused { path: _, subject: _, reason: _, found: _, beside: _ } => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_stale_removal_is_unobservable() -> Bool {
-  match edge_apply_found_outcome() {
-    std.optional.Present { value: o } => match o { gunbc.fleet.site_pxe_edge_converge.StaleRemovalUnobservable { path: _, subject: _, reason: _, beside: _ } => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
 fn edge_apply_removal_reason() -> String {
   match edge_apply_found_outcome() {
     std.optional.Present { value: o } => match o {
@@ -1177,229 +995,6 @@ fn edge_apply_removal_reason() -> String {
       _ => ""
     }
     std.optional.Absent => ""
-  }
-}
-
-test fn diagnostic_removal_reason_lost_its_reply() -> Bool {
-  string_contains(s: edge_apply_removal_reason(), pattern: "lost its reply")
-}
-
-test fn diagnostic_removal_reason_carries_an_exit_code() -> Bool {
-  string_contains(s: edge_apply_removal_reason(), pattern: "exit=")
-}
-
-test fn diagnostic_removal_reason_gave_no_reply() -> Bool {
-  string_contains(s: edge_apply_removal_reason(), pattern: "no reply")
-}
-
-test fn diagnostic_removal_reason_not_dispatched() -> Bool {
-  string_contains(s: edge_apply_removal_reason(), pattern: "could not be sent")
-}
-
-test fn diagnostic_the_apply_dirs_were_removed() -> Bool {
-  match edge_apply_found_dirs() {
-    std.optional.Present { value: d } => match d.outcome { gunbc.fleet.site_pxe_edge_converge.RemovalRemoved => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_dirs_were_not_attempted() -> Bool {
-  match edge_apply_found_dirs() {
-    std.optional.Present { value: d } => match d.outcome { gunbc.fleet.site_pxe_edge_converge.RemovalNotAttempted { paths: _ } => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_dirs_were_refused() -> Bool {
-  match edge_apply_found_dirs() {
-    std.optional.Present { value: d } => match d.outcome { gunbc.fleet.site_pxe_edge_converge.RemovalRefused { path: _, subject: _, reason: _, found: _ } => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_dirs_are_unobservable() -> Bool {
-  match edge_apply_found_dirs() {
-    std.optional.Present { value: d } => match d.outcome { gunbc.fleet.site_pxe_edge_converge.RemovalUnobservable { path: _, subject: _, reason: _ } => true _ => false }
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_apply_tree_is_answered() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => run.serving.tree_answered
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_install_set_is_known() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => run.serving.install_set_unknown == false
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_edge_answered() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => run.serving.edge_answered
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_desired_files_may_be_written() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => run.serving.desired_files
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_activation_is_permitted() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => run.serving.activation
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_stale_found_something() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => match run.stale_install_files {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesFound { removed: _, not_tried: _, outcome: _, dirs: _ } => true
-      _ => false
-    }
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_stale_is_clean() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => match run.stale_install_files {
-      gunbc.fleet.site_pxe_edge_converge.StaleInstallFilesNone => true
-      _ => false
-    }
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_placement_verified() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => match run.placement {
-      gunbc.fleet.site_pxe_edge_converge.PlacementVerified { placed: _ } => true
-      _ => false
-    }
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_gate_causes_are_none() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => length(run.gate_causes) == 0
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_writes_a_file() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: run, legs: _, unanswered: _, route: _ } => any(run.files, r => match r.outcome {
-      gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => true
-      _ => false
-    })
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_the_apply_run_returns() -> Bool {
-  match edge_apply_route() {
-    EdgeRunReturned { run: _, legs: _, unanswered: _, route: _ } => true
-    EdgeRunEnded { cause: _, legs: _ } => false
-  }
-}
-
-test fn diagnostic_apply_route_has_removal() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "file-remove") > 0 - 1
-}
-
-test fn diagnostic_apply_route_has_directory_removal() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "dir-remove") > 0 - 1
-}
-
-test fn diagnostic_apply_route_has_staging() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "file-stage") > 0 - 1
-}
-
-test fn diagnostic_apply_route_has_rename() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "file-rename") > 0 - 1
-}
-
-test fn diagnostic_apply_route_has_permission_write() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "permissions-write") > 0 - 1
-}
-
-test fn diagnostic_apply_route_has_unit_control() -> Bool {
-  edge_first_index(run: edge_apply_route(), category: "unit-control") > 0 - 1
-}
-
-test fn diagnostic_apply_route_reads_the_tree_twice() -> Bool {
-  length(edge_indexes_from(categories: edge_route_categories(run: edge_apply_route()), category: "tree-list", i: 0)) > 1
-}
-
-test fn diagnostic_apply_route_has_no_unclassified_command() -> Bool {
-  length(edge_indexes_from(categories: edge_route_categories(run: edge_apply_route()), category: "other", i: 0)) == 0
-}
-
-test fn diagnostic_the_apply_scenario_stages_and_renames() -> Bool {
-  let stray = edge_stale_unowned_path()
-  let scenario = edge_scenario(listings: [edge_tree_paths(files: [stray]), edge_tree_paths(files: [])], lan_addr_stdout: edge_lan_addr_stdout_a, file_exists: true, file_matches: false, dnsmasq_executable: true)
-  let run = edge_run_with(scenario: scenario, mode: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeApply, purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  edge_cause(run: run) == ""
-    && edge_first_index(run: run, category: "file-remove") > 0 - 1
-    && edge_nth_index(run: run, category: "tree-list", n: 1) > 0 - 1
-    && edge_first_index(run: run, category: "file-stage") > 0 - 1
-}
-
-test fn diagnostic_the_stale_judgement_for_the_client_keeps_the_stranger() -> Bool {
-  let own = edge_stale_own_path()
-  let other = edge_stale_other_path()
-  let unowned = edge_stale_unowned_path()
-  let judgement = edge_stale_judgement_for(purpose: gunbc.fleet.site_pxe_edge_converge.WithdrawBinding { client: test.claim.fleet.site_pxe_edge_converge_witness.stale_own_client })
-  match judgement {
-    gunbc.fleet.site_pxe_edge_converge.JudgementStays { stale: stale, emptied: _ } => stale == [own] && !any(stale, pp => pp == other) && !any(stale, pp => pp == unowned)
-    _ => false
-  }
-}
-
-test fn diagnostic_the_stale_judgement_for_the_daily_removes_only_the_unowned() -> Bool {
-  let own = edge_stale_own_path()
-  let unowned = edge_stale_unowned_path()
-  let judgement = edge_stale_judgement_for(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily)
-  match judgement {
-    gunbc.fleet.site_pxe_edge_converge.JudgementStays { stale: stale, emptied: _ } => stale == [unowned] && !any(stale, pp => pp == own)
-    _ => false
-  }
-}
-
-test fn diagnostic_the_stale_judgement_is_a_stay_for_the_daily() -> Bool {
-  let judgement = edge_stale_judgement_for(purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily)
-  match judgement {
-    gunbc.fleet.site_pxe_edge_converge.JudgementStays { stale: _, emptied: _ } => true
-    _ => false
-  }
-}
-
-test fn diagnostic_the_servable_chains_are_not_empty() -> Bool {
-  let build = edge_build(scenario: edge_scenario_daily(), purpose: gunbc.fleet.site_pxe_edge_converge.ConvergeDaily, requests: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_no_install_requests)
-  length(build.servable) > 0
-}
-
-test fn diagnostic_the_known_client_macs_parse() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_parsed_macs(observations: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_known_client_observations) {
-    std.optional.Present { value: macs } => length(macs) > 0
-    std.optional.Absent => false
-  }
-}
-
-test fn diagnostic_the_lan_network_is_read() -> Bool {
-  match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_network(lan: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_lan_binding_of(route_stdout: edge_lan_route_stdout, addr_stdout: edge_lan_addr_stdout_a)) {
-    std.optional.Present { value: _ } => true
-    std.optional.Absent => false
   }
 }
 
@@ -1417,44 +1012,4 @@ fn edge_standing_text() -> String {
 
 fn edge_standing_holds(pattern: String) -> Bool {
   string_contains(s: edge_standing_text(), pattern: pattern)
-}
-
-test fn diagnostic_no_member_is_unobservable() -> Bool {
-  !edge_standing_holds(pattern: "member-unobservable")
-}
-
-test fn diagnostic_no_member_digest_mismatches() -> Bool {
-  !edge_standing_holds(pattern: "member-digest-mismatch")
-}
-
-test fn diagnostic_no_ipxe_artifact_disagrees_with_the_check() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-artifact-not-the-checked-artifact")
-}
-
-test fn diagnostic_no_ipxe_build_target_mismatch() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-build-target-mismatch")
-}
-
-test fn diagnostic_no_ipxe_build_architecture_mismatch() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-build-architecture-mismatch")
-}
-
-test fn diagnostic_no_ipxe_installed_filename_mismatch() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-installed-filename-mismatch")
-}
-
-test fn diagnostic_no_ipxe_secure_boot_unobserved() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-secure-boot-unobserved")
-}
-
-test fn diagnostic_no_ipxe_secure_boot_refused() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-secure-boot-refused")
-}
-
-test fn diagnostic_no_ipxe_secure_boot_rejected() -> Bool {
-  !edge_standing_holds(pattern: "ipxe-secure-boot-rejected")
-}
-
-test fn diagnostic_some_pin_is_still_unpinned() -> Bool {
-  !edge_standing_holds(pattern: "chain-unpinned")
 }
