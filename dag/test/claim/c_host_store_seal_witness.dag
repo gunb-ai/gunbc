@@ -1,32 +1,10 @@
 module test.claim.c_host_store_seal_witness
-
-
-fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: subject,
-    k: k,
-  )
+fn fixture_of(content: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: content))
 }
 
-fn blocking_delta_row(hostile: String, safe: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
-    source_b: safe,
-    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
-  )
-}
 
-fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
+
 
 data closure_baseline_source: String = "module probe_c_host_baseline\nimport std.types { NonEmptyStr }\nimport gunbc.host_state_root { HostStateTree, host_state_tree, isolated_host_state_tree, host_state_tree_path }\nimport gunbc.host.managed_host_unit_hold { UnitHoldStore, UnitHoldStoreReading, UnitHoldStoreReady, UnitHoldStoreUnready, unit_hold_store }\nimport gunbc.host.host_boot_attempt_admission { BootAttemptSlotStore, BootAttemptStoreReading, BootAttemptStoreReady, BootAttemptStoreUnready, boot_attempt_store }\nimport gunbc.provisioning.install_media_store { InstallMediaStore, InstallMediaStoreReading, InstallMediaStoreReady, InstallMediaStoreUnready, install_media_store }\nfn baseline(t: HostStateTree) -> NonEmptyStr {\n  host_state_tree_path(tree: t)\n}\n"
 
@@ -71,60 +49,47 @@ data lawful_tree_from_production_source: String = "module probe_c_host_lawful_tr
 data lawful_mints_source: String = "module probe_c_host_lawful_mints\nimport std.types { Bool }\nimport gunbc.host_state_root { host_state_tree }\nimport gunbc.host.managed_host_unit_hold { UnitHoldStoreReading, UnitHoldStoreReady, UnitHoldStoreUnready, unit_hold_store }\nimport gunbc.host.host_boot_attempt_admission { BootAttemptStoreReading, BootAttemptStoreReady, BootAttemptStoreUnready, boot_attempt_store }\nimport gunbc.provisioning.install_media_store { InstallMediaStoreReading, InstallMediaStoreReady, InstallMediaStoreUnready, install_media_store }\nfn lawful() -> Bool {\n  match unit_hold_store(tree: host_state_tree()) {\n    UnitHoldStoreReady { store: _ } =>\n      match boot_attempt_store(tree: host_state_tree()) {\n        BootAttemptStoreReady { store: _ } =>\n          match install_media_store(tree: host_state_tree()) {\n            InstallMediaStoreReady { store: _ } => true\n            InstallMediaStoreUnready { detail: _ } => false\n          }\n        BootAttemptStoreUnready { detail: _ } => false\n      }\n    UnitHoldStoreUnready { detail: _ } => false\n  }\n}\n"
 
 test data a_forged_host_state_tree_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_tree_literal_source, subject: "HostStateTree", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.forged_tree_literal_source), rendered_path: "src/probe_c_host_forged_tree_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "HostStateTree")])
 
 
 test data a_forged_unit_hold_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_hold_literal_source, subject: "UnitHoldStore", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.forged_hold_literal_source), rendered_path: "src/probe_c_host_forged_hold_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "UnitHoldStore")])
 
 
 test data a_forged_unit_hold_store_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_hold_cast_source, subject: "UnitHoldStore", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.forged_hold_cast_source), rendered_path: "src/probe_c_host_forged_hold_cast.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "UnitHoldStore")])
 
 
 test data a_forged_boot_attempt_store_around_a_plain_slot_store_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_boot_store_literal_source, subject: "BootAttemptSlotStore", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.forged_boot_store_literal_source), rendered_path: "src/probe_c_host_forged_boot_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "BootAttemptSlotStore")])
 
 
 test data a_forged_install_media_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_media_literal_source, subject: "InstallMediaStore", k: 1)
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.forged_media_literal_source), rendered_path: "src/probe_c_host_forged_media_literal.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "InstallMediaStore")])
 
 
 test data the_same_forged_sources_pass_against_the_seal_stripped_twin: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_total_row(source: twin_tree_literal_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    blocking_total_row(source: twin_hold_literal_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    blocking_total_row(source: twin_boot_store_literal_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    blocking_total_row(source: twin_media_literal_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    seal_row(source: twin_tree_literal_source, subject: "HostStateTree", k: 0),
-    seal_row(source: twin_hold_literal_source, subject: "UnitHoldStore", k: 0),
-    seal_row(source: twin_boot_store_literal_source, subject: "BootAttemptSlotStore", k: 0),
-    seal_row(source: twin_media_literal_source, subject: "InstallMediaStore", k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.twin_tree_literal_source), emitted_file: "src/probe_c_host_twin_tree_literal.rs", includes: ["fn forged"], excludes: ["SoleConstructorViolation"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.twin_hold_literal_source), emitted_file: "src/probe_c_host_twin_hold_literal.rs", includes: ["fn forged"], excludes: ["SoleConstructorViolation"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.twin_boot_store_literal_source), emitted_file: "src/probe_c_host_twin_boot_literal.rs", includes: ["fn forged"], excludes: ["SoleConstructorViolation"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.twin_media_literal_source), emitted_file: "src/probe_c_host_twin_media_literal.rs", includes: ["fn forged"], excludes: ["SoleConstructorViolation"]),
   ])
 
 
 test data no_c_host_mint_accepts_a_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_delta_row(hostile: tree_mint_given_a_path_source, safe: tree_mint_ok_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    blocking_delta_row(hostile: hold_mint_given_a_path_source, safe: hold_mint_ok_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    blocking_delta_row(hostile: boot_mint_given_a_path_source, safe: boot_mint_ok_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
-    blocking_delta_row(hostile: media_mint_given_a_path_source, safe: media_mint_ok_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.tree_mint_given_a_path_source), rendered_path: "src/probe_c_host_tree_mint_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "dir")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.hold_mint_given_a_path_source), rendered_path: "src/probe_c_host_hold_mint_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(NonEmptyStr)"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'tree'")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.boot_mint_given_a_path_source), rendered_path: "src/probe_c_host_boot_mint_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(NonEmptyStr)"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'tree'")]),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.media_mint_given_a_path_source), rendered_path: "src/probe_c_host_media_mint_path.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Product(NonEmptyStr)"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "direct call argument for parameter 'tree'")]),
   ])
 
 
 test data the_lawful_mints_from_the_production_tree_draw_no_seal_violation_and_no_new_blockers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    seal_row(source: lawful_mints_source, subject: "HostStateTree", k: 0),
-    seal_row(source: lawful_mints_source, subject: "UnitHoldStore", k: 0),
-    seal_row(source: lawful_mints_source, subject: "BootAttemptSlotStore", k: 0),
-    seal_row(source: lawful_mints_source, subject: "InstallMediaStore", k: 0),
-    blocking_delta_row(hostile: lawful_mints_source, safe: closure_baseline_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.lawful_mints_source), emitted_file: "src/probe_c_host_lawful_mints.rs", includes: ["fn lawful"], excludes: ["SoleConstructorViolation"])
 
 
 test data a_production_module_minting_over_the_isolated_tree_is_accepted_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    seal_row(source: isolated_tree_from_production_source, subject: "UnitHoldStore", k: 0),
-    blocking_delta_row(hostile: isolated_tree_from_production_source, safe: lawful_tree_from_production_source, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
-  ])
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_host_store_seal_witness.fixture_of(test.claim.c_host_store_seal_witness.isolated_tree_from_production_source), emitted_file: "src/probe_c_host_isolated_tree_production.rs", includes: ["fn bypassed"], excludes: ["SoleConstructorViolation"])
 
