@@ -15680,6 +15680,20 @@ fn target_arrow_scope_positional_operand_binding(
   }
 }
 
+fn target_value_expr_reject_operand_bool_literal(
+  operand: v2.std.node.Node,
+  value: v2.std.compilers.target_model.TargetValueExpression,
+  reason: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  if value.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral {
+    v2.std.diagnostic.outcome_rejected(
+      v2.std.compilers.target_model.target_value_expr_diagnostic(reason: reason, node: operand)
+    )
+  } else {
+    v2.std.diagnostic.outcome_accepted(value)
+  }
+}
+
 fn target_arrow_scope_positional_operand_value(
   arrow: v2.std.node.Node,
   body: v2.std.node.Node,
@@ -15708,12 +15722,21 @@ fn target_arrow_scope_positional_operand_value(
             }
           )
         std.optional.Absent =>
-          v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
-            arrow: arrow,
-            node: operand,
-            target: target,
-            source_bool_form: source_bool_form,
-            handle_transform: handle_transform
+          v2.std.diagnostic.bind_outcome(
+            o: v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+              arrow: arrow,
+              node: operand,
+              target: target,
+              source_bool_form: source_bool_form,
+              handle_transform: handle_transform
+            ),
+            f: fn(value) {
+              v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
+                operand: operand,
+                value: value,
+                reason: ^target_value_expr_reason_operand_is_a_truth_value
+              )
+            }
           )
       }
   }
@@ -16976,16 +16999,11 @@ fn target_project_bind_tail(
             source_bool_form: source_bool_form
           ) {
             v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
-              if v.kind == v2.std.compilers.target_model.TargetValueExprBoolLiteral {
-                v2.std.diagnostic.outcome_rejected(
-                  v2.std.compilers.target_model.target_value_expr_diagnostic(
-                    reason: ^target_value_expr_reason_body_scope_binding_invalid,
-                    node: tail
-                  )
-                )
-              } else {
-                v2.std.diagnostic.outcome_accepted(v)
-              }
+              v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
+                operand: tail,
+                value: v,
+                reason: ^target_value_expr_reason_body_scope_binding_invalid
+              )
             v2.std.diagnostic.Rejected { diagnostics: d } =>
               if v2.std.compilers.target_model.target_value_expr_atom_carries_its_own_value(node: tail) {
                 v2.std.diagnostic.Rejected { diagnostics: d }
@@ -17094,12 +17112,21 @@ fn target_value_expr_operand_value_from_node(
     std.optional.Present { value: leaf } =>
       v2.std.diagnostic.outcome_accepted(v2.std.compilers.target_model.target_value_expression_binding_ref(binding: leaf))
     std.optional.Absent =>
-      v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
-        arrow: arrow,
-        node: node,
-        target: target,
-        source_bool_form: source_bool_form,
-        handle_transform: handle_transform
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_value_expr_project_body_subexpression(
+          arrow: arrow,
+          node: node,
+          target: target,
+          source_bool_form: source_bool_form,
+          handle_transform: handle_transform
+        ),
+        f: fn(value) {
+          v2.std.compilers.target_model.target_value_expr_reject_operand_bool_literal(
+            operand: node,
+            value: value,
+            reason: ^target_value_expr_reason_operand_is_a_truth_value
+          )
+        }
       )
   }
 }
