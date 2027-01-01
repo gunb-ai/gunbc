@@ -18,12 +18,12 @@ fn modeled_grant(service: String, verb: std.effect_grant.Verb) -> std.effect_gra
   }
 }
 
-fn sync_binding() -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
+fn sync_binding_answer(answer: extdeps.transports.shell.ShellExchangeObservation) -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.operation_realization.OperationBinding {
     at: gunbc.host_command_model.shell_exec_run_argv_outcome_operation
     handler: fn(state, _call) {
       v2.std.operation_realization.OperationObserved {
-        observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" } },
+        observation: v2.std.operation_realization.ShellObserved { observation: answer },
         state: state,
         elapsed: std.measure.second(count: 0),
       }
@@ -31,7 +31,11 @@ fn sync_binding() -> v2.std.operation_realization.OperationBinding<gunbc.filesys
   }
 }
 
-fn store_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+fn sync_binding() -> v2.std.operation_realization.OperationBinding<gunbc.filesystem_model.ModeledFilesystem> {
+  test.claim.host.network_install_attempt_store_witness.sync_binding_answer(answer: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" })
+}
+
+fn store_frame_answer(initial: gunbc.filesystem_model.ModeledFilesystem, answer: extdeps.transports.shell.ShellExchangeObservation) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
   v2.std.witness_evaluation.WitnessEvaluationFrame {
     envelope: std.effect_grant.Envelope {
       frame: std.materialization_ladder.Frame { name: "network-install-attempt-store-witness", kind: std.materialization_ladder.SharedStateFrame }
@@ -47,7 +51,7 @@ fn store_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witn
       identity: test.claim.host.network_install_attempt_store_witness.realization_identity,
       initial: initial,
       epoch: v2.std.operation_realization.virtual_clock_origin(),
-      bindings: concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }), [test.claim.host.network_install_attempt_store_witness.sync_binding()]),
+      bindings: concat(gunbc.filesystem_model.filesystem_bindings(get: fn(fs) { fs }, put: fn(fs, next) { next }, cwd: fn(fs) { "/" }), [test.claim.host.network_install_attempt_store_witness.sync_binding_answer(answer: answer)])
       advance: fn(fs, now) { fs },
     } }
   }
@@ -136,6 +140,57 @@ test fn the_record_is_written_before_its_slot_is_flushed() -> Bool {
     },
   ) {
     v2.std.witness_evaluation.WitnessReturned { value: value, route: route } => value && test.claim.host.network_install_attempt_store_witness.write_landed_before_sync(route: route)
+    _ => false
+  }
+}
+
+
+fn store_frame(initial: gunbc.filesystem_model.ModeledFilesystem) -> v2.std.witness_evaluation.WitnessEvaluationFrame<gunbc.filesystem_model.ModeledFilesystem> {
+  test.claim.host.network_install_attempt_store_witness.store_frame_answer(initial: initial, answer: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: "", stderr: "" })
+}
+
+fn read_stands_open() -> Bool {
+  match gunbc.host.network_install_attempt.read_attempt(
+    root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+    unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
+  ) {
+    gunbc.host.network_install_attempt.AttemptReadingOpen { record: _ } => true
+    _ => false
+  }
+}
+
+test fn a_flush_that_fails_yields_no_proof_and_leaves_the_attempt_open() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame_answer(initial: test.claim.host.network_install_attempt_store_witness.empty_store(), answer: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "sync: I/O error" }),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptNotRecorded { reason: _, standing: gunbc.host.network_install_attempt.SlotOpen { record: _ } } => test.claim.host.network_install_attempt_store_witness.read_stands_open()
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
+    _ => false
+  }
+}
+
+test fn a_flush_that_is_never_answered_yields_no_proof_and_leaves_the_attempt_open() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame_answer(initial: test.claim.host.network_install_attempt_store_witness.empty_store(), answer: extdeps.transports.shell.ShellProcessSpawnRefused { program: "sync" as std.types.NonEmptyStr, cause: "witness: the command never answered" as std.types.NonEmptyStr }),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptNotRecorded { reason: _, standing: gunbc.host.network_install_attempt.SlotOpen { record: _ } } => test.claim.host.network_install_attempt_store_witness.read_stands_open()
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
     _ => false
   }
 }
