@@ -66,8 +66,14 @@ pub mod gunbc_rust_crate_package_ident;
 #[path = "../../stage0/src/gunbc_stage0_stage0_cargo_manifest.rs"]
 pub mod gunbc_stage0_stage0_cargo_manifest;
 #[rustfmt::skip]
+#[path = "../../stage0/src/gunbc_test_admission.rs"]
+pub mod gunbc_test_admission;
+#[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_test_operands.rs"]
 pub mod gunbc_test_operands;
+#[rustfmt::skip]
+#[path = "../../stage0/src/std_execution_mode.rs"]
+pub mod std_execution_mode;
 #[rustfmt::skip]
 #[path = "../../stage0/src/std_process.rs"]
 pub mod std_process;
@@ -89,6 +95,9 @@ pub mod v1_compiler_emit_python;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_emitted_workspace.rs"]
 pub mod v1_compiler_emitted_workspace;
+#[rustfmt::skip]
+#[path = "../../stage0/src/v1_compiler_expected_red_roster_join.rs"]
+pub mod v1_compiler_expected_red_roster_join;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_runtime_go.rs"]
 pub mod v1_compiler_runtime_go;
