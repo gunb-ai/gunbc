@@ -228,10 +228,10 @@ fn config_row_paths(id: product.host_identity.HostIdentity) -> std.types.List<St
   if product.host_identity.host_identity_eq(a: id, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) { ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"] }
     else if product.host_identity.host_identity_eq(a: id, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) { ["/home/ubuntu/strata-pool/cfg-ken.json"] }
     else {
-      match std.list.first_where(gunbc.serving.strata_card_unit.strata_card_hosts, h => product.host_identity.host_identity_eq(a: h.install.host, b: id)) {
-        std.optional.Absent => [] as std.types.List<String>
-        std.optional.Present { value: h } => map(h.cards, row => gunbc.serving.strata_card_unit.strata_card_config_path(i: h.install, deployment: gunbc.serving.strata_names.strata_card_deployment(names: h.install.names, card: row.card)))
-      }
+      flat_map(filter(gunbc.serving.serving_deployment.serving_deployments, d => product.host_identity.host_identity_eq(a: gunbc.serving.serving_deployment.host_of(d: d), b: id)), d => match d.install {
+        gunbc.serving.serving_deployment.UnitFromLayout { install: _ } => [gunbc.serving.serving_deployment.installed_unit(d: d).launch]
+        gunbc.serving.serving_deployment.UnitByHand { installed: _ } => []
+      })
     }
 }
 

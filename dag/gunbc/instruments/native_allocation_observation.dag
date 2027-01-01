@@ -159,17 +159,20 @@ fn allocation_cases() -> std.types.List<AllocationCase> uses counter: std.realiz
   let specimen = window_around(subject: SubjectSpecimen, src: src)
   let reference = window_around(subject: SubjectReference, src: src)
   let cloning = window_around(subject: SubjectCloning, src: src)
+  let specimen_stop = gunbc.emit_state_threading_specimen.spec_walk_tokens(src: stop_src)
+  let reference_stop = gunbc.instruments.native_allocation_observation.reference_walk(src: stop_src)
+  let reference_text = gunbc.instruments.native_allocation_observation.span_text(label: "reference", o: reference.observation)
   [
     AllocationCase { identity: "availability_provider_registered_by_the_selecting_main", held: observed_allocation_available(""), observed: concat("available=", to_string(value: observed_allocation_available(""))) },
     AllocationCase { identity: "observation_empty_window_reads_zero", held: span_is_zero(o: empty.observation), observed: span_text(label: "empty", o: empty.observation) },
     AllocationCase { identity: "observation_known_allocation_reads_both_axes", held: span_at_least(o: known.observation, operations: 1, bytes: 4096), observed: span_text(label: "known_4096_text", o: known.observation) },
     AllocationCase { identity: "observation_walks_return_the_given_sequence", held: specimen.tokens == src && reference.tokens == src && cloning.tokens == src, observed: count_text(label: "tokens", n: count(src)) },
-    AllocationCase { identity: "observation_negative_head_stops_specimen_and_reference_alike", held: gunbc.emit_state_threading_specimen.spec_walk_tokens(src: stop_src) == [1] && reference_walk(src: stop_src) == [1], observed: concat("specimen_tokens=", to_string(value: count(gunbc.emit_state_threading_specimen.spec_walk_tokens(src: stop_src))), " reference_tokens=", to_string(value: count(reference_walk(src: stop_src)))) },
-    AllocationCase { identity: "calibration_cloning_control_reads_above_reference", held: operations_above(a: cloning.observation, b: reference.observation), observed: concat(span_text(label: "cloning", o: cloning.observation), " ", span_text(label: "reference", o: reference.observation)) },
+    gunbc.instruments.native_allocation_observation.AllocationCase { identity: "observation_negative_head_stops_specimen_and_reference_alike", held: specimen_stop == [1] && reference_stop == [1], observed: concat("specimen_tokens=", to_string(value: count(specimen_stop)), " reference_tokens=", to_string(value: count(reference_stop))) },
+    gunbc.instruments.native_allocation_observation.AllocationCase { identity: "calibration_cloning_control_reads_above_reference", held: gunbc.instruments.native_allocation_observation.operations_above(a: cloning.observation, b: reference.observation), observed: concat(gunbc.instruments.native_allocation_observation.span_text(label: "cloning", o: cloning.observation), " ", reference_text) },
     AllocationCase {
       identity: "subject_reading_taken",
       held: is_observed(o: specimen.observation) && is_observed(o: reference.observation),
-      observed: concat("n=", to_string(value: n), " producer=emitted-native-counting-allocator ", span_text(label: "specimen", o: specimen.observation), " ", span_text(label: "reference", o: reference.observation), " subject=", subject_verdict(specimen: specimen.observation, reference: reference.observation))
+      observed: concat("n=", to_string(value: n), " producer=emitted-native-counting-allocator ", gunbc.instruments.native_allocation_observation.span_text(label: "specimen", o: specimen.observation), " ", reference_text, " subject=", gunbc.instruments.native_allocation_observation.subject_verdict(specimen: specimen.observation, reference: reference.observation))
     }
   ]
 }
