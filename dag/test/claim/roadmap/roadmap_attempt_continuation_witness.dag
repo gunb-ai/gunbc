@@ -546,7 +546,7 @@ test fn refused_review_environment_owed_retries_and_candidate_join_and_spent_or_
     && (match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: review_refused_with(retry: (gunbc.roadmap.roadmap_refused_retry.RefusedRetryExhausted { attempts: 4 })) }) {
       gunbc.roadmap.roadmap_attempt_continuation.WaitsForOperator { reason, attempt_key, origin: gunbc.roadmap.roadmap_launch_admission.RetriesSpent { attempts } } =>
         attempts == 4 && attempt_key == "a1"
-          && reason == "RetryExhausted: the review was refused by its infrastructure; its retry ledger records 4 refusals, which spent the belt's bound of 3 retries; a person decides: resuming the review is admitted for this attempt"
+          && reason == "RetryExhausted: the review was refused by its infrastructure; its retry ledger holds 4 marks and the belt's bound is 3 retry rounds; a person decides: resuming the review is admitted for this attempt"
           && !reason.contains("verification")
       _ => false
     })
@@ -673,7 +673,8 @@ test fn an_owed_capture_with_a_malformed_recovery_record_refuses_rather_than_wai
   match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_unsettled(obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryMalformed { mismatch: "record fields disagree" }) }) {
     gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause, reason } =>
       (match cause { gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordMalformed { mismatch } => mismatch == "record fields disagree"  _ => false })
-        && reason.contains("record fields disagree")
+        && reason.contains("the prior attempt a1")
+        && reason.contains("neither a resume nor a next attempt is established")
     _ => false
   }
 }
@@ -682,7 +683,8 @@ test fn an_owed_capture_with_an_unreadable_attempt_log_refuses_rather_than_waiti
   match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_unsettled(obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail: "event log unreadable" }) }) {
     gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause, reason } =>
       (match cause { gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordUnreadable { detail } => detail == "event log unreadable"  _ => false })
-        && reason.contains("event log unreadable")
+        && reason.contains("the prior attempt a1")
+        && reason.contains("neither a resume nor a next attempt is established")
     _ => false
   }
 }
@@ -844,7 +846,7 @@ test fn an_unreadable_clock_on_a_request_pending_attempt_stays_loud() -> Bool {
       _ => false
     })
     && (match gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
-      instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+      instance: test.claim.roadmap.belt_nothing_to_start_witness.nothing_to_start_witness_instance(),
       node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "unreadable-clock-node", prs: [], title: "Unreadable clock stays loud"),
       launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "unreadable-clock-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance", revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
       request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
@@ -878,7 +880,7 @@ test fn an_unobservable_run_host_liveness_refuses_loudly_and_fails_the_start() -
   }
   let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: Present { value: obs })
   let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_actuate_spawn_for_instance(
-    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+    instance: test.claim.roadmap.belt_nothing_to_start_witness.nothing_to_start_witness_instance(),
     node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "unobservable-liveness-node", prs: [], title: "Unobservable run host liveness refuses"),
     launch: gunbc.roadmap.roadmap_launch_admission.LaunchIdentity { node_id: "unobservable-liveness-node" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity, cause: gunbc.roadmap.roadmap_spawn_mode.Timer, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, instance_id: "witness-instance", revision: gunbc.roadmap.roadmap_launch_admission.launch_identity_null_revision() },
     request: gunbc.roadmap.roadmap_attempt_request_binding.LaunchAutonomous { grain: gunbc.roadmap.roadmap_model.Pathless },
