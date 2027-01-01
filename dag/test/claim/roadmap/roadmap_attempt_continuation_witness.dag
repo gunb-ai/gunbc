@@ -669,6 +669,24 @@ test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> 
     && test.claim.roadmap.roadmap_attempt_continuation_witness.is_capture_owed_by_belt(p: gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_unsettled(obligation: standing, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone) }))
 }
 
+test fn an_owed_capture_with_a_malformed_recovery_record_refuses_rather_than_waiting_quietly() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_unsettled(obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryMalformed { mismatch: "record fields disagree" }) }) {
+    gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause, reason } =>
+      (match cause { gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordMalformed { mismatch } => mismatch == "record fields disagree"  _ => false })
+        && reason.contains("record fields disagree")
+    _ => false
+  }
+}
+
+test fn an_owed_capture_with_an_unreadable_attempt_log_refuses_rather_than_waiting_quietly() -> Bool {
+  match gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: test.claim.roadmap.roadmap_attempt_continuation_witness.pri_unsettled(obligation: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationOutstanding, recovery: gunbc.harness.harness_session_recovery.SessionRecoveryUnreadable { detail: "event log unreadable" }) }) {
+    gunbc.roadmap.roadmap_attempt_continuation.Refuse { cause, reason } =>
+      (match cause { gunbc.roadmap.roadmap_attempt_continuation.RecoveryRecordUnreadable { detail } => detail == "event log unreadable"  _ => false })
+        && reason.contains("event log unreadable")
+    _ => false
+  }
+}
+
 test fn a_live_worker_is_joined_and_owes_no_capture() -> Bool {
   let live = gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "turn 4" }
   let gone = gunbc.roadmap.roadmap_attempt_continuation.worker_run_gone(worker_terminal: false, host_liveness: holder_unobservable_for_test(), operator: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed)
