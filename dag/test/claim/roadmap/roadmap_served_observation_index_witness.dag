@@ -56,3 +56,29 @@ test fn red_control_unknown_schema_is_unreadable() -> Bool {
     gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => false
   }
 }
+
+fn read_from_log(head: String, refusal: String, observed_at: String) -> gunbc.roadmap.roadmap_served_observation.ServedObservationRead {
+  let index = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_index()
+  gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: gunbc.roadmap.roadmap_served_observation.ServedObservationIndex { observed_at: observed_at, entries: index.entries, source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
+    source_head: index.source.source_head, release_identity: index.source.release_identity, acceptance_log_head: head, acceptance_log_refusal: refusal,
+    release_record_standing: index.source.release_record_standing, release_record_source: index.source.release_record_source, release_record_artifact: index.source.release_record_artifact,
+  } } }
+}
+
+fn standing_at(read: gunbc.roadmap.roadmap_served_observation.ServedObservationRead, tip: String?) -> String {
+  gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.served_observation_freshness_at_tip(
+    read: read, tip: fn() { tip }, events: fn() { gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: "log", reason: "was read" } }))
+}
+
+test fn the_log_is_read_only_when_it_moved_since_the_observation() -> Bool {
+  let at = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_index().observed_at
+  let unread = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: "log: was read" })
+  let current = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_standing_word(freshness: gunbc.roadmap.roadmap_served_observation.ObservationCurrent)
+  let whole = read_from_log(head: "a1", refusal: "", observed_at: at)
+  current != unread && [
+    standing_at(read: whole, tip: Present { value: "a1" }), standing_at(read: whole, tip: Present { value: "b2" }), standing_at(read: whole, tip: Absent),
+    standing_at(read: read_from_log(head: "", refusal: "", observed_at: at), tip: Present { value: "" }),
+    standing_at(read: read_from_log(head: "a1", refusal: "fold: failed", observed_at: at), tip: Present { value: "a1" }),
+    standing_at(read: read_from_log(head: "a1", refusal: "", observed_at: "yesterday"), tip: Present { value: "a1" }),
+  ] == [current, unread, unread, unread, unread, unread]
+}

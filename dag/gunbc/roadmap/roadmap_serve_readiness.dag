@@ -173,7 +173,7 @@ fn served_observation_verdict_for_readiness(freshness: gunbc.roadmap.roadmap_ser
 
 fn roadmap_serve_readiness_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> RoadmapServeReadiness {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_instance(instance: instance, read: read)
   roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: extdeps.clock.clock_unix_millis_read())
 }
 
@@ -229,7 +229,7 @@ fn roadmap_serve_readiness_response_over(
   plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection,
 ) -> extdeps.http.server.ServeHttpResponse {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_read_for_instance(instance: instance)
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: gunbc.roadmap.roadmap_served_observation.served_observation_events_for_instance(instance: instance))
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_instance(instance: instance, read: read)
   let now = extdeps.clock.clock_unix_millis_read()
   let readiness = roadmap_serve_readiness_probe(plan: plan, read: read, freshness: freshness, now: now)
   let answered = extdeps.http.server.ServeHttpResponse {
