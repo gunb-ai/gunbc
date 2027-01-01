@@ -292,3 +292,104 @@ test fn a_refused_write_records_nothing_and_the_slot_reads_absent() -> Bool {
     _ => false
   }
 }
+
+fn gen_count(g: std.durable_compare_and_set.CasGeneration) -> Int {
+  std.durable_compare_and_set.cas_generation_count(g: g)
+}
+
+test fn a_closed_head_admits_the_next_attempt_at_the_next_generation() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame(initial: test.claim.host.network_install_attempt_store_witness.empty_store()),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptRecorded { proof: first } =>
+          match gunbc.host.network_install_attempt.network_install_attempt_close(
+            root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+            unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
+            attempt_id: first.attempt_id,
+            generation: first.generation,
+          ) {
+            gunbc.host.network_install_attempt.AttemptClosed { generation: closed } =>
+              match gunbc.host.network_install_attempt.network_install_attempt_record(
+                root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+                new: test.claim.host.network_install_attempt_store_witness.second_new(),
+              ) {
+                gunbc.host.network_install_attempt.AttemptRecorded { proof: next } => test.claim.host.network_install_attempt_store_witness.gen_count(g: next.generation) == test.claim.host.network_install_attempt_store_witness.gen_count(g: closed) + 1
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
+    _ => false
+  }
+}
+
+test fn a_close_that_names_another_attempt_id_changes_nothing() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame(initial: test.claim.host.network_install_attempt_store_witness.empty_store()),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptRecorded { proof: first } =>
+          match gunbc.host.network_install_attempt.network_install_attempt_close(
+            root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+            unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
+            attempt_id: "att-2" as std.types.NonEmptyStr,
+            generation: first.generation,
+          ) {
+            gunbc.host.network_install_attempt.AttemptCloseRefused { reason: _ } => test.claim.host.network_install_attempt_store_witness.read_stands_open()
+            _ => false
+          }
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
+    _ => false
+  }
+}
+
+test fn a_close_that_names_an_older_generation_changes_nothing() -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_store_witness.store_frame(initial: test.claim.host.network_install_attempt_store_witness.empty_store()),
+    subject: fn(_scope) {
+      match gunbc.host.network_install_attempt.network_install_attempt_record(
+        root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+        new: test.claim.host.network_install_attempt_store_witness.witness_new(),
+      ) {
+        gunbc.host.network_install_attempt.AttemptRecorded { proof: first } =>
+          match gunbc.host.network_install_attempt.network_install_attempt_close(
+            root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+            unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
+            attempt_id: first.attempt_id,
+            generation: first.generation,
+          ) {
+            gunbc.host.network_install_attempt.AttemptClosed { generation: _ } =>
+              match gunbc.host.network_install_attempt.network_install_attempt_close(
+                root: test.claim.host.network_install_attempt_store_witness.attempt_root,
+                unit: test.claim.host.network_install_attempt_store_witness.witness_new().unit,
+                attempt_id: first.attempt_id,
+                generation: first.generation,
+              ) {
+                gunbc.host.network_install_attempt.AttemptCloseRefused { reason: _ } => true
+                _ => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: value } => value
+    _ => false
+  }
+}
