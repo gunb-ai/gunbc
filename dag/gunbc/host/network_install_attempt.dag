@@ -393,7 +393,7 @@ fn network_install_attempt_finalize(root: std.types.NonEmptyStr, key: std.types.
   match network_install_attempt_flush(root: root, key: key, generation: generation) {
     FlushDone { stdout: _ } => AttemptRecorded { proof: NetworkInstallRecordedProof { attempt_id: record.attempt_id, generation: generation, slot_key: key } }
     FlushNotFlushed { detail: detail } =>
-      match network_install_attempt_non_empty(value: std.strings.concat("the attempt was written but its file and folder were not flushed: ", detail, "; the slot stands open and no way to close it is present yet")) {
+      match network_install_attempt_non_empty(value: concat("the attempt was written but its file and folder were not flushed: ", detail, "; the slot stands open and no way to close it is present yet")) {
         std.optional.Absent => AttemptNotRecorded { reason: "the attempt was written but not flushed" as std.types.NonEmptyStr, standing: SlotOpen { record: record } }
         std.optional.Present { value: reason } => AttemptNotRecorded { reason: reason, standing: SlotOpen { record: record } }
       }
