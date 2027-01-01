@@ -481,22 +481,12 @@ fn never_compared() -> std.optional.Optional<Bool> {
 }
 
 fn verdict_after_probes(one: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow) -> gunbc.entry_one_path.EntryVerdict {
-  match gunbc.entry_one_path.entry_probes(shape: gunbc.entry_one_path.entry_shape(spelling: one.spelling, root: test.claim.gunbc.entry_one_path_witness.rows_root_text), folder: one.folder) {
-    gunbc.entry_one_path.ProbeFolderToo { shape: shape, read: _, other: _, folder: folder } =>
-      gunbc.entry_one_path.entry_verdict(facts: gunbc.entry_one_path.facts_after_probes(
-        shape: shape,
-        folder: folder,
-        root_probe: one.root_probe,
-        folder_probe: one.folder_probe,
-        same: one.same
-      ))
-    gunbc.entry_one_path.ProbeRootOnly { shape: shape, read: _ } =>
-      gunbc.entry_one_path.entry_verdict(facts: gunbc.entry_one_path.facts_root_only(shape: shape, under_root: one.root_probe))
-    gunbc.entry_one_path.ProbeUnreadableFolder { shape: shape, display: display, cause: cause } =>
-      gunbc.entry_one_path.entry_verdict(facts: gunbc.entry_one_path.facts_folder_unreadable(shape: shape, display: display, cause: cause))
-    gunbc.entry_one_path.ProbeNothing { shape: shape } =>
-      gunbc.entry_one_path.entry_verdict(facts: gunbc.entry_one_path.FactsRefused { shape: shape })
-  }
+  gunbc.entry_one_path.entry_verdict(facts: gunbc.entry_one_path.facts_of_plan(
+    plan: gunbc.entry_one_path.entry_probes(shape: gunbc.entry_one_path.entry_shape(spelling: one.spelling, root: test.claim.gunbc.entry_one_path_witness.rows_root_text), folder: one.folder),
+    root_probe: std.optional.optional_present(value: one.root_probe),
+    folder_probe: std.optional.optional_present(value: one.folder_probe),
+    same: one.same
+  ))
 }
 
 fn probe_route_agrees(one: test.claim.gunbc.entry_one_path_witness.ProbeRouteRow) -> Bool {
@@ -606,7 +596,7 @@ test fn entry_one_path_witness_missing_unreadable_is_not_absence() -> Bool {
 
 data not_plain_absolute_row: test.claim.gunbc.entry_one_path_witness.NotPlainRow = test.claim.gunbc.entry_one_path_witness.not_plain_row(name: "absolute-spelling-asks-for-a-plain-path-only", cause: gunbc.entry_one_path.NotPlainAbsolute {}, spelling: "/work/checkout/dag/x.dag", phase: "entry-read", text: "the entry `/work/checkout/dag/x.dag` is not a plain path. cause: the spelling is absolute, and this route names files only from the workspace root: folded to a relative key an absolute path would lose the fact that it was absolute. remedy: name the file with a plain path from the workspace root.")
 
-data not_plain_backslash_row: test.claim.gunbc.entry_one_path_witness.NotPlainRow = test.claim.gunbc.entry_one_path_witness.not_plain_row(name: "backslash-spelling-keeps-the-wider-remedy", cause: gunbc.entry_one_path.NotPlainBackslash {}, spelling: "dag\\x.dag", phase: "entry-read", text: "the entry `dag\\x.dag` is not a plain path. cause: the spelling holds a `\\`, and source files are recorded with `/`, so a file of that name can't be told apart from its `/` spelling. remedy: name the file with a plain path from the workspace root, or give its absolute path inside the root.")
+data not_plain_backslash_row: test.claim.gunbc.entry_one_path_witness.NotPlainRow = test.claim.gunbc.entry_one_path_witness.not_plain_row(name: "backslash-spelling-gets-the-plain-only-remedy", cause: gunbc.entry_one_path.NotPlainBackslash {}, spelling: "dag\\x.dag", phase: "entry-read", text: "the entry `dag\\x.dag` is not a plain path. cause: the spelling holds a `\\`, and source files are recorded with `/`, so a file of that name can't be told apart from its `/` spelling. remedy: name the file with a plain path from the workspace root.")
 
 test fn entry_one_path_witness_not_plain_absolute_row_agrees() -> Bool {
   test.claim.gunbc.entry_one_path_witness.not_plain_row_agrees(one: test.claim.gunbc.entry_one_path_witness.not_plain_absolute_row)

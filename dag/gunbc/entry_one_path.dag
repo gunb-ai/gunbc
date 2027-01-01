@@ -117,7 +117,7 @@ data not_plain_absolute_cause: String = "the spelling is absolute, and this rout
 
 data not_plain_remedy: String = "name the file with a plain path from the workspace root, or give its absolute path inside the root"
 
-data not_plain_absolute_remedy: String = "name the file with a plain path from the workspace root"
+data not_plain_only_remedy: String = "name the file with a plain path from the workspace root"
 
 data root_not_text_cause: String = "the workspace root is no UTF-8 text, so a route naming it with a replacement opens another file than the one meant"
 
@@ -135,11 +135,8 @@ data folder_unavailable_cause: String = "the working directory is unavailable: "
 
 data no_answer_cause: String = "the host gave no answer for that candidate, so it was never examined"
 
-fn not_plain_remedy_text(cause: gunbc.entry_one_path.NotPlainCause) -> String {
-  match cause {
-    gunbc.entry_one_path.NotPlainAbsolute {} => gunbc.entry_one_path.not_plain_absolute_remedy
-    _ => gunbc.entry_one_path.not_plain_remedy
-  }
+fn not_plain_sentence(cause: gunbc.entry_one_path.NotPlainCause, spelling: String, remedy: String) -> String {
+  concat("the entry `", concat(spelling, concat("` is not a plain path. cause: ", concat(gunbc.entry_one_path.not_plain_cause_text(cause: cause), concat(". remedy: ", concat(remedy, "."))))))
 }
 
 fn not_plain_cause_text(cause: gunbc.entry_one_path.NotPlainCause) -> String {
@@ -468,7 +465,7 @@ fn not_plain_refusal(cause: gunbc.entry_one_path.NotPlainCause, spelling: String
   let reason = gunbc.entry_one_path.ReasonNotPlain { cause: cause }
   gunbc.entry_one_path.EntryRefusal {
     phase: gunbc.entry_one_path.entry_refusal_phase(reason: reason),
-    text: gunbc.entry_one_path.entry_refusal_sentence(reason: reason, spelling: spelling, root: "", read: ""),
+    text: gunbc.entry_one_path.not_plain_sentence(cause: cause, spelling: spelling, remedy: gunbc.entry_one_path.not_plain_only_remedy),
     missing: gunbc.entry_one_path.reason_is_missing(reason: reason)
   }
 }
@@ -545,7 +542,7 @@ fn entry_refusal_phase(reason: gunbc.entry_one_path.EntryRefusalReason) -> Strin
 fn entry_refusal_sentence(reason: gunbc.entry_one_path.EntryRefusalReason, spelling: String, root: String, read: String) -> String {
   match reason {
     gunbc.entry_one_path.ReasonNotPlain { cause: cause } =>
-      concat("the entry `", concat(spelling, concat("` is not a plain path. cause: ", concat(gunbc.entry_one_path.not_plain_cause_text(cause: cause), concat(". remedy: ", concat(gunbc.entry_one_path.not_plain_remedy_text(cause: cause), "."))))))
+      gunbc.entry_one_path.not_plain_sentence(cause: cause, spelling: spelling, remedy: gunbc.entry_one_path.not_plain_remedy)
     gunbc.entry_one_path.ReasonOutside {} =>
       concat("the entry `", concat(spelling, concat("` is outside the workspace root ", concat(gunbc.entry_one_path.quoted(text: root), ". cause: it is an absolute path and that root holds no such file. remedy: name a file inside the checkout, or run from the checkout that holds the file."))))
     gunbc.entry_one_path.ReasonMissing {} =>
