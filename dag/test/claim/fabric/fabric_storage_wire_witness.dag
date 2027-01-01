@@ -322,6 +322,16 @@ fn advance_route_fault_words(line: String) -> String {
   }
 }
 
+fn closure_route_fault_words(line: String) -> String {
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([line, "\n200"], "")) {
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: answer_body } => match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: answer_body) {
+      std.fabric_storage.FabricClosureRefused { fault: f } => std.fabric_storage.fabric_storage_fault_wire(fault: f)
+      _ => "wrong-kind"
+    }
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => "wrong-kind"
+  }
+}
+
 test fn a_served_unreachable_refusal_prints_our_own_words_and_not_the_served_detail() -> Bool {
   test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: "SPLINTER-uno served detail" as std.types.NonEmptyStr } })) == "store unreachable: the door says its store was unreachable"
 }
@@ -380,4 +390,29 @@ test fn the_fabric_cas_store_path_prints_a_refused_fault_as_its_kind_only() -> B
   let missing = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String) == "object-missing" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectMissing { object: obj }) as String, pattern: wire)
   let corrupt = (gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String) == "object-corrupt" && !std.algebra.string_contains(s: gunbc.fabric.durable_cas_fabric_storage.cas_fault_kind_cause(fault: std.fabric_storage.FabricObjectCorrupt { object: obj, detail: "MARKER held words" }) as String, pattern: wire)
   publication && unreachable && missing && corrupt
+}
+
+test fn a_store_exhausted_generation_of_zero_is_undecodable_through_the_reply_reader() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-exhausted 0") == "reply undecodable: the reply is not a line this protocol has"
+}
+
+test fn a_store_exhausted_negative_generation_is_undecodable_through_the_reply_reader() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-exhausted -1") == "reply undecodable: the reply is not a line this protocol has"
+}
+
+test fn a_negative_observation_bound_is_undecodable_on_both_reply_routes() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-bound -1") == "reply undecodable: the reply is not a line this protocol has"
+    && test.claim.fabric.fabric_storage_wire_witness.closure_route_fault_words(line: join(["fabric_storage/1 closure exhausted ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " -1"], "")) == "reply undecodable: the reply is not a line this protocol has"
+}
+
+test fn a_generation_of_one_and_a_bound_of_zero_are_read_as_the_door_said() -> Bool {
+  test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-exhausted 1") == "store generation space exhausted at head 1"
+    && test.claim.fabric.fabric_storage_wire_witness.head_route_fault_words(line: "fabric_storage/1 head refused store-bound 0") == "store could not read the head: observation bound exceeded: 0"
+    && (match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: join([join(["fabric_storage/1 closure exhausted ", gunbc.fabric.fabric_storage_wire.ref_word(object: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())), " 0"], ""), "\n200"], "")) {
+        gunbc.fabric.fabric_storage_client.ServedAnswered { body: answer_body } => match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: answer_body) {
+          std.fabric_storage.FabricClosureBudgetExhausted { at: x, bound: nb } => std.fabric_storage.fabric_object_ref_eq(a: x, b: std.fabric_storage.fabric_object_ref_of(object: test.claim.fabric.fabric_storage_wire_witness.a())) && nb == 0
+          _ => false
+        }
+        gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
+      })
 }
