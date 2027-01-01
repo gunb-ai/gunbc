@@ -3,7 +3,7 @@ module test.claim.roadmap.roadmap_serve_readiness_witness
 
 data fixture_observed_at: String = "2026-12-01T12:00:00Z"
 data fixture_observed_at_secs: Int = 1796126400
-data fixture_newer_event_at: String = "2026-12-01T13:00:00Z"
+data fixture_moved_log_head: String = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
 data fixture_unparseable_stamp: String = "yesterday"
 data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
 data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
@@ -254,19 +254,19 @@ test fn an_unreadable_index_is_pending_and_quotes_its_readers_reason() -> Bool {
   }
 }
 
-test fn a_newer_event_is_pending_and_names_both_instants() -> Bool {
+test fn a_moved_log_is_pending_and_names_both_heads() -> Bool {
   let readiness = gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_probe(
     plan: fixture_plan(),
     read: fixture_read(),
-    freshness: gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at },
+    freshness: gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: fixture_acceptance_log_head, log_head: fixture_moved_log_head },
     now: fixture_clock_at(fixture_observed_at_secs + 60),
   )
   match readiness {
-    gunbc.readiness.Pending { cause: gunbc.roadmap.roadmap_serve_readiness.ServeBytesStaleByEvent { observed_at: o, newest_event_at: n } } =>
-      o == fixture_observed_at
-        && n == fixture_newer_event_at
+    gunbc.readiness.Pending { cause: gunbc.roadmap.roadmap_serve_readiness.ServeBytesStaleByEvent { made_from, log_head } } =>
+      made_from == fixture_acceptance_log_head
+        && log_head == fixture_moved_log_head
         && string_contains(s: body_of(readiness: readiness), pattern: "bytes_stale_by_event")
-        && string_contains(s: body_of(readiness: readiness), pattern: fixture_newer_event_at)
+        && string_contains(s: body_of(readiness: readiness), pattern: fixture_moved_log_head)
     _ => false
   }
 }
@@ -314,23 +314,11 @@ fn producer_wire(observed_at: String) -> String {
   })
 }
 
-fn producer_events() -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
-  gunbc.roadmap.roadmap_event_carrier.AllEventsRead {
-    envelopes: [gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: gunbc.roadmap.roadmap_event_log.RoadmapEvent {
-      identity: "rn_FIXTURE_READINESS_PRODUCER_CONTROL" as gunbc.planning.piece.MintedIdentity,
-      author: gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "readiness-witness@local" as std.types.NonEmptyStr, authentication_unestablished: false },
-      parent: none,
-      kind: gunbc.roadmap.roadmap_event_log.Blocked { reason: "supplied by the readiness witness to give the event law a second instant" as std.types.NonEmptyStr },
-      recorded_at: "2026-12-01T11:00:00Z",
-    })],
-  }
-}
-
 test fn a_malformed_stored_instant_from_the_producer_is_pending_and_names_the_stamp() -> Bool {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: producer_wire(observed_at: producer_malformed_stamp))
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: producer_events())
-  let producer_refused_the_comparison = match freshness {
-    gunbc.roadmap.roadmap_served_observation.ObservationFreshnessUnread { reason: _ } => true
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_at_tip(read: read, tip: fn() { Present { value: fixture_acceptance_log_head } })
+  let producer_named_the_stamp = match freshness {
+    gunbc.roadmap.roadmap_served_observation.ObservationUnparseable { observed_at } => observed_at == producer_malformed_stamp
     _ => false
   }
   let the_record_was_admissible = match read {
@@ -343,7 +331,7 @@ test fn a_malformed_stored_instant_from_the_producer_is_pending_and_names_the_st
     freshness: freshness,
     now: fixture_clock_at(fixture_observed_at_secs + 60),
   )
-  producer_refused_the_comparison
+  producer_named_the_stamp
     && the_record_was_admissible
     && (match readiness {
           gunbc.readiness.Pending { cause: gunbc.roadmap.roadmap_serve_readiness.ServeObservedAtUnparseable { observed_at: o } } =>
@@ -356,7 +344,7 @@ test fn a_malformed_stored_instant_from_the_producer_is_pending_and_names_the_st
 
 test fn a_current_stored_instant_from_the_producer_answers_ready() -> Bool {
   let read = gunbc.roadmap.roadmap_served_observation.served_observation_decode(raw: producer_wire(observed_at: fixture_observed_at))
-  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_for_read(read: read, events: producer_events())
+  let freshness = gunbc.roadmap.roadmap_served_observation.served_observation_freshness_at_tip(read: read, tip: fn() { Present { value: fixture_acceptance_log_head } })
   let producer_called_it_current = match freshness {
     gunbc.roadmap.roadmap_served_observation.ObservationCurrent => true
     _ => false
@@ -412,7 +400,7 @@ test fn a_refused_projection_refuses_before_any_fact_about_the_bytes_is_consulte
   match gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_probe(
     plan: fixture_refused_plan("the criteria edit voided the acceptance"),
     read: fixture_read(),
-    freshness: (gunbc.roadmap.roadmap_served_observation.ObservationStale { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at }),
+    freshness: (gunbc.roadmap.roadmap_served_observation.ObservationStale { made_from: fixture_acceptance_log_head, log_head: fixture_moved_log_head }),
     now: fixture_clock_refused(),
   ) {
     gunbc.readiness.Refused { cause: gunbc.roadmap.roadmap_serve_readiness.ServeProjectionRefused { detail } } =>
@@ -481,11 +469,11 @@ test fn the_ready_body_states_the_age_and_the_horizon_the_cadence_declares() -> 
 }
 
 test fn each_negative_states_its_arm_and_a_remedy_its_fact_implies() -> Bool {
-  let stale = gunbc.roadmap.roadmap_serve_readiness.ServeBytesStaleByEvent { observed_at: fixture_observed_at, newest_event_at: fixture_newer_event_at }
+  let stale = gunbc.roadmap.roadmap_serve_readiness.ServeBytesStaleByEvent { made_from: fixture_acceptance_log_head, log_head: fixture_moved_log_head }
   let projection = gunbc.roadmap.roadmap_serve_readiness.ServeProjectionRefused { detail: "the acceptance log is missing" }
   gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_arm_word(pending: stale) == "bytes_stale_by_event"
     && string_contains(s: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_pending_detail(pending: stale), pattern: "next belt tick")
-    && string_contains(s: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_pending_detail(pending: stale), pattern: fixture_newer_event_at)
+    && string_contains(s: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_pending_detail(pending: stale), pattern: fixture_moved_log_head)
     && gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_refusal_word(refusal: projection) == "projection_refused"
     && string_contains(s: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_detail_word(refusal: projection), pattern: "the acceptance log is missing")
     && !string_contains(s: gunbc.roadmap.roadmap_serve_readiness.roadmap_serve_readiness_detail_word(refusal: projection), pattern: "next belt tick")
