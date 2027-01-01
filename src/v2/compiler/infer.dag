@@ -3930,21 +3930,6 @@ fn infer_loop_iteration(
   }
 }
 
-fn infer_operator_algebra_field(op_node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
-  if infer_operator_is_plus_token(op_node: op_node) {
-    infer_canonical_operation_field(operation: v2.std.compilers.target_model.canonical_operation_op_add())
-  } else {
-    infer_wire_algebra_field(wire: op_node)
-  }
-}
-
-fn infer_operator_is_plus_token(op_node: v2.std.node.Node) -> Bool {
-  match v2.std.grammar.node_atom_identity_optional(node: op_node) {
-    std.optional.Present { value: id } => id == ^dag_token_plus
-    std.optional.Absent => false
-  }
-}
-
 fn infer_wire_algebra_field(wire: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: wire) {
     v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } => infer_canonical_operation_field(operation: decoded)
@@ -4035,7 +4020,7 @@ fn infer_transform_is_binary_infix_algebra_shape(node: v2.std.node.Node) -> Bool
     match std.algebra.list_at_optional(xs: positional_targets, index: 0) {
       std.optional.Absent => false
       std.optional.Present { value: op_target } =>
-        match infer_operator_algebra_field(op_node: op_target) {
+        match v2.compiler.infer.infer_wire_algebra_field(wire: op_target) {
           std.optional.Present { value: _ } => true
           std.optional.Absent => false
         }
@@ -4137,17 +4122,13 @@ fn infer_field_is_comparison(field: v2.std.node.Symbol) -> Bool {
 }
 
 fn infer_operation_result_signature(op_node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
-  if infer_operator_is_plus_token(op_node: op_node) {
-    std.optional.optional_absent()
-  } else {
-    match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: op_node) {
-      v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-      v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } =>
-        match decoded.accepted_orderings {
-          std.optional.Present { value: _ } => std.optional.optional_present(value: v2.std.algebra_structure_signature.ordering_predicate_signature_node())
-          std.optional.Absent => std.optional.optional_absent()
-        }
-    }
+  match v2.std.compilers.target_model.canonical_operation_from_wire_node(wire: op_node) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } =>
+      match decoded.accepted_orderings {
+        std.optional.Present { value: _ } => std.optional.optional_present(value: v2.std.algebra_structure_signature.ordering_predicate_signature_node())
+        std.optional.Absent => std.optional.optional_absent()
+      }
   }
 }
 
@@ -5043,7 +5024,8 @@ fn infer_negated_int_literal_value(node: v2.std.node.Node) -> std.optional.Optio
         match std.algebra.list_at_optional(xs: targets, index: 0) {
           std.optional.Absent => std.optional.optional_absent()
           std.optional.Present { value: op } =>
-            if v2.compiler.infer.infer_operator_is_minus_token(op_node: op)
+            if (v2.std.grammar.is_grammar_made_atom(head: op)
+                && v2.compiler.infer.infer_operator_is_minus_token(op_node: op))
               || v2.std.compilers.target_model.canonical_operation_wire_matches_operation(wire: op, operation: v2.std.compilers.target_model.canonical_operation_op_negate()) {
               match std.algebra.list_at_optional(xs: targets, index: 1) {
                 std.optional.Absent => std.optional.optional_absent()
@@ -6044,7 +6026,7 @@ fn infer_transform_is_unary_prefix_algebra_shape(node: v2.std.node.Node) -> Bool
     match std.algebra.list_at_optional(xs: positional_targets, index: 0) {
       std.optional.Absent => false
       std.optional.Present { value: op_target } =>
-        match infer_operator_algebra_field(op_node: op_target) {
+        match v2.compiler.infer.infer_wire_algebra_field(wire: op_target) {
           std.optional.Present { value: _ } => true
           std.optional.Absent => false
         }
@@ -6065,7 +6047,7 @@ fn infer_transform_unary_prefix(
       match std.algebra.list_at_optional(xs: positional_targets, index: 1) {
         std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_transform_shape_invalid_diagnostic(node: node))
         std.optional.Present { value: operand_target } =>
-          match infer_operator_algebra_field(op_node: op_target) {
+          match v2.compiler.infer.infer_wire_algebra_field(wire: op_target) {
             std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_transform_operator_unsupported_diagnostic(node: node))
             std.optional.Present { value: field } =>
               match lookup_inferred_facts_in_entries(entries: entries, key: operand_target) {
@@ -6126,7 +6108,7 @@ fn infer_transform_binary_infix(
             match std.algebra.list_at_optional(xs: positional_targets, index: 2) {
               std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_transform_shape_invalid_diagnostic(node: node))
               std.optional.Present { value: right_target } =>
-                match infer_operator_algebra_field(op_node: op_target) {
+                match v2.compiler.infer.infer_wire_algebra_field(wire: op_target) {
                   std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_transform_operator_unsupported_diagnostic(node: node))
                   std.optional.Present { value: field } =>
                   match lookup_inferred_facts_in_entries(entries: entries, key: left_target) {
@@ -11568,27 +11550,12 @@ fn infer_sole_constructor_diags(tree: v2.compiler.resolve.ResolvedTree) -> v2.st
   )
 }
 
-fn infer_sole_constructor_is_cast(node: v2.std.node.Node) -> Bool {
-  if infer_transform_is_cast(node: node) {
-    true
-  } else {
-    match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
-      std.optional.Absent => false
-      std.optional.Present { value: op } =>
-        match v2.std.grammar.node_atom_identity_optional(node: op) {
-          std.optional.Absent => false
-          std.optional.Present { value: id } => id == ^dag_token_kw_as
-        }
-    }
-  }
-}
-
 fn infer_sole_constructor_node_diags(
   node: v2.std.node.Node,
   constructing_module: std.optional.Optional<v2.std.node.Symbol>,
   tree: v2.compiler.resolve.ResolvedTree
 ) -> v2.std.diagnostic.Diagnostics {
-  if infer_sole_constructor_is_cast(node: node) {
+  if v2.compiler.infer.infer_transform_is_cast(node: node) {
     match v2.std.type_binder.cast_target_optional(n: node) {
       std.optional.Absent =>
         infer_admission_diags_of([
