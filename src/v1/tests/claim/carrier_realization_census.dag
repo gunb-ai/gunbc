@@ -77,7 +77,7 @@ fn identity_query_provenance(o: DeclarationIdentityObservation) -> std.coercion.
 }
 
 fn legacy_claims_text(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si)
+  v1.compiler.rust_render.is_host_text_carrier_type(n: n, source_indices: si)
 }
 
 fn authority_realizes(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> Bool {
@@ -89,7 +89,7 @@ fn authority_realizes(name: String, provenance: std.coercion.TypeDeclarationProv
 }
 
 fn legacy_base_label(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> String {
-  if v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
+  if v1.compiler.rust_render.is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
 }
 
 fn authority_base_of(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> String {
@@ -341,19 +341,19 @@ fn typed_census_from_sources(sources: std.types.List<v1.compiler.compile.SourceF
   }
 }
 
-fn crc_ingress_program(startup: Bool) -> v1.compiler.emit_rust.NativeIngressProgramResolved {
-  v1.compiler.emit_rust.NativeIngressProgramResolved {
-    program: v1.compiler.emit_rust.NativeIngressRef { module_path: "p", decl_name: "prog" },
-    binding: v1.compiler.emit_rust.NativeIngressRef { module_path: "m", decl_name: "ctor" },
-    binding_parameters: [v1.compiler.emit_rust.NativeIngressParameter { name: "listener", kind: v1.compiler.emit_rust.NativeIngressTextArgument }, v1.compiler.emit_rust.NativeIngressParameter { name: "cpu_limit_ms", kind: v1.compiler.emit_rust.NativeIngressIntArgument }],
-    handler: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "handle" },
-    request_parameters: [v1.compiler.emit_rust.NativeIngressRequestParameter { name: "path", shape: v1.compiler.emit_rust.NativeIngressTextShape }, v1.compiler.emit_rust.NativeIngressRequestParameter { name: "request_headers", shape: v1.compiler.emit_rust.NativeIngressHeadersShape }],
-    startup: if startup { Present { value: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
+fn crc_ingress_program(startup: Bool) -> v1.compiler.rust_render.NativeIngressProgramResolved {
+  v1.compiler.rust_render.NativeIngressProgramResolved {
+    program: v1.compiler.rust_render.NativeIngressRef { module_path: "p", decl_name: "prog" },
+    binding: v1.compiler.rust_render.NativeIngressRef { module_path: "m", decl_name: "ctor" },
+    binding_parameters: [v1.compiler.rust_render.NativeIngressParameter { name: "listener", kind: v1.compiler.rust_render.NativeIngressTextArgument }, v1.compiler.rust_render.NativeIngressParameter { name: "cpu_limit_ms", kind: v1.compiler.rust_render.NativeIngressIntArgument }],
+    handler: v1.compiler.rust_render.NativeIngressRef { module_path: "h", decl_name: "handle" },
+    request_parameters: [v1.compiler.rust_render.NativeIngressRequestParameter { name: "path", shape: v1.compiler.rust_render.NativeIngressTextShape }, v1.compiler.rust_render.NativeIngressRequestParameter { name: "request_headers", shape: v1.compiler.rust_render.NativeIngressHeadersShape }],
+    startup: if startup { Present { value: v1.compiler.rust_render.NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
   }
 }
 
 fn crc_ingress_main(startup: Bool) -> String {
-  v1.compiler.emit_rust.emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
+  v1.compiler.rust_render.emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
 }
 
 fn crc_serve_before_bind(startup: Bool) -> String {

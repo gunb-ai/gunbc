@@ -1,0 +1,23 @@
+module test.claim.closing.no_card_serves_too_slow_or_too_hot
+
+
+fn routed(serving: Bool) -> std.types.List<gunbc.serving.serving_deployment.ServingDeployment> {
+  filter(gunbc.serving.serving_deployment.serving_deployments, d => gunbc.serving.serving_deployment.has_router_row(d: d) && gunbc.serving.serving_deployment.takes_traffic(d: d) == serving)
+}
+
+fn why(d: gunbc.serving.serving_deployment.ServingDeployment) -> std.types.List<String> { gunbc.serving.card_admission.objections(r: gunbc.serving.card_admission.reading_of(d: d)) }
+
+test fn every_card_that_takes_traffic_is_admitted() -> Bool { count(routed(serving: true)) > 0 && all(routed(serving: true), d => count(why(d: d)) == 0) }
+
+test fn lionel_is_refused_because_its_long_reply_does_not_finish() -> Bool {
+  let held = routed(serving: false)
+  count(held) == 3 && all(held, d => d.setup == gunbc.serving.compute_benchmark_coverage.lionel_t10 && why(d: d).take(n: 1) == ["no number of requests is settled at which its longest reply finishes in time"])
+}
+
+test fn the_router_leaves_a_refused_card_out_though_the_roster_says_it_serves() -> Bool {
+  let claimed = map(gunbc.serving.serving_deployment.serving_deployments, d => if gunbc.serving.serving_deployment.has_router_row(d: d) { gunbc.serving.card_admission.with_traffic(d: d, traffic: gunbc.serving.serving_deployment.TakesTraffic) } else { d })
+  match gunbc.serving.router_dev_policy.router_dev_first_party_of(roster: gunbc.serving.card_admission.admitted(roster: claimed), facts: gunbc.serving.serving_layout.fleet_facts) {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => map(filter(rs, u => !u.in_service), u => u.name) == ["lionel-0", "lionel-1", "lionel-2"]
+  }
+}

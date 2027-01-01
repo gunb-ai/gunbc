@@ -470,6 +470,7 @@ fn disposition_split_lines(runs: List<gunbc.floor_cost_distribution.RunCost>) ->
 
 fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: std.measure.Millisecond) -> List<String> {
   let runs = loaded_runs(loads: loads)
+  let refused_lines = refused_load_lines(loads: loads)
   let rows = gunbc.floor_cost_distribution.completed_crossing_rows(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
   let split = gunbc.floor_cost_distribution.split_crossing_rows(rows: rows)
   let total = gunbc.floor_cost_distribution.crossing_population_census(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: [])
@@ -480,7 +481,7 @@ fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: std.measure.Mil
         concat("runs sampled\t", to_string(count(loads))),
         concat("runs loaded\t", to_string(count(runs))),
         concat("runs unreadable -- these measured NOTHING and are not a zero\t",
-               to_string(count(refused_load_lines(loads: loads)))),
+               to_string(count(refused_lines))),
         concat("partition closes\t", if gunbc.floor_cost_distribution.crossing_census_partition_closes(census: total) { "yes" } else { "NO -- an arm was dropped" })
       ],
       concat(
@@ -503,7 +504,7 @@ fn floor_cost_crossing_figures(loads: List<RunLoad>, ceiling_ms: std.measure.Mil
           crossing_identity_lines(label: "missed interrupt", identities: gunbc.floor_cost_distribution.crossing_population_identities(rows: split.missed_interrupt)),
           disposition_split_lines(runs: runs)
         ),
-        refused_load_lines(loads: loads)
+        refused_lines
       )
     )
   )

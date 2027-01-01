@@ -2037,11 +2037,6 @@ pub enum InterpError {
         parent: String,
         at: String,
     },
-    /// A REST response value did not inhabit the coproduct its declared output type names.
-    /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
-    RestResponseUndecodable {
-        refusal: RestResponseDecodeRefusal,
-    },
     DivisionByZero,
     /// A native `Int` binop's true result does not fit `i64` (`std/integer.dag`'s
     /// `Compose<Int, MachineWidth<64>>` row). Wrapping would answer a different number — the
@@ -2184,20 +2179,8 @@ pub enum InterpError {
         callee: String,
         detail: String,
     },
-    /// A HOST EFFECT THAT THE HERMETIC ROUTE HAS NO ARM FOR — a fact about which EXECUTION
-    /// ROUTE the caller must supply, never a fact about the caller's verdict.
-    ///
-    /// Its own variant for the reason `TimedOut`/`HostToolUnresolved` are at the witness
-    /// boundary: a route fact recovered by substring-matching prose is one fact in two
-    /// representations (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority). Previously the three refusal sites below all produced
-    /// `TypeError { msg: "hermetic mode: …" }`, so telling "ASSERTED false" from "never given a
-    /// runnable route" meant matching the sentence or conflating them; the required floor
-    /// conflated them by not executing the population at all.
-    ///
-    /// `ground` carries WHY, because the remedies differ: an unpublished mock case is closed by
-    /// publishing it, a missing `mock_response` by authoring one, a filesystem REMOVAL by a wet
-    /// route (removal has no mock arm). One sentence for all three is the state-space
-    /// conflation DESIGN's recurring-failure list names.
+    /// The selected execution mode cannot realize this operation. Keep the
+    /// ground typed so the runner can report an unobserved claim and its remedy.
     HostEffectRefused {
         operation: String,
         ground: EffectRefusalGround,
@@ -2255,12 +2238,7 @@ pub enum EffectRefusalGround {
     /// The operation node carries no `mock_response` property, so the hermetic arm would
     /// have to fabricate a Unit — the fabricated-plausible-output failure gunbc.design_argument::fail_closed forbids.
     NoMockResponse,
-    /// A filesystem REMOVAL. Distinct from the two above because there is no mock arm to
-    /// author: the operation's whole content is the effect, so only a wet route can run it.
-    FilesystemRemoval,
-    /// A witness frame whose modeled realization is admitted only under Hermetic execution,
-    /// reached by a run that dispatches real effects. The one ground refused UNDER a non-hermetic
-    /// mode, so its remedy is the opposite of the three above: run it hermetically.
+    /// A modeled witness frame can only be realized in Hermetic mode.
     FrameNotRealizableUnderMode,
 }
 
@@ -2384,9 +2362,6 @@ impl fmt::Display for InterpError {
             InterpError::MatchGuardNotBool { at, found } => {
                 write!(f, "match guard at {} has a value of type {}, not a Bool", at, found)
             }
-            InterpError::RestResponseUndecodable { refusal } => {
-                write!(f, "REST response undecodable: {}", refusal)
-            }
             InterpError::DivisionByZero => write!(f, "division by zero"),
             InterpError::IntegerOverflow { op, lhs, rhs } => write!(
                 f,
@@ -2461,11 +2436,6 @@ impl fmt::Display for InterpError {
                     f,
                     "hermetic mode: no mock_response for operation {operation} \u{2014} refusing \
                      to fabricate Unit"
-                ),
-                EffectRefusalGround::FilesystemRemoval => write!(
-                    f,
-                    "hermetic mode: {operation} refuses filesystem removal (no mock arm; the \
-                     operation's whole content is the effect, so only a wet route can run it)"
                 ),
                 EffectRefusalGround::FrameNotRealizableUnderMode => write!(
                     f,
@@ -6673,46 +6643,6 @@ impl InterpContext {
         Symbol(spelling)
     }
 
-    #[cfg(test)]
-    /// The allocation-keyed memo's ledger: entries, served hits, misses, STALE refusals (an
-    /// entry whose key address is no longer the stored allocation), stores, and the counted
-    /// refusals at the entry cap and the byte budget. Counted and disclosed, never silent.
-    pub fn allocation_keyed_memo_counts(
-        &self,
-    ) -> (usize, u64, u64, u64, u64, u64, u64, u64, usize) {
-        let m = self.allocation_keyed_memo.borrow();
-        (
-            m.map.len(),
-            m.hits,
-            m.misses,
-            m.stale_refusals,
-            m.stores,
-            m.refused_entry_cap,
-            m.refused_byte_budget,
-            m.non_portable_stores,
-            m.bytes,
-        )
-    }
-
-    #[cfg(test)]
-    pub fn allocation_keyed_memo_tree_counts(
-        &self,
-    ) -> (u64, std::collections::HashMap<&'static str, (u64, usize)>) {
-        let m = self.allocation_keyed_memo.borrow();
-        (m.refused_tree_payload, m.stores_by_qn.clone())
-    }
-
-    #[cfg(test)]
-    /// (entries purged, bytes released): what the dead-witness purge reclaimed. An entry
-    /// whose witnesses died can never serve, so every purged byte was pure dead weight.
-    pub fn allocation_keyed_memo_purge_counts(&self) -> (u64, usize) {
-        let m = self.allocation_keyed_memo.borrow();
-        (m.purged_entries, m.purged_bytes)
-    }
-
-    /// Build the immutable index set for one module population. THE EXPENSIVE HALF: it walks
-    /// every module and every item, so its cost is denominated in the scope, and a caller that
-    /// runs it per claim has re-introduced a multiplier.
     pub fn build_scope_indexes(
         graph: &ResolvedGraph,
         source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -12687,48 +12617,31 @@ fn eval_recompute_extend_range_hash(
         w.constructor_derivations += 1;
         w.evidence_reads += 1;
     });
-    let dropped = start + (len - end);
     let retained = end - start;
-    let element_h = |memo: &mut EvalRecomputeHashMemo, i: usize| -> Option<u64> {
-        let h = eval_recompute_value_hash(memo, &parent[i])?;
-        record_list_evidence_work(|w| w.constructor_element_reads += 1);
-        Some(h)
-    };
+    let dropped = len - retained;
     let ev = if dropped <= retained {
-        // Correct the parent: one elementary step per dropped member, front first (each drop
-        // exposes the next head), then back last-to-first.
+        // Remove each exposed head, then each exposed last member.
+        let mut element_h = |i: usize| {
+            let h = eval_recompute_value_hash(&mut memo, &parent[i])?;
+            record_list_evidence_work(|w| w.constructor_element_reads += 1);
+            Some(h)
+        };
         let mut ev = parent_ev;
-        let mut i = 0;
-        while i < start {
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
+        for i in 0..start {
+            let Some(h) = element_h(i) else { return };
             ev = ev.dropped_front(h);
-            i += 1;
         }
-        let mut i = len;
-        while i > end {
-            i -= 1;
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
+        for i in (end..len).rev() {
+            let Some(h) = element_h(i) else { return };
             ev = ev.trimmed_back(h);
         }
         ev
     } else {
-        // Fold the retained range: the same rule, from the empty summary.
-        let mut ev = EvalListEvidence::EMPTY;
-        let mut i = start;
-        while i < end {
-            let h = match element_h(&mut memo, i) {
-                Some(h) => h,
-                None => return,
-            };
-            ev = ev.pushed(h);
-            i += 1;
-        }
+        // Index only the retained elements, even for a short suffix.
+        let items = (start..end).map(|i| &parent[i]);
+        let Some(ev) = eval_list_evidence_fold(&mut memo, items) else {
+            return;
+        };
         ev
     };
     eval_list_evidence_put(&mut memo, child_rc, ev);
@@ -12753,17 +12666,11 @@ fn eval_recompute_extend_concat_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let (left_ev, right_ev) = match (
+    let (left_ev, right_ev, reads) = match (
         eval_list_evidence_of(&memo, left),
         eval_list_evidence_of(&memo, right),
     ) {
-        (Some(l), Some(r)) => {
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 2;
-            });
-            (l, r)
-        }
+        (Some(l), Some(r)) => (l, r, 2),
         // ONE SIDE PAID FOR, THE OTHER NO LONGER THAN IT: the unpaid side is folded from `EMPTY`
         // by the same rule push uses, member by member, so `acc ++ [x]` is exactly `push(acc, x)`
         // and `[x] ++ acc` its mirror. Without this the accumulator a key already paid for lost
@@ -12772,27 +12679,23 @@ fn eval_recompute_extend_concat_hash(
         // the paid side, which is what keying the child would cost anyway, and the unpaid side is
         // not entered: only the child, as push enters only its child.
         (Some(l), None) if right.len() <= left.len() => {
-            let Some(r) = eval_list_evidence_fold(&mut memo, right) else {
+            let Some(r) = eval_list_evidence_fold(&mut memo, right.iter()) else {
                 return;
             };
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 1;
-            });
-            (l, r)
+            (l, r, 1)
         }
         (None, Some(r)) if left.len() <= right.len() => {
-            let Some(l) = eval_list_evidence_fold(&mut memo, left) else {
+            let Some(l) = eval_list_evidence_fold(&mut memo, left.iter()) else {
                 return;
             };
-            record_list_evidence_work(|w| {
-                w.constructor_derivations += 1;
-                w.evidence_reads += 1;
-            });
-            (l, r)
+            (l, r, 1)
         }
         _ => return,
     };
+    record_list_evidence_work(|w| {
+        w.constructor_derivations += 1;
+        w.evidence_reads += reads;
+    });
     let ev = left_ev.concatenated(&right_ev);
     eval_list_evidence_put(&mut memo, child_rc, ev);
 }
@@ -12800,12 +12703,12 @@ fn eval_recompute_extend_concat_hash(
 /// The summary of `items` folded from `EMPTY` by the elementary push step, each member hashed
 /// through the memo the key uses. `None` when a member has no key identity (a Closure), so the
 /// caller leaves the child to the ordinary derivation, which refuses it.
-fn eval_list_evidence_fold(
+fn eval_list_evidence_fold<'a>(
     memo: &mut EvalRecomputeHashMemo,
-    items: &RrbVector<Value>,
+    items: impl Iterator<Item = &'a Value>,
 ) -> Option<EvalListEvidence> {
     let mut ev = EvalListEvidence::EMPTY;
-    for member in items.iter() {
+    for member in items {
         let h = eval_recompute_value_hash(memo, member)?;
         record_list_evidence_work(|w| w.constructor_element_reads += 1);
         ev = ev.pushed(h);
@@ -14212,13 +14115,6 @@ struct CastTargetNames {
 
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     if let Some(hit) = cached_node_fact(&ctx.cast_kernel_cache, &target) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            assert_eq!(
-                hit.seed,
-                cast_target_seed_name_uncached(ctx, target.clone())
-            );
-            assert_eq!(hit.identity, runtime_type_identity(&target));
-        }
         return hit;
     }
     let seed = cast_target_seed_name_uncached(ctx, target.clone());
@@ -14275,17 +14171,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 /// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     if let Some(hit) = cached_node_fact(&ctx.cast_source_name_cache, &expr) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            let key = Rc::as_ptr(&expr) as usize;
-            let recomputed = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
-            if recomputed != hit {
-                panic!(
-                    "cast source-name memo divergence at key {key:#x}: cached {:?} != recomputed {:?} \
-                     — pointer-keyed cache collision (keepalive failed to retain the node)",
-                    hit, recomputed
-                );
-            }
-        }
         return hit;
     }
     let fresh = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
@@ -23127,11 +23012,6 @@ fn record_flatten(items: usize) {
     });
 }
 
-thread_local! {
-    // Recompute on each cast memo hit when enabled. Sample once per thread.
-    static MEMO_VERIFY_FLAG: bool = std::env::var("GUNBC_MEMO_VERIFY").as_deref() == Ok("1");
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PerformanceReceipt {
     pub wall_nanos: u128,
@@ -26720,8 +26600,8 @@ mod the_emitted_listing_producer_refuses_too {
                 "fn main() {{\n    let file_path = std::env::args().nth(1).unwrap();\n    \
                  {}\n    \
                  let (file_success, file_content, file_error, file_byte_count, file_error_kind): (bool, String, String, i64, String) = {}\n{}\n}}\n",
-                crate::v1_compiler_emit_rust::file_io_error_kind_fn(),
-                crate::v1_compiler_emit_rust::file_list_match_expr(),
+                crate::v1_compiler_rust_render::file_io_error_kind_fn(),
+                crate::v1_compiler_rust_render::file_list_match_expr(),
                 expectations
             ),
         )
@@ -28896,14 +28776,25 @@ mod key_evidence_producer_tests {
         let rctx = witness_context(&graph);
         let wide = ints(&[3, 4, 5, 7, 11]);
         let _ = eval_recompute_key(&rctx, &node(), &[(None, wide.clone())]);
-        let ranged = run_in_context_with_args(
-            &rctx,
-            "ranged",
-            &[(None, wide), (None, Value::Int(1)), (None, Value::Int(4))],
-        )
-        .expect("ranged");
-        assert_eq!(list_items(&ranged).len(), 3);
-        assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, &[4, 5, 7]);
+        for (lo, hi, expected) in [(1, 4, &[4, 5, 7][..]), (2, 3, &[5][..])] {
+            reset_list_key_evidence_work();
+            let ranged = run_in_context_with_args(
+                &rctx,
+                "ranged",
+                &[
+                    (None, wide.clone()),
+                    (None, Value::Int(lo)),
+                    (None, Value::Int(hi)),
+                ],
+            )
+            .expect("ranged");
+            let reads = expected.len().min(list_items(&wide).len() - expected.len());
+            assert_eq!(
+                list_key_evidence_work().constructor_element_reads,
+                reads as u64
+            );
+            assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, expected);
+        }
         // The boundary shapes: dropping nothing and dropping everything.
         let same =
             eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(0)], &Env::empty(), &ctx)
@@ -29319,11 +29210,19 @@ mod allocation_keyed_memo_test {
         InterpContext::over_scope_indexes(indexes, ExecutionMode::Hermetic, None)
     }
 
-    fn record_arg(ctx: &InterpContext) -> Value {
-        Value::Record {
-            type_name: ctx.sym("TestTree"),
-            fields: Rc::new(vec![(ctx.sym("payload"), Value::Int(41))]),
-        }
+    fn declared(name: &str) -> (InterpContext, Rc<Node>) {
+        let node = fn_node(name);
+        let ctx = ctx_with_declarations(&[(&format!("v2.std.node.{name}"), node.clone())]);
+        (ctx, node)
+    }
+
+    // The key only holds a weak witness. Keep the argument alive until the
+    // test drops it or finishes using the key.
+    fn keyed_record(name: &str) -> (InterpContext, Value, AllocationKeyedMemoKey) {
+        let (ctx, node) = declared(name);
+        let arg = record_arg_of_arity(&ctx, 1, 41);
+        let key = allocation_keyed_memo_key(&ctx, &node, &args_of(&arg)).expect("rostered");
+        (ctx, arg, key)
     }
 
     fn args_of(v: &Value) -> Vec<(Option<String>, Value)> {
@@ -29347,11 +29246,7 @@ mod allocation_keyed_memo_test {
     /// from the entry while the argument carrier is alive.
     #[test]
     fn rostered_declaration_is_memoized_and_served() {
-        let node = fn_node("content_hash");
-        let ctx = ctx_with_declarations(&[("v2.std.node.content_hash", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("content_hash");
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "first call must compute"
@@ -29362,10 +29257,14 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(7)),
             "second call is served while the carrier is alive"
         );
-        let (entries, hits, _misses, stale, stores, cap, budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!((entries, hits, stale, stores), (1, 1, 0, 1));
-        assert_eq!((cap, budget), (0, 0));
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!(
+            (memo.map.len(), memo.hits, memo.misses, memo.stores),
+            (1, 1, 1, 1)
+        );
+        assert_eq!(memo.stale_refusals, 0);
+        assert_eq!((memo.refused_entry_cap, memo.refused_byte_budget), (0, 0));
+        assert_eq!(memo.non_portable_stores, 0);
     }
 
     /// A FOREIGN HOMONYM -- another module's `content_hash`, same leaf spelling, different
@@ -29380,8 +29279,7 @@ mod allocation_keyed_memo_test {
             ("v2.std.node.content_hash", real.clone()),
             ("fx.other.module.content_hash", foreign.clone()),
         ]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
+        let args = args_of(&record_arg_of_arity(&ctx, 1, 41));
         let k_real = allocation_keyed_memo_key(&ctx, &real, &args)
             .expect("the rostered declaration is admitted");
         allocation_keyed_memo_put(&ctx, &k_real, Value::Int(3));
@@ -29389,10 +29287,9 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_key(&ctx, &foreign, &args).is_none(),
             "the homonym is refused the memo tier"
         );
-        let (entries, hits, _misses, _stale, stores, _cap, _budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
+        let memo = ctx.allocation_keyed_memo.borrow();
         assert_eq!(
-            (entries, hits, stores),
+            (memo.map.len(), memo.hits, memo.stores),
             (1, 0, 1),
             "only the real callee ever reaches the map: one store, no serve yet"
         );
@@ -29403,35 +29300,22 @@ mod allocation_keyed_memo_test {
     /// risk serving off a recycled address. The recomputation then overwrites the key.
     #[test]
     fn dead_argument_carrier_refuses_the_stale_entry() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let k = {
-            let arg = record_arg(&ctx);
-            let args = args_of(&arg);
-            let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
-            allocation_keyed_memo_put(&ctx, &k, Value::Int(9));
-            assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(9)));
-            k
-        };
-        // `arg` dropped here: the entry's Fields witness is dead, the key address is unowned.
+        let (ctx, arg, k) = keyed_record("well_formed");
+        allocation_keyed_memo_put(&ctx, &k, Value::Int(9));
+        assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(9)));
+        drop(arg);
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "a dead carrier refuses the entry keyed on its address"
         );
-        let (_entries, _hits, _misses, stale, _stores, _cap, _budget, _nonport, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(stale, 1, "the refusal is counted, never silent");
+        assert_eq!(ctx.allocation_keyed_memo.borrow().stale_refusals, 1);
     }
 
     #[test]
     fn tree_carrying_result_is_refused_the_store() {
         // The payload door is closed too: a result that reaches an Rc<Node> (Value::Fn here)
         // would pin the tree the weak keys refuse to pin. Scalar results stay memoized.
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
         assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
         allocation_keyed_memo_put(&ctx, &k, Value::Fn { node: fn_node("g") });
@@ -29440,12 +29324,11 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(3)),
             "the refused tree store must not displace the scalar entry"
         );
-        let (tree_refusals, by_qn) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(tree_refusals, 1, "the tree store is refused and counted");
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!(memo.refused_tree_payload, 1);
         assert_eq!(
-            by_qn.get("v2.std.node.well_formed").map(|c| c.0),
-            Some(1),
-            "the accepted store is attributed to the resolved declaration"
+            memo.stores_by_qn.get("v2.std.node.well_formed"),
+            Some(&(1, memo.bytes))
         );
     }
 
@@ -29453,11 +29336,7 @@ mod allocation_keyed_memo_test {
     /// no Closure cannot retain a tree, so it stores strongly and is served.
     #[test]
     fn tree_free_composite_result_is_stored_and_served() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         let result = Value::Record {
             type_name: ctx.sym("Digest"),
             fields: Rc::new(vec![
@@ -29474,8 +29353,7 @@ mod allocation_keyed_memo_test {
             Some(result),
             "the tree-free composite store is served"
         );
-        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(tree_refusals, 0, "no refusal for a tree-free composite");
+        assert_eq!(ctx.allocation_keyed_memo.borrow().refused_tree_payload, 0);
     }
 
     /// Two-tier store, tier two: a composite holding a tree anywhere in it is
@@ -29483,11 +29361,7 @@ mod allocation_keyed_memo_test {
     /// hold on the tree the composite references.
     #[test]
     fn composite_holding_a_tree_anywhere_is_refused_the_store() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(5));
         let with_tree = Value::Record {
             type_name: ctx.sym("HoldsFn"),
@@ -29504,11 +29378,7 @@ mod allocation_keyed_memo_test {
             Some(Value::Int(5)),
             "the tree-holding composite must not displace the stored scalar"
         );
-        let (tree_refusals, _) = ctx.allocation_keyed_memo_tree_counts();
-        assert_eq!(
-            tree_refusals, 1,
-            "the tree-holding composite is refused and counted"
-        );
+        assert_eq!(ctx.allocation_keyed_memo.borrow().refused_tree_payload, 1);
     }
 
     /// The byte budget is the binding limit and it is HONEST: a re-store under the same key
@@ -29517,32 +29387,22 @@ mod allocation_keyed_memo_test {
     /// memo's retention must be bounded by bytes alone (manager msg_9c32a26a).
     #[test]
     fn re_store_under_one_key_nets_the_accounting_and_pays_no_count_cap() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, _arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
-        let (entries1, _h, _m, _s, stores1, cap1, bud1, _np, bytes1) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!((entries1, stores1, cap1, bud1), (1, 1, 0, 0));
+        let checked_bytes = |stores| {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert_eq!((memo.map.len(), memo.stores), (1, stores));
+            assert_eq!((memo.refused_entry_cap, memo.refused_byte_budget), (0, 0));
+            memo.bytes
+        };
+        let bytes1 = checked_bytes(1);
         assert!(
             bytes1 >= ALLOCATION_KEYED_MEMO_ENTRY_OVERHEAD_BYTES,
             "the per-entry overhead is counted: bytes={bytes1}"
         );
         // Same key, equal-size payload: a replacement must not grow the accounted bytes.
         allocation_keyed_memo_put(&ctx, &k, Value::Int(7));
-        let (entries2, _h, _m, _s, stores2, cap2, bud2, _np, bytes2) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(
-            (entries2, stores2, cap2, bud2),
-            (1, 2, 0, 0),
-            "the re-store replaces in place: one entry, two store events"
-        );
-        assert_eq!(
-            bytes2, bytes1,
-            "the replacement netted the old accounting out -- no double-charge"
-        );
+        assert_eq!(checked_bytes(2), bytes1, "replacement double-charged");
         assert_eq!(
             allocation_keyed_memo_get(&ctx, &k),
             Some(Value::Int(7)),
@@ -29554,34 +29414,19 @@ mod allocation_keyed_memo_test {
     /// bytes return to the budget at the refusal instead of lingering to the sweep.
     #[test]
     fn dead_witness_entry_is_purged_when_refused() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
-        let arg = record_arg(&ctx);
-        let args = args_of(&arg);
-        let k = allocation_keyed_memo_key(&ctx, &node, &args).expect("rostered: admitted");
+        let (ctx, arg, k) = keyed_record("well_formed");
         allocation_keyed_memo_put(&ctx, &k, Value::Int(3));
         assert_eq!(allocation_keyed_memo_get(&ctx, &k), Some(Value::Int(3)));
-        let (_e0, _h, _m, _s, _st, _c, _b, _np, bytes0) = ctx.allocation_keyed_memo_counts();
+        let bytes0 = ctx.allocation_keyed_memo.borrow().bytes;
         assert!(bytes0 > 0, "a live entry accounts bytes");
-        drop(args);
         drop(arg);
         assert!(
             allocation_keyed_memo_get(&ctx, &k).is_none(),
             "the dead witness refuses like a miss"
         );
-        let (entries, _h, _m, _stale, _stores, _cap, _budget, _np, bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert_eq!(
-            (entries, bytes),
-            (0, 0),
-            "the refused entry was purged, bytes freed"
-        );
-        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
-        assert_eq!(
-            (purged_entries as usize, purged_bytes),
-            (1, bytes0),
-            "the purge is counted: one entry, exactly its accounted bytes"
-        );
+        let memo = ctx.allocation_keyed_memo.borrow();
+        assert_eq!((memo.map.len(), memo.bytes), (0, 0));
+        assert_eq!((memo.purged_entries, memo.purged_bytes), (1, bytes0));
     }
 
     /// ADMISSION PRESSURE ADVANCES THE SWEEP. A sweep that leaves 2,048 live entries schedules
@@ -29593,8 +29438,7 @@ mod allocation_keyed_memo_test {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_dead_entries_is_reclaimed_and_fresh_stores_resume() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let payload = super::str_value("x".repeat(80 * 1024));
         let mut first: Vec<Value> = Vec::new();
         for i in 0..2048u32 {
@@ -29603,7 +29447,7 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             first.push(arg);
         }
-        let (entries, ..) = ctx.allocation_keyed_memo_counts();
+        let entries = ctx.allocation_keyed_memo.borrow().map.len();
         assert_eq!(
             entries, 2048,
             "the first population is stored whole and alive"
@@ -29622,17 +29466,16 @@ mod allocation_keyed_memo_test {
             }
             fresh.push(arg);
         }
-        let (purged_entries, _) = ctx.allocation_keyed_memo_purge_counts();
-        let (entries, _h, _m, _s, _stores, _cap, refused_budget, _np, bytes) =
-            ctx.allocation_keyed_memo_counts();
+        let memo = ctx.allocation_keyed_memo.borrow();
         eprintln!(
-            "budget-held-by-dead: purged={purged_entries} entries={entries} bytes={bytes} \
-             refused_budget={refused_budget} served_of_last_512={served_late}"
+            "budget-held-by-dead: purged={} entries={} bytes={} \
+             refused_budget={} served_of_last_512={served_late}",
+            memo.purged_entries,
+            memo.map.len(),
+            memo.bytes,
+            memo.refused_byte_budget,
         );
-        assert!(
-            purged_entries >= 2048,
-            "the dead population was reclaimed: purged={purged_entries}"
-        );
+        assert!(memo.purged_entries >= 2048);
         assert_eq!(
             served_late, 512,
             "fresh stores resume once the dead population is reclaimed"
@@ -29645,8 +29488,7 @@ mod allocation_keyed_memo_test {
     #[test]
     #[allow(clippy::disallowed_macros)]
     fn a_budget_held_by_live_entries_keeps_them_and_refusals_sweep_rarely() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let payload = super::str_value("x".repeat(120 * 1024));
         let mut live: Vec<Value> = Vec::new();
         let mut i = 0u32;
@@ -29656,11 +29498,11 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             live.push(arg);
             i += 1;
-            if ctx.allocation_keyed_memo_counts().6 > 0 {
+            if ctx.allocation_keyed_memo.borrow().refused_byte_budget > 0 {
                 break;
             }
         }
-        let (held, ..) = ctx.allocation_keyed_memo_counts();
+        let held = ctx.allocation_keyed_memo.borrow().map.len();
         let sweeps_before = ctx.allocation_keyed_memo.borrow().sweep.sweeps;
         let refusals = 20_000u32;
         for j in 0..refusals {
@@ -29669,16 +29511,20 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, payload.clone());
             live.push(arg);
         }
-        let (entries, _, _, _, stores, _, refused_budget, _, bytes) =
-            ctx.allocation_keyed_memo_counts();
-        let (purged, _) = ctx.allocation_keyed_memo_purge_counts();
-        let sweeps = ctx.allocation_keyed_memo.borrow().sweep.sweeps - sweeps_before;
-        eprintln!(
-            "budget-held-by-live: held={held} entries={entries} purged={purged} \
-             refused_budget={refused_budget} refusals={refusals} sweeps_during_refusals={sweeps}"
-        );
-        assert_eq!(entries, held, "every live entry survived");
-        assert_eq!(purged, 0, "nothing live was purged");
+        let (stores, bytes, refused_budget, sweeps) = {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            let sweeps = memo.sweep.sweeps - sweeps_before;
+            eprintln!(
+                "budget-held-by-live: held={held} entries={} purged={} \
+                 refused_budget={} refusals={refusals} sweeps_during_refusals={sweeps}",
+                memo.map.len(),
+                memo.purged_entries,
+                memo.refused_byte_budget,
+            );
+            assert_eq!(memo.map.len(), held, "every live entry survived");
+            assert_eq!(memo.purged_entries, 0, "nothing live was purged");
+            (memo.stores, memo.bytes, memo.refused_byte_budget, sweeps)
+        };
         let interval = (super::DEAD_ENTRY_SWEEP_FLOOR as usize).max(held) as u64;
         assert!(
             sweeps <= u64::from(refusals) / interval + 1,
@@ -29690,9 +29536,14 @@ mod allocation_keyed_memo_test {
         // Refusing a larger replacement must leave the charged answer available.
         let key = allocation_keyed_memo_key(&ctx, &node, &args_of(&live[0])).expect("rostered");
         allocation_keyed_memo_put(&ctx, &key, super::str_value("x".repeat(360 * 1024)));
-        let (n, _, _, _, stored, _, refused, _, charged) = ctx.allocation_keyed_memo_counts();
-        assert_eq!(refused, refused_budget + 1);
-        assert_eq!((n, stored, charged), (entries, stores, bytes));
+        {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert_eq!(memo.refused_byte_budget, refused_budget + 1);
+            assert_eq!(
+                (memo.map.len(), memo.stores, memo.bytes),
+                (held, stores, bytes)
+            );
+        }
         assert!(allocation_keyed_memo_get(&ctx, &key) == Some(payload));
     }
 
@@ -29702,8 +29553,7 @@ mod allocation_keyed_memo_test {
     /// previous round's entries must not accumulate.
     #[test]
     fn sweep_reclaims_dead_entries_while_live_ones_survive() {
-        let node = fn_node("well_formed");
-        let ctx = ctx_with_declarations(&[("v2.std.node.well_formed", node.clone())]);
+        let (ctx, node) = declared("well_formed");
         let mut dying: Vec<Value> = Vec::new();
         for i in 0..1100u32 {
             let arg = record_arg_of_arity(&ctx, 3 + (i % 10) as usize, i);
@@ -29724,19 +29574,13 @@ mod allocation_keyed_memo_test {
             allocation_keyed_memo_put(&ctx, &k, Value::Int(i as i64));
             live.push((arg, k));
         }
-        let (purged_entries, purged_bytes) = ctx.allocation_keyed_memo_purge_counts();
-        assert!(
-            purged_entries >= 1090,
-            "the sweep purged the dead population: purged={purged_entries}"
-        );
-        assert!(purged_bytes > 0, "purging releases accounted bytes");
-        // Survivors: the 10 kept carriers and the 1024 live ones, each still serving.
-        let (entries, _h, _m, _st, _stores, _cap, _budget, _np, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert!(
-            entries <= 1034,
-            "no dead weight survives the sweep: entries={entries}"
-        );
+        {
+            let memo = ctx.allocation_keyed_memo.borrow();
+            assert!(memo.purged_entries >= 1090);
+            assert!(memo.purged_bytes > 0, "purging releases accounted bytes");
+            // Ten kept carriers plus 1,024 new ones.
+            assert!(memo.map.len() <= 1034);
+        }
         for (i, (_arg, k)) in live.iter().take(8).enumerate() {
             assert_eq!(
                 allocation_keyed_memo_get(&ctx, k),
@@ -29744,9 +29588,7 @@ mod allocation_keyed_memo_test {
                 "a live entry survives its neighbours' purge and still serves"
             );
         }
-        let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
-            ctx.allocation_keyed_memo_counts();
-        assert!(hits >= 8, "the survivors' serves are counted as hits");
+        assert!(ctx.allocation_keyed_memo.borrow().hits >= 8);
     }
 }
 

@@ -687,11 +687,6 @@ fn rust_retain_value(retention: RustSequenceRetention, value: String) -> String 
   }
 }
 
-type RustCallbackRead
-  = RustOrderedCallback
-  | RustItemRead
-  | RustFieldRead
-
 type RustElementDemand
   = RustNeedsValue
   | RustNeedsReference
@@ -702,18 +697,17 @@ type RustTraversalPlan {
   adapter: String?
 }
 
-fn rust_traversal_plan(spec: HigherOrderMethodSpec, demand: RustSequenceUse, reads: RustCallbackRead) -> RustTraversalPlan {
-  let eager = RustTraversalPlan { input: RustNeedsValue, adapter: none }
-  if reads == RustOrderedCallback { eager } else {
-    match spec.yields {
-      std.optional.Absent => eager
-      std.optional.Present { value: yields } =>
-        let input = if reads == RustFieldRead && yields != RustMatchingInput { RustCanInspect } else { RustNeedsValue }
-        let adapter = if demand == RustImmediateTraversal && spec.wraps_in_sharing {
-          std.optional.Present { value: rust_inline_adapter(yields: yields) }
-        } else { std.optional.Absent }
-        RustTraversalPlan { input: input, adapter: adapter }
-    }
+fn rust_traversal_plan(spec: HigherOrderMethodSpec, demand: RustSequenceUse, properties: std.computation.ExpressionProperties) -> RustTraversalPlan {
+  match spec.yields {
+    std.optional.Absent => RustTraversalPlan { input: RustNeedsValue, adapter: none }
+    std.optional.Present { value: yields } =>
+      let input = if yields != RustMatchingInput && std.computation.can_inspect_input(properties: properties) {
+        RustCanInspect
+      } else { RustNeedsValue }
+      let adapter = if demand == RustImmediateTraversal && spec.wraps_in_sharing && std.computation.can_skip_or_reorder(properties: properties) {
+        std.optional.Present { value: rust_inline_adapter(yields: yields) }
+      } else { std.optional.Absent }
+      RustTraversalPlan { input, adapter }
   }
 }
 

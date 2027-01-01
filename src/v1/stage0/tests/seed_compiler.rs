@@ -57,6 +57,9 @@ fn diagnostics(files: &[(&str, &str)]) -> Vec<Rc<core::CompilerDiagnostic>> {
         .collect()
 }
 
+// Keep the 1,500-function input outside the seed roots and exercise it here.
+const NON_ASCII_PERF: &str = "fixtures/non_ascii_perf.dag";
+
 #[test]
 fn parse_syntax() {
     use core::{InferredNode, TokenShape::*};
@@ -147,8 +150,12 @@ fn parse_syntax() {
         assert_eq!(&source[span.start as usize..span.end as usize], expected);
     }
 
-    // Also require the original seed and Gist closure inputs to exist individually.
+    // Cover the standalone fixtures as well as the seed and Gist closure inputs.
     for file in [
+        NON_ASCII_PERF,
+        "fixtures/whole_tree_wiring_enum/common.dag",
+        "fixtures/whole_tree_wiring_enum/mod_a.dag",
+        "fixtures/whole_tree_wiring_enum/mod_b.dag",
         "dag/std/stack.dag",
         "src/v1/00_core.dag",
         "src/v1/01_tokenize.dag",
@@ -287,8 +294,7 @@ fn source_chars() {
             "{file}"
         );
         reset_host_text_chars_conversions();
-        let checked =
-            v1_compiler::module_path_index::parsed_dag_file::parse_dag_content_checked(text, file);
+        let checked = v1_compiler::module_path_index::parse_dag_content_checked(text, file);
         assert_eq!(take_host_text_chars_conversions(), 1, "{file}");
         assert_eq!(checked.is_ok(), valid, "{file}");
     }
@@ -351,9 +357,7 @@ fn lookup_work() {
             assert_eq!(take_text_lookup_chars_walked(), repeats * 4);
         }
     };
-    let text =
-        std::fs::read_to_string(workspace_root().join("src/v1/tests/fixtures/non_ascii_perf.dag"))
-            .unwrap();
+    let text = std::fs::read_to_string(workspace_root().join(NON_ASCII_PERF)).unwrap();
     let tail = text.chars().count() as i64 - 4;
     check(text, vec![0, tail], 200);
     for pad in [32, 320] {
@@ -382,7 +386,7 @@ fn parser_timing() {
         let _tokens = tokenize(text.into(), "test.dag".into(), env.clone());
         start.elapsed().as_secs_f64()
     };
-    let unicode = read("src/v1/tests/fixtures/non_ascii_perf.dag");
+    let unicode = read(NON_ASCII_PERF);
     assert!(!unicode.is_ascii());
     let ascii = unicode
         .chars()
@@ -743,7 +747,8 @@ fn recorded_fixture() {
     use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode::*, InterpContext, Value};
     let dir = v1_compiler::cli_run::local_emit_compile_probe_root().unwrap();
     let input = dir.join("subject");
-    let store = Rc::new(RecordedFixtureStore::open(dir.join("fixtures")));
+    let root = dir.join("fixtures");
+    let store = Rc::new(RecordedFixtureStore::open(&root));
     let source = SourceFile {
         path: "fixture.dag".into(),
         content: r#"module fixture
@@ -813,7 +818,7 @@ fn predicate() -> Bool {
     fs::remove_file(input).unwrap();
     assert_eq!(replay().unwrap(), recorded);
 
-    let file = fs::read_dir(store.root().join("fixture__Reader__Read"))
+    let file = fs::read_dir(root.join("fixture__Reader__Read"))
         .unwrap()
         .next()
         .unwrap()
@@ -837,14 +842,16 @@ fn predicate() -> Bool {
         lookup(&serde_json::json!([]), 0),
         Err(FixtureError::InputMismatch { .. })
     ));
+    for field in ["operation", "input_hash"] {
+        let mut broken = serde_json::to_value(&row).unwrap();
+        broken[field] = serde_json::json!("wrong");
+        fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
+        assert!(
+            matches!(lookup(&row.inputs, 0), Err(FixtureError::Stale { .. })),
+            "{field}"
+        );
+    }
     let mut broken = row.clone();
-    broken.input_hash.push('1');
-    fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
-    assert!(matches!(
-        lookup(&row.inputs, 0),
-        Err(FixtureError::Stale { .. })
-    ));
-    broken = row.clone();
     broken.response = serde_json::json!({"tag":"corrupt"});
     fs::write(&file, serde_json::to_vec(&broken).unwrap()).unwrap();
     assert!(replay().is_err());
@@ -937,7 +944,7 @@ fn import_resolution() {
     use v1_compiler::gunbc_namespace_cut_reference_derived_candidate::{
         ReferenceDerivedCandidateDisposition::CandidateLeafAmbiguous, ReferenceDerivedCandidateRow,
     };
-    use v1_compiler::v1_compiler_emit_rust::{
+    use v1_compiler::v1_compiler_rust_render::{
         reference_derived_name_occurrence as occurrence,
         reference_derived_occurrence_index as index, reference_derived_row_diagnostics,
     };

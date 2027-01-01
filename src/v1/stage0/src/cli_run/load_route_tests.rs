@@ -222,9 +222,7 @@ fn an_entry_loaded_after_another_in_one_session_records_what_it_reads_alone() {
     let read_second = read_set_collect_take().expect("collected");
 
     assert!(
-        read_alone
-            .facts
-            .contains(&("file".to_string(), package.rel("shared.dag"))),
+        read_alone.contains_key(&("file".to_string(), package.rel("shared.dag"))),
         "{read_alone:?}"
     );
     assert_eq!(read_alone, read_second);
@@ -305,12 +303,10 @@ fn a_warm_load_records_what_the_cold_load_of_its_program_read() {
 
     assert!(!stored(&cold) && stored(&warm));
     assert!(
-        warm_reads
-            .facts
-            .contains(&("file".to_string(), provider.rel("shared.dag"))),
+        warm_reads.contains_key(&("file".to_string(), provider.rel("shared.dag"))),
         "{warm_reads:?}"
     );
-    assert_eq!(cold_reads.facts, warm_reads.facts);
+    assert_eq!(cold_reads, warm_reads);
 }
 
 #[test]

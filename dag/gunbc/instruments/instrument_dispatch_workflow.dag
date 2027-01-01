@@ -252,8 +252,9 @@ fn instrument_dispatch_memory_guard_script() -> v2.std.diagnostic.Outcome<String
 }
 
 fn instrument_dispatch_memory_guard_step(d: InstrumentDispatchMemoryDemand, guard: String) -> extdeps.github.actions.Step {
+  let label = extdeps.bazel.label.render_label(l: d.label)
   extdeps.github.actions.RunStep {
-    name: std.optional.Present { value: join(["Require the declared memory for ", extdeps.bazel.label.render_label(l: d.label)], "") },
+    name: std.optional.Present { value: join(["Require the declared memory for ", label], "") },
     id: none,
     run: guard,
     shell: std.optional.Present { value: extdeps.github.actions.Bash },
@@ -264,7 +265,7 @@ fn instrument_dispatch_memory_guard_step(d: InstrumentDispatchMemoryDemand, guar
       ]
     },
     working_directory: none,
-    if_condition: std.optional.Present { value: join(["inputs.", instrument_dispatch_label_input, " == '", extdeps.bazel.label.render_label(l: d.label), "'"], "") },
+    if_condition: std.optional.Present { value: join(["inputs.", instrument_dispatch_label_input, " == '", label, "'"], "") },
     continue_on_error: none,
     timeout_minutes: none,
   }
@@ -570,11 +571,11 @@ fn instrument_dispatch_yaml_artifact_generated() -> gunbc.generated_artifact_pro
 }
 
 fn instrument_dispatch_yaml_artifact_extra_valid(_generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
-  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.instrument_dispatch_yaml_artifact))
+  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.InstrumentDispatchYamlArtifact))
 }
 
 data instrument_dispatch_yaml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
-  artifact: gunbc.generated_artifact.instrument_dispatch_yaml_artifact,
+  artifact: gunbc.generated_artifact.InstrumentDispatchYamlArtifact,
   generate: instrument_dispatch_yaml_artifact_generated,
   extra_valid: instrument_dispatch_yaml_artifact_extra_valid,
   provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {

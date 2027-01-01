@@ -175,8 +175,8 @@ test fn witness_run_binding_round_trips_and_refuses_a_short_revision() -> Bool {
 
 test fn witness_admit_run_revision_is_a_comparison_of_two_origins() -> Bool {
   let run = fixture_run(run_id: "1", revision: receipt_fixture_r)
-  (match gunbc.actions_run_binding.admit_run_revision(binding: run, expected: receipt_fixture_r) { gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == receipt_fixture_r  gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _ } => false })
-    && (match gunbc.actions_run_binding.admit_run_revision(binding: run, expected: receipt_fixture_other_r) { gunbc.actions_run_binding.RunRevisionAdmitted { revision: _ } => false  gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } => e == receipt_fixture_other_r && o == receipt_fixture_r })
+  (match gunbc.actions_run_binding.admit_run_revision(binding: run, expected: test.claim.fleet.fleet_converge_receipt_witness.receipt_fixture_r) { gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } => admitted.revision == test.claim.fleet.fleet_converge_receipt_witness.receipt_fixture_r  gunbc.actions_run_binding.RunRevisionRefused { expected: _, observed: _, descending_cause: _ } => false })
+    && (match gunbc.actions_run_binding.admit_run_revision(binding: run, expected: test.claim.fleet.fleet_converge_receipt_witness.receipt_fixture_other_r) { gunbc.actions_run_binding.RunRevisionAdmitted { admitted: _ } => false  gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } => e == test.claim.fleet.fleet_converge_receipt_witness.receipt_fixture_other_r && o == test.claim.fleet.fleet_converge_receipt_witness.receipt_fixture_r })
 }
 
 test fn witness_plan_receipt_with_tampered_lease_resource_fingerprint_refuses() -> Bool {

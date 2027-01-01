@@ -11,7 +11,7 @@ fn workspace_budget_for_request(store: gunbc.fabric.fabric_storage_client.Fabric
     gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: observed } => if count(filter(observed.allocations, a => a.phase != gunbc.workspace_allocation_store.WorkspaceReleased && (a.request.idempotency_key != request.idempotency_key || a.phase != gunbc.workspace_allocation_store.WorkspaceRecorded || (match a.plan { Present { value: _ } => true Absent => false })))) != 0 {
       WorkspaceBudgetUnreadable { reason: "an existing allocation or prepared acquisition still owns this principal's budget" }
     } else {
-      let previous = fold(filter(observed.allocations, a => a.phase == gunbc.workspace_allocation_store.WorkspaceReleased), init: none as gunbc.workspace_allocation.WorkspaceReservation?, f: (latest, allocation) => match allocation.reservation {
+      let previous = fold(filter(observed.allocations, a => a.phase == gunbc.workspace_allocation_store.WorkspaceReleased), init: none, f: (latest, allocation) => match allocation.reservation {
         Absent => latest
         Present { value: held } => Present { value: held }
       })

@@ -2,8 +2,9 @@ module test.claim.roadmap.roadmap_authority_fixture_wet_witness
 
 
 fn written_path(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
-  let identity = std.filesystem.path_basename(path: gunbc.generated_artifact.artifact_directory(a: a))
-  join([root, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment, "/", identity, "/", gunbc.generated_artifact.artifact_name(a: a)], "")
+  let path = gunbc.generated_artifact.artifact_path(a: a)
+  let fixture_root = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root()
+  concat(root, substring(s: path, start: string_length(s: fixture_root), end: string_length(s: path)))
 }
 
 fn write_fixture(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
@@ -34,20 +35,20 @@ fn carrier_layout(root: String) -> gunbc.roadmap.roadmap_event_carrier.RoadmapEv
   }
 }
 
-test fn the_carrier_reads_the_generated_fixture_from_disk() -> std.process.ProcessExit {
-  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_roadmap_fixture.XXXXXX").path
-  let rows = test.claim.roadmap.roadmap_authority_fixture_witness.roadmap_authority_fixture_rows()
-  let written = all(rows, a => write_fixture(root: root, a: a))
+fn carrier_reads_back(root: String) -> Bool {
+  let written = all(test.claim.roadmap.roadmap_authority_fixture_witness.roadmap_authority_fixture_rows(), a => write_fixture(root: root, a: a))
   let by_dir = read_envelopes(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_dir(dir: join([root, "/", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment], "")))
   let by_layout = read_envelopes(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: carrier_layout(root: root)))
-  let _ = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   let decoded = match test.claim.roadmap.roadmap_authority_fixture_witness.roadmap_authority_fixture_envelopes() {
     Present { value: envs } => envs
     Absent => []
   }
-  if written && count(decoded) == 5 && count(by_dir) == 5 && by_layout == by_dir && all(decoded, d => any(by_dir, e => e == d)) {
-    std.process.ExitSuccess
-  } else {
-    std.process.exit_failure(reason: "the carrier did not read back the five generated fixture events")
+  written && count(decoded) == 5 && count(by_dir) == 5 && by_layout == by_dir && all(decoded, d => any(by_dir, e => e == d))
+}
+
+test fn the_carrier_reads_the_generated_fixture_from_disk() -> Bool {
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(template: "/tmp/gunbc_roadmap_fixture.XXXXXX" as std.types.NonEmptyStr, body: fn(scratch) { carrier_reads_back(root: scratch.path as String) }) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } => judged && torn_down
   }
 }
