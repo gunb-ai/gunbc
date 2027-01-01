@@ -6,11 +6,19 @@ data admit_fn_form_source: String = "module probe_admit_fn_form\nimport test.fix
 data admit_op_form_source: String = "module probe_admit_op_form\nimport std.types { String, Int }\nservice probe.Svc {\n  operation Sealed {\n    input { arg: String }\n    output { exit_code: Int from \"exit_code\" }\n    readonly\n    admit_callers: [\n      decl_ref(module_path: \"probe_admit_op_form\", decl_name: \"admitted_caller\"),\n    ]\n    transport shell { argv: [\"true\", arg] }\n    exit { 0 => Unit  nonzero => Unit }\n    mock_response { 0 => { exit_code: 0 } \"hermetic\" }\n  }\n}\nfn unadmitted_caller() -> Int {\n  probe.Svc.Sealed(arg: \"x\").exit_code\n}\n"
 
 test data fn_form_admission_refuses_unadmitted_caller: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admit_fn_form_source)),
-    rendered_path: "src/probe_admit_fn_form.rs",
-    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "mint_sealed_local")],
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: admit_fn_form_source)),
+      rendered_path: "src/probe_admit_fn_form.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ConstructorCallAdmissionRefused", subject: "mint_sealed_local")],
+    ),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/fixture/sole_constructor_sealed/admitted_caller.dag")),
+      emitted_file: "src/test_fixture_sole_constructor_sealed_admitted_caller.rs",
+      includes: ["fn admitted_mint_call"],
+      excludes: [],
+    ),
+  ])
 
 test data operation_form_admission_refuses_unadmitted_caller: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
