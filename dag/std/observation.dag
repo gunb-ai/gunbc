@@ -828,14 +828,15 @@ fn observation_rollup_accept(
   event: ObservationEvent,
 ) -> ObservationRollupAccept {
   if observation_subject_contains(ancestor: rollup.subject, descendant: event.subject) {
+    let wall = observation_wall(event: event)
     RollupAccepted {
       rollup: ObservationRollup {
         subject: rollup.subject,
         counts: observation_counts_accept(counts: rollup.counts, c: observation_event_class(event: event)),
         active_leaf: Present { value: event.subject },
-        elapsed: observation_rollup_add_elapsed(acc: rollup.elapsed, reading: observation_wall(event: event)),
+        elapsed: observation_rollup_add_elapsed(acc: rollup.elapsed, reading: wall),
         peak_rss: observation_rollup_max_rss(acc: rollup.peak_rss, reading: event.rss),
-        measurement_absent: rollup.measurement_absent + observation_measurement_absent_delta(reading: observation_wall(event: event)),
+        measurement_absent: rollup.measurement_absent + observation_measurement_absent_delta(reading: wall),
       }
     }
   } else {

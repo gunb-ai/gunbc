@@ -106,6 +106,10 @@ fn local_kernel_hostname() -> String {
   }
 }
 
+fn fabric_writer_identity_receipt_write_failure_exit() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "fabric_writer_identity_observe: the receipt could not be written")
+}
+
 fn fabric_writer_identity_observe_wet() -> std.process.ProcessExit
 {
   let dispatched = match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
@@ -125,7 +129,7 @@ fn fabric_writer_identity_observe_wet() -> std.process.ProcessExit
       let text = fabric_writer_identity_receipt_text(r: receipt)
       let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fabric_writer_identity_receipt_path, content: text)
       if w.success == false {
-        std.process.exit_failure(reason: join(["fabric_writer_identity_observe: receipt write failed: ", w.error, "\n", text], ""))
+        gunbc.fabric.fabric_writer_identity_observe.fabric_writer_identity_receipt_write_failure_exit()
       } else if fabric_writer_identity_reading_grounds_roster(read: receipt.read) == false {
         std.process.exit_failure(reason: join(["fabric_writer_identity_observe: no reading of the served door was taken\n", text], ""))
       } else {

@@ -14,11 +14,6 @@ pub use crate::std_decl_ref::DeclarationRef;
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::*;
 pub use crate::v1_compiler_compile::SourceFile;
-use crate::v1_compiler_emit_rust::NativeIngressArgumentKind::*;
-use crate::v1_compiler_emit_rust::NativeIngressRequestShape::*;
-pub use crate::v1_compiler_emit_rust::{
-    NativeIngressArgumentKind, NativeIngressProgramResolved, NativeIngressRequestShape,
-};
 pub use crate::v1_compiler_infer_emit_info::TypeDeclIndex;
 use crate::v1_compiler_infer_env::TypeNodeUnidentifiedCause::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::*;
@@ -26,6 +21,11 @@ pub use crate::v1_compiler_infer_env::{
     TypeEnv, TypeNodeUnidentifiedCause, TypeReferenceDeclarationReading,
 };
 pub use crate::v1_compiler_infer_items::TypedModule;
+use crate::v1_compiler_rust_render::NativeIngressArgumentKind::*;
+use crate::v1_compiler_rust_render::NativeIngressRequestShape::*;
+pub use crate::v1_compiler_rust_render::{
+    NativeIngressArgumentKind, NativeIngressProgramResolved, NativeIngressRequestShape,
+};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::{NewlineIndex, Node};
@@ -167,7 +167,7 @@ pub fn identity_query_provenance(
 }
 
 pub fn legacy_claims_text(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> bool {
-    crate::v1_compiler_emit_rust::is_host_text_carrier_type(n, si)
+    crate::v1_compiler_rust_render::is_host_text_carrier_type(n, si)
 }
 
 pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance>) -> bool {
@@ -185,7 +185,7 @@ pub fn authority_realizes(name: String, provenance: Rc<TypeDeclarationProvenance
 }
 
 pub fn legacy_base_label(n: Rc<Node>, si: Rc<HashMap<String, Rc<NewlineIndex>>>) -> String {
-    if crate::v1_compiler_emit_rust::is_host_text_carrier_type(n, si) {
+    if crate::v1_compiler_rust_render::is_host_text_carrier_type(n, si) {
         "String".to_string()
     } else {
         "<not-short-circuited>".to_string()
@@ -712,56 +712,58 @@ pub fn typed_census_from_sources(sources: Rc<Vec<Rc<SourceFile>>>) -> String {
 }
 
 pub fn crc_ingress_program(startup: bool) -> Rc<NativeIngressProgramResolved> {
-    Rc::new(crate::v1_compiler_emit_rust::NativeIngressProgramResolved {
-        program: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "p".to_string(),
-            decl_name: "prog".to_string(),
-        }),
-        binding: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "m".to_string(),
-            decl_name: "ctor".to_string(),
-        }),
-        binding_parameters: Rc::new(vec![
-            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
-                name: "listener".to_string(),
-                kind: NativeIngressArgumentKind::NativeIngressTextArgument,
+    Rc::new(
+        crate::v1_compiler_rust_render::NativeIngressProgramResolved {
+            program: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                module_path: "p".to_string(),
+                decl_name: "prog".to_string(),
             }),
-            Rc::new(crate::v1_compiler_emit_rust::NativeIngressParameter {
-                name: "cpu_limit_ms".to_string(),
-                kind: NativeIngressArgumentKind::NativeIngressIntArgument,
+            binding: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                module_path: "m".to_string(),
+                decl_name: "ctor".to_string(),
             }),
-        ]),
-        handler: Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
-            module_path: "h".to_string(),
-            decl_name: "handle".to_string(),
-        }),
-        request_parameters: Rc::new(vec![
-            Rc::new(
-                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
-                    name: "path".to_string(),
-                    shape: NativeIngressRequestShape::NativeIngressTextShape,
-                },
-            ),
-            Rc::new(
-                crate::v1_compiler_emit_rust::NativeIngressRequestParameter {
-                    name: "request_headers".to_string(),
-                    shape: NativeIngressRequestShape::NativeIngressHeadersShape,
-                },
-            ),
-        ]),
-        startup: if startup.clone() {
-            Some(Rc::new(crate::v1_compiler_emit_rust::NativeIngressRef {
+            binding_parameters: Rc::new(vec![
+                Rc::new(crate::v1_compiler_rust_render::NativeIngressParameter {
+                    name: "listener".to_string(),
+                    kind: NativeIngressArgumentKind::NativeIngressTextArgument,
+                }),
+                Rc::new(crate::v1_compiler_rust_render::NativeIngressParameter {
+                    name: "cpu_limit_ms".to_string(),
+                    kind: NativeIngressArgumentKind::NativeIngressIntArgument,
+                }),
+            ]),
+            handler: Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
                 module_path: "h".to_string(),
-                decl_name: "boot".to_string(),
-            }))
-        } else {
-            std::option::Option::None
+                decl_name: "handle".to_string(),
+            }),
+            request_parameters: Rc::new(vec![
+                Rc::new(
+                    crate::v1_compiler_rust_render::NativeIngressRequestParameter {
+                        name: "path".to_string(),
+                        shape: NativeIngressRequestShape::NativeIngressTextShape,
+                    },
+                ),
+                Rc::new(
+                    crate::v1_compiler_rust_render::NativeIngressRequestParameter {
+                        name: "request_headers".to_string(),
+                        shape: NativeIngressRequestShape::NativeIngressHeadersShape,
+                    },
+                ),
+            ]),
+            startup: if startup.clone() {
+                Some(Rc::new(crate::v1_compiler_rust_render::NativeIngressRef {
+                    module_path: "h".to_string(),
+                    decl_name: "boot".to_string(),
+                }))
+            } else {
+                std::option::Option::None
+            },
         },
-    })
+    )
 }
 
 pub fn crc_ingress_main(startup: bool) -> String {
-    crate::v1_compiler_emit_rust::emit_native_ingress_driver_main_rs(
+    crate::v1_compiler_rust_render::emit_native_ingress_driver_main_rs(
         "c".to_string(),
         crc_ingress_program(startup),
         Rc::new(vec![]),

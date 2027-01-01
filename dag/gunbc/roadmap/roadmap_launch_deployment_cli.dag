@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_launch_deployment_cli
 
 
 fn rlm_workflow_file_path() -> String {
-  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.fleet_converge_yaml_artifact)
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact)
 }
 
 data rlm1_merge_commit: String = "0beef8a2c1a035f4f1f0507e77075bdeaba74cba"
@@ -309,9 +309,9 @@ fn rlm_launch_deployment_receipt_for(deployment: gunbc.live_deploy.desired.Desir
           std.process.exit_failure(reason: join(["rlm_launch_deployment_receipt: ExpectedRevisionMalformed — ", v, " is not a 40-digit lower-hex revision: ", r], ""))
         gunbc.actions_run_binding.ExpectedRevisionPresent { revision: expected } =>
           match gunbc.actions_run_binding.admit_run_revision(binding: run, expected: expected) {
-            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } =>
+            gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } =>
               std.process.exit_failure(reason: join(["rlm_launch_deployment_receipt: RunRevisionNotExpected — this run executes ", o, " but R is ", e], ""))
-            gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } =>
+            gunbc.actions_run_binding.RunRevisionAdmitted { admitted: admitted } =>
               if run.repository != gunbc.repository.gunbc_repository.full_name {
                 std.process.exit_failure(reason: join(["rlm_launch_deployment_receipt: RunRepositoryNotCanonical — this run executes in ", run.repository, ", not ", gunbc.repository.gunbc_repository.full_name], ""))
               } else if !gunbc.actions_run_binding.run_binding_names_workflow_file(binding: run, workflow_path: rlm_workflow_file_path()) {
@@ -339,7 +339,7 @@ fn rlm_launch_deployment_receipt_for(deployment: gunbc.live_deploy.desired.Desir
                                     rlm_launch_deployment_receipt_bound(
                                       deployment: deployment,
                                       run: run,
-                                      revision: r,
+                                      revision: admitted.revision,
                                       candidate_tree: candidate_tree,
                                       plan_run_id: plan_run_id,
                                       apply_run_id: apply_run_id,

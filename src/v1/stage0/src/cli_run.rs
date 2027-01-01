@@ -69,8 +69,14 @@ pub use native_lane_runner::{
     NativeServeLaunches, NativeServePhases, NativeServeProgramRun, PreparationCause,
     PreparationRefusal, SelfHostHeld, V2NativeCliHeld,
 };
+mod entry_anchor;
 #[allow(clippy::disallowed_macros)]
 mod entry_resolve;
+
+pub(crate) use entry_anchor::{
+    admit_entry, entry_identity, plain_entry, AdmittedEntry, EntryRefusal,
+};
+
 #[allow(clippy::disallowed_macros)]
 pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
@@ -171,7 +177,7 @@ mod generated_cli_dispatch_allocator_integration_tests {
             .into(),
         );
 
-        let emitted = crate::v1_compiler_emit_rust::emit_gunbc_cli_dispatch_generated_for_rows(
+        let emitted = crate::v1_compiler_rust_render::emit_gunbc_cli_dispatch_generated_for_rows(
             "fixture_crate".to_string(),
             rows,
         )
@@ -459,18 +465,21 @@ pub(crate) use crate::release_locus_seed_constants_generated::{
     GUNBC_WORKSPACE_ROOT_ENV, RELEASE_LOCUS_TREE_RECEIPT_NAME,
 };
 
-fn spawn_workspace_root_env() -> Option<String> {
-    std::env::var(GUNBC_WORKSPACE_ROOT_ENV)
-        .ok()
-        .filter(|v| !v.trim().is_empty())
+fn spawn_workspace_root_env() -> Option<PathBuf> {
+    std::env::var_os(GUNBC_WORKSPACE_ROOT_ENV)
+        .map(PathBuf::from)
+        .filter(|named| !named.to_string_lossy().trim().is_empty())
 }
 
 /// The resolver over supplied values, so a test can drive the env arm without touching the
 /// process environment: `spawn` set → the locus or a refusal, never the walk; `spawn` unset → the
 /// `.git`-ancestor walk exactly as before.
-pub(crate) fn workspace_root_resolve(spawn: Option<&str>, start_cwd: &Path) -> PathBuf {
+pub(crate) fn workspace_root_resolve(
+    spawn: Option<&(impl AsRef<Path> + ?Sized)>,
+    start_cwd: &Path,
+) -> PathBuf {
     if let Some(named) = spawn {
-        return spawn_workspace_root_admitted(Path::new(named));
+        return spawn_workspace_root_admitted(named.as_ref());
     }
     for dir in start_cwd.ancestors() {
         if dir.join(".git").exists() {
@@ -494,6 +503,13 @@ fn spawn_workspace_root_admitted(named: &Path) -> PathBuf {
 /// own exit contract; `spawn_workspace_root_admitted` is the same check for the readers that
 /// still answer an absent root with a panic.
 fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
+    let named = std::path::absolute(named).map_err(|failure| {
+        format!(
+            "workspace_root: {}={} could not be bound to an absolute path: {failure}",
+            GUNBC_WORKSPACE_ROOT_ENV,
+            named.display()
+        )
+    })?;
     if !named.join("dag").is_dir() {
         return Err(format!(
             "workspace_root: {}={} names no release locus: missing member dag/ (the walk is not \
@@ -511,7 +527,7 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
             RELEASE_LOCUS_TREE_RECEIPT_NAME
         ));
     }
-    Ok(named.to_path_buf())
+    Ok(named)
 }
 
 #[cfg(test)]
@@ -1818,134 +1834,89 @@ mod process_workspace_root_tests {
 /// fixture spellings. Witness: `dag/test/claim/cli_run_repo_grant_hand_rust_equivalence_witness.dag`.
 #[cfg(test)]
 mod cli_run_arg_channel_tests {
-    use super::{
-        bind_run_arg_specs_against_admissions, bind_run_args_for_entry, parse_run_arg_specs,
-        CliArgAdmission,
-    };
+    use super::{bind_run_args_for_entry, parse_run_arg_specs};
     use crate::cli_run::CliInterpreterContext;
     use crate::v1_compiler_compile::{compile_to_resolved, SourceFile};
     use crate::v1_interpreter::{evaluate_entry, ExecutionMode, InterpContext, Value};
     use std::rc::Rc;
 
-    fn spec(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    fn admission(label: &str) -> CliArgAdmission {
-        match label {
-            "String" => CliArgAdmission::String,
-            "Int" => CliArgAdmission::Int,
-            "Bool" => CliArgAdmission::Bool,
-            "NonEmptyStr" => CliArgAdmission::RefinedString {
-                display: "NonEmptyStr".to_string(),
-                predicates: vec!["string_non_empty".to_string()],
-            },
-            other => CliArgAdmission::Unsupported {
-                display: other.to_string(),
-            },
-        }
-    }
-
-    fn declared(pairs: &[(&str, &str)]) -> Vec<(String, CliArgAdmission)> {
-        pairs
-            .iter()
-            .map(|(n, t)| (n.to_string(), admission(t)))
-            .collect()
-    }
-
-    fn bind(
-        function: &str,
-        declared: &[(String, CliArgAdmission)],
-        specs: &[(String, String)],
-    ) -> Result<Vec<(Option<String>, Value)>, String> {
-        bind_run_arg_specs_against_admissions(function, declared, specs)
+    fn bind(ctx: &InterpContext, function: &str, name: &str, text: &str) -> Result<Value, String> {
+        let specs = parse_run_arg_specs(&[format!("{name}={text}")])?;
+        let mut args = bind_run_args_for_entry(ctx, function, &specs)?;
+        assert_eq!(args.len(), 1);
+        let (actual, value) = args.pop().unwrap();
+        assert_eq!(actual.as_deref(), Some(name));
+        Ok(value)
     }
 
     #[test]
     fn named_arg_parses_to_a_named_string_value() {
-        let specs = parse_run_arg_specs(&spec(&["node_id=roadmap-7"])).expect("well-formed --arg");
-        let got = bind("entry", &declared(&[("node_id", "String")]), &specs).expect("String bind");
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].0.as_deref(), Some("node_id"));
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "roadmap-7"));
+        let got = bind(&kernel_entry_ctx(), "by_node", "node_id", "roadmap-7").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "roadmap-7"));
     }
 
     #[test]
     fn value_may_contain_further_equals_signs() {
-        let specs =
-            parse_run_arg_specs(&spec(&["diff=a=b=c"])).expect("split on the first `=` only");
-        let got = bind("entry", &declared(&[("diff", "String")]), &specs).expect("String bind");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "a=b=c"));
+        let got = bind(&kernel_entry_ctx(), "by_diff", "diff", "a=b=c").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "a=b=c"));
     }
 
     #[test]
     fn empty_value_is_admitted_and_distinct_from_absent() {
-        let specs = parse_run_arg_specs(&spec(&["flag="])).expect("empty value is a value");
-        let got = bind("entry", &declared(&[("flag", "String")]), &specs).expect("String bind");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.is_empty()));
+        let got = bind(&kernel_entry_ctx(), "by_flag", "flag", "").unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.is_empty()));
     }
 
-    // RED controls: the refusals are the point of the channel (gunbc.design_argument::fail_closed). A bare
-    // token has no defensible position to occupy, so it must not be guessed
-    // into one.
     #[test]
     fn bare_token_without_equals_refuses() {
-        let err = parse_run_arg_specs(&spec(&["node_id"])).expect_err("no `=` must refuse");
-        assert!(
-            err.contains("name=value"),
-            "diagnostic names the form: {err}"
-        );
+        let err = parse_run_arg_specs(&["node_id".into()]).unwrap_err();
+        assert!(err.contains("name=value"), "{err}");
     }
 
     #[test]
     fn empty_parameter_name_refuses() {
-        let err = parse_run_arg_specs(&spec(&["=orphan"])).expect_err("empty name must refuse");
-        assert!(
-            err.contains("empty parameter name"),
-            "diagnostic locates the fault: {err}"
-        );
+        let err = parse_run_arg_specs(&["=orphan".into()]).unwrap_err();
+        assert!(err.contains("empty parameter name"), "{err}");
     }
 
     #[test]
     fn one_malformed_spec_refuses_the_whole_list() {
         assert!(
-            parse_run_arg_specs(&spec(&["ok=1", "broken", "also_ok=2"])).is_err(),
-            "a partial parse would silently drop a caller's argument"
+            parse_run_arg_specs(&["ok=1".into(), "broken".into(), "also_ok=2".into()]).is_err()
         );
     }
 
     #[test]
     fn int_parameter_given_non_numeric_refuses() {
         let err = bind(
+            &kernel_entry_ctx(),
             "belt_scm_corrective_integrate_cli",
-            &declared(&[("supersedes", "Int")]),
-            &[("supersedes".into(), "stale".into())],
+            "supersedes",
+            "stale",
         )
-        .expect_err("non-numeric Int must refuse");
+        .unwrap_err();
         assert!(
             err.contains("supersedes") && err.contains("Int") && err.contains("stale"),
-            "diagnostic names parameter, type, and value: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn int_parameter_given_decimal_two_is_int_two() {
         let got = bind(
+            &kernel_entry_ctx(),
             "belt_scm_corrective_integrate_cli",
-            &declared(&[("supersedes", "Int")]),
-            &[("supersedes".into(), "2".into())],
+            "supersedes",
+            "2",
         )
-        .expect("decimal Int");
-        assert!(
-            matches!(got[0].1, Value::Int(2)),
-            "specimen: `--arg supersedes=2` must inhabit Int 2, not Str(\"2\")"
-        );
+        .unwrap();
+        assert!(matches!(got, Value::Int(2)));
     }
 
     #[test]
     fn int_parameter_requires_signed_decimal_in_range() {
-        let params = declared(&[("n", "Int")]);
-        let parse = |text: &str| bind("entry", &params, &[("n".into(), text.into())]);
+        let ctx = kernel_entry_ctx();
+        let parse = |text: &str| bind(&ctx, "bind_probe", "n", text);
         for text in [
             "",
             "+",
@@ -1966,36 +1937,37 @@ mod cli_run_arg_channel_tests {
             ("-9223372036854775808", i64::MIN),
             ("9223372036854775807", i64::MAX),
         ] {
-            assert!(matches!(parse(text).unwrap()[0].1, Value::Int(n) if n == expected));
+            assert!(matches!(parse(text).unwrap(), Value::Int(n) if n == expected));
         }
     }
 
     #[test]
     fn unsupported_declared_type_refuses() {
-        let err = bind(
-            "entry",
-            &declared(&[("source", "List<String>")]),
-            &[("source".into(), "a".into())],
-        )
-        .expect_err("unsupported type must refuse");
+        let err = bind(&kernel_entry_ctx(), "by_list", "source", "a").unwrap_err();
+        assert!(
+            err.contains("source: List") && err.contains("cannot inhabit"),
+            "{err}"
+        );
+
+        // The resolved label omits element types. A supplied display name must survive intact.
+        let admission = super::CliArgAdmission::Unsupported {
+            display: "List<String>".into(),
+        };
+        let err = super::bind_cli_arg_text("entry", "source", &admission, "a").unwrap_err();
         assert!(
             err.contains("List<String>") && err.contains("cannot inhabit"),
-            "diagnostic names the unsupported type: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn qualified_or_branded_int_label_refuses_rather_than_matching_the_leaf() {
         for label in ["foo.Int", "std.integer.Int"] {
-            let err = bind(
-                "entry",
-                &declared(&[("source", label)]),
-                &[("source".into(), "2".into())],
-            )
-            .expect_err("leaf-name agreement must not inhabit a different type");
+            let admission = super::cli_arg_admission_for_kernel(label, label.into());
+            let err = super::bind_cli_arg_text("entry", "source", &admission, "2").unwrap_err();
             assert!(
                 err.contains(label) && err.contains("cannot inhabit"),
-                "diagnostic names the authored type {label}: {err}"
+                "{err}"
             );
         }
     }
@@ -2003,45 +1975,42 @@ mod cli_run_arg_channel_tests {
     #[test]
     fn nonemptystr_non_empty_binds_as_string() {
         let got = bind(
+            &std_types_nonempty_entry_ctx(),
             "fci1_assert_checkpoint_token",
-            &declared(&[("token", "NonEmptyStr")]),
-            &[("token".into(), "none".into())],
+            "token",
+            "none",
         )
-        .expect("non-empty NonEmptyStr inhabits");
-        assert!(matches!(&got[0].1, Value::Str(s) if s.as_ref() == "none"));
+        .unwrap();
+        assert!(matches!(&got, Value::Str(s) if s.as_ref() == "none"));
     }
 
     #[test]
     fn nonemptystr_empty_refuses_naming_the_parameter() {
         let err = bind(
+            &std_types_nonempty_entry_ctx(),
             "fci1_assert_checkpoint_token",
-            &declared(&[("token", "NonEmptyStr")]),
-            &[("token".into(), "".into())],
+            "token",
+            "",
         )
-        .expect_err("empty NonEmptyStr must refuse");
+        .unwrap_err();
         assert!(
             err.contains("token")
                 && err.contains("NonEmptyStr")
                 && err.contains("string_non_empty"),
-            "diagnostic names parameter, type, and admission: {err}"
+            "{err}"
         );
     }
 
     #[test]
     fn bool_parameter_accepts_true_false_only() {
-        let got = bind(
-            "entry",
-            &declared(&[("flag", "Bool")]),
-            &[("flag".into(), "true".into())],
-        )
-        .expect("Bool true");
-        assert!(matches!(got[0].1, Value::Bool(true)));
-        let err = bind(
-            "entry",
-            &declared(&[("flag", "Bool")]),
-            &[("flag".into(), "yes".into())],
-        )
-        .expect_err("non-canonical Bool must refuse");
+        let ctx = kernel_entry_ctx();
+        let parse = |text: &str| bind(&ctx, "by_bool", "flag", text);
+        for expected in [false, true] {
+            assert!(
+                matches!(parse(&expected.to_string()).unwrap(), Value::Bool(v) if v == expected)
+            );
+        }
+        let err = parse("yes").unwrap_err();
         assert!(err.contains("true") && err.contains("false"), "{err}");
     }
 
@@ -2065,10 +2034,18 @@ mod cli_run_arg_channel_tests {
         })
     }
 
-    fn kernel_int_entry_ctx() -> InterpContext {
+    fn kernel_entry_ctx() -> InterpContext {
         compile_ctx(vec![source(
             "probe_cli_arg_int.dag",
-            "module probe.cli_arg_int\nfn bind_probe(n: Int) -> Int { n }\n",
+            "module probe.cli_arg_int
+            fn bind_probe(n: Int) -> Int { n }
+            fn belt_scm_corrective_integrate_cli(supersedes: Int) -> Int { supersedes }
+            fn by_node(node_id: String) -> String { node_id }
+            fn by_diff(diff: String) -> String { diff }
+            fn by_flag(flag: String) -> String { flag }
+            fn by_bool(flag: Bool) -> Bool { flag }
+            fn by_list(source: List<String>) -> List<String> { source }
+            ",
         )])
     }
 
@@ -2084,14 +2061,15 @@ mod cli_run_arg_channel_tests {
                 "probe_cli_arg_nes.dag",
                 "module probe.cli_arg_nes\n\
                  import std.types { NonEmptyStr }\n\
-                 fn bind_token(token: NonEmptyStr) -> String { token }\n",
+                 fn bind_token(token: NonEmptyStr) -> String { token }\n\
+                 fn fci1_assert_checkpoint_token(token: NonEmptyStr) -> String { token }\n",
             ),
         ])
     }
 
     #[test]
     fn bind_run_args_for_entry_int_executes_as_int_two() {
-        let ctx = kernel_int_entry_ctx();
+        let ctx = kernel_entry_ctx();
         let bound =
             bind_run_args_for_entry(&ctx, "bind_probe", &[("n".to_string(), "2".to_string())])
                 .expect("kernel Int --arg n=2 must bind");
@@ -2133,60 +2111,32 @@ mod cli_run_arg_channel_tests {
              type NonEmptyStr = String where string_non_empty\n\
              fn bind_probe(n: NonEmptyStr) -> Int { n }\n",
         )]);
-        let err = bind_run_args_for_entry(
-            &ctx,
-            "bind_probe",
-            &[("n".to_string(), "2".to_string())],
-        )
-        .expect_err(
-            "std.types NonEmptyStr whose ground is not kernel String must refuse, not Str(\"2\")",
-        );
-        assert!(
-            err.contains("cannot inhabit"),
-            "isolated std.types with type String = Int must refuse inhabitance: {err}"
-        );
+        let err = bind(&ctx, "bind_probe", "n", "2").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
     }
 
     #[test]
     fn same_spelling_user_int_or_nonemptystr_refuses() {
         let int_ctx = compile_ctx(vec![source(
             "probe_shadow_int.dag",
-            "module probe.shadow_int\n\
-             type Int = String\n\
-             fn shadow_int(n: Int) -> String { n }\n",
+            "module probe.shadow_int\ntype Int = String\nfn shadow_int(n: Int) -> String { n }\n",
         )]);
-        let int_err = bind_run_args_for_entry(
-            &int_ctx,
-            "shadow_int",
-            &[("n".to_string(), "2".to_string())],
-        )
-        .expect_err("a user type spelled Int must not bind as kernel Int");
-        assert!(
-            int_err.contains("cannot inhabit"),
-            "user Int must refuse inhabitance: {int_err}"
-        );
+        let err = bind(&int_ctx, "shadow_int", "n", "2").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
 
-        let nes_ctx = compile_ctx(vec![source(
+        let token_ctx = compile_ctx(vec![source(
             "probe_shadow_nes.dag",
             "module probe.shadow_nes\n\
              type NonEmptyStr = String where string_non_empty\n\
              fn shadow_nes(token: NonEmptyStr) -> String { token }\n",
         )]);
-        let nes_err = bind_run_args_for_entry(
-            &nes_ctx,
-            "shadow_nes",
-            &[("token".to_string(), "none".to_string())],
-        )
-        .expect_err("a user type spelled NonEmptyStr must not bind as std.types");
-        assert!(
-            nes_err.contains("cannot inhabit"),
-            "user NonEmptyStr must refuse inhabitance: {nes_err}"
-        );
+        let err = bind(&token_ctx, "shadow_nes", "token", "none").unwrap_err();
+        assert!(err.contains("cannot inhabit"), "{err}");
     }
 
     #[test]
     fn bind_run_args_for_entry_duplicate_or_unknown_name_refuses() {
-        let ctx = kernel_int_entry_ctx();
+        let ctx = kernel_entry_ctx();
         let dup = bind_run_args_for_entry(
             &ctx,
             "bind_probe",
@@ -2435,10 +2385,7 @@ impl ModuleIndexRefusal {
 
 /// Report the counted and located failures of a tree-wide index and exit with status 1.
 #[allow(clippy::disallowed_macros)]
-fn refuse_module_index(refusals: &[ModuleIndexRefusal]) {
-    if refusals.is_empty() {
-        return;
-    }
+fn refuse_module_index(refusals: &[ModuleIndexRefusal]) -> ! {
     // The unparseable header and line keep the exact wording this exit has always printed
     // (the failure-mode ledger and the replacement-migration plan cite it); the other causes
     // follow under their own counted header.
@@ -2606,24 +2553,6 @@ fn witness_layer_roots_from_source(content: &str) -> Vec<String> {
     .unwrap_or_else(|message| panic!("{message}"))
 }
 
-/// The data readers share a parse and diagnostic format. Each reader decides
-/// how to handle a refusal and which declarations count as its rows.
-fn parse_data_module(
-    reader: &str,
-    path: &str,
-    content: &str,
-) -> Result<crate::module_path_index::parsed_dag_file::ParsedDagFile, String> {
-    use crate::module_path_index::parsed_dag_file::{parse_dag_content_checked, DagParseRefusal};
-
-    parse_dag_content_checked(content, path).map_err(|cause| match cause {
-        DagParseRefusal::ParseDiagnostic { message, .. } => {
-            format!("{reader}: parse error in {path}: {message}")
-        }
-        DagParseRefusal::ModuleHeadAbsent { .. } => format!("{reader}: {path} parsed to no module"),
-        DagParseRefusal::ContentAbsent { .. } => format!("{reader}: no source for {path}"),
-    })
-}
-
 /// Read the literal from the candidate checkout. A compiled copy could still
 /// describe the previous generation of the seed.
 pub(crate) fn string_list_data_from_module_source(
@@ -2632,10 +2561,19 @@ pub(crate) fn string_list_data_from_module_source(
     data_name: &str,
     allow_empty: bool,
 ) -> Result<Vec<String>, String> {
+    use crate::module_path_index::{parse_dag_content_checked, DagParseRefusal};
     use crate::v1_std_core::{ExprData, LiteralValue, ParsedModuleItemKind};
 
-    let parsed = parse_data_module(data_name, module_rel_path, content)?;
-    let mut declarations = parsed.items.iter().filter(|item| {
+    let module =
+        parse_dag_content_checked(content, module_rel_path).map_err(|cause| match cause {
+            DagParseRefusal::ParseDiagnostic { file, message, .. } => {
+                format!("{data_name}: parse error in {file}: {message}")
+            }
+            DagParseRefusal::ModuleHeadAbsent { file } => {
+                format!("{data_name}: {file} parsed to no module")
+            }
+        })?;
+    let mut declarations = module.children.iter().filter(|item| {
         item.name == data_name && item.module_item_kind == ParsedModuleItemKind::ModuleItemDataValue
     });
     let error = |cause: &str| format!("data {data_name} in {module_rel_path}: {cause}");
@@ -3026,11 +2964,8 @@ fn for_each_reference_target(
     let dotted_local = declared.iter().any(|name| name.contains('.'));
     // `holds` may read the source layout. Order the set-derived names before
     // the first probe, since collecting the answers in order is too late.
-    let mut dotted_names: Vec<_> = refs
-        .bare
-        .iter()
+    let mut dotted_names: Vec<_> = bare_reference_names(&refs.positions)
         .chain(refs.authored_types.iter())
-        .chain(refs.positions.undotted.iter())
         .filter(|name| name.contains('.'))
         .collect();
     dotted_names.sort_unstable();
@@ -3038,7 +2973,7 @@ fn for_each_reference_target(
     let dotted_names = dotted_names
         .into_iter()
         .map(|name| name.split('.').map(str::to_string).collect::<Vec<_>>());
-    // The walk records only maximal field chains (`collect_node_refs_inner`), so no recorded
+    // The walk records only maximal field chains (`collect_node_refs`), so no recorded
     // chain is a receiver prefix naming a parent module the file never referenced.
     refs.positions
         .free_chains
@@ -3129,22 +3064,11 @@ fn workspace_relative_entry_path(path: &str) -> String {
     norm
 }
 
-/// Pre-built `import_resolution_facts` / `module_declaration_facts` rows for one pool-root
-/// set. Built once per `MultiEntryIndex` / resolve pass so closure queries do not re-scan the
-/// corpus on every `resolve_transitively` call (Phase 1 perf receipt, gunbc.design_argument::minimize_redundancy).
+/// One graph per ordered set of pool roots. Closure queries share its path set.
 #[derive(Clone)]
 pub struct ModuleGraphFactsLive {
     pub(crate) adjacency: HashMap<String, Vec<String>>,
-    // Workspace-relative paths of `nodes`, precomputed once per facts build: the
-    // membership question is asked per ENTRY on the resolve path (see
-    // `resolve_transitively`), so deriving it per call would rebuild an O(corpus)
-    // set per entry (bare-minimum-cost, gunbc.design_argument::how_to_work).
-    pub(crate) declared_paths: HashSet<String>,
-}
-
-thread_local! {
-    static MODULE_PATH_INDEX_CACHE: RefCell<HashMap<String, HashMap<String, String>>> =
-        RefCell::new(HashMap::new());
+    pub(crate) declared_paths: Rc<HashSet<String>>,
 }
 
 thread_local! {
@@ -3599,8 +3523,9 @@ mod run_route_path_admission_tests {
         // THE ENTRY HALF, with every root admitted, so the entry is what refuses.
         let by_entry = refusal_of(&["dag".to_string()], &entry);
         assert!(
-            by_entry.starts_with(&format!("--entry {entry} is outside the workspace root"))
-                && by_entry.contains(&workspace),
+            by_entry.starts_with(&format!(
+                "the entry `{entry}` is outside the workspace root"
+            )) && by_entry.contains(&workspace),
             "the entry must be refused by name: {by_entry}"
         );
     }
@@ -4936,6 +4861,10 @@ mod closure_edge_demand_tests {
             ),
         ]);
         let mut index = fixture.index();
+        assert!(Rc::ptr_eq(
+            &index.module_graph_facts.declared_paths,
+            &fixture.index().module_graph_facts.declared_paths,
+        ));
         let source = |module: &str| index.source_files.get(module).unwrap().clone();
         let first = source("chain.first");
         let second = source("chain.second");
@@ -4979,6 +4908,10 @@ mod closure_edge_demand_tests {
             ("late.dag", "module probe.late\nfn g() -> Int { 3 }\n"),
         ]);
         let mut index = fixture.index();
+        assert!(Rc::ptr_eq(
+            &index.module_graph_facts.declared_paths,
+            &fixture.index().module_graph_facts.declared_paths,
+        ));
         let source = |module: &str| index.source_files.get(module).unwrap().clone();
         let entry = source("probe.entry");
         let left = source("probe.left");
@@ -6908,15 +6841,18 @@ pub fn load_entry_for_functions(
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
-    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. An absolute
-    // entry or root in another tree otherwise reached the module-graph keying panic. For
-    // `gunbc run` the root half is already decided by the bind and answers `None` here.
+    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. A named entry
+    // is admitted by the rule in `load_program`; only a source a selection already read still needs
+    // the check here, where its path was not chosen by the reader.
     let workspace = process_workspace_root();
     let source_roots = session.source_roots;
+    let entry_check = matches!(entry, ProgramEntry::Read { .. })
+        .then(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
+        .flatten();
     if let Some(refusal) = source_roots
         .iter()
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
-        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry.spelling()))
+        .or(entry_check)
     {
         return Err(LoadEntryRefusal::Resolve(
             EntryResolveRefusal::ResolveInfrastructure { message: refusal },
@@ -7484,13 +7420,14 @@ impl<'a> EntrySession<'a> {
         entry: &str,
         functions: &[String],
     ) -> Result<resolved_program_store::ProgramScope, LoadEntryRefusal> {
+        let identity = entry_identity(entry, workspace);
         resolved_program_store::program_scope(
             crate::closure_identity::carried_compiler_identity(),
             root,
             workspace,
             self.source_roots,
             &self.admission_identity(),
-            entry,
+            &identity,
             functions,
         )
         .map_err(LoadEntryRefusal::Store)
@@ -7644,10 +7581,21 @@ fn lookup_program(
     }
 }
 
+fn entry_refusal(refusal: EntryRefusal) -> LoadEntryRefusal {
+    let message = refusal.text;
+    let kind = if refusal.missing {
+        EntryResolveRefusal::EntryMissing { message }
+    } else {
+        EntryResolveRefusal::ResolveInfrastructure { message }
+    };
+    LoadEntryRefusal::Resolve(kind)
+}
+
 fn resolve_program(
     mut load: ProgramLoad<'_>,
     session: &EntrySession<'_>,
     entry: ProgramEntry<'_>,
+    read: &str,
     functions: &[String],
     workspace: &Path,
 ) -> Result<LoadedProgram, LoadEntryRefusal> {
@@ -7660,12 +7608,9 @@ fn resolve_program(
         acquisition.replay_admission_facts();
         let checking = (load.store.is_some() && load.slice.is_none()).then_some(&mut load.reuse);
         match entry {
-            ProgramEntry::Path(path) => acquisition.resolve_path(path, functions, checking),
+            ProgramEntry::Path(_) => acquisition.resolve_path(read, functions, checking),
             ProgramEntry::Read { module, source } => {
-                demand_acquire::read_set_record(
-                    "file",
-                    &workspace_relative_entry_path(&source.path),
-                );
+                demand_acquire::read_set_record("file", &entry_identity(&source.path, workspace));
                 acquisition.resolve_checking(module, source, functions, checking)
             }
         }
@@ -7721,12 +7666,24 @@ pub(crate) fn load_program(
             },
         ));
     }
+    // Admission happens once per entry, here where the scope is made: the workspace route admits
+    // the spelling the caller named, and the key and the read fact come from that one admission.
+    let admitted = match &entry {
+        ProgramEntry::Path(spelled) => {
+            admit_entry(spelled, workspace_root).map_err(entry_refusal)?
+        }
+        ProgramEntry::Read { source, .. } => AdmittedEntry {
+            read: source.path.clone(),
+            identity: source.path.clone(),
+        },
+    };
+    let read = admitted.read.clone();
     let mut load = ProgramLoad {
         started: std::time::Instant::now(),
         store: match resolved_program_store_root {
             Some(root) => Some((
                 root,
-                session.program_scope(root, workspace_root, entry.spelling(), functions)?,
+                session.program_scope(root, workspace_root, &admitted.identity, functions)?,
             )),
             None => None,
         },
@@ -7736,7 +7693,7 @@ pub(crate) fn load_program(
     if let Some(loaded) = lookup_program(&mut load, workspace_root)? {
         return Ok(loaded);
     }
-    resolve_program(load, session, entry, functions, workspace_root)
+    resolve_program(load, session, entry, &read, functions, workspace_root)
 }
 
 /// The running binary's source slice, read from the object store of the checkout the process runs in
@@ -7847,12 +7804,17 @@ fn load_entry_from_binary_slice(
 > {
     let resolve_started = std::time::Instant::now();
     let session = EntrySession::per_entry(source_roots);
+    let plain = plain_entry(entry_file).map_err(|reason| {
+        LoadEntryRefusal::Resolve(EntryResolveRefusal::ResolveInfrastructure {
+            message: entry_anchor::not_plain(entry_file, &reason).text,
+        })
+    })?;
     let mut load = ProgramLoad {
         started: resolve_started,
         store: resolved_program_store_root.map(|root| {
             (
                 root,
-                binary_slice_program_scope(&session, source_roots, entry_file, functions),
+                binary_slice_program_scope(&session, source_roots, &plain, functions),
             )
         }),
         slice: Some(slice),
@@ -7894,6 +7856,7 @@ fn load_entry_from_binary_slice(
             load,
             &session,
             ProgramEntry::Path(&entry),
+            &entry,
             functions,
             &exported,
         )
@@ -7942,7 +7905,9 @@ fn binary_slice_stored_key(
     functions: &[String],
 ) -> Result<String, String> {
     let session = EntrySession::per_entry(source_roots);
-    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    let plain = plain_entry(entry_file)
+        .map_err(|reason| entry_anchor::not_plain(entry_file, &reason).text)?;
+    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     match resolved_program_store::lookup_addressed(root, &scope, &slice.closure) {
         resolved_program_store::Lookup::Hit { key, .. } => Ok(key),
         resolved_program_store::Lookup::Miss => Err(format!(
@@ -7972,7 +7937,10 @@ fn binary_slice_program_is_stored(
     functions: &[String],
 ) -> bool {
     let session = EntrySession::per_entry(source_roots);
-    let scope = binary_slice_program_scope(&session, source_roots, entry_file, functions);
+    let Ok(plain) = plain_entry(entry_file) else {
+        return false;
+    };
+    let scope = binary_slice_program_scope(&session, source_roots, &plain, functions);
     resolved_program_store::program_path(
         root,
         &resolved_program_store::program_key(&scope, &slice.closure),
@@ -7984,17 +7952,13 @@ fn binary_slice_program_is_stored(
 /// other spelling -- absolute, or stepping out with `..` -- would name a file outside the export, so it
 /// refuses.
 fn exported_entry_path(exported: &Path, entry_file: &str) -> Result<String, String> {
-    let spelled = Path::new(entry_file);
-    if entry_file.is_empty()
-        || !spelled
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err(format!(
-            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout, so it \
-             names no file of the running binary's source slice"
-        ));
-    }
+    let spelled = plain_entry(entry_file).map_err(|reason| {
+        format!(
+            "the bootstrap entry `{entry_file}` is not a plain path relative to the checkout: {}, \
+             so it names no file of the running binary's source slice",
+            entry_anchor::plain_cause_text(&reason)
+        )
+    })?;
     exported
         .join(spelled)
         .into_os_string()
@@ -8007,21 +7971,27 @@ mod exported_entry_path_tests {
     use super::exported_entry_path;
     use std::path::Path;
 
-    /// The row's entry is named inside the export; a spelling that would leave it refuses. The red:
-    /// a join without the check answers the absolute path, a file outside the slice.
+    /// The row's entry is named inside the export; a spelling that would leave it refuses.
     #[test]
     fn an_entry_is_named_inside_the_export_or_refused() {
         let export = Path::new("/tmp/gunbc-binary-slice-1");
-        assert_eq!(
-            exported_entry_path(export, "dag/gunbc/compute/remote_build_client.dag"),
-            Ok("/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag".to_string())
-        );
+        for spelled in [
+            "dag/gunbc/compute/remote_build_client.dag",
+            "./dag/gunbc/compute/remote_build_client.dag",
+        ] {
+            assert_eq!(
+                exported_entry_path(export, spelled),
+                Ok(
+                    "/tmp/gunbc-binary-slice-1/dag/gunbc/compute/remote_build_client.dag"
+                        .to_string()
+                )
+            );
+        }
         for refused in [
             "",
             "/home/x/dag/gunbc/compute/remote_build_client.dag",
             "../dag/gunbc/compute/remote_build_client.dag",
             "dag/../../etc/passwd",
-            "./dag/gunbc/compute/remote_build_client.dag",
         ] {
             assert!(
                 exported_entry_path(export, refused).is_err(),
@@ -8133,7 +8103,7 @@ pub fn command_function_designations(
     entry_file: &str,
     functions: &[String],
 ) -> Result<Vec<String>, CommandFunctionRefusal> {
-    let entry_rel = workspace_relative_entry_path(entry_file);
+    let entry_rel = entry_identity(entry_file, &process_workspace_root());
     let entry_module = entry_module_designation(ctx, &entry_rel);
     let mut designations = Vec::with_capacity(functions.len());
     for function in functions {
@@ -9900,7 +9870,8 @@ mod module_graph_read_refusal_tests {
             .expect("write unreadable lens");
         let pool = [pool_dir.to_string_lossy().into_owned()];
         let importers = [lens_dir.to_string_lossy().into_owned()];
-        let observation = super::import_resolution_facts_with_observation(&pool, &importers, &[]);
+        let index = super::build_module_path_index(&super::pool_roots_abs(&pool));
+        let observation = super::import_resolution_facts_walk(&index, &importers, &[]);
         let acquisition = dependency_resolution_facts_accounted(&pool, &importers, &[]);
         // The importer walk reports the unreadable file and the good edge
         // together. Neither a silent skip nor an early stop can satisfy both.
@@ -10058,12 +10029,6 @@ fn rel_path_for_layer_import(path: &Path) -> String {
     module_index_path_key(path)
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ModuleDeclarationFactRaw {
-    pub module: String,
-    pub path: String,
-}
-
 fn is_excluded_import_path(rel: &str, exclude_substrings: &[String]) -> bool {
     exclude_substrings.iter().any(|s| rel.contains(s.as_str()))
 }
@@ -10137,9 +10102,8 @@ pub fn dependency_resolution_facts_accounted(
             return refused("module_index", location, first.rendered());
         }
     };
-    let declared: HashSet<String> = index.into_iter().map(|(module, _path)| module).collect();
     let imports =
-        entry_resolve::import_resolution_facts_walk(&declared, importer_roots, exclude_substrings);
+        entry_resolve::import_resolution_facts_walk(&index, importer_roots, exclude_substrings);
     if let Some(r) = imports.read_refusals.into_iter().next() {
         return refused("import_walk", r.path, r.cause);
     }
@@ -10265,17 +10229,15 @@ pub(crate) fn is_substrate_vocabulary(name: &str) -> bool {
 
 /// Read a dotted field or method chain and its head variable in one pass.
 /// A computed base such as `f(x).field` has no qualified name.
-fn ref_field_chain(
-    node: &Rc<crate::v1_std_core::Node>,
-) -> Option<(Vec<String>, Rc<crate::v1_std_core::Node>)> {
+fn ref_field_chain(node: &Rc<Node>) -> Option<(Vec<String>, &Rc<Node>)> {
     use crate::v1_std_core::ExprData;
     let mut segs: Vec<String> = vec![node.name.clone()];
-    let mut cur = node.children.get(0).cloned()?;
+    let mut cur = node.children.get(0)?;
     loop {
         match &*cur.expr_data {
             ExprData::ExprFieldAccess { .. } => {
                 segs.push(cur.name.clone());
-                cur = cur.children.get(0).cloned()?;
+                cur = cur.children.get(0)?;
             }
             ExprData::ExprVar { .. } => {
                 segs.push(cur.name.clone());
@@ -10291,88 +10253,18 @@ fn ref_field_chain(
     Some((segs, cur))
 }
 
-/// `collect_type_ref_names`, recording each name as an undotted position as well.
-fn collect_type_ref_names_positioned(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    classify: &mut ExprVarClassification<'_>,
-) {
-    let mut names = std::collections::HashSet::new();
-    collect_type_ref_names(node, &mut names);
-    classify
-        .bare_positions
-        .undotted
-        .extend(names.iter().cloned());
-    bare.extend(names);
-}
-
-/// Walk a type subtree collecting identifier names at type positions (type constructors, type
-/// parameters referenced in signatures). Used for import-less reference edges; over-collects local
-/// type-param binders, which is safe for the loader and tolerated at the strict selection tier.
-fn collect_type_ref_names(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-) {
+fn collect_type_ref_names(node: &Rc<Node>, names: &mut BTreeSet<String>) {
     if !node.name.is_empty() {
-        bare.insert(node.name.clone());
+        names.insert(node.name.clone());
     }
-    for c in node.children.iter() {
-        collect_type_ref_names(c, bare);
+    for child in node
+        .children
+        .iter()
+        .chain(node.params.iter())
+        .chain(node.type_annotation.iter())
+    {
+        collect_type_ref_names(child, names);
     }
-    for p in node.params.iter() {
-        collect_type_ref_names(p, bare);
-    }
-    if let Some(t) = &node.type_annotation {
-        collect_type_ref_names(t, bare);
-    }
-}
-
-/// Walk a declaration subtree collecting cross-module reference use sites: value calls/vars,
-/// variant constructors, qualified-name chains, and type-annotation identifiers. Binders (params,
-/// `let` bindings, lambda parameters, match-pattern fields, record-literal labels) are excluded,
-/// because the liberal `node.name` scan this replaced was attributing local names like `items`
-/// and `r` to unrelated extdeps modules.
-///
-/// EXCLUDING BINDERS BY BINDING KIND WAS THE DEFECT, AND IT FAILED SILENTLY FOR THE LIFETIME OF
-/// THE FUNCTION. The previous form kept an `ExprVar` only when its `binding_kind` was
-/// `Some(FunctionValueBinding)`, which reads as "keep the references, drop the locals" and does
-/// nothing at all: `binding_kind` is stamped by `infer_var_binding_kind` on inference's own
-/// representation and is `None` on every node of the PREPARED tree this walk reads. Measured on
-/// the prepared corpus: 205,609 `ExprVar` nodes, 205,609 of them unstamped, zero of any other
-/// kind. So the predicate matched nothing, no bare variable reference ever produced a reference
-/// edge, and every edge this index has ever carried came from `ExprCall`, `ExprRecordLit`, field
-/// chains and type annotations.
-///
-/// THE FAILURE DIRECTION IS WHAT MADE IT INVISIBLE. A predicate matching on a field its input
-/// never populates is indistinguishable from a correct one by reading, by typecheck and by grep;
-/// it does not refuse, it returns an empty set. The consumer gets a smaller closure and the
-/// damage surfaces as a runtime throw somewhere else entirely — measured on floor run
-/// 32621117917, 170 enrolled claims that threw `no such function: <a data row in another module>`
-/// instead of reaching a verdict.
-///
-/// SO THE SEPARATION IS STRUCTURAL, because the stamp carries no information here. `bound` holds
-/// the names an enclosing binder introduced and a name in it is never a reference. The remaining
-/// failure directions are deliberately asymmetric: over-binding drops an edge and silently
-/// reproduces exactly the defect above, while under-binding admits a local name and widens
-/// the acquired closure.
-fn collect_node_refs(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    chains: &mut Vec<Vec<String>>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    classify: &mut ExprVarClassification<'_>,
-) {
-    let mut bound: Vec<(String, ExprVarClass)> = Vec::new();
-    collect_node_refs_inner(
-        node,
-        bare,
-        chains,
-        false,
-        false,
-        &mut bound,
-        source_indices,
-        classify,
-    );
 }
 
 /// Account for every variable before resolution. A lexical binder takes precedence
@@ -10398,6 +10290,8 @@ enum ExprVarClass {
 
 /// The collector must reconcile every occurrence before publishing the reading.
 struct ExprVarClassification<'a> {
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    chains: Vec<Vec<String>>,
     occurrences: usize,
     free_reference_edges: usize,
     bound_occurrences_suppressed: usize,
@@ -10414,10 +10308,7 @@ struct ExprVarClassification<'a> {
     /// walked, so they live here and never in the `BarePositions` a reading retains.
     dotted_head_nodes: std::collections::HashSet<*const crate::v1_std_core::Node>,
     tally: BTreeMap<ExprVarClass, usize>,
-    /// Module name for diagnostics from this reference walk.
-    module: String,
-    /// Where each free name of `bare` stood, for the bare-provider gate
-    /// (`parsed_bare_candidates`), which asks a narrower question than the union does.
+    module: &'a str,
     bare_positions: BarePositions,
 }
 
@@ -10431,6 +10322,10 @@ pub(crate) struct BarePositions {
     /// Unbound callee names (`f` in `f(x)`).
     pub(crate) callees: BTreeSet<String>,
     pub(crate) free_chains: Vec<Vec<String>>,
+}
+
+fn bare_reference_names(positions: &BarePositions) -> impl Iterator<Item = &String> {
+    positions.undotted.union(&positions.dotted_heads)
 }
 
 impl ExprVarClassification<'_> {
@@ -10469,17 +10364,13 @@ impl ExprVarClassification<'_> {
     }
 }
 
-/// The names one node's own binder introduces, in the shapes the prepared tree uses: a
-/// declaration's or lambda's parameters, and a match arm's pattern bindings. A `let` is NOT here
-/// — it binds over its later SIBLINGS rather than over its own subtree, so it is handled where
-/// the child list is walked.
+/// Parameters and pattern bindings are in scope throughout the node's subtree.
 fn binder_names_of(
-    node: &Rc<crate::v1_std_core::Node>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+    node: &Rc<Node>,
     classify: &mut ExprVarClassification<'_>,
-) -> Vec<(String, ExprVarClass)> {
+    out: &mut Vec<(String, ExprVarClass)>,
+) {
     use crate::v1_std_core::ExprData;
-    let mut out: Vec<(String, ExprVarClass)> = Vec::new();
     for p in node.params.iter() {
         if p.name.is_empty() {
             classify.refuse_binder("parameter", "declared parameter carries no name");
@@ -10487,13 +10378,10 @@ fn binder_names_of(
         }
         out.push((p.name.clone(), ExprVarClass::BoundByParameter));
     }
-    // A LAMBDA'S PARAMETERS ARE ITS CHILDREN, NOT ITS `params`. `lambda_param_names_at` reads
-    // them as children[1..] with the body at child 0, and recovers each name from its authored
-    // span — so the same producer the compiler uses answers here rather than a second reading of
-    // the shape.
+    // The body occupies child zero. Recover each parameter name from its authored span.
     if matches!(&*node.expr_data, ExprData::ExprLambda) {
         for n in node.children.iter().skip(1) {
-            let name = authored_name_at(source_indices.clone(), n.clone());
+            let name = authored_name_at(classify.source_indices.clone(), n.clone());
             if name.is_empty() {
                 classify.refuse_binder(
                     "lambda parameter",
@@ -10505,25 +10393,17 @@ fn binder_names_of(
         }
     }
     if let Some(mp) = &node.match_pattern {
-        pattern_binder_names(mp.clone(), classify, &mut out);
+        pattern_binder_names(mp, classify, out);
     }
-    out
 }
 
-/// A match pattern binds names at every depth, so the binder walk is a recursion over the
-/// pattern tree rather than a single level of it. A `VariantPattern`'s `field_bindings` carry
-/// the FIELD name on the node and the actual binder in that node's own `match_pattern` — for
-/// `Present { value: v }` the node is named `value` and its nested pattern is `Bind { v }`, and
-/// for the shorthand `Present { value }` the parser synthesises `Bind { value }`. Reading the
-/// field name as the binder therefore binds the wrong name in the general case and misses the
-/// real one; nested patterns of any depth are handled by the same recursion. A field binding
-/// with no nested pattern at all is not a shape this walk understands, so it refuses.
+/// The field name labels the pattern. The actual binding lies in its nested pattern.
 fn pattern_binder_names(
-    pattern: Rc<MatchPattern>,
+    pattern: &MatchPattern,
     classify: &mut ExprVarClassification<'_>,
     out: &mut Vec<(String, ExprVarClass)>,
 ) {
-    match &*pattern {
+    match pattern {
         MatchPattern::Bind { declaration } => {
             if declaration.name.is_empty() {
                 classify.refuse_binder("match binding pattern", "binding carries no name");
@@ -10534,7 +10414,7 @@ fn pattern_binder_names(
         MatchPattern::VariantPattern { field_bindings, .. } => {
             for fb in field_bindings.iter() {
                 match &fb.match_pattern {
-                    Some(nested) => pattern_binder_names(nested.clone(), classify, out),
+                    Some(nested) => pattern_binder_names(nested, classify, out),
                     None => classify.refuse_binder(
                         "variant field binding",
                         "field binding node carries no nested pattern",
@@ -10546,249 +10426,163 @@ fn pattern_binder_names(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect_node_refs_inner(
-    node: &Rc<crate::v1_std_core::Node>,
-    bare: &mut std::collections::HashSet<String>,
-    chains: &mut Vec<Vec<String>>,
-    skip_bare_name: bool,
-    // `chain_receiver`: true when this node is the receiver position of an enclosing dotted
-    // chain that the scan above already recorded WHOLE. It propagates down the receiver spine
-    // only, so the head `ExprVar` it terminates at is classified as the chain head it is rather
-    // than as a bare name the module fails to declare.
-    chain_receiver: bool,
-    bound: &mut Vec<(String, ExprVarClass)>,
-    source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
+/// Record field labels and receiver prefixes are carried on the same nodes as names.
+/// A label introduces no reference. A receiver extends the chain already recorded.
+enum ReferenceSlot {
+    Expression,
+    RecordField,
+    Receiver,
+}
+
+/// The parsed tree predates inference, so binding_kind cannot tell a lexical
+/// variable from a free reference. Keep the enclosing binders in scope while
+/// visiting the subtree, then restore the caller's scope.
+fn collect_node_refs(
     classify: &mut ExprVarClassification<'_>,
+    node: &Rc<Node>,
+    slot: ReferenceSlot,
+    bound: &mut Vec<(String, ExprVarClass)>,
 ) {
-    use crate::v1_std_core::{ExprData, MatchPattern};
+    use crate::v1_std_core::ExprData;
+    use ReferenceSlot::*;
+
+    let expr = &*node.expr_data;
     let mut receiver_spine = false;
-    if let ExprData::ExprFieldAccess { .. } = &*node.expr_data {
-        if let Some((chain, head)) = ref_field_chain(node) {
-            if longest_declared_module_prefix(&chain, &mut *classify.module_exists).is_some() {
-                classify.module_path_heads.insert(Rc::as_ptr(&head));
+    match expr {
+        ExprData::ExprFieldAccess { .. } => {
+            if let Some((chain, head)) = ref_field_chain(node) {
+                if longest_declared_module_prefix(&chain, &mut *classify.module_exists).is_some() {
+                    classify.module_path_heads.insert(Rc::as_ptr(head));
+                }
+                classify.dotted_head_nodes.insert(Rc::as_ptr(head));
+                // Only maximal chains denote edges. A receiver prefix might
+                // otherwise resolve independently to an unrelated parent.
+                if !matches!(slot, Receiver) {
+                    if !bound.iter().any(|(n, _)| n == &chain[0]) {
+                        classify.bare_positions.free_chains.push(chain.clone());
+                    }
+                    classify.chains.push(chain);
+                }
+                receiver_spine = true;
             }
-            classify.dotted_head_nodes.insert(Rc::as_ptr(&head));
-            // ONLY THE MAXIMAL CHAIN IS A REFERENCE. On the receiver spine of a chain the
-            // enclosing field access already recorded whole, this node's chain is a strict
-            // prefix of that one: `a.b.c.d` also reaches here as `a.b.c` and `a.b`, and a prefix
-            // resolved by longest declared module names the PARENT module (`a.b`), which the
-            // source never referenced. Every consumer of `chains` resolves chains that way, so
-            // the prefix is withheld here, once, rather than filtered by each reader.
-            if !chain_receiver {
+        }
+        ExprData::ExprMethodCall { .. } => {
+            // Method names resolve through the receiver. Keep the chain for
+            // service lookup without recording the method as a free callee.
+            if let Some((chain, _)) = ref_field_chain(node) {
                 if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                    classify.bare_positions.free_chains.push(chain.clone());
+                    classify.bare_positions.free_chains.push(chain);
                 }
-                chains.push(chain);
             }
-            receiver_spine = true;
+            if let Some(receiver) = node.children.get(0) {
+                if matches!(&*receiver.expr_data, ExprData::ExprVar { .. }) {
+                    classify.dotted_head_nodes.insert(Rc::as_ptr(receiver));
+                }
+            }
         }
+        _ => {}
     }
-    if let ExprData::ExprMethodCall { .. } = &*node.expr_data {
-        // A METHOD NAME IS NOT A BARE REFERENCE. `xs.length()` and `xs |> filter(f)` parse to
-        // the same node, and infer resolves its name through the RECEIVER's type -- a structural
-        // (algebra) method, else a service operation (`resolve_known_method_node`) -- never through
-        // a bare free-function lookup, so no import could ever be owed for it. Only the chain is
-        // kept, for the services-prefix lookup.
-        if let Some((chain, _)) = ref_field_chain(node) {
-            if !bound.iter().any(|(n, _)| n == &chain[0]) {
-                classify.bare_positions.free_chains.push(chain);
-            }
-        }
-        if let Some(receiver) = node.children.get(0) {
-            if let ExprData::ExprVar { .. } = &*receiver.expr_data {
-                classify.dotted_head_nodes.insert(Rc::as_ptr(receiver));
-            }
-        }
-    }
-    // This node's own binder — parameters and match-pattern bindings — is in scope for
-    // everything below it and is popped on the way out.
-    let introduced = binder_names_of(node, source_indices, classify);
+
     let restore_to = bound.len();
-    bound.extend(introduced);
-    if !skip_bare_name {
-        match &*node.expr_data {
-            ExprData::ExprVar { .. } => {
-                if !node.name.is_empty() {
-                    let bound_as = bound
-                        .iter()
-                        .rev()
-                        .find(|(n, _)| n == &node.name)
-                        .map(|(_, class)| *class);
-                    let module_path_head =
-                        chain_receiver && classify.module_path_heads.contains(&Rc::as_ptr(node));
-                    if classify.classify(bound_as, module_path_head) {
-                        bare.insert(node.name.clone());
-                        let dotted_head = classify.dotted_head_nodes.contains(&Rc::as_ptr(node));
-                        let positions = &mut classify.bare_positions;
-                        if dotted_head {
-                            positions.dotted_heads.insert(node.name.clone());
-                        } else {
-                            positions.undotted.insert(node.name.clone());
-                        }
+    binder_names_of(node, classify, bound);
+    if !matches!(slot, RecordField) {
+        match expr {
+            ExprData::ExprVar { .. } if !node.name.is_empty() => {
+                let binding = bound
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| n == &node.name)
+                    .map(|(_, class)| *class);
+                let head = matches!(slot, Receiver)
+                    && classify.module_path_heads.contains(&Rc::as_ptr(node));
+                if classify.classify(binding, head) {
+                    if classify.dotted_head_nodes.contains(&Rc::as_ptr(node)) {
+                        classify
+                            .bare_positions
+                            .dotted_heads
+                            .insert(node.name.clone());
+                    } else {
+                        classify.bare_positions.undotted.insert(node.name.clone());
                     }
                 }
             }
-            ExprData::ExprCall { .. } => {
-                if !node.name.is_empty() {
-                    // A call through a parameter or a local binding needs no module edge.
-                    let bound_as = bound.iter().rev().find(|(n, _)| n == &node.name);
-                    if bound_as.is_none() {
-                        bare.insert(node.name.clone());
-                        let positions = &mut classify.bare_positions;
-                        positions.undotted.insert(node.name.clone());
-                        positions.callees.insert(node.name.clone());
-                    }
+            ExprData::ExprCall { .. } if !node.name.is_empty() => {
+                if !bound.iter().any(|(n, _)| n == &node.name) {
+                    classify.bare_positions.undotted.insert(node.name.clone());
+                    classify.bare_positions.callees.insert(node.name.clone());
                 }
             }
             ExprData::ExprRecordLit { .. } => {
                 if !node.name.is_empty() {
-                    bare.insert(node.name.clone());
                     classify.bare_positions.undotted.insert(node.name.clone());
                 }
-                for c in node.children.iter() {
-                    collect_node_refs_inner(
-                        c,
-                        bare,
-                        chains,
-                        true,
-                        false,
-                        bound,
-                        source_indices,
-                        classify,
-                    );
-                }
-                for pr in node.properties.iter() {
-                    collect_node_refs_inner(
-                        pr,
-                        bare,
-                        chains,
-                        true,
-                        false,
-                        bound,
-                        source_indices,
-                        classify,
-                    );
+                for field in node.children.iter().chain(node.properties.iter()) {
+                    collect_node_refs(classify, field, RecordField, bound);
                 }
                 bound.truncate(restore_to);
                 return;
             }
             _ => {}
         }
-        if let Some(mp) = &node.match_pattern {
-            if let MatchPattern::VariantPattern { name, .. } = &**mp {
-                if !name.is_empty() {
-                    bare.insert(name.clone());
-                    classify.bare_positions.undotted.insert(name.clone());
-                }
+        if let Some(MatchPattern::VariantPattern { name, .. }) = node.match_pattern.as_deref() {
+            if !name.is_empty() {
+                classify.bare_positions.undotted.insert(name.clone());
             }
         }
     }
-    // A `let` BINDS OVER ITS LATER SIBLINGS, WHICH IS WHY THIS LOOP IS NOT A PLAIN `for`.
-    // On the prepared tree a block is a child list and a `let` is one of its members, carrying
-    // its bound name on the node and its VALUE as its only child. So the value is walked in the
-    // scope that precedes the binding — `let x = x` reads the outer `x`, as it must — and the
-    // name enters scope for the members that follow it. A `for` binds the same way over its
-    // body, the member after its collection.
-    let foreach_variable = matches!(&*node.expr_data, ExprData::ExprForEach)
-        .then(|| crate::v1_std_core::foreach_variable_at(node.clone(), source_indices.clone()));
+
+    // A let binds over later siblings. Its value still reads the outer
+    // scope. A loop variable likewise enters scope after the collection.
     let siblings_restore_to = bound.len();
-    for (idx, c) in node.children.iter().enumerate() {
-        let child_is_receiver = receiver_spine && idx == 0;
-        collect_node_refs_inner(
-            c,
-            bare,
-            chains,
-            false,
-            child_is_receiver,
-            bound,
-            source_indices,
-            classify,
-        );
-        if matches!(&*c.expr_data, ExprData::ExprLet) {
-            if c.name.is_empty() {
+    for (idx, child) in node.children.iter().enumerate() {
+        let slot = if receiver_spine && idx == 0 {
+            Receiver
+        } else {
+            Expression
+        };
+        collect_node_refs(classify, child, slot, bound);
+        if matches!(&*child.expr_data, ExprData::ExprLet) {
+            if child.name.is_empty() {
                 classify.refuse_binder("let binding", "binding carries no name");
             } else {
-                bound.push((c.name.clone(), ExprVarClass::BoundByLet));
+                bound.push((child.name.clone(), ExprVarClass::BoundByLet));
             }
         }
-        if let (0, Some(variable)) = (idx, &foreach_variable) {
-            if variable.is_empty() {
+        if idx == 0 && matches!(expr, ExprData::ExprForEach) {
+            let name = crate::v1_std_core::foreach_variable_at(
+                node.clone(),
+                classify.source_indices.clone(),
+            );
+            if name.is_empty() {
                 classify.refuse_binder("for binding", "no authored name recoverable from its span");
             } else {
-                bound.push((variable.clone(), ExprVarClass::BoundByForEach));
+                bound.push((name, ExprVarClass::BoundByForEach));
             }
         }
     }
     bound.truncate(siblings_restore_to);
     for p in node.params.iter() {
         if let Some(t) = &p.type_annotation {
-            collect_type_ref_names_positioned(t, bare, classify);
+            collect_type_ref_names(t, &mut classify.bare_positions.undotted);
         }
+        // Defaults resolve at module scope, outside the parameter bindings.
         if let Some(default) = crate::v1_std_core::param_node_default_value(p.clone()) {
-            let mut module_scope: Vec<(String, ExprVarClass)> = Vec::new();
-            collect_node_refs_inner(
-                &default,
-                bare,
-                chains,
-                false,
-                false,
-                &mut module_scope,
-                source_indices,
-                classify,
-            );
+            collect_node_refs(classify, &default, Expression, &mut Vec::new());
         }
     }
-    if let Some(b) = &node.body {
-        collect_node_refs_inner(
-            b,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
+    if let Some(body) = &node.body {
+        collect_node_refs(classify, body, Expression, bound);
     }
     if let Some(t) = &node.type_annotation {
-        collect_type_ref_names_positioned(t, bare, classify);
+        collect_type_ref_names(t, &mut classify.bare_positions.undotted);
     }
-    for u in node.uses.iter() {
-        collect_node_refs_inner(
-            u,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    for pr in node.properties.iter() {
-        collect_node_refs_inner(
-            pr,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
-    }
-    if let Some(tr) = &node.transport {
-        collect_node_refs_inner(
-            tr,
-            bare,
-            chains,
-            false,
-            false,
-            bound,
-            source_indices,
-            classify,
-        );
+    for child in node
+        .uses
+        .iter()
+        .chain(node.properties.iter())
+        .chain(node.transport.iter())
+    {
+        collect_node_refs(classify, child, Expression, bound);
     }
     bound.truncate(restore_to);
 }
@@ -12637,7 +12431,6 @@ pub fn release_process_caches_at_exit() {
     use std::mem::{forget, take};
     let whole = std::time::Instant::now();
     entry_resolve::PROCESS_RESOLVE_INDEX.with(|s| forget(take(&mut *s.borrow_mut())));
-    MODULE_PATH_INDEX_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_GRAPH_FACTS_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_EDGE_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     eprintln!(
@@ -12799,37 +12592,27 @@ mod reference_collector_binder_fixtures {
     fn free_names_under(source: &str, policy: BinderPolicy, modules: &[&str]) -> BTreeSet<String> {
         let (tree, lines) = parse_module_node_located("fixture/binder_fixture.dag", source)
             .expect("fixture parses");
-        let bare = parsed_file_references_in_tree(
+        let refs = parsed_file_references_in_tree(
             "fixture",
             &mut |name| modules.contains(&name),
             &tree,
             &lines,
         )
-        .expect("supported binders and reconciled occurrences")
-        .bare;
-        // THE MUTATION IS APPLIED TO THE RESULT, NOT TO THE PRODUCTION PATH. Forcing the answer
-        // here rather than behind a flag inside `collect_node_refs` keeps the shipped collector
-        // free of a test-only mode — a toggle whose only effect is "classify differently" is the
-        // escape hatch gunbc.design_argument::fail_closed forbids, and it would be reachable in production.
-        let bare: std::collections::HashSet<String> = match policy {
-            BinderPolicy::Real => bare,
-            // Everything bound: no occurrence is ever an edge.
-            BinderPolicy::EverythingBound => std::collections::HashSet::new(),
-            // Everything free: every occurrence is an edge, binders ignored.
-            BinderPolicy::EverythingFree => {
-                let mut all: std::collections::HashSet<String> = bare;
-                collect_every_var_name(&tree, &mut all);
-                all
-            }
-        };
-        bare.into_iter().collect()
+        .expect("supported binders and reconciled occurrences");
+        // Keep the two mutations in the fixture, outside the production walk.
+        let mut names: BTreeSet<_> = super::bare_reference_names(&refs.positions)
+            .cloned()
+            .collect();
+        match policy {
+            BinderPolicy::Real => {}
+            BinderPolicy::EverythingBound => names.clear(),
+            BinderPolicy::EverythingFree => collect_every_var_name(&tree, &mut names),
+        }
+        names
     }
 
     /// Every `ExprVar` name in the tree, binders ignored — the "everything free" mutation.
-    fn collect_every_var_name(
-        node: &Rc<crate::v1_std_core::Node>,
-        out: &mut std::collections::HashSet<String>,
-    ) {
+    fn collect_every_var_name(node: &Rc<crate::v1_std_core::Node>, out: &mut BTreeSet<String>) {
         if let crate::v1_std_core::ExprData::ExprVar { .. } = &*node.expr_data {
             if !node.name.is_empty() {
                 out.insert(node.name.clone());

@@ -1,0 +1,143 @@
+module test.claim.workspace_allocation_budget_wet_witness
+
+
+data budget_fixture_released_at: std.types.Timestamp = "2026-09-27T12:30:00Z"
+
+fn budget_fixture_initial_account() -> product.fabric.budget.MoneyAccount {
+  product.fabric.budget.MoneyAccount {
+    account: "fixture-account", currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger { appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 100) }, entries: [] }, leases: [],
+  }
+}
+
+fn budget_fixture_account_text(account: product.fabric.budget.MoneyAccount) -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_money_codec.workspace_money_json(account: account))
+}
+
+fn budget_fixture_reservation(key: std.types.NonEmptyStr, demand: product.fabric.identity.DemandKey) -> gunbc.workspace_allocation.WorkspaceReservation? {
+  let request = test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: key)
+  let work = gunbc.workspace_allocation.workspace_work(request: request).id
+  let demand_id = product.fabric.identity.FabricIdentity { principal: work.principal, key: demand }
+  let offer_id = product.fabric.identity.FabricIdentity { principal: "fixture-provider", key: "fixture-offer" as product.fabric.identity.OfferKey }
+  match product.fabric.budget.reserve_money(a: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account(), request: (product.fabric.budget.MoneyReservationRequest {
+    reference: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: demand_id, offer: offer_id),
+    generation: std.durable_compare_and_set.cas_generation_first(), maximum_liability: std.measure.money_amount_micro(count: 40), currency: extdeps.currency.currency.Usd,
+  })) {
+    product.fabric.budget.AccountAdvanced { account: committed } => match gunbc.workspace_allocation.workspace_memory_grant(request: request, work: work, attempt: (product.fabric.identity.FabricIdentity { principal: work.principal, key: "fixture-attempt" as product.fabric.identity.ExecutionAttemptKey })) {
+      gunbc.fabric.fabric_memory_grant_policy.MemoryGrantIssued { grant: granted } => std.optional.Present { value: gunbc.workspace_allocation.WorkspaceReservation {
+        request: request, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 7 }, generation: 1,
+        grant: granted, work: work, demand: demand_id, offer: offer_id,
+        money_account: committed, money_generation: std.durable_compare_and_set.cas_generation_first(),
+      } }
+      other => none
+    }
+    other => none
+  }
+}
+
+fn budget_fixture_released_allocation(reservation: gunbc.workspace_allocation.WorkspaceReservation) -> gunbc.workspace_allocation_store.WorkspaceAllocation? {
+  match gunbc.workspace_reservation_record.workspace_reservation_plan_from_json(value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_string(s: "/fixture/holds")),
+    extdeps.languages.json.emit.json_kv(key: "reservation", value: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)),
+  ])) {
+    std.optional.Absent => none
+    std.optional.Present { value: plan } => std.optional.Present { value: gunbc.workspace_allocation_store.WorkspaceAllocation {
+      retired_at: "", recorded_at: "", desired: gunbc.workspace_allocation_store.WorkspaceRetired, request: reservation.request,
+      plan: std.optional.Present { value: plan }, reservation: std.optional.Present { value: reservation },
+      phase: gunbc.workspace_allocation_store.WorkspaceReleased, connection: "", observed_at: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_at, reason: "Released",
+    } }
+  }
+}
+
+fn budget_fixture_ledger_written(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, allocations: std.types.List<gunbc.workspace_allocation_store.WorkspaceAllocation>) -> Bool {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
+    key: gunbc.workspace_allocation_store.workspace_owner_key(owner: test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "budget-question" as std.types.NonEmptyStr).owner),
+    expected: std.durable_compare_and_set.ExpectSlotAbsent,
+    proposed: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: map(allocations, a => gunbc.workspace_allocation_store.workspace_allocation_json(allocation: a)))) as std.types.NonEmptyStr,
+  ) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: binding, verified: verified) {
+      std.durable_compare_and_set.CasCommitted { committed: _ } => true
+      other => false
+    }
+  }
+}
+
+fn budget_fixture_settled_account(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, reservation: gunbc.workspace_allocation.WorkspaceReservation) -> String? {
+  match gunbc.workspace_allocation_release.workspace_release_prepare(store: gunbc.workspace_allocation_release.workspace_release_store(binding: binding), reservation: reservation, released_at: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_at) {
+    gunbc.workspace_allocation_release.WorkspaceReleasePrepared { plan: settled } => std.optional.Present { value: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: settled.released_account) }
+    gunbc.workspace_allocation_release.WorkspaceReleaseRefused { reason: _ } => none
+  }
+}
+
+fn budget_fixture_answer(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> String {
+  match gunbc.workspace_allocation_budget.workspace_budget_for_request(
+    store: binding,
+    request: test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "budget-question" as std.types.NonEmptyStr),
+    initial: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account(),
+  ) {
+    gunbc.workspace_allocation_budget.WorkspaceBudgetObserved { account: account } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: account)
+    gunbc.workspace_allocation_budget.WorkspaceBudgetUnreadable { reason: detail } => concat("budget unreadable: ", detail)
+  }
+}
+
+fn budget_fixture_scenario(body: fn(gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> Bool) -> Bool {
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_workspace_budget.XXXXXX" as std.types.NonEmptyStr) {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: root } => {
+      let observed = match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance) {
+        test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => body(gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops })
+        other => false
+      }
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
+      observed && cleaned.success
+    }
+    other => false
+  }
+}
+
+test fn without_a_released_reservation_the_budget_is_the_initial_account() -> Bool {
+  test.claim.workspace_allocation_budget_wet_witness.budget_fixture_scenario(body: binding =>
+    test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding)
+      == test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account()))
+}
+
+test fn after_one_released_reservation_the_budget_is_its_settled_account() -> Bool {
+  match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_reservation(key: "budget-first" as std.types.NonEmptyStr, demand: "fixture-demand-first" as product.fabric.identity.DemandKey) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_allocation(reservation: first) {
+      std.optional.Absent => false
+      std.optional.Present { value: first_released } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_scenario(body: binding =>
+        match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first) {
+          std.optional.Absent => false
+          std.optional.Present { value: settled } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released])
+            && settled != test.claim.workspace_allocation_budget_wet_witness.budget_fixture_account_text(account: test.claim.workspace_allocation_budget_wet_witness.budget_fixture_initial_account())
+            && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == settled
+        })
+    }
+  }
+}
+
+test fn after_two_released_reservations_the_budget_is_the_account_of_the_last_in_the_ledger() -> Bool {
+  match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_reservation(key: "budget-first" as std.types.NonEmptyStr, demand: "fixture-demand-first" as product.fabric.identity.DemandKey) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_reservation(key: "budget-second" as std.types.NonEmptyStr, demand: "fixture-demand-second" as product.fabric.identity.DemandKey) {
+      std.optional.Absent => false
+      std.optional.Present { value: second } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_allocation(reservation: first) {
+        std.optional.Absent => false
+        std.optional.Present { value: first_released } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_released_allocation(reservation: second) {
+          std.optional.Absent => false
+          std.optional.Present { value: second_released } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_scenario(body: binding =>
+            match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: first) {
+              std.optional.Absent => false
+              std.optional.Present { value: first_settled } => match test.claim.workspace_allocation_budget_wet_witness.budget_fixture_settled_account(binding: binding, reservation: second) {
+                std.optional.Absent => false
+                std.optional.Present { value: second_settled } => test.claim.workspace_allocation_budget_wet_witness.budget_fixture_ledger_written(binding: binding, allocations: [first_released, second_released])
+                  && first_settled != second_settled
+                  && test.claim.workspace_allocation_budget_wet_witness.budget_fixture_answer(binding: binding) == second_settled
+              }
+            })
+        }
+      }
+    }
+  }
+}
