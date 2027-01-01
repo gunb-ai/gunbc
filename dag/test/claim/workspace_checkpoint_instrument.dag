@@ -718,7 +718,7 @@ test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
   let advanced = gunbc.fabric.fabric_storage_r2_head.R2HeadAdvance { verdict: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvanceStep { delivery: std.delivery.settled_by_answer(answer: gunbc.fabric.fabric_storage_r2_head.R2HeadAdvancedTo { object: std.fabric_storage.fabric_object_ref_of(object: test.claim.workspace_checkpoint_instrument.put_object), generation: std.durable_compare_and_set.cas_generation_first() }) }, credential: gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: "MARKER-cause-not-carried" as std.types.NonEmptyStr }, staging: gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: ["/tmp/tmp.head-stage"] } }
   let dirty = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_head_advance(r: advanced)) {
-    std.process.ExitFailure { code: _, reason: r } => r == "workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup] staging=[/tmp/tmp.head-stage]"
+    std.process.ExitFailure { code: _, reason: r } => r == "workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[the removal of the write credential's private directory did not succeed; credential material may remain and requires cleanup] staging=1 private staging folders could not be removed; they may remain on the host's temporary folder and require cleanup" && (! r.contains("/tmp/tmp.head-stage"))
     std.process.ExitSuccess => false
   }
   let clean = match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_clean) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
@@ -1218,14 +1218,14 @@ test fn the_unconfirmed_verdicts_are_named_as_verdicts() -> Bool {
 
 test fn a_read_that_left_its_credential_is_residue_without_a_staging_path() -> Bool {
   match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingRemoved) {
-    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[]"], "")
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=0"], "")
     _ => false
   }
 }
 
-test fn a_read_that_left_its_credential_and_its_staging_names_both() -> Bool {
+test fn a_read_that_left_its_credential_and_its_staging_counts_the_staging() -> Bool {
   match gunbc.cloudflare.r2_staged_transfer.r2_fetch_settled(shredded: false, verdict: gunbc.cloudflare.r2_staged_transfer.R2FetchStagedAt { staged_path: "/tmp/tmp.read-stage/object" as std.types.NonEmptyStr, tag: std.optional.Absent }, staging_dir: "/tmp/tmp.read-stage" as std.types.NonEmptyStr, released: gunbc.cloudflare.r2_staged_transfer.R2StagingResidue { path: "/tmp/tmp.read-stage" }) {
-    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[/tmp/tmp.read-stage]"], "")
+    gunbc.cloudflare.r2_staged_transfer.R2FetchLocalFailure { cause: cause, staging: st } => (cause as String) == test.claim.workspace_checkpoint_instrument.read_credential_left_get_sentence && gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))) == join(["custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=1 private staging folders could not be removed; they may remain on the host's temporary folder and require cleanup"], "") && (! gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st))).contains("/tmp/tmp.read-stage"))
     _ => false
   }
 }
@@ -1245,7 +1245,7 @@ test fn an_exit_with_read_credential_residue_fails_a_run_that_succeeded() -> Boo
   }
   let c = gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_of_staging(s: match left { std.optional.Present { value: st } => gunbc.fabric.fabric_storage_r2_head.r2_head_staging_of(custody: st)  std.optional.Absent => gunbc.fabric.fabric_storage_r2_head.R2HeadStagingCustody { credential_residue: [], residue_paths: [] } })
   match gunbc.fabric.workspace_checkpoint_instrument.workspace_exit_with_custody(outcome: std.process.ExitSuccess, custody: c) {
-    std.process.ExitFailure { code: _, reason: r } => r == join(["workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=[]"], "")
+    std.process.ExitFailure { code: _, reason: r } => r == join(["workspace_checkpoint: the run completed but the clean up of its residue did not succeed; residue may remain and requires cleanup: custody=RESIDUE credential=[", test.claim.workspace_checkpoint_instrument.read_credential_residue_sentence, "] staging=0"], "")
     std.process.ExitSuccess => false
   }
 }
@@ -1276,5 +1276,78 @@ fn sole(entries: std.types.List<std.checkpointed_workspace.WorkspaceEntry?>) -> 
   match entries {
     std.algebra.Cons { head: std.optional.Present { value: e }, tail: std.algebra.Empty } => std.optional.Present { value: e }
     _ => std.optional.Absent
+  }
+}
+
+test fn the_tally_line_counts_and_never_names_an_excluded_credential_member() -> Bool {
+  let listing = join([
+    "f\t644\tREADME.md\t//120\t",
+    "l\t777\tlatest\t//9\tREADME.md",
+    "f\t600\t.env\t//40\t",
+    "f\t644\ttarget/release/gunbc\t//9000\t",
+    "f\t600\tkeys/MARKERserver.pem\t//400\t",
+    "f\t644\tprojects/p/0d3a.jsonl\t//5000\t",
+    "f\t644\tprojects/p/memory/note.md\t//300\t",
+    "f\t644\thistory.jsonl\t//700\t",
+    "",
+  ], "\0")
+  match gunbc.fabric.workspace_source.workspace_source_tally(root: tally_root, exclusions: gunbc.fabric.workspace_source.workspace_exclusions(), listing: listing) {
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyMalformed { record_number: _, fault: _ } => false
+    gunbc.fabric.workspace_source.WorkspaceSourceTallyOk { tally: t } =>
+      gunbc.fabric.workspace_source.workspace_tally_line(e: gunbc.fabric.workspace_source.WorkspaceSourceEnumerated { root: tally_root, tally: t }) == "root clone path=/home/u/gunbc files=2 symlinks=1 excluded=4 excluded_credentials=2 excluded_credential_bytes=440 excluded_transcripts=2 excluded_transcript_bytes=5700 transcript_placeholders=2 build_output=1"
+        && (! gunbc.fabric.workspace_source.workspace_tally_line(e: gunbc.fabric.workspace_source.WorkspaceSourceEnumerated { root: tally_root, tally: t }).contains("MARKER"))
+  }
+}
+
+test fn a_staging_residue_counts_the_folders_and_never_names_them() -> Bool {
+  let c = gunbc.fabric.workspace_checkpoint_instrument.WorkspaceCustody { credential_residue: [gunbc.cloudflare.r2_staged_transfer.credential_residue_cause], staging_residue: ["/tmp/MARKER-stage/dir" as std.types.NonEmptyStr, "/tmp/MARKER-stage/two" as std.types.NonEmptyStr] }
+  let w = gunbc.fabric.workspace_checkpoint_instrument.workspace_custody_words(c: c)
+  w == join(["custody=RESIDUE credential=[", gunbc.cloudflare.r2_staged_transfer.credential_residue_cause as String, "] staging=2 private staging folders could not be removed; they may remain on the host's temporary folder and require cleanup"], "")
+    && (! w.contains("MARKER"))
+}
+
+test fn a_receipt_write_failure_turns_a_success_into_one_fixed_sentence() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_receipt_write_failed_finish(outcome: std.process.ExitSuccess) {
+    std.process.ExitFailure { code: c, reason: r } => c == extdeps.process.posix_exit.exit_code_general_error && r == "the run completed; the receipt could not be written, so whether anything was left behind on the host is not known"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_receipt_write_failure_keeps_the_code_and_appends_the_fixed_sentence() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_receipt_write_failed_finish(outcome: std.process.ExitFailure { code: 7, reason: "MARKER closed outcome reason" }) {
+    std.process.ExitFailure { code: c, reason: r } => c == 7 && r == "MARKER closed outcome reason\nthe receipt could not be written, so whether anything was left behind on the host is not known"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_receipt_write_failure_keeps_a_general_error_code_and_its_reason() -> Bool {
+  let f = gunbc.fabric.workspace_source.workspace_receipt_write_failed_finish(outcome: std.process.ExitFailure { code: extdeps.process.posix_exit.exit_code_general_error, reason: "the run refused" })
+  match f {
+    std.process.ExitFailure { code: c, reason: r } => c == extdeps.process.posix_exit.exit_code_general_error && r == "the run refused\nthe receipt could not be written, so whether anything was left behind on the host is not known"
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_single_observed_slot_is_counted_in_the_refusal() -> Bool {
+  let a = gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: std.optional.Present { value: "gmail9" }, observed: ["gmail2"])
+  gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-unknown requested=gmail9 observed=1 (no /home/briansrls/.claude@gmail9 exists)"
+}
+
+test fn no_observed_slot_is_counted_as_zero() -> Bool {
+  let a = gunbc.fabric.workspace_source.workspace_agent_state_slot_admission(requested: none, observed: [])
+  gunbc.fabric.workspace_source.workspace_agent_state_slot_words(admission: a) == "agent_state_slot=refused-absent observed=0 (WORKSPACE_AGENT_STATE_SLOT names no slot; there is no default)"
+}
+
+test fn a_workspace_finish_reports_the_run_when_the_receipt_could_not_be_written() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_finish(path: "/dev/null/receipt.txt", receipt: "workspace_finish MARKER receipt body\n", outcome: std.process.ExitSuccess) {
+    std.process.ExitFailure { code: c, reason: r } => c == extdeps.process.posix_exit.exit_code_general_error && r == "the run completed; the receipt could not be written, so whether anything was left behind on the host is not known" && (! r.contains("MARKER"))
+    std.process.ExitSuccess => false
+  }
+}
+
+test fn a_workspace_finish_carries_the_outcome_when_the_receipt_was_written() -> Bool {
+  match gunbc.fabric.workspace_source.workspace_finish(path: "target/workspace-finish-receipt.txt", receipt: "workspace_finish MARKER receipt body\n", outcome: std.process.ExitFailure { code: 5, reason: "the rate refused" }) {
+    std.process.ExitFailure { code: c, reason: r } => c == 5 && r == "the rate refused" && (! r.contains("MARKER"))
+    _ => false
   }
 }
