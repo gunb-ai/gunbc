@@ -24,8 +24,17 @@ fn region_at(address: String) -> String { concat("    OperationRegion (BIOS, Sys
 
 fn shipped_at(address: String) -> String { table_with(heading: shipped_heading, region: region_at(address: address), other: [], roots: both_roots) }
 
+fn fix_recognising(table: String) -> gunbc.host.board_boot_fixes.BoardBootFix {
+  let fix = h8dg6()
+  gunbc.host.board_boot_fixes.BoardBootFix { board_name: fix.board_name, firmware_version: fix.firmware_version, ranges: fix.ranges, heading: fix.heading, firmware_data: fix.firmware_data, recognised: gunbc.host.board_boot_fixes.recognised_digest(fix: fix, shipped: table) as std.content_hash.Sha256DigestHex, console: fix.console, kernel: fix.kernel }
+}
+
 fn corrected(shipped: String) -> gunbc.host.board_boot_fixes.TableCorrection {
-  gunbc.host.board_boot_fixes.corrected_table(fix: h8dg6(), ranges: gunbc.host.board_boot_fixes.root_ranges(fix: h8dg6()), shipped: shipped)
+  gunbc.host.board_boot_fixes.corrected_table(fix: fix_recognising(table: shipped_at(address: "CFEB4064")), shipped: shipped)
+}
+
+fn corrected_as_recorded(table: String) -> gunbc.host.board_boot_fixes.TableCorrection {
+  gunbc.host.board_boot_fixes.corrected_table(fix: fix_recognising(table: table), shipped: table)
 }
 
 fn source_of(c: gunbc.host.board_boot_fixes.TableCorrection) -> String {
@@ -56,95 +65,56 @@ test fn the_firmware_data_is_found_by_name_and_its_fields_keep_their_place() -> 
 
 test fn each_root_gains_its_own_range_after_what_shipped() -> Bool {
   let source = source_of(c: corrected(shipped: shipped_at(address: "CFEB4064")))
-  std.algebra.string_contains(s: source, pattern: "                Shipped (0x01)\n                QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed, Prefetchable, ReadWrite,\n                    0x0000000000000000,\n                    0x0000009000000000,\n                    0x000000BFFFFFFFFF,\n                    0x0000000000000000,\n                    0x0000003000000000,\n                    ,, , AddressRangeMemory, TypeStatic)\n            })")
-    && std.algebra.string_contains(s: source, pattern: "                    0x000000C000000000,\n                    0x000000EFFFFFFFFF,")
+  std.algebra.string_contains(s: source, pattern: "                Shipped (0x01)\n                QWordMemory (ResourceProducer, PosDecode, MinFixed, MaxFixed, Prefetchable, ReadWrite,\n                    0x0000000000000000,\n                    0x0000009000000000,\n                    0x0000009FFFFFFFFF,\n                    0x0000000000000000,\n                    0x0000001000000000,\n                    ,, , AddressRangeMemory, TypeStatic)\n            })")
+    && std.algebra.string_contains(s: source, pattern: "                    0x0000008000000000,\n                    0x00000087FFFFFFFF,")
 }
 
-test fn a_second_memory_address_is_refused() -> Bool {
-  let table = table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: ["    OperationRegion (MORE, SystemMemory, 0xCFEB5000, 0x10)"], roots: both_roots)
-  refused_with(c: corrected(shipped: table), part: "another memory address")
+fn with_line(line: String) -> String { table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: [line], roots: both_roots) }
+
+test fn any_table_but_the_recorded_one_is_refused() -> Bool {
+  let recorded = shipped_at(address: "CFEB4064")
+  let changed = [
+    with_line(line: "    OperationRegion (MORE, SystemMemory, 0xCFEB5000, 0x10)"),
+    with_line(line: "    OperationRegion (MORE, SystemMemory, 0x100000000, 0x10)"),
+    with_line(line: "    OperationRegion (MORE,  SystemMemory,  0xE0000000,  0x10)"),
+    with_line(line: "    OperationRegion (MORE, SystemMemory, LOCL, 0x10)"),
+    table_with(heading: "DefinitionBlock (\"\", \"DSDT\", 1, \"1BC12\", \"1BC12000\", 0x00000000)", region: region_at(address: "CFEB4064"), other: [], roots: both_roots),
+    table_with(heading: shipped_heading, region: "    OperationRegion (BIOS, SystemMemory, 0xCFEB4064, 0x80)", other: [], roots: both_roots),
+    join(split(s: recorded, delimiter: "DMAX,   8"), "DMAX,   16"),
+    join(split(s: recorded, delimiter: "Offset (0x1C)"), "Offset (0x11C)"),
+    shipped_at(address: "ZZ"),
+    shipped_at(address: "1CFEB4064"),
+    concat(recorded, recorded),
+    "",
+  ]
+  source_of(c: corrected(shipped: recorded)) != "" && all(changed, t => refused_with(c: corrected(shipped: t), part: "not the hardware table"))
 }
 
-test fn an_address_that_cannot_be_read_is_refused() -> Bool {
-  let table = table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: ["    OperationRegion (MORE, SystemMemory, 0xZZ, 0x10)"], roots: both_roots)
-  refused_with(c: corrected(shipped: table), part: "another memory address")
+test fn what_the_disassembler_writes_above_the_table_does_not_matter() -> Bool {
+  let recorded = shipped_at(address: "CFEB4064")
+  let titled = concat("/*\n * Disassembly of dsdt.dat, Sat Dec 26 22:05:55 2026\n */\n", recorded)
+  source_of(c: corrected(shipped: titled)) == concat("/*\n * Disassembly of dsdt.dat, Sat Dec 26 22:05:55 2026\n */\n", source_of(c: corrected(shipped: recorded)))
 }
 
-test fn a_hardware_address_is_no_reason_to_refuse() -> Bool {
-  let table = table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: ["    OperationRegion (PMEL, SystemMemory, 0xE006807A, One)", "        OperationRegion (TVID, SystemMemory, 0xFED40F00, 0x02)"], roots: both_roots)
-  source_of(c: corrected(shipped: table)) != ""
-}
-
-test fn another_table_is_refused() -> Bool {
-  let table = table_with(heading: "DefinitionBlock (\"\", \"DSDT\", 1, \"1BC12\", \"1BC12000\", 0x00000000)", region: region_at(address: "CFEB4064"), other: [], roots: both_roots)
-  refused_with(c: corrected(shipped: table), part: "not the hardware table")
-}
-
-test fn a_data_region_of_another_length_is_refused() -> Bool {
-  let table = table_with(heading: shipped_heading, region: "    OperationRegion (BIOS, SystemMemory, 0xCFEB4064, 0x80)", other: [], roots: both_roots)
-  refused_with(c: corrected(shipped: table), part: "data region")
+test fn a_field_position_that_is_not_understood_is_refused_even_in_a_recorded_table() -> Bool {
+  let recorded = shipped_at(address: "CFEB4064")
+  let at = position => join(split(s: recorded, delimiter: "Offset (0x1C), "), position)
+  source_of(c: corrected_as_recorded(table: at("Offset (0x11C), "))) != ""
+    && std.algebra.string_contains(s: source_of(c: corrected_as_recorded(table: at("Offset (0x11C), "))), pattern: "Offset (0x140), ")
+    && all(["Offset (0x1C), XTRA, 8, ", "Offset (LOCL), ", "Offset (0xZZ), "], p => refused_with(c: corrected_as_recorded(table: at(p)), part: "data region"))
 }
 
 test fn a_missing_or_repeated_root_is_refused() -> Bool {
   let missing = table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: [], roots: ["        Device (PC40)"])
   let repeated = table_with(heading: shipped_heading, region: region_at(address: "CFEB4064"), other: [], roots: append(both_roots, items: ["        Device (PC40)"]))
-  refused_with(c: corrected(shipped: missing), part: "PCI root") && refused_with(c: corrected(shipped: repeated), part: "PCI root")
-}
-
-type Placed { next: Int, fits: Bool }
-
-fn rounded_up(n: Int, step: Int) -> Int { (n + step - 1) / step * step }
-
-fn cards_fit(first: Int, last: Int, card_ranges: std.types.List<Int>) -> Bool {
-  fold(card_ranges, init: Placed { next: first, fits: true }, f: (acc, size) => {
-    let at = rounded_up(n: acc.next, step: size)
-    let end = at + size + 32 * 1048576
-    Placed { next: end, fits: acc.fits && end - 1 <= last }
-  }).fits
-}
-
-fn slots_behind(chip: String) -> Int {
-  filter(extdeps.boards.h8dg6_layout.h8_physical_layout.paths, p => (p.origin as String) == chip && starts_with(s: p.target as String, prefix: "SLOT")).length()
-}
-
-test fn every_slot_may_hold_any_card_of_up_to_32_gib() -> Bool {
-  let mixes = [[], [16], [32], [16, 16], [16, 32], [32, 16], [32, 32], [16, 16, 16], [32, 16, 32], [16, 32, 16], [32, 32, 32]]
-  let ranges = gunbc.host.board_boot_fixes.root_ranges(fix: h8dg6())
-  ranges.length() == 2 && all(["NB1", "NB2"], chip => slots_behind(chip: chip) == 3) && all(ranges, r => all(mixes, mix => cards_fit(first: r.first, last: r.last, card_ranges: map(mix, g => g * gib))))
-}
-
-test fn the_first_hand_made_range_held_only_one_card() -> Bool {
-  cards_fit(first: 512 * gib, last: 544 * gib - 1, card_ranges: [16 * gib]) && !cards_fit(first: 512 * gib, last: 544 * gib - 1, card_ranges: [16 * gib, 16 * gib])
-}
-
-test fn the_ranges_clear_the_most_memory_the_board_takes_and_each_other() -> Bool {
-  let ranges = gunbc.host.board_boot_fixes.root_ranges(fix: h8dg6())
-  all(ranges, r => r.first >= 516 * gib && r.last < extdeps.cpu.amd_family_15h_address_map.reserved_from)
-    && all(ranges, a => filter(ranges, b => a.first <= b.last && b.first <= a.last).length() == 1)
-}
-
-fn route_values(number: Int, node: Int, first: Int, last: Int) -> std.types.List<String> {
-  map(extdeps.cpu.amd_family_15h_address_map.mmio_range_values(r: extdeps.cpu.amd_family_15h_address_map.MmioRange { number: number, node: node, link: 1, first: first, last: last }), v =>
-    concat(extdeps.numeric.base16.int_to_lower_hex(n: v.register), "=", extdeps.numeric.base16.int_to_lower_hex(n: v.value)))
-}
-
-test fn the_routes_match_what_the_serving_machine_reads_back() -> Bool {
-  join(route_values(number: 3, node: 0, first: 512 * gib, last: 544 * gib - 1), " ") == "9c=87ffff10 98=80000003"
-    && join(route_values(number: 4, node: 2, first: 576 * gib, last: 640 * gib - 1), " ") == "a4=9fffff12 a0=90000003"
-}
-
-test fn every_processor_node_gets_every_route() -> Bool {
-  let commands = map(gunbc.host.board_network_start.route_commands(fix: h8dg6()), c => join(extdeps.exec.command.argv_words(command: c), " "))
-  commands.length() == 16
-    && all(["18", "19", "1a", "1b"], n => filter(commands, c => std.algebra.string_contains(s: c, pattern: concat("0000:00:", n, ".1"))).length() == 4)
-    && commands.first() == std.optional.Present { value: "setpci -s 0000:00:18.1 a4.l=bfffff12" }
+  refused_with(c: corrected_as_recorded(table: missing), part: "PCI root") && refused_with(c: corrected_as_recorded(table: repeated), part: "PCI root")
 }
 
 data base: String = "http://192.0.2.1:8080/"
 
 fn machine_with(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> gunbc.host.board_network_start.NetworkStartedMachine {
   let lionel = gunbc.host.board_network_start.lionel_network_start
-  gunbc.host.board_network_start.NetworkStartedMachine { host: lionel.host, board_name: board, firmware_version: firmware, clients: lionel.clients, disk: lionel.disk, memory: lionel.memory }
+  gunbc.host.board_network_start.NetworkStartedMachine { host: lionel.host, board_name: board, declared_firmware_version: firmware, clients: lionel.clients, disk: lionel.disk, memory: lionel.memory }
 }
 
 fn menu_of(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr) -> String {
@@ -157,7 +127,7 @@ fn labels_of(menu: String) -> std.types.List<String> {
 
 test fn a_known_board_starts_from_its_disk_with_the_corrected_table_first_in_memory() -> Bool {
   let menu = menu_of(board: "H8DG6/H8DGi", firmware: "3.5c")
-  starts_with(s: menu, prefix: "DEFAULT disk\nPROMPT 0\nTIMEOUT 10\nLABEL disk\n  KERNEL http://192.0.2.1:8080/lionel-disk/vmlinuz\n  APPEND initrd=http://192.0.2.1:8080/lionel-disk/table.cpio,http://192.0.2.1:8080/lionel-disk/initrd root=UUID=5d84def9-7c01-449a-bae0-4c5089968b6a ro earlycon=uart8250,io,0x3e8,115200n8 console=tty0 console=ttyS2,115200n8 pcie_port_pm=off modprobe.blacklist=nouveau,nvidiafb gunbc.table=corrected\n")
+  starts_with(s: menu, prefix: "DEFAULT disk\nPROMPT 0\nTIMEOUT 10\nLABEL disk\n  KERNEL http://192.0.2.1:8080/lionel-disk/vmlinuz\n  APPEND initrd=http://192.0.2.1:8080/lionel-disk/table.cpio,http://192.0.2.1:8080/lionel-disk/initrd root=UUID=5d84def9-7c01-449a-bae0-4c5089968b6a ro earlycon=uart8250,io,0x3e8,115200n8 console=tty0 console=ttyS2,115200n8 pcie_port_pm=off modprobe.blacklist=nouveau,nvidiafb\n")
     && labels_of(menu: menu) == ["LABEL disk", "LABEL disk-shipped-table", "LABEL memory"]
 }
 
@@ -169,7 +139,7 @@ test fn the_two_other_ways_to_start_do_not_depend_on_the_correction() -> Bool {
       std.algebra.string_contains(s: text, pattern: "initrd=http://192.0.2.1:8080/lionel-disk/initrd root=")
         && std.algebra.string_contains(s: text, pattern: "initrd=http://192.0.2.1:8080/live-bios/initrd ip=dhcp url=http://192.0.2.1:8080/iso/ubuntu-24.04.3-live-server-amd64.iso cloud-config-url=/dev/null ds=nocloud-net;s=http://192.0.2.1:8080/live-bios/seed/ ")
         && !std.algebra.string_contains(s: text, pattern: "table.cpio")
-        && !std.algebra.string_contains(s: text, pattern: "gunbc.table")
+        && std.algebra.string_contains(s: text, pattern: " systemd.mask=t10-cards.service\nLABEL memory")
   }
 }
 
@@ -197,25 +167,12 @@ test fn every_network_start_client_is_a_readable_address() -> Bool {
   all(gunbc.host.board_network_start.network_started_machines, m => gunbc.host.board_network_start.network_start_clients(machine: m).length() == std.algebra.non_empty_to_list(xs: m.clients).length())
 }
 
-fn files_refused(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, table: String, part: String) -> Bool {
-  match gunbc.host.board_network_start.board_files(board_name: board, firmware_version: firmware, shipped_table: table) {
-    gunbc.host.board_network_start.BoardFilesReady { files: _ } => false
-    gunbc.host.board_network_start.BoardFilesRefused { cause } => std.algebra.string_contains(s: cause as String, pattern: part)
-  }
+fn table_refused(board: std.types.NonEmptyStr, firmware: std.types.NonEmptyStr, part: String) -> Bool {
+  refused_with(c: gunbc.host.board_network_start.corrected_table_for(board_name: board, firmware_version: firmware, shipped_table: shipped_at(address: "CFEB4064")), part: part)
 }
 
-test fn no_files_for_another_firmware_board_or_table() -> Bool {
-  let table = shipped_at(address: "CFEB4064")
-  files_refused(board: "H8DG6/H8DGi", firmware: "3.6a", table: table, part: "not for 3.6a")
-    && files_refused(board: "H11SSL-i", firmware: "2.4", table: table, part: "needs no correction")
-    && files_refused(board: "H8DG6/H8DGi", firmware: "3.5c", table: "", part: "not the hardware table")
-}
-
-test fn the_routes_are_set_only_in_a_start_with_the_corrected_table() -> Bool {
-  match gunbc.host.board_network_start.board_files(board_name: "H8DG6/H8DGi", firmware_version: "3.5c", shipped_table: shipped_at(address: "CFEB4064")) {
-    gunbc.host.board_network_start.BoardFilesRefused { cause: _ } => false
-    gunbc.host.board_network_start.BoardFilesReady { files } =>
-      map(files, f => f.name) == ["dsdt.dsl", "gunbc-address-routes.service"]
-        && any(files, f => std.algebra.string_contains(s: f.content, pattern: "ConditionKernelCommandLine=gunbc.table=corrected\n") && std.algebra.string_contains(s: f.content, pattern: "ExecStart=/usr/bin/setpci -s 0000:00:18.1 a4.l=bfffff12\n"))
-  }
+test fn no_table_for_another_firmware_board_or_table() -> Bool {
+  table_refused(board: "H8DG6/H8DGi", firmware: "3.6a", part: "not for 3.6a")
+    && table_refused(board: "H11SSL-i", firmware: "2.4", part: "needs no correction")
+    && table_refused(board: "H8DG6/H8DGi", firmware: "3.5c", part: "not the hardware table")
 }
