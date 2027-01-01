@@ -23,16 +23,19 @@ data added_row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow = gu
   carries_non_empty_wrappers: false
 }
 
-fn forwarded_features(host_dependencies: std.types.List<String>) -> std.types.List<extdeps.rust.cargo.CargoFeature> {
+fn forwards(host_dependencies: std.types.List<String>, expected: std.types.List<extdeps.rust.cargo.CargoFeature>) -> Bool {
   match v1.compiler.stage0_crates.partition_crate_plan_outcome_over(rows: [foundation, added_row], host_dependencies: host_dependencies, registry_dependencies: []) {
-    v1.compiler.stage0_crates.Stage0CratePlanOk { plan } => plan.crates |> filter(c => c.package_name == added) |> flat_map(c => c.features)
-    _ => []
+    v1.compiler.stage0_crates.Stage0CratePlanOk { plan } => {
+      let planned = plan.crates |> filter(c => c.package_name == added)
+      (planned |> count) == 1 && all(planned, c => c.features == expected)
+    }
+    _ => false
   }
 }
 
 test fn a_crate_the_tree_declares_for_the_host_forwards_its_feature() -> Bool {
-  forwarded_features(host_dependencies: [added]) == [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: "fixture-runtime")]
-    && forwarded_features(host_dependencies: []) == []
+  forwards(host_dependencies: [added], expected: [v1.compiler.runtime_rust.rt_text_lookup_work_counter_forward(dependency_package: "fixture-runtime")])
+    && forwards(host_dependencies: [], expected: [])
 }
 
 fn host_root(host_dependencies: std.types.List<String>) -> String {
