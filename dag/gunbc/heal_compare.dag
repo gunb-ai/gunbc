@@ -205,21 +205,8 @@ fn heal_hand_findings(emitted: std.types.List<String>, emitted_src: String, work
   })
 }
 
-fn workspace_member_findings() -> std.types.List<gunbc.heal_check.HealFinding> {
-  let path = gunbc.stage0.workspace_members.manifest_path
-  match gunbc.heal_check.heal_read(path: path) {
-    gunbc.heal_check.HealReadAbsent { cause } => [gunbc.heal_check.ArtifactRefused { path, cause }]
-    gunbc.heal_check.HealReadBytes { content: manifest } =>
-      match gunbc.stage0.workspace_members.expected(manifest: manifest) {
-        gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => [gunbc.heal_check.ArtifactRefused { path, cause: reason }]
-        gunbc.generated_artifact_production.ArtifactGenerated { content } =>
-          if content == manifest { [] } else { [gunbc.heal_check.ArtifactDrifted { path }] }
-      }
-  }
-}
-
 fn heal_artifact_findings() -> std.types.List<gunbc.heal_check.HealFinding> {
-  fold(gunbc.seed_build_artifact_emit.seed_build_productions(), init: workspace_member_findings(), f: fn(acc, p) {
+  fold(gunbc.seed_build_artifact_emit.seed_build_productions(), init: [], f: fn(acc, p) {
     let path = gunbc.generated_artifact.artifact_path(a: p.artifact)
     match p.generate() {
       gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: r } => concat(acc, [gunbc.heal_check.ArtifactRefused { path: path, cause: r }])
@@ -345,7 +332,7 @@ fn heal_check_outcome_in(work: String) -> gunbc.heal_check.HealCheckOutcome {
           gunbc.heal_check.HealChecked {
             work: work,
             mirrors: count(committed),
-            artifacts: count(gunbc.seed_build_artifact_emit.seed_build_paths()),
+            artifacts: count(gunbc.seed_build_artifact_emit.seed_build_productions()),
             findings: concat(
               concat(heal_population_findings(committed: committed, emitted: emitted, partition: heal_partition(emitted_dir: emitted_dir)), heal_mirror_findings(committed: committed, emitted: emitted, emitted_src: emitted_src)),
               concat(concat(heal_hand_findings(emitted: all_emitted, emitted_src: emitted_src, work: work), heal_artifact_findings()), heal_partition_boundary_findings(work: work))

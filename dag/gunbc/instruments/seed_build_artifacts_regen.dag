@@ -1,33 +1,10 @@
 module gunbc.instruments.seed_build_artifacts_regen
 
 
-fn write_and_verify(path: String, content: String) -> std.process.ProcessExit {
-  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
-  if w.success {
-    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-    if r.success && r.content == content { std.process.ExitSuccess }
-    else { std.process.exit_failure(reason: concat("readback differs from the written bytes for ", path)) }
-  } else { std.process.exit_failure(reason: concat("write failed for ", path, ": ", w.error)) }
-}
-
-fn regenerate_workspace_members() -> std.process.ProcessExit {
-  let path = gunbc.stage0.workspace_members.manifest_path
-  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
-  if !r.success {
-    std.process.exit_failure(reason: concat("cannot read ", path, ": ", r.error))
-  } else {
-    match gunbc.stage0.workspace_members.expected(manifest: r.content) {
-      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: concat(path, ": ", reason))
-      gunbc.generated_artifact_production.ArtifactGenerated { content } =>
-        if content == r.content { std.process.ExitSuccess } else { write_and_verify(path: path, content: content) }
-    }
-  }
-}
-
 fn main_wet() -> std.process.ProcessExit {
   std.algebra.fold_list(
     xs: gunbc.seed_build_artifact_emit.seed_build_productions(),
-    empty: regenerate_workspace_members(),
+    empty: std.process.ExitSuccess,
     cons: fn(acc, p) {
       let a = p.artifact
       match acc {
@@ -35,8 +12,14 @@ fn main_wet() -> std.process.ProcessExit {
         std.process.ExitSuccess =>
           match p.generate() {
             gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: concat(concat("generation refused for ", gunbc.generated_artifact.artifact_path(a: a)), concat(": ", reason)))
-            gunbc.generated_artifact_production.ArtifactGenerated { content } =>
-              write_and_verify(path: gunbc.generated_artifact.artifact_path(a: a), content: content)
+            gunbc.generated_artifact_production.ArtifactGenerated { content } => {
+              let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.generated_artifact.artifact_path(a: a), content: content)
+              if w.success {
+                let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: a))
+                if r.success && r.content == content { std.process.ExitSuccess }
+                else { std.process.exit_failure(reason: concat("readback differs from the written bytes for ", gunbc.generated_artifact.artifact_path(a: a))) }
+              } else { std.process.exit_failure(reason: concat(concat("write failed for ", gunbc.generated_artifact.artifact_path(a: a)), concat(": ", w.error))) }
+            }
           }
       }
     }
