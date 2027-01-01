@@ -17,6 +17,34 @@ data git_disabled_config_value: String = "0"
 data git_disabled_maintenance_config_value: String = "false"
 data git_maintenance_auto_config_key: String = "maintenance.auto"
 
+data git_local_env_vars_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "git-scm.com/docs/gitcli"
+  }
+}
+
+data git_env_guard_unset_flag: String = "-u"
+
+data git_env_guard_word_separator: String = " "
+
+data git_env_guard_text: String = "-u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_OBJECT_DIRECTORY -u GIT_DIR -u GIT_WORK_TREE -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_INDEX_FILE -u GIT_NO_REPLACE_OBJECTS -u GIT_REPLACE_REF_BASE -u GIT_PREFIX -u GIT_SHALLOW_FILE -u GIT_COMMON_DIR"
+
+fn git_inherited_repository_env_names() -> std.types.List<std.types.NonEmptyStr> {
+  std.algebra.list_map(
+    xs: filter(std.host_text.string_split_on(s: extdeps.git.git_env_guard_text, delimiter: extdeps.git.git_env_guard_word_separator), predicate: fn(w) { w != extdeps.git.git_env_guard_unset_flag && w != "" }),
+    f: fn(w) { w as std.types.NonEmptyStr },
+  )
+}
+
+fn git_inherited_repository_env_bindings() -> std.types.List<std.env_binding.EnvBinding> {
+  extdeps.git.git_inherited_repository_env_names().map(name => std.env_binding.EnvUnset { name: name as String })
+}
+
+fn git_guarded_env_bindings(extra: std.types.List<std.env_binding.EnvBinding>) -> std.types.List<std.env_binding.EnvBinding> {
+  concat(extdeps.git.git_inherited_repository_env_bindings(), extra)
+}
+
 fn git_untrusted_config_env_bindings() -> std.types.List<std.env_binding.EnvBinding> {
   [git_config_global_env_binding, git_config_nosystem_env_binding]
 }
@@ -38,14 +66,14 @@ fn git_maintenance_auto_disabled_config_tail(repo: std.types.FilePath) -> std.ty
 
 fn git_shared_repository_group_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: git_untrusted_config_env_bindings(),
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_shared_repository_group_config_tail(repo: repo)),
   )
 }
 
 fn git_gc_auto_disabled_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: git_untrusted_config_env_bindings(),
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_gc_auto_disabled_config_tail(repo: repo)),
   )
 }
@@ -72,21 +100,21 @@ data git_shared_repository_posture_readbacks: std.types.List<GitLocalConfigExpec
 
 fn git_maintenance_auto_disabled_config_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: git_untrusted_config_env_bindings(),
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: git_maintenance_auto_disabled_config_tail(repo: repo)),
   )
 }
 
 fn git_repack_quiet_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: git_maintenance_env_bindings(home: repo),
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_maintenance_env_bindings(home: repo)),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "gc", "--quiet"]),
   )
 }
 
 fn git_pack_refs_all_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: git_maintenance_env_bindings(home: repo),
+    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_maintenance_env_bindings(home: repo)),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "pack-refs", "--all"]),
   )
 }
@@ -100,7 +128,7 @@ data git_dir_flag_prefix: String = "--git-dir="
 data git_work_tree_flag_prefix: String = "--work-tree="
 
 fn git_untrusted_config_env_words() -> std.types.List<String> {
-  extdeps.tools.env.env_bindings_argv(bindings: git_untrusted_config_env_bindings())
+  extdeps.tools.env.env_bindings_argv(bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()))
 }
 
 fn git_isolated_home_netrc_path(home: std.types.FilePath) -> std.types.FilePath {
@@ -115,9 +143,11 @@ fn git_isolated_home_env_argv(home: std.types.FilePath) -> std.types.List<String
 }
 
 fn git_isolated_home_env_bindings(home: std.types.FilePath) -> std.types.List<std.env_binding.EnvBinding> {
-  concat(
-    [git_home_env_binding(home: home)],
-    concat(git_untrusted_config_env_bindings(), [git_terminal_prompt_disabled_env_binding]),
+  extdeps.git.git_guarded_env_bindings(
+    extra: concat(
+      [extdeps.git.git_home_env_binding(home: home)],
+      concat(extdeps.git.git_untrusted_config_env_bindings(), [extdeps.git.git_terminal_prompt_disabled_env_binding]),
+    ),
   )
 }
 
@@ -144,7 +174,7 @@ data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdep
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [extdeps.git.git_local_env_vars_external_authority_anchor]
 }
 
 data git_diff_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
@@ -1249,7 +1279,7 @@ service git.Core {
     input {}
     output { branch: String from "stdout" }
     readonly
-    transport shell { argv: ["git", "rev-parse", "--abbrev-ref", "HEAD"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "rev-parse", "--abbrev-ref", "HEAD"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1261,7 +1291,7 @@ service git.Core {
     input {}
     output { branches: std.types.List<String> from "stdout_lines" }
     readonly
-    transport shell { argv: ["git", "branch", "-r", "--format=%(refname:short)"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "branch", "-r", "--format=%(refname:short)"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1277,7 +1307,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "ls-remote", "--heads", "{remote}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "ls-remote", "--heads", "{remote}"] }
   }
 
   operation RemoteUrlIn {
@@ -1289,7 +1319,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repository_path}", "remote", "get-url", "{remote}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "remote", "get-url", "{remote}"] }
   }
 
   operation ForEachRefIn {
@@ -1303,6 +1333,7 @@ service git.Core {
     readonly
     transport shell {
       argv: [
+        "env", "-S", git_env_guard_text,
         "git", "-C", "{repository_path}", "for-each-ref",
         "--sort=refname",
         "--format=%(refname)%00%(objectname)%00%(symref)"
@@ -1320,7 +1351,7 @@ service git.Core {
     }
     readonly
     transport shell {
-      argv: ["git", "-C", "{repository_path}", "worktree", "list", "--porcelain", "-z"]
+      argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "worktree", "list", "--porcelain", "-z"]
     }
   }
 
@@ -1332,7 +1363,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     transport shell {
-      argv: ["git", "-C", "{repo}", "worktree", "add", "--quiet", "{path}", "{start_point}"]
+      argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "worktree", "add", "--quiet", "{path}", "{start_point}"]
     }
   }
 
@@ -1345,7 +1376,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repository_path}", "write-tree"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "write-tree"] }
   }
 
   operation CommitTreeInRepo {
@@ -1357,7 +1388,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repository_path}", "show", "-s", "--format=%T", "{commit}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "show", "-s", "--format=%T", "{commit}"] }
   }
 
   operation TrackedWorktreeDiffFromInRepo {
@@ -1369,7 +1400,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repository_path}", "diff", "--name-only", "-z", "{treeish}", "--"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "diff", "--name-only", "-z", "{treeish}", "--"] }
   }
 
   operation GrepFixedLinesInRepo {
@@ -1381,7 +1412,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repository_path}", "grep", "-n", "-I", "-F", "-e", "{pattern}", "--", "{pathspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repository_path}", "grep", "-n", "-I", "-F", "-e", "{pattern}", "--", "{pathspec}"] }
   }
 
   operation LsFiles {
@@ -1389,7 +1420,7 @@ service git.Core {
     input {}
     output { files: std.types.List<std.types.FilePath> from "stdout_lines" }
     readonly
-    transport shell { argv: ["git", "ls-files"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "ls-files"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1401,7 +1432,7 @@ service git.Core {
     input { base: std.types.GitRef, head: std.types.GitRef = "HEAD" }
     output { diff: String from "stdout" }
     readonly
-    transport shell { argv: ["git", "diff", "{base}", "{head}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "{base}", "{head}"] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1416,7 +1447,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "diff", "--name-only", "{base}", "{head}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "--name-only", "{base}", "{head}"] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1432,7 +1463,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "diff", "--name-only", "--no-renames", "{base}", "{head}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "--name-only", "--no-renames", "{base}", "{head}"] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1447,7 +1478,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "diff", "--name-only", "{base}...{head}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "--name-only", "{base}...{head}"] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1462,7 +1493,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "diff", "-U0", git_diff_range_argv(base: base, head: head, range: range)] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "-U0", git_diff_range_argv(base: base, head: head, range: range)] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1477,7 +1508,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "diff", "--name-status", "-z", git_diff_range_argv(base: base, head: head, range: range)] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "diff", "--name-status", "-z", git_diff_range_argv(base: base, head: head, range: range)] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1489,7 +1520,7 @@ service git.Core {
     input { since: String }
     output { commits: std.types.List<std.types.CommitSha> from "stdout_lines" }
     readonly
-    transport shell { argv: ["git", "rev-list", "{since}..HEAD"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "rev-list", "{since}..HEAD"] }
     exit {
       0 => Unit
       128 => String "Invalid ref or not a git repository"
@@ -1501,7 +1532,7 @@ service git.Core {
     input { path: std.types.FilePath }
     output { commits: std.types.List<std.types.CommitSha> from "stdout_lines" }
     readonly
-    transport shell { argv: ["git", "log", "--format=%H", "--", "{path}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "log", "--format=%H", "--", "{path}"] }
     exit {
       0 => Unit
       128 => String "Invalid path or not a git repository"
@@ -1513,7 +1544,7 @@ service git.Core {
     input { before: String }
     output { base_ref: std.types.CommitSha from "stdout" }
     readonly
-    transport shell { argv: ["git", "rev-list", "-1", "--before={before}", "HEAD"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "rev-list", "-1", "--before={before}", "HEAD"] }
     exit {
       0 => Unit
       128 => String "Invalid date expression or not a git repository"
@@ -1529,7 +1560,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "show", "{ref}:{path}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "show", "{ref}:{path}"] }
     exit {
       0 => Unit
       128 => String "File not found or invalid ref"
@@ -1543,7 +1574,7 @@ service git.Core {
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "--work-tree={work_tree}", "restore", "--source={ref}", "--worktree", "--", "{path}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "--work-tree={work_tree}", "restore", "--source={ref}", "--worktree", "--", "{path}"] }
     exit {
       0 => Unit
       nonzero => String "Path absent at ref, invalid ref, or not a git repository"
@@ -1558,7 +1589,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime={stall_deadline_seconds}", "fetch", "--no-tags", "{remote}", "{ref}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime={stall_deadline_seconds}", "fetch", "--no-tags", "{remote}", "{ref}"] }
     exit {
       0 => Unit
       nonzero => String "Fetch failed or exceeded its typed no-progress deadline"
@@ -1573,7 +1604,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "fetch", "--prune", "{remote}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "fetch", "--prune", "{remote}"] }
     exit {
       0 => Unit
       nonzero => String "Fetch failed"
@@ -1588,7 +1619,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "rev-parse", "--short", "HEAD"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "rev-parse", "--short", "HEAD"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1604,7 +1635,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "config", "--local", "--get", "{key}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "config", "--local", "--get", "{key}"] }
     exit {
       0 => Unit
       1 => String "Key not found in local config"
@@ -1619,7 +1650,7 @@ service git.Core {
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "config", "--local", "{key}", "{value}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "config", "--local", "{key}", "{value}"] }
     exit {
       0 => Unit
       nonzero => String "Config set failed"
@@ -1635,7 +1666,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "config", "--local", "--get", "{key}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "config", "--local", "--get", "{key}"] }
     exit {
       0 => Unit
       1 => String "Key not found in local config"
@@ -1650,7 +1681,7 @@ service git.Core {
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "config", "--local", "{key}", "{value}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "config", "--local", "{key}", "{value}"] }
     exit {
       0 => Unit
       nonzero => String "Config set failed"
@@ -1664,7 +1695,7 @@ service git.Core {
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "init", "-q"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "init", "-q"] }
     exit {
       0 => Unit
       nonzero => String "Init failed"
@@ -1678,7 +1709,7 @@ service git.Core {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "add", "-A"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "add", "-A"] }
   }
 
   operation CommitInRepo {
@@ -1688,7 +1719,7 @@ service git.Core {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "commit", "-q", "-m", "{message}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "commit", "-q", "-m", "{message}"] }
   }
 
   operation CheckoutNewBranchInRepo {
@@ -1698,7 +1729,7 @@ service git.Core {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "checkout", "-q", "-b", "{branch}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "checkout", "-q", "-b", "{branch}"] }
   }
 
   operation CheckoutNewBranchAtInRepo {
@@ -1708,7 +1739,7 @@ service git.Core {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "checkout", "-q", "-b", "{branch}", "{start_point}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "checkout", "-q", "-b", "{branch}", "{start_point}"] }
   }
 
   operation CheckoutBranchInRepo {
@@ -1718,7 +1749,7 @@ service git.Core {
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "checkout", "-q", "{branch}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "checkout", "-q", "{branch}"] }
   }
 
   operation MergeNoEditInRepo {
@@ -1729,7 +1760,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "merge", "--no-edit", "{branch}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "merge", "--no-edit", "{branch}"] }
   }
 
   operation LsFilesUnmergedInRepo {
@@ -1741,7 +1772,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "ls-files", "-u", "--", "{path}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "ls-files", "-u", "--", "{path}"] }
   }
 
   operation LsFilesStageZPathspecInRepo {
@@ -1753,7 +1784,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "ls-files", "-z", "--stage", "--", "{pathspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "ls-files", "-z", "--stage", "--", "{pathspec}"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1768,7 +1799,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "ls-files", "-z", "--stage"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "ls-files", "-z", "--stage"] }
     exit {
       0 => Unit
       128 => String "Not a git repository"
@@ -1784,7 +1815,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "ls-remote", "{remote}", "{ref_name}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "ls-remote", "{remote}", "{ref_name}"] }
   }
 
   operation RevParseInRepo {
@@ -1796,7 +1827,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "rev-parse", "{target}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "rev-parse", "{target}"] }
   }
 
   operation FetchForcedRefInRepo {
@@ -1807,7 +1838,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "fetch", "--quiet", "--force", "{remote}", "{refspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "fetch", "--quiet", "--force", "{remote}", "{refspec}"] }
   }
 
   operation FetchForcedRefInRepoTrustingSource {
@@ -1818,7 +1849,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "fetch", "--quiet", "--force", "--upload-pack={upload_pack}", "{remote}", "{refspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "fetch", "--quiet", "--force", "--upload-pack={upload_pack}", "{remote}", "{refspec}"] }
   }
 
   operation PushForcedRefInRepo {
@@ -1829,7 +1860,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "push", "--quiet", "--force", "{remote}", "{refspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "push", "--quiet", "--force", "{remote}", "{refspec}"] }
   }
 
   operation PushRefInRepo {
@@ -1850,7 +1881,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "push", "--quiet", "{lease}", "{remote}", "{refspec}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "push", "--quiet", "{lease}", "{remote}", "{refspec}"] }
   }
 
   operation CatFileBlobInRepo {
@@ -1861,7 +1892,7 @@ service git.Core {
       success: Bool from "exit_success"
     }
     readonly
-    transport shell { argv: ["git", "-C", "{repo}", "cat-file", "-p", "{oid}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "cat-file", "-p", "{oid}"] }
     exit {
       0 => Unit
       128 => String "Not a valid object name"
@@ -1877,7 +1908,7 @@ service git.Core {
       stderr: String from "stderr"
     }
     transport shell {
-      argv: ["git", "-C", "{repo}", "update-ref", "{ref}", "{new_value}", "{expected_old}"]
+      argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "update-ref", "{ref}", "{new_value}", "{expected_old}"]
     }
   }
 
@@ -1891,7 +1922,7 @@ service git.Core {
     }
     readonly
     transport shell {
-      argv: ["git", "-C", "{repo}", "reflog", "show", "--format=%H %gd %gs", "{ref}"]
+      argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "reflog", "show", "--format=%H %gd %gs", "{ref}"]
     }
   }
 
@@ -1905,7 +1936,7 @@ service git.Core {
     }
     readonly
     transport shell {
-      argv: ["git", "-C", "{repo}", "ls-files", "--others", "--exclude-standard", "-z"]
+      argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "ls-files", "--others", "--exclude-standard", "-z"]
     }
   }
 
@@ -1917,7 +1948,7 @@ service git.Core {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "-C", "{repo}", "reset", "--hard", "{target}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "-C", "{repo}", "reset", "--hard", "{target}"] }
   }
 }
 
@@ -2133,7 +2164,7 @@ service git.Worktree {
       stdout: String from "stdout"
       stderr: String from "stderr"
     }
-    transport shell { argv: ["git", "worktree", "add", "{path}", "-b", "{branch}", "{remote_ref}"] }
+    transport shell { argv: ["env", "-S", git_env_guard_text, "git", "worktree", "add", "{path}", "-b", "{branch}", "{remote_ref}"] }
     exit {
       0 => Unit
       nonzero => String "Worktree add failed"
