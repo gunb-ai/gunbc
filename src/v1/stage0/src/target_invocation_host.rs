@@ -408,14 +408,31 @@ fn run_cli_wire_program(
     outcome
 }
 
-fn emitted_build_outcome(
+fn emitted_build_outcome<T>(
     label: &str,
-    status: i64,
-    warnings: i64,
-    headers: &[String],
-    counters: String,
+    prefix: &str,
+    run: Result<cli_run::native_lane_runner::CompilerRun<T>, String>,
+    describe: impl FnOnce(T) -> String,
 ) -> InvocationOutcome {
-    match cli_run::emitted_build_not_clean_cause(label, status, warnings, headers) {
+    let held = match run {
+        Ok(held) => held,
+        Err(cause) => return subject_unreached(cause),
+    };
+    let counters = format!(
+        "{prefix}: closure={} binary={} seed={} exit_status={} warning_count={} {}",
+        held.closure_identity,
+        held.binary_identity,
+        held.seed_identity,
+        held.exit_status,
+        held.warning_count,
+        describe(held.door),
+    );
+    match cli_run::emitted_build_not_clean_cause(
+        label,
+        held.exit_status,
+        held.warning_count,
+        &held.warning_headers,
+    ) {
         Some(cause) => InvocationOutcome {
             termination: InvocationTermination::InvocationObservationDidNotHold,
             message: format!("{cause}\n{counters}"),
@@ -456,28 +473,12 @@ fn subject_unreached(message: String) -> InvocationOutcome {
 /// the absorbing answer gunbc.design_argument::fail_closed forbids, and here it would report a broken bench as a
 /// broken compiler.
 fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
-    match cli_run::run_self_host(source_roots) {
-        Ok(held) => {
-            let counters = format!(
-                "self-host v1->v2: closure={} binary={} seed={} exit_status={} warning_count={} \
-                 door_refusal_reason=\"{}\"",
-                held.closure_identity,
-                held.binary_identity,
-                held.seed_identity,
-                held.exit_status,
-                held.warning_count,
-                held.door_refusal_reason,
-            );
-            emitted_build_outcome(
-                "SELF-HOST",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-                counters,
-            )
-        }
-        Err(cause) => subject_unreached(cause),
-    }
+    emitted_build_outcome(
+        "SELF-HOST",
+        "self-host v1->v2",
+        cli_run::native_lane_runner::run_self_host(source_roots),
+        |reason| format!("door_refusal_reason=\"{reason}\""),
+    )
 }
 
 /// THE NATIVE FRONTIER PRODUCER: did one complete native run keep the debt
@@ -544,32 +545,21 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
 /// nothing until `walk_cli_door` ran it, so the instrument admitted a door that compiled and was
 /// never opened.
 fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
-    match cli_run::run_v2_native_cli(source_roots) {
-        Ok(held) => {
-            let counters = format!(
-                "v2-native-cli: closure={} binary={} seed={} exit_status={} warning_count={} \
-                 door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
-                 generation_one_executable={}",
-                held.closure_identity,
-                held.binary_identity,
-                held.seed_identity,
-                held.exit_status,
-                held.warning_count,
-                held.door_exit_status,
-                held.door_emitted_bytes,
-                held.door_refusal_exit_status,
-                held.generation_one_executable,
-            );
-            emitted_build_outcome(
-                "V2-NATIVE-CLI",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-                counters,
+    emitted_build_outcome(
+        "V2-NATIVE-CLI",
+        "v2-native-cli",
+        cli_run::native_lane_runner::run_v2_native_cli(source_roots),
+        |door| {
+            format!(
+                "door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
+             generation_one_executable={}",
+                door.exit_status,
+                door.emitted_bytes,
+                door.refusal_exit_status,
+                door.generation_one_executable.display(),
             )
-        }
-        Err(cause) => subject_unreached(cause),
-    }
+        },
+    )
 }
 
 /// THE EMITTED-WORKSPACE PRODUCER (Pkg7e). SubjectUnreached when the emission, the plan, the render
@@ -2744,6 +2734,17 @@ pub struct TestInvocationOptions {
     pub dry_run: bool,
 }
 
+// Admission has already decided which modes permit a store. Opening it
+// records the trimmed path. Only an effect lookup reads from that path.
+fn open_fixture_store(
+    path: Option<&str>,
+) -> Option<Rc<crate::recorded_fixture::RecordedFixtureStore>> {
+    path.map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(crate::recorded_fixture::RecordedFixtureStore::open)
+        .map(Rc::new)
+}
+
 impl TestInvocationOptions {
     /// THE FLAGS AS THE MODEL DECLARES THEM: `gunbc.test_admission` `TestModeFlags`, built from what
     /// the caller spelled and nothing else. An omitted store and a blank store stay distinct here,
@@ -2762,14 +2763,6 @@ impl TestInvocationOptions {
             source_roots_nonempty: !self.source_roots.is_empty(),
             fixture_store: store.to_owned(),
         })
-    }
-
-    fn fixture_store_path(&self) -> Option<std::path::PathBuf> {
-        self.fixture_store
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(std::path::PathBuf::from)
     }
 
     // A whitespace-only argument is absent. Keep all other path bytes, including
@@ -3684,7 +3677,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             &classes.claim.iter().cloned().collect::<Vec<_>>(),
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
-            cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
+            open_fixture_store(options.fixture_store.as_deref()),
             options.eval_step_standing,
         );
     }
@@ -5966,7 +5959,7 @@ mod test_batch_admission_controls {
             ..with_store()
         };
         granted(&request, Some(ExecutionMode::Hermetic));
-        assert!(cli_run::claim_fixture_store_rc(&request.fixture_store_path()).is_some());
+        assert!(open_fixture_store(request.fixture_store.as_deref()).is_some());
     }
 
     /// THE REPLACE-NOT-APPEND RULE, READABLE IN THE GRANTED VALUE. `--source-root` REPLACES the default

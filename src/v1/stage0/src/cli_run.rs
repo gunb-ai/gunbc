@@ -63,10 +63,9 @@ pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrate
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
     emitted_build_not_clean_cause, run_native_claim_program, run_native_serve_program,
-    run_self_host, run_self_host_frontier, run_v2_native_cli, run_v2_native_cli_emit,
-    NativeClaimProgramAttempt, NativeClaimProgramRun, NativeServeContention, NativeServeLaunches,
-    NativeServePhases, NativeServeProgramRun, PreparationCause, PreparationRefusal, SelfHostHeld,
-    V2NativeCliHeld,
+    run_self_host_frontier, run_v2_native_cli_emit, NativeClaimProgramAttempt,
+    NativeClaimProgramRun, NativeServeContention, NativeServeLaunches, NativeServePhases,
+    NativeServeProgramRun, PreparationCause, PreparationRefusal,
 };
 mod entry_anchor;
 #[allow(clippy::disallowed_macros)]
@@ -283,10 +282,11 @@ pub(crate) fn collect_dag_files_typed(
 }
 
 pub(crate) fn collect_dag_files_result(
-    dir: &std::path::Path,
-    files: &mut Vec<derived_row_roster::AcquiredDag>,
-) -> Result<(), String> {
-    collect_dag_files_typed(dir, files).map_err(String::from)
+    dir: &Path,
+) -> Result<Vec<derived_row_roster::AcquiredDag>, String> {
+    let mut files = Vec::new();
+    collect_dag_files_typed(dir, &mut files)?;
+    Ok(files)
 }
 
 pub(crate) fn extract_module_path(content: &str) -> Option<String> {
@@ -325,13 +325,7 @@ pub fn report_moduleless_dag_entry_skips(skipped_paths: &[String]) {
 /// be asking the population that already excluded them.
 fn moduleless_dag_entry_paths_under_root(root_prefix: &str) -> Result<Vec<String>, String> {
     let root_abs = process_workspace_root().join(root_prefix);
-    let mut paths = Vec::new();
-    // THE FALLIBLE WALK, NOT THE PANICKING WRAPPER. `collect_dag_files` is
-    // `collect_dag_files_result(..).unwrap_or_else(|e| panic!(..))`, so a missing root, a root
-    // that is a regular file, or any `read_dir` failure bypassed `CompileDisposition` with an
-    // untyped panic where a located refusal belongs. Fixing the per-FILE read while the
-    // DIRECTORY walk still panicked would have been half a repair.
-    collect_dag_files_result(&root_abs, &mut paths).map_err(|cause| {
+    let paths = collect_dag_files_result(&root_abs).map_err(|cause| {
         format!("cannot walk {root_prefix} while taking the module-less population: {cause}")
     })?;
     let mut entry_files: Vec<(String, String)> = Vec::new();
@@ -1617,30 +1611,19 @@ fn module_index_path_key(path: &Path) -> String {
 // roster layer) OR ROADMAP 5-dissolve-patches retires HAND path handling.
 // Discriminating receipts: try_anchor_source_root_resolves_declared_present_root /
 // try_anchor_source_root_skips_declared_absent_root.
-/// Resolve a source/pool-root spelling to an absolute directory under
-/// [`process_workspace_root`]; absolute paths baked from the compile-time [`workspace_root`]
-/// (sccache cross-runner) are re-anchored when missing on disk. Non-panicking sibling of
-/// [`anchor_source_root`] for DECLARED layer/pool roots whose absence is legitimate (a
-/// modeled-before-implemented location, e.g. `dag/compiler` in the medium-structure roster):
-/// `None` when the root exists under no anchoring, so the caller skips it LOUDLY (counted line)
-/// instead of panicking mid-floor. CLI-provided roots keep the strict panicking contract - a
-/// typo'd argument must refuse, never skip.
+/// A declared layer may not yet exist in this checkout.
 fn try_anchor_source_root(root: &str) -> Option<String> {
-    anchor_source_root_typed(root).ok()
+    admit_source_root(root).ok()
 }
 
-/// THE PANICKING FORM, for the callers that hold a root already admitted. A caller that must refuse
-/// an ordinary user-caused root (missing, or a file) asks `admit_source_root`; a DECLARED root whose
-/// absence is legitimate asks `try_anchor_source_root`. All three read `anchor_source_root_typed`.
+/// Callers that have already admitted the root may require it to be present.
 fn anchor_source_root(root: &str) -> String {
-    anchor_source_root_typed(root).unwrap_or_else(|cause| panic!("anchor_source_root: {cause}"))
+    admit_source_root(root).unwrap_or_else(|cause| panic!("anchor_source_root: {cause}"))
 }
 
-/// ANCHORING IS FALLIBLE: a root that cannot be resolved to a directory is a typed refusal, not a
-/// panic. The checks `try_build_module_index` ran AFTER anchoring were unreachable, because this
-/// panicked first -- so `a_missing_source_root_refuses_at_source_discovery_instead_of_panicking`
-/// and its file-root twin were red on main (the v1 unit tests do not run on the required path).
-fn anchor_source_root_typed(root: &str) -> Result<String, String> {
+/// Resolve a directory in this workspace. If a baked absolute path is gone,
+/// try the same relative directory under the running process's root.
+pub(crate) fn admit_source_root(root: &str) -> Result<String, String> {
     let p = Path::new(root);
     let ws = process_workspace_root();
     if p.is_absolute() {
@@ -2618,7 +2601,7 @@ pub(crate) fn default_source_roots() -> Vec<String> {
 /// spelling — gunbc.design_argument::guarantee_ladder *structurally impossible*, replacing a validation that never existed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RegenSourceRoot {
-    /// The v1 seed tree — every `.dag` under it seeds the closure.
+    /// The v1 compiler tree supplies the starting modules for seed assembly.
     SeedV1,
     /// The shared `.dag` corpus — reached only through imports from the seed.
     DagCorpus,
@@ -2648,7 +2631,7 @@ pub struct RegenSourceRoots {
 }
 
 impl RegenSourceRoots {
-    /// The root whose `.dag` files seed the closure whole.
+    /// The root where the seed host policy selects the starting modules.
     pub fn entry(self) -> RegenSourceRoot {
         self.entry
     }
@@ -2697,8 +2680,8 @@ pub fn regen_source_roots() -> RegenSourceRoots {
 
 /// Every `(repo-relative path, source text)` in the stage0 compile closure.
 ///
-/// Start with the modules under `src/v1` and the providers required by Rust.
-/// Acquire their dependencies from the same regeneration roots.
+/// A claim module enters when reached by a compiler dependency or a declared
+/// Rust input. This selection only applies to assembly of the seed.
 pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, String> {
     let roots = regen_source_roots();
     let abs_roots: Vec<String> = roots
@@ -2725,14 +2708,6 @@ pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, St
 }
 
 pub(crate) type ModuleSourceIndex = HashMap<String, Rc<v1_compiler_compile::SourceFile>>;
-
-/// WHETHER ONE `--source-root` IS A DIRECTORY TO WALK, as a typed refusal. The one admission every
-/// index builder asks -- the whole-tree builder below and the demand-acquired route
-/// (`demand_acquire`) -- so a missing root, or a file where a directory belongs, refuses on both
-/// rather than being skipped on one (review 90892 on the demand-acquired entry compile).
-pub(crate) fn admit_source_root(root: &str) -> Result<String, String> {
-    anchor_source_root_typed(root)
-}
 
 /// Strict indexing accepts another spelling of the same file. With primary
 /// precedence the first root owns its modules and later roots only fill gaps.
@@ -2762,9 +2737,7 @@ pub(crate) fn try_build_module_index(
         } else {
             PathBuf::from(admit_source_root(root)?)
         };
-        let mut dag_files = Vec::new();
-        collect_dag_files_result(&anchored, &mut dag_files)?;
-        for source in dag_files {
+        for source in collect_dag_files_result(&anchored)? {
             let path = source.path();
             let content = source
                 .read()
@@ -3215,9 +3188,13 @@ mod entry_admission_tests {
     /// they go red both if the panic returns AND if the refusal loses its phase.
     #[test]
     fn a_missing_source_root_refuses_at_source_discovery_instead_of_panicking() {
-        let (phase, cause) = cause_of(compile_emission(&request(
-            "fixtures/definitely-not-a-real-root",
-        )));
+        let root = "fixtures/definitely-not-a-real-root";
+        let (phase, cause) = cause_of(compile_emission(&request(root)));
+        let result = DemandAcquisition::for_entry(
+            &[root.into()],
+            demand_acquire::CustomRootDuplicate::Refuse,
+        );
+        assert_eq!(result.err(), Some(admit_source_root(root).unwrap_err()));
         assert_eq!(phase, "source-discovery", "cause: {cause}");
         assert!(
             cause.contains("source root does not exist"),
@@ -3230,6 +3207,11 @@ mod entry_admission_tests {
     #[test]
     fn a_file_named_as_a_source_root_refuses_and_says_it_is_not_a_directory() {
         let (phase, cause) = cause_of(compile_emission(&request(SUBJECT)));
+        let result = DemandAcquisition::for_entry(
+            &[SUBJECT.into()],
+            demand_acquire::CustomRootDuplicate::FirstRootWins,
+        );
+        assert_eq!(result.err(), Some(admit_source_root(SUBJECT).unwrap_err()));
         assert_eq!(phase, "source-discovery", "cause: {cause}");
         assert!(
             cause.contains("not a directory"),
@@ -3253,39 +3235,15 @@ mod entry_admission_tests {
         );
     }
 
-    /// THE ENTRY ARM CARRIES THE MARKER `gunbc.emit_diagnostic_observation` CONSUMES, and the
-    /// primary-root arm does NOT. The first keeps that instrument able to confirm an
-    /// entry-scoped measurement; the second keeps it REFUSING a whole-root population reported
-    /// as one entry's -- the substitution the marker prevents, so carrying it on both arms would
-    /// be worse than on neither.
-    ///
-    /// This arm exists because a rewording in this PR deleted the marker: it was an adjective
-    /// inside a progress sentence, so nothing could notice, and the consumer that had landed on
-    /// main meanwhile would have answered `EmitScopeUnconfirmed` for every per-entry measurement.
     #[test]
     fn the_scope_receipt_marks_the_entry_arm_and_only_the_entry_arm() {
-        let entry = CompileSubject::Entry("dag/std/logic.dag".to_string()).scope_receipt();
-        assert!(
-            entry.render().contains(EMIT_ENTRY_SCOPE_MARKER),
-            "the entry arm must carry the marker the .dag decoder matches on: {}",
-            entry.render()
-        );
-        assert!(
-            entry.render().contains("dag/std/logic.dag"),
-            "and must name the entry it measured: {}",
-            entry.render()
-        );
-        let root = CompileSubject::PrimaryRoot("src/v2".to_string()).scope_receipt();
-        assert!(
-            !root.render().contains(EMIT_ENTRY_SCOPE_MARKER),
-            "a whole-root compile must NOT claim an entry-scoped closure: {}",
-            root.render()
-        );
-        assert!(
-            root.render().contains("src/v2"),
-            "but must still state what it measured: {}",
-            root.render()
-        );
+        let entry = CompileSubject::Entry("dag/std/logic.dag".into()).scope_receipt();
+        assert_eq!(entry, "reference-derived closure entry=dag/std/logic.dag");
+        assert!(entry.contains(EMIT_ENTRY_SCOPE_MARKER));
+
+        let root = CompileSubject::PrimaryRoot("src/v2".into()).scope_receipt();
+        assert_eq!(root, "primary-root population root=src/v2");
+        assert!(!root.contains(EMIT_ENTRY_SCOPE_MARKER));
     }
 
     /// TARGET ADMISSION PRECEDES SUBJECT DISCOVERY, proven with a subject that cannot be
@@ -3549,30 +3507,6 @@ pub enum CompileSubject {
 /// as prose cleanup, silently disarms a consumer that landed on main afterwards (#9190).
 pub const EMIT_ENTRY_SCOPE_MARKER: &str = "reference-derived closure";
 
-/// WHAT A COMPILE MEASURED, AS A VALUE DERIVED FROM THE SUBJECT.
-///
-/// The scope used to be an adjective inside a progress sentence, losable by rewording. Derived
-/// from `CompileSubject`, the receipt cannot disagree with the run, and the `PrimaryRoot` arm
-/// STATES what it measured -- a consumer no longer infers scope from argv or file counts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompileScopeReceipt {
-    EntryReferenceClosure { entry: String },
-    PrimaryRootPopulation { root: String },
-}
-
-impl CompileScopeReceipt {
-    pub fn render(&self) -> String {
-        match self {
-            CompileScopeReceipt::EntryReferenceClosure { entry } => {
-                format!("{EMIT_ENTRY_SCOPE_MARKER} entry={entry}")
-            }
-            CompileScopeReceipt::PrimaryRootPopulation { root } => {
-                format!("primary-root population root={root}")
-            }
-        }
-    }
-}
-
 impl CompileSubject {
     /// The primary root a POPULATION subject compiles, or `None` for an entry. The population
     /// arms share every step after admission, so they read the root from one place.
@@ -3583,16 +3517,12 @@ impl CompileSubject {
         }
     }
 
-    /// The scope receipt for this subject. Total over the coproduct, so a new subject cannot be
-    /// added without deciding what it measures.
-    pub fn scope_receipt(&self) -> CompileScopeReceipt {
+    /// Render directly from the subject. Only an entry can attest that a
+    /// measured population is its reference-derived closure.
+    pub fn scope_receipt(&self) -> String {
         match self {
-            CompileSubject::Entry(path) => CompileScopeReceipt::EntryReferenceClosure {
-                entry: path.clone(),
-            },
-            CompileSubject::PrimaryRoot(root) => {
-                CompileScopeReceipt::PrimaryRootPopulation { root: root.clone() }
-            }
+            Self::Entry(entry) => format!("{EMIT_ENTRY_SCOPE_MARKER} entry={entry}"),
+            Self::PrimaryRoot(root) => format!("primary-root population root={root}"),
         }
     }
 
@@ -7224,7 +7154,7 @@ fn enter_loaded_program(
     crate::v1_rt::Hash,
 ) {
     let started = std::time::Instant::now();
-    let mut ctx = make_eval_context_with_fixture_store(
+    let mut ctx = v1_interpreter::InterpContext::with_fixture_store(
         loaded.graph.as_ref(),
         loaded.source_indices.clone(),
         execution_mode,
@@ -10878,15 +10808,25 @@ use v1_interpreter::{ExtdepsParsedModule, OperationArgvDeclaration};
 pub trait CliInterpreterContext: Sized {
     fn new(
         graph: &v1_compiler_compile::ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: v1_interpreter::ExecutionMode,
-    ) -> Self;
+    ) -> Self {
+        Self::with_fixture_store(graph, source_indices, execution_mode, None)
+    }
+
     fn with_fixture_store(
         graph: &v1_compiler_compile::ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+        source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
         execution_mode: v1_interpreter::ExecutionMode,
         fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    ) -> Self;
+    ) -> Self {
+        Self::over_scope_indexes(
+            v1_interpreter::InterpContext::build_scope_indexes(graph, source_indices),
+            execution_mode,
+            fixture_store,
+        )
+    }
+
     fn over_scope_indexes(
         indexes: Rc<v1_interpreter::PreparedScopeIndexes>,
         execution_mode: v1_interpreter::ExecutionMode,
@@ -10895,27 +10835,6 @@ pub trait CliInterpreterContext: Sized {
 }
 
 impl CliInterpreterContext for v1_interpreter::InterpContext {
-    fn new(
-        graph: &v1_compiler_compile::ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-        execution_mode: v1_interpreter::ExecutionMode,
-    ) -> Self {
-        Self::with_fixture_store(graph, source_indices, execution_mode, None)
-    }
-
-    fn with_fixture_store(
-        graph: &v1_compiler_compile::ResolvedGraph,
-        source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-        execution_mode: v1_interpreter::ExecutionMode,
-        fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
-    ) -> Self {
-        Self::over_scope_indexes(
-            Self::build_scope_indexes(graph, source_indices),
-            execution_mode,
-            fixture_store,
-        )
-    }
-
     fn over_scope_indexes(
         indexes: Rc<v1_interpreter::PreparedScopeIndexes>,
         execution_mode: v1_interpreter::ExecutionMode,

@@ -12,8 +12,6 @@
 //! Seed-growth receipt: `gunbc.run_demand_acquire_seed_growth`
 //! `run_demand_acquire_seed_growth_justification`.
 
-#![allow(dead_code)]
-
 use crate::source_layout_seed_projection_generated::{
     layout_code_point_is_identifier_continue, layout_code_point_is_identifier_start,
     layout_namespace_root_for, LAYOUT_DEFAULT_TREE_DIRECTORY,
@@ -28,37 +26,22 @@ pub(crate) fn module_storage_relative(module: &str) -> Result<String, String> {
             "a module name is a nonempty dotted sequence of identifier segments".to_string(),
         );
     }
-    let segments: Vec<&str> = module.split('.').collect();
-    if segments
-        .iter()
-        .any(|s| !module_name_segment_is_identifier(s))
-    {
+    if !module.split('.').all(module_name_segment_is_identifier) {
         return Err(
             "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)".to_string(),
         );
     }
-    if segments.len() == 1 {
+    let Some((namespace, rest)) = module.split_once('.') else {
         return Err(format!(
             "the namespace {module} is a directory of its tree and has no file of its own"
         ));
-    }
-    match layout_namespace_root_for(segments[0]) {
-        Some(root) if root.elides_namespace => Ok(format!(
-            "{}/{}.dag",
-            root.tree_directory,
-            segments[1..].join("/")
-        )),
-        Some(root) => Ok(format!(
-            "{}/{}.dag",
-            root.tree_directory,
-            segments.join("/")
-        )),
-        None => Ok(format!(
-            "{}/{}.dag",
-            LAYOUT_DEFAULT_TREE_DIRECTORY,
-            segments.join("/")
-        )),
-    }
+    };
+    let (directory, path) = match layout_namespace_root_for(namespace) {
+        Some(root) if root.elides_namespace => (root.tree_directory, rest),
+        Some(root) => (root.tree_directory, module),
+        None => (LAYOUT_DEFAULT_TREE_DIRECTORY, module),
+    };
+    Ok(format!("{directory}/{}.dag", path.replace('.', "/")))
 }
 
 fn module_name_segment_is_identifier(segment: &str) -> bool {
