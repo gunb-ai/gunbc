@@ -14212,13 +14212,6 @@ struct CastTargetNames {
 
 fn cast_target_names(ctx: &InterpContext, target: Rc<Node>) -> Rc<CastTargetNames> {
     if let Some(hit) = cached_node_fact(&ctx.cast_kernel_cache, &target) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            assert_eq!(
-                hit.seed,
-                cast_target_seed_name_uncached(ctx, target.clone())
-            );
-            assert_eq!(hit.identity, runtime_type_identity(&target));
-        }
         return hit;
     }
     let seed = cast_target_seed_name_uncached(ctx, target.clone());
@@ -14275,17 +14268,6 @@ fn cast_target_seed_name_uncached(ctx: &InterpContext, target: Rc<Node>) -> Stri
 /// discipline as `cast_kernel_cache`.
 fn cast_expr_inferred_type_name(ctx: &InterpContext, expr: Rc<Node>) -> String {
     if let Some(hit) = cached_node_fact(&ctx.cast_source_name_cache, &expr) {
-        if MEMO_VERIFY_FLAG.with(|enabled| *enabled) {
-            let key = Rc::as_ptr(&expr) as usize;
-            let recomputed = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
-            if recomputed != hit {
-                panic!(
-                    "cast source-name memo divergence at key {key:#x}: cached {:?} != recomputed {:?} \
-                     — pointer-keyed cache collision (keepalive failed to retain the node)",
-                    hit, recomputed
-                );
-            }
-        }
         return hit;
     }
     let fresh = cast_expr_inferred_type_name_uncached(ctx, expr.clone());
@@ -23127,11 +23109,6 @@ fn record_flatten(items: usize) {
     });
 }
 
-thread_local! {
-    // Recompute on each cast memo hit when enabled. Sample once per thread.
-    static MEMO_VERIFY_FLAG: bool = std::env::var("GUNBC_MEMO_VERIFY").as_deref() == Ok("1");
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PerformanceReceipt {
     pub wall_nanos: u128,
@@ -26720,8 +26697,8 @@ mod the_emitted_listing_producer_refuses_too {
                 "fn main() {{\n    let file_path = std::env::args().nth(1).unwrap();\n    \
                  {}\n    \
                  let (file_success, file_content, file_error, file_byte_count, file_error_kind): (bool, String, String, i64, String) = {}\n{}\n}}\n",
-                crate::v1_compiler_emit_rust::file_io_error_kind_fn(),
-                crate::v1_compiler_emit_rust::file_list_match_expr(),
+                crate::v1_compiler_rust_render::file_io_error_kind_fn(),
+                crate::v1_compiler_rust_render::file_list_match_expr(),
                 expectations
             ),
         )

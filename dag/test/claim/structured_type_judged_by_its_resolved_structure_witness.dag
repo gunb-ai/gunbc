@@ -15,42 +15,41 @@ fn stjr_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixtur
   gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn stjr_refused_once_as(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.rows_all([
-    gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
-      fixture: stjr_fixture(source: source),
-      classes: [diagnostic_class],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
-      k: 1
-    ),
-    gunbc.instruments.multi_module_compile_fixture.row_count(
-      fixture: stjr_fixture(source: source),
-      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-      k: 1,
-      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
-    ),
-  ])
-}
+data stjr_head_at_int_refusal_subject: String = "direct call argument for parameter 'n' [RefusedStructuredAtScalar: a declared head that exposes as a kernel scalar is inhabited only by that kernel; the produced value exposes a structured head (a product, or a coproduct including a carrier), which is a different declaration with no route to it]"
 
 test fn an_alias_application_head_at_an_int_formal_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  stjr_refused_once_as(source: alias_head_at_int_formal_source, diagnostic_class: "DeclaredTypeNotInhabited")
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.structured_type_judged_by_its_resolved_structure_witness.stjr_fixture(source: test.claim.structured_type_judged_by_its_resolved_structure_witness.alias_head_at_int_formal_source),
+    rendered_path: "src/probe_stjr_alias_head.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: test.claim.structured_type_judged_by_its_resolved_structure_witness.stjr_head_at_int_refusal_subject)]
+  )
 }
 
 test fn an_int_head_in_a_cons_through_an_alias_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  stjr_refused_once_as(source: alias_int_head_in_cons_source, diagnostic_class: "TypeMismatch")
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.structured_type_judged_by_its_resolved_structure_witness.stjr_fixture(source: test.claim.structured_type_judged_by_its_resolved_structure_witness.alias_int_head_in_cons_source),
+    rendered_path: "src/probe_stjr_alias_cons.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+  )
 }
 
 test fn an_int_at_a_field_declared_as_a_foreign_coproduct_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  stjr_refused_once_as(source: foreign_coproduct_field_source, diagnostic_class: "TypeMismatch")
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: test.claim.structured_type_judged_by_its_resolved_structure_witness.stjr_fixture(source: test.claim.structured_type_judged_by_its_resolved_structure_witness.foreign_coproduct_field_source),
+    rendered_path: "src/probe_stjr_foreign_field.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+  )
 }
 
 test fn a_well_typed_nested_cons_through_an_alias_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: stjr_fixture(source: alias_nested_cons_source),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+    emitted_file: "src/probe_stjr_alias_ok.rs",
+    includes: [
+      "pub fn push_ok(s: Seq<Seq<String>>, d: Seq<String>) -> Seq<Seq<String>> {\n    Rc::new({ let mut __cons_v = (*s.clone()).clone(); __cons_v.insert(0, d.clone()); __cons_v })\n}",
+      "pub fn head_ok(s: Seq<Seq<String>>) -> Seq<String> {\n    { let __fm = s.clone(); if __fm.is_empty() { Rc::new(vec![]) } else { let h = (*__fm)[0].clone(); h.clone() } }\n}",
+      "pub fn box_ok(d: Seq<String>) -> Seq<Seq<String>> {\n    Rc::new({ let mut __cons_v = (*Rc::new(vec![])).clone(); __cons_v.insert(0, d.clone()); __cons_v })\n}"
+    ],
+    excludes: ["compile_error!("]
   )
 }

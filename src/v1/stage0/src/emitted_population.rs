@@ -44,6 +44,7 @@
 // src/gunbc_cli_dispatch_surface.rs
 // src/gunbc_crate_partition.rs
 // src/gunbc_emitted_crate_workspace.rs
+// src/gunbc_entry_one_path.rs
 // src/gunbc_host_memory_policy.rs
 // src/gunbc_host_placement.rs
 // src/gunbc_instruments_multi_module_compile_fixture.rs
@@ -172,6 +173,7 @@
 // src/v1_compiler_runtime_go.rs
 // src/v1_compiler_runtime_rust.rs
 // src/v1_compiler_rust_imports.rs
+// src/v1_compiler_rust_render.rs
 // src/v1_compiler_rust_wire.rs
 // src/v1_compiler_seed_host_policy.rs
 // src/v1_compiler_stage0_crates.rs

@@ -29,7 +29,7 @@
 
 use std::path::{Path, PathBuf};
 
-use v1_compiler::v1_compiler_emit_rust::rust_uninhabited_elim_allow_attr;
+use v1_compiler::v1_compiler_rust_render::rust_uninhabited_elim_allow_attr;
 
 fn repo_root() -> PathBuf {
     // CARGO_MANIFEST_DIR for this crate is <repo>/src/v1/stage0.

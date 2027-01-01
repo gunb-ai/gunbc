@@ -190,7 +190,7 @@ mod tests {
     /// the manifest naming itself, sorted -- not hand-spelled `// ` and `\n`, so a grammar change
     /// moves both ends at once.
     fn write_population_manifest(out: &Path, paths: &[String]) -> Result<(), AssemblyError> {
-        let text = v1_compiler::v1_compiler_emit_rust::emit_emitted_population_manifest(
+        let text = v1_compiler::v1_compiler_rust_render::emit_emitted_population_manifest(
             std::rc::Rc::new(paths.iter().cloned().collect::<im::Vector<String>>()),
         );
         fs::write(

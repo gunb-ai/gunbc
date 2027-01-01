@@ -212,13 +212,13 @@ fn wet_issue_row_body() -> String {
   gunbc.roadmap.roadmap_issue_query.issue_query_row_wire(row: gunbc.roadmap.roadmap_issue_query.IssueQueryRow { node_id: "Hidden issue", band: "ready", search: "Hidden issue", title: "Hidden issue", assignee: "", priority: 2, status: 4, html: "<li>row</li>" })
 }
 
-fn wet_issue_query_snapshot() -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
+fn wet_issue_query_snapshot(log_head: String) -> gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
   gunbc.roadmap.roadmap_served_observation.ServedObservationSnapshot {
     observed_at: fixture_observed_at,
     source: gunbc.roadmap.roadmap_served_observation.ServedObservationSource {
       source_head: fixture_source_head,
       release_identity: fixture_release_identity,
-      acceptance_log_head: fixture_acceptance_log_head,
+      acceptance_log_head: log_head,
       acceptance_log_refusal: "",
       release_record_standing: "matched",
       release_record_source: fixture_source_head,
@@ -289,33 +289,49 @@ fn query_body_is_the_page_over_the_stored_rows(body: String) -> Bool {
   }
 }
 
+fn queried(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> extdeps.http.server.ServeWireResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
+    instance: instance,
+    plan: fn() { test.claim.roadmap.roadmap_served_provenance_route_wet_witness.empty_plan() },
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
+    method: "POST",
+    path: "/issues/query",
+    body: join(["preferences=", test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_prefs_text(), "&offset=0"], ""),
+    tailscale_identity: "",
+    ingress: gunbc.auth.request_authentication.IngressUnattested,
+    request_headers: [],
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
+  )
+}
+
 fn query_route_states_the_account(scratch: test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierScratch) -> Bool {
   match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_provision(instance: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_instance(root: scratch.path), scratch: scratch) {
     test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierRefused { step: _, detail: _ } => false
-    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance, layout: _, scratch: _ } => {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapEventCarrierReady { instance, layout, scratch: _ } => {
+      let log_head = match gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_ensure(layout: layout) {
+        gunbc.roadmap.roadmap_event_carrier.CarrierEnsureRefused { step: _, reason: _ } => ""
+        gunbc.roadmap.roadmap_event_carrier.CarrierReady => match gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout) {
+          Present { value: h } => h
+          Absent => ""
+        }
+      }
       let placed = extdeps.shell.shell.Mkdir.Parents(path: gunbc.host.host_layout.instance_receipts_dir(instance_root: scratch.path) as std.types.FilePath)
-      let stored = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_snapshot())
-      let r = gunbc.roadmap.roadmap_serve.roadmap_serve_handle_over(
-        instance: instance,
-        plan: fn() { test.claim.roadmap.roadmap_served_provenance_route_wet_witness.empty_plan() },
-        daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
-        method: "POST",
-        path: "/issues/query",
-        body: join(["preferences=", test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_prefs_text(), "&offset=0"], ""),
-        tailscale_identity: "",
-        ingress: gunbc.auth.request_authentication.IngressUnattested,
-        request_headers: [],
-        release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
-      )
-      test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored)
-        && placed.success
+      let stored_elsewhere = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_snapshot(log_head: fixture_acceptance_log_head))
+      let made_elsewhere = test.claim.roadmap.roadmap_served_provenance_route_wet_witness.queried(instance: instance)
+      let stored = gunbc.roadmap.roadmap_served_observation.served_observation_write_for_instance(instance: instance, snapshot: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.wet_issue_query_snapshot(log_head: log_head))
+      let r = test.claim.roadmap.roadmap_served_provenance_route_wet_witness.queried(instance: instance)
+      placed.success
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored_elsewhere)
+        && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.written(stored)
+        && log_head != ""
+        && made_elsewhere.status == 409
         && r.status == 200
         && r.content_type_label == extdeps.http.server.media_type_wire_label(m: extdeps.http.server.application_json_utf8)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.query_body_is_the_page_over_the_stored_rows(body: r.body)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_surface_field) == gunbc.roadmap.roadmap_served_observation.served_observation_kind_key(kind: gunbc.roadmap.roadmap_served_observation.IssueQueryRows)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_source_head_field) == fixture_source_head
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_release_identity_field) == fixture_release_identity
-        && string_contains(s: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field), pattern: fixture_acceptance_log_head)
+        && string_contains(s: test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_acceptance_log_field), pattern: log_head)
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_observed_at_field) == fixture_observed_at
         && test.claim.roadmap.roadmap_served_provenance_route_wet_witness.header_value(headers: r.headers, name: gunbc.roadmap.roadmap_served_observation.served_provenance_age_field) != ""
     }

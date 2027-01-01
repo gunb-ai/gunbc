@@ -25,7 +25,7 @@
 //! authored context-stage preparation, moving it into the ingest loop, or unspanning it reds
 //! `the_authored_context_stage_preparation_is_still_called_once_before_the_loop_and_timed`.
 
-use v1_compiler::v1_compiler_emit_rust::emit_source_root_eval_driver_main_rs;
+use v1_compiler::v1_compiler_rust_render::emit_source_root_eval_driver_main_rs;
 
 /// The count rows the context partition owes, each read against a span of the same run. Named one by
 /// one rather than pattern-matched loosely, so a new count row is judged by this witness before it is

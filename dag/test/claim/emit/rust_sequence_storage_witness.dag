@@ -187,3 +187,15 @@ test data division_traversal: gunbc.instruments.multi_module_compile_fixture.Com
     includes: ["std::vec::Vec::new()", ".into_iter()"],
     excludes: [".map(|x|"]
   )
+
+test data refusing_projection_borrows_but_finishes_before_any: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(
+        "module storage_probe.refusing_projection\nimport std.types { List, Int }\ntype Point { value: Int }\nfn found(xs: List<Point>) -> Bool { xs |> map(p => 10 / p.value) |> any(x => x > 0) }\n"
+      )
+    ),
+    emitted_file: "src/storage_probe_refusing_projection.rs",
+    includes: ["std::vec::Vec::new()", "xs.iter()", "v1_rt::int_div(", ".into_iter()"],
+    excludes: [".iter().cloned()", ".map(|p|"]
+  )
