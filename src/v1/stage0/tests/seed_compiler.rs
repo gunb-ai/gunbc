@@ -1606,3 +1606,39 @@ fn nominal_types() {
         }
     }
 }
+
+// #7943, review 49798. A nested match in the emitted Rust once lost the
+// lexical case. Exercise the compiled function at all three depths.
+#[test]
+fn structural_exposure_by_containment() {
+    use v1_compiler::std_occurrence_binding_candidates::{
+        declaration_exposure_from_containment,
+        DeclarationExposure::{LexicalExposure, ModuleExposure, RootExposure},
+        DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+    };
+    use v1_compiler::std_occurrence_identity::{OccurrenceContainmentPath, OccurrenceId};
+
+    let id = |value| OccurrenceId { value };
+    let path = |ancestors: &[i64], terminal| {
+        Rc::new(OccurrenceContainmentPath {
+            ancestors: Rc::new(ancestors.iter().copied().map(id).collect()),
+            terminal: id(terminal),
+        })
+    };
+    let module = "witness.module";
+    let actual = [path(&[], 1), path(&[10], 11), path(&[20, 21], 22)].map(|input| {
+        declaration_exposure_from_containment(
+            module.into(),
+            input,
+            NamespaceStructuralRootExposure,
+            None,
+        )
+    });
+    let direct = ModuleExposure {
+        module: module.into(),
+    };
+    let nested = LexicalExposure {
+        exposing_scope: path(&[20], 21),
+    };
+    assert_eq!(actual, [RootExposure, direct, nested].map(Rc::new));
+}

@@ -5135,6 +5135,29 @@ pub fn v1_shared_codec_refusal_text(derivation: Rc<SharedCodecDerivation>) -> St
     ["SHARED-CODEC DERIVE REFUSED: the stored resolved program cannot be built for this program. Uncovered type head(s) [", (derivation.uncovered.clone().join(&", ".to_string())).as_str(), "]; refused root(s) [", (derivation.refused_roots.clone().join(&", ".to_string())).as_str(), "]. The codec reaches kernel scalars, containers over reached types, and generated data declarations whose fields are all reached; give the missing head a codec row, or make the field expressible."].concat()
 }
 
+pub fn v1_shared_codec_field_name(
+    field: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    crate::v1_compiler_emit_core_support::emit_ident(
+        crate::v1_std_core::authored_name_at(source_indices, field),
+        RenderTarget::Rust,
+    )
+}
+
+pub fn v1_shared_codec_marker(
+    field: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    {
+        let ty = crate::v1_std_core::field_node_type_expr(field);
+        (crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+            source_indices,
+            ty,
+        )) == "PhantomData".to_string())
+    }
+}
+
 pub fn v1_shared_codec_struct_impl(
     name: String,
     children: Rc<Vec<Rc<Node>>>,
@@ -5144,28 +5167,12 @@ pub fn v1_shared_codec_struct_impl(
     {
         let tp = v1_shared_codec_bounded_generics(generic_param_names.clone());
         let args = v1_shared_codec_bare_generics(generic_param_names.clone());
-        let field_names = Rc::new({
-            let mut __result = Vec::new();
-            for f in children.iter().cloned() {
-                __result.push(crate::v1_compiler_emit_core_support::emit_ident(
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                    RenderTarget::Rust,
-                ));
-            }
-            __result
-        });
         let data_fields = Rc::new({
             let mut __result = Vec::new();
             for f in {
                 let mut __result = std::vec::Vec::new();
                 for f in children.iter().cloned() {
-                    if (crate::v1_std_core::qualified_last_segment(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            crate::v1_std_core::field_node_type_expr(f.clone()),
-                        ),
-                    ) != "PhantomData".to_string())
-                    {
+                    if !v1_shared_codec_marker(f.clone(), source_indices.clone()) {
                         __result.push(f);
                     }
                 }
@@ -5173,33 +5180,19 @@ pub fn v1_shared_codec_struct_impl(
             }
             .into_iter()
             {
-                __result.push(
-                    [
-                        (crate::v1_compiler_emit_core_support::emit_ident(
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                            RenderTarget::Rust,
-                        ))
-                        .as_str(),
-                        ": crate::shared_codec::SharedCodec::decode(dec)?",
-                    ]
-                    .concat(),
-                );
+                __result.push(v1_shared_codec_field_name(
+                    f.clone(),
+                    source_indices.clone(),
+                ));
             }
             __result
-        })
-        .join(&", ".to_string());
+        });
         let marker_fields = Rc::new({
             let mut __result = Vec::new();
             for f in {
                 let mut __result = std::vec::Vec::new();
                 for f in children.iter().cloned() {
-                    if (crate::v1_std_core::qualified_last_segment(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            crate::v1_std_core::field_node_type_expr(f.clone()),
-                        ),
-                    ) == "PhantomData".to_string())
-                    {
+                    if v1_shared_codec_marker(f.clone(), source_indices.clone()) {
                         __result.push(f);
                     }
                 }
@@ -5209,84 +5202,41 @@ pub fn v1_shared_codec_struct_impl(
             {
                 __result.push(
                     [
-                        (crate::v1_compiler_emit_core_support::emit_ident(
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                            RenderTarget::Rust,
-                        ))
-                        .as_str(),
+                        (v1_shared_codec_field_name(f.clone(), source_indices.clone())).as_str(),
                         ": std::default::Default::default()",
                     ]
                     .concat(),
                 );
             }
             __result
-        })
-        .join(&", ".to_string());
-        let has_data = {
-            let mut __found = false;
-            for f in children.iter().cloned() {
-                if (crate::v1_std_core::qualified_last_segment(
-                    crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        crate::v1_std_core::field_node_type_expr(f.clone()),
-                    ),
-                ) != "PhantomData".to_string())
-                {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        };
-        let encode_fields = Rc::new({
-            let mut __result = Vec::new();
-            for f in {
-                let mut __result = std::vec::Vec::new();
-                for f in children.iter().cloned() {
-                    if (crate::v1_std_core::qualified_last_segment(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            crate::v1_std_core::field_node_type_expr(f.clone()),
-                        ),
-                    ) != "PhantomData".to_string())
-                    {
-                        __result.push(f);
-                    }
+        });
+        let enc_stmts = if ((data_fields.clone().len() as i64) == 0) {
+            "        enc.byte(0);\n".to_string()
+        } else {
+            Rc::new({
+                let mut __result = Vec::new();
+                for name in data_fields.iter().cloned() {
+                    __result.push(["        self.", (name).as_str(), ".encode(enc);\n"].concat());
                 }
                 __result
-            }
-            .into_iter()
-            {
+            })
+            .join(&"".to_string())
+        };
+        let decoded = Rc::new({
+            let mut __result = Vec::new();
+            for name in data_fields.iter().cloned() {
                 __result.push(
                     [
-                        "        self.",
-                        (crate::v1_compiler_emit_core_support::emit_ident(
-                            crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
-                            RenderTarget::Rust,
-                        ))
-                        .as_str(),
-                        ".encode(enc);\n",
+                        (name).as_str(),
+                        ": crate::shared_codec::SharedCodec::decode(dec)?",
                     ]
                     .concat(),
                 );
             }
             __result
-        })
-        .join(&"".to_string());
-        let enc_stmts = if !has_data.clone() {
-            ["        enc.byte(0);\n", (encode_fields).as_str()].concat()
-        } else {
-            encode_fields.clone()
-        };
-        let brace_fields = if (data_fields.clone() == "".to_string()) {
-            marker_fields.clone()
-        } else {
-            if (marker_fields.clone() == "".to_string()) {
-                data_fields.clone()
-            } else {
-                [(data_fields).as_str(), ", ", (marker_fields).as_str()].concat()
-            }
-        };
+        });
+        let brace_fields =
+            v1_rt::concat(decoded.clone(), marker_fields.clone()).join(&", ".to_string());
         let root_expr = if ((children.clone().len() as i64) == 0) {
             name.clone()
         } else {
@@ -5303,6 +5253,12 @@ pub fn v1_shared_codec_struct_impl(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SharedCodecVariantArms {
+    pub encode_arm: String,
+    pub decode_arm: String,
+}
+
 pub fn v1_shared_codec_enum_impl(
     name: String,
     children: Rc<Vec<Rc<Node>>>,
@@ -5312,7 +5268,7 @@ pub fn v1_shared_codec_enum_impl(
     {
         let tp = v1_shared_codec_bounded_generics(generic_param_names.clone());
         let args = v1_shared_codec_bare_generics(generic_param_names.clone());
-        let enc_arms = Rc::new({
+        let variants = Rc::new({
             let mut __result = Vec::new();
             for pair in children
                 .iter()
@@ -5328,32 +5284,37 @@ pub fn v1_shared_codec_enum_impl(
                         ),
                     );
                     let tag = (pair.0.clone()).to_string();
-                    if ((pair.1.clone().children.clone().len() as i64) == 0) {
-                        [
-                            "            Self::",
-                            (vname).as_str(),
-                            " => { enc.byte(",
-                            (tag).as_str(),
-                            "); }",
-                        ]
-                        .concat()
+                    let fields = Rc::new({
+                        let mut __result = Vec::new();
+                        for f in pair.1.clone().children.clone().iter().cloned() {
+                            __result.push(v1_shared_codec_field_name(
+                                f.clone(),
+                                source_indices.clone(),
+                            ));
+                        }
+                        __result
+                    });
+                    if ((fields.clone().len() as i64) == 0) {
+                        Rc::new(SharedCodecVariantArms {
+                            encode_arm: [
+                                "            Self::",
+                                (vname).as_str(),
+                                " => enc.byte(",
+                                (tag).as_str(),
+                                "),",
+                            ]
+                            .concat(),
+                            decode_arm: [
+                                "            ",
+                                (tag).as_str(),
+                                " => Ok(Self::",
+                                (vname).as_str(),
+                                "),",
+                            ]
+                            .concat(),
+                        })
                     } else {
                         {
-                            let fields = Rc::new({
-                                let mut __result = Vec::new();
-                                for f in pair.1.clone().children.clone().iter().cloned() {
-                                    __result.push(
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        ),
-                                    );
-                                }
-                                __result
-                            });
                             let bindings = fields.clone().join(&", ".to_string());
                             let encodes = Rc::new({
                                 let mut __result = Vec::new();
@@ -5363,66 +5324,6 @@ pub fn v1_shared_codec_enum_impl(
                                 __result
                             })
                             .join(&"".to_string());
-                            [
-                                "            Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (bindings).as_str(),
-                                " } => { enc.byte(",
-                                (tag).as_str(),
-                                ");",
-                                (encodes).as_str(),
-                                " }",
-                            ]
-                            .concat()
-                        }
-                    }
-                });
-            }
-            __result
-        });
-        let dec_arms = Rc::new({
-            let mut __result = Vec::new();
-            for pair in children
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-            {
-                __result.push({
-                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
-                        crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            pair.1.clone(),
-                        ),
-                    );
-                    let tag = (pair.0.clone()).to_string();
-                    if ((pair.1.clone().children.clone().len() as i64) == 0) {
-                        [
-                            "            ",
-                            (tag).as_str(),
-                            " => Ok(Self::",
-                            (vname).as_str(),
-                            "),",
-                        ]
-                        .concat()
-                    } else {
-                        {
-                            let fields = Rc::new({
-                                let mut __result = Vec::new();
-                                for f in pair.1.clone().children.clone().iter().cloned() {
-                                    __result.push(
-                                        crate::v1_compiler_emit_core_support::emit_ident(
-                                            crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
-                                                f.clone(),
-                                            ),
-                                            RenderTarget::Rust,
-                                        ),
-                                    );
-                                }
-                                __result
-                            });
                             let inits = Rc::new({
                                 let mut __result = Vec::new();
                                 for fi in fields.iter().cloned() {
@@ -5437,23 +5338,37 @@ pub fn v1_shared_codec_enum_impl(
                                 __result
                             })
                             .join(&", ".to_string());
-                            [
-                                "            ",
-                                (tag).as_str(),
-                                " => Ok(Self::",
-                                (vname).as_str(),
-                                " { ",
-                                (inits).as_str(),
-                                " }),",
-                            ]
-                            .concat()
+                            Rc::new(SharedCodecVariantArms {
+                                encode_arm: [
+                                    "            Self::",
+                                    (vname).as_str(),
+                                    " { ",
+                                    (bindings).as_str(),
+                                    " } => { enc.byte(",
+                                    (tag).as_str(),
+                                    ");",
+                                    (encodes).as_str(),
+                                    " }",
+                                ]
+                                .concat(),
+                                decode_arm: [
+                                    "            ",
+                                    (tag).as_str(),
+                                    " => Ok(Self::",
+                                    (vname).as_str(),
+                                    " { ",
+                                    (inits).as_str(),
+                                    " }),",
+                                ]
+                                .concat(),
+                            })
                         }
                     }
                 });
             }
             __result
         });
-        ["\n\nimpl", (tp).as_str(), " crate::shared_codec::SharedCodec for ", (name).as_str(), (args).as_str(), " {\n    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n        match self {\n", (enc_arms.clone().join(&"\n".to_string())).as_str(), "\n        }\n    }\n    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n        match dec.tag(", (((children.clone().len() as i64)).to_string()).as_str(), ", \"", (name).as_str(), "\")? {\n", (dec_arms.clone().join(&"\n".to_string())).as_str(), "\n            t => Err(crate::shared_codec::DecodeError::UnknownTag { at: 0, tag: t, decoding: \"", (name).as_str(), "\" }),\n        }\n    }\n}"].concat()
+        ["\n\nimpl", (tp).as_str(), " crate::shared_codec::SharedCodec for ", (name).as_str(), (args).as_str(), " {\n    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n        match self {\n", (Rc::new({ let mut __result = Vec::new(); for v in variants.iter() { __result.push(v.encode_arm.clone()); } __result }).join(&"\n".to_string())).as_str(), "\n        }\n    }\n    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n        match dec.tag(", (((children.clone().len() as i64)).to_string()).as_str(), ", \"", (name).as_str(), "\")? {\n", (Rc::new({ let mut __result = Vec::new(); for v in variants.iter() { __result.push(v.decode_arm.clone()); } __result }).join(&"\n".to_string())).as_str(), "\n            t => Err(crate::shared_codec::DecodeError::UnknownTag { at: 0, tag: t, decoding: \"", (name).as_str(), "\" }),\n        }\n    }\n}"].concat()
     }
 }
 

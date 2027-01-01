@@ -49,7 +49,11 @@ type InferredNode
   | Divergent
 
 fn divergent_type() -> Node {
-  Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: no_span(), ident_span: Present { value: no_span() }, children: [], connective: NoConnective, params: [], inferred: Present { value: Divergent }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+  make_syntax_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "",
+    ident_span: Present { value: no_span() }, expr_data: NoExprData, children: [],
+    inferred: Present { value: Divergent }, span: no_span(),
+  )
 }
 
 fn inferred_to_node(inferred: InferredNode) -> Node? {
@@ -68,10 +72,6 @@ fn is_compiler_error(inferred: InferredNode) -> Bool {
     TypeVariable { id: _ } => false
     Divergent => false
   }
-}
-
-fn has_inferred(n: Node) -> Bool {
-  n.inferred != none
 }
 
 type VarBindingKind
@@ -703,42 +703,54 @@ fn diagnostic_frontier_occurrence_key(d: CompilerDiagnostic) -> FrontierOccurren
   }
 }
 
+fn blocking_error() -> DiagnosticDisposition {
+  DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+}
+
+fn advisory_typecheck_error() -> DiagnosticDisposition {
+  DiagnosticDisposition { severity: SeverityError, gate: GateAdvisoryTypecheck }
+}
+
+fn typecheck_notice() -> DiagnosticDisposition {
+  DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+}
+
 fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
   match d {
-    UnresolvedImport { module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MissingExport { name: _, module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ImportShadowedByLocalDefinition { name: _, module_path: _, importing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ImportCollidesWithKernelName { name: _, module_path: _, importing_module: _, kernel_declaration_module: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    KernelMintDeclarationAmbiguousAtImport { name: _, module_path: _, importing_module: _, row_count: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    UnresolvedType { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    UnresolvedQualifiedReference { path: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeMismatch { expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ArityMismatch { name: _, expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    VariantNotFound { variant: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    FieldNotFound { field: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MethodNotFound { method: _, receiver_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MethodExistenceUndecided { method: _, receiver_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MethodExistenceFrontierAdmitted { method: _, receiver_type: _, trigger: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    AlgebraApplicationEvidenceUnavailable { receiver_type: _, argument_index: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    ReceiverTypeUnestablished { method: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    TextRepresentationUnidentifiedAtBoundary { position: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    TextCrossingHasNoImplicitRoute { expected: _, got: _, route: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    GeneratedProviderUnavailable { declaration: _, cause: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    FrontierOccurrenceBudgetExceeded { method: _, receiver_type: _, declared: _, observed: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TestCodeReferenced { referrer: _, target: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MissingField { field: _, type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    PresentArmScrutineeTypeUnresolved { pattern: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    NonExhaustiveMatch { missing: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CircularDependency { modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DuplicateModule { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeAliasCycle { members: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DuplicateDeclaration { module_name: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    MissingAnnotation { fn_name: _, what: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ParseError { message: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    InternalError { message: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+    UnresolvedImport { module_path: _, importing_module: _, span: _ } => blocking_error()
+    MissingExport { name: _, module_path: _, importing_module: _, span: _ } => blocking_error()
+    ImportShadowedByLocalDefinition { name: _, module_path: _, importing_module: _, span: _ } => blocking_error()
+    ImportCollidesWithKernelName { name: _, module_path: _, importing_module: _, kernel_declaration_module: _, span: _ } => blocking_error()
+    KernelMintDeclarationAmbiguousAtImport { name: _, module_path: _, importing_module: _, row_count: _, span: _ } => blocking_error()
+    UnresolvedType { name: _, span: _ } => blocking_error()
+    UnresolvedQualifiedReference { path: _, span: _ } => blocking_error()
+    TypeRefMeasureBindingDisagreement { name: _, production_route: _, span: _ } => blocking_error()
+    UnitVariantPhantomIdentityEvidenceUnavailable { name: _, span: _ } => blocking_error()
+    TypeMismatch { expected: _, got: _, span: _ } => blocking_error()
+    ArityMismatch { name: _, expected: _, got: _, span: _ } => blocking_error()
+    VariantNotFound { variant: _, type_name: _, span: _ } => blocking_error()
+    FieldNotFound { field: _, type_name: _, span: _ } => blocking_error()
+    MethodNotFound { method: _, receiver_type: _, span: _ } => blocking_error()
+    MethodExistenceUndecided { method: _, receiver_type: _, span: _ } => blocking_error()
+    MethodExistenceFrontierAdmitted { method: _, receiver_type: _, trigger: _, span: _ } => typecheck_notice()
+    AlgebraApplicationEvidenceUnavailable { receiver_type: _, argument_index: _, span: _ } => typecheck_notice()
+    ReceiverTypeUnestablished { method: _, span: _ } => typecheck_notice()
+    TextRepresentationUnidentifiedAtBoundary { position: _, span: _ } => typecheck_notice()
+    TextCrossingHasNoImplicitRoute { expected: _, got: _, route: _, span: _ } => blocking_error()
+    GeneratedProviderUnavailable { declaration: _, cause: _, span: _ } => blocking_error()
+    FrontierOccurrenceBudgetExceeded { method: _, receiver_type: _, declared: _, observed: _, span: _ } => blocking_error()
+    TestCodeReferenced { referrer: _, target: _, span: _ } => blocking_error()
+    MissingField { field: _, type_name: _, span: _ } => blocking_error()
+    SiblingOperandEffectOrderUndetermined { construct: _, first_operand: _, second_operand: _, span: _ } => blocking_error()
+    PresentArmScrutineeTypeUnresolved { pattern: _, span: _ } => blocking_error()
+    NonExhaustiveMatch { missing: _, span: _ } => blocking_error()
+    CircularDependency { modules: _, span: _ } => blocking_error()
+    DuplicateModule { name: _, span: _ } => blocking_error()
+    TypeAliasCycle { members: _, span: _ } => blocking_error()
+    DuplicateDeclaration { module_name: _, name: _, span: _ } => blocking_error()
+    MissingAnnotation { fn_name: _, what: _, span: _ } => blocking_error()
+    ParseError { message: _, span: _ } => blocking_error()
+    InternalError { message: _, span: _ } => blocking_error()
     ComplexityUnknown { func_name: _, reason: _, span: _ } =>
       DiagnosticDisposition {
         severity: SeverityError,
@@ -746,62 +758,62 @@ fn diagnostic_disposition(d: CompilerDiagnostic) -> DiagnosticDisposition {
       }
     WhereRefinementUnenforced { predicate: _, formal_type: _, reason: r, span: _ } =>
       if is_where_refinement_unenforced_advisory_reason(reason: r) {
-        DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+        typecheck_notice()
       } else {
-        DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
+        blocking_error()
       }
-    VariantCollision { variant: _, enum1: _, enum2: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    SoleConstructorViolation { type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    KernelMintShapeMismatch { declaration_name: _, cause: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    OptionalCastNotEliminated { source_type: _, target_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    BareNoneNotAdmittedByFieldType { field: _, type_name: _, declared_type: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ConstructorCallAdmissionRefused { constructor_module_path: _, constructor_decl_name: _, caller_module_path: _, caller_decl_name: _, permitted_callers: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    AdmitCallersEntryNotDeclRef { constructor_decl_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DeclaredTypeNotInhabited { position: _, expected: _, got: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ArithmeticWithoutCarrier { operation: _, operands: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ArithmeticAmbiguousCarrier { operation: _, candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ArithmeticUndecidedCarrier { operation: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DeclaredTypeInhabitanceUndecided { position: _, reason: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateAdvisoryTypecheck }
-    DeclaredTypeInhabitanceUnmodeled { position: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateAdvisoryTypecheck }
-    UnlistedImportUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    ReferenceDerivedImportProviderUnknown { name: _, referencing_module: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    UnlistedVariantValueUse { name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    AmbiguousReference { name: _, candidates: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    SharedTypeSharingDisagreement { name: _, declarers: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EffectfulSelfRecursionUnrealized { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ModuleFilenameCollision { filename: _, modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EmittedSymbolCollision { symbol: _, identities: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    NativeEffectRealizationRefused { entry: _, refusals: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    NativeIngressProgramRefused { program: _, reasons: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CompilerPipelineEntryAmbiguous { modules: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CompilerPipelineEntryDriverUnrecognised { module: _, driver_reading: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    Stage0PartitionOwnerEmissionRefused { module_basename: _, packages: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EffectSummaryIncompleteAtFunctionValue { caller: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    EffectSummaryIncompleteAtLocalBinding { caller: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    CallArgumentNameUnknown { callee: _, argument: _, declared: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CallPositionalSurplus { callee: _, supplied: _, capacity: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CallArgumentDuplicate { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CallNamedArgOnFunctionValue { callee: _, argument: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EqualityOnFunctionMember { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EqualityMemberUnjudgeable { type_name: _, member: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EqualityOnInadmissibleType { type_name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    EqualityInstantiationBlindGenericSite { operand_type: _, declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    CollectionKeyReachesEqualityRoute { key_type: _, declaration: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
-    EqualityOptionalityMismatch { optional_side: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeArgumentArityMismatch { type_name: _, supplied: _, declared: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeArgumentKindMismatch { type_name: _, param_name: _, kind_name: _, supplied: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeParameterInValuePosition { name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    OccurrenceTransportViolation { refusal: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ContainerSpellingUnrecognized { name: _, container_leaf: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    ServiceConfigReferenceJudgmentDeferred { field: _, referenced_name: _, trigger: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateAdvisoryTypecheck }
-    TransportEmissionNotModeled { transport_kind: _, service: _, operation: _, declaring_module: _, target: _, missing_realization_fact: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    RefinementCastRefused { source: _, target: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    CastRealizationRefused { target: _, missing_realization_fact: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => DiagnosticDisposition { severity: SeverityError, gate: GateBlocking }
-    DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => DiagnosticDisposition { severity: SeverityNonError, gate: GateAdvisoryTypecheck }
+    VariantCollision { variant: _, enum1: _, enum2: _, span: _ } => blocking_error()
+    SoleConstructorViolation { type_name: _, span: _ } => blocking_error()
+    KernelMintShapeMismatch { declaration_name: _, cause: _, span: _ } => blocking_error()
+    OptionalCastNotEliminated { source_type: _, target_type: _, span: _ } => blocking_error()
+    BareNoneNotAdmittedByFieldType { field: _, type_name: _, declared_type: _, span: _ } => blocking_error()
+    ConstructorCallAdmissionRefused { constructor_module_path: _, constructor_decl_name: _, caller_module_path: _, caller_decl_name: _, permitted_callers: _, span: _ } => blocking_error()
+    AdmitCallersEntryNotDeclRef { constructor_decl_name: _, span: _ } => blocking_error()
+    DeclaredTypeNotInhabited { position: _, expected: _, got: _, span: _ } => blocking_error()
+    ArithmeticWithoutCarrier { operation: _, operands: _, span: _ } => blocking_error()
+    ArithmeticAmbiguousCarrier { operation: _, candidates: _, span: _ } => blocking_error()
+    ArithmeticUndecidedCarrier { operation: _, span: _ } => blocking_error()
+    DeclaredTypeInhabitanceUndecided { position: _, reason: _, span: _ } => advisory_typecheck_error()
+    DeclaredTypeInhabitanceUnmodeled { position: _, span: _ } => advisory_typecheck_error()
+    UnlistedImportUse { name: _, span: _ } => typecheck_notice()
+    ReferenceDerivedImportProviderUnknown { name: _, referencing_module: _, span: _ } => typecheck_notice()
+    ReferenceDerivedImportExportUnproven { name: _, referencing_module: _, provider_module: _, span: _ } => typecheck_notice()
+    UnlistedVariantValueUse { name: _, span: _ } => typecheck_notice()
+    AmbiguousReference { name: _, candidates: _, span: _ } => blocking_error()
+    SharedTypeSharingDisagreement { name: _, declarers: _, span: _ } => blocking_error()
+    EffectfulSelfRecursionUnrealized { name: _, span: _ } => blocking_error()
+    ModuleFilenameCollision { filename: _, modules: _, span: _ } => blocking_error()
+    EmittedSymbolCollision { symbol: _, identities: _, span: _ } => blocking_error()
+    NativeEffectRealizationRefused { entry: _, refusals: _, span: _ } => blocking_error()
+    NativeIngressProgramRefused { program: _, reasons: _, span: _ } => blocking_error()
+    CompilerPipelineEntryAmbiguous { modules: _, span: _ } => blocking_error()
+    CompilerPipelineEntryDriverUnrecognised { module: _, driver_reading: _, span: _ } => blocking_error()
+    Stage0PartitionOwnerEmissionRefused { module_basename: _, packages: _, span: _ } => blocking_error()
+    EffectSummaryIncompleteAtFunctionValue { caller: _, span: _ } => typecheck_notice()
+    EffectSummaryIncompleteAtLocalBinding { caller: _, name: _, span: _ } => typecheck_notice()
+    CallArgumentNameUnknown { callee: _, argument: _, declared: _, span: _ } => blocking_error()
+    CallPositionalSurplus { callee: _, supplied: _, capacity: _, span: _ } => blocking_error()
+    CallArgumentDuplicate { callee: _, argument: _, span: _ } => blocking_error()
+    CallPositionalDeficit { callee: _, parameter: _, supplied: _, required: _, span: _ } => blocking_error()
+    CallNamedArgOnFunctionValue { callee: _, argument: _, span: _ } => blocking_error()
+    EqualityOnFunctionMember { type_name: _, member: _, span: _ } => blocking_error()
+    EqualityMemberUnjudgeable { type_name: _, member: _, span: _ } => blocking_error()
+    EqualityOnInadmissibleType { type_name: _, span: _ } => blocking_error()
+    EqualityInstantiationBlindGenericSite { operand_type: _, declaration: _, span: _ } => typecheck_notice()
+    CollectionKeyReachesEqualityRoute { key_type: _, declaration: _, span: _ } => typecheck_notice()
+    EqualityOptionalityMismatch { optional_side: _, span: _ } => blocking_error()
+    TypeArgumentArityMismatch { type_name: _, supplied: _, declared: _, span: _ } => blocking_error()
+    TypeArgumentKindMismatch { type_name: _, param_name: _, kind_name: _, supplied: _, span: _ } => blocking_error()
+    TypeParameterInValuePosition { name: _, span: _ } => blocking_error()
+    OccurrenceTransportViolation { refusal: _ } => blocking_error()
+    ContainerSpellingUnrecognized { name: _, container_leaf: _, span: _ } => blocking_error()
+    ServiceConfigReferenceJudgmentDeferred { field: _, referenced_name: _, trigger: _, span: _ } => advisory_typecheck_error()
+    TransportEmissionNotModeled { transport_kind: _, service: _, operation: _, declaring_module: _, target: _, missing_realization_fact: _, span: _ } => blocking_error()
+    RefinementCastRefused { source: _, target: _, span: _ } => blocking_error()
+    CastRealizationRefused { target: _, missing_realization_fact: _, span: _ } => blocking_error()
+    TypeNameCarriesNoRecordConstructor { type_name: _, declared_variants: _, span: _ } => blocking_error()
+    DeclarationRealizationGap { reader: _, target_module: _, name: _, span: _ } => blocking_error()
+    DeclarationRealizationProfile { grain: _, modules: _, modules_realized: _, declarations: _, declarations_realized: _, gaps: _, summary: _, span: _ } => typecheck_notice()
   }
 }
 
@@ -896,32 +908,101 @@ fn empty_node_list() -> List<Node> {
   []
 }
 
-fn make_expr_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, expr_data: ExprData, children: List<Node>, inferred: InferredNode?, span: std.types.SourceSpan) -> Node {
+fn node_with_type_parts(
+  node: Node,
+  occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity,
+  ident: Int?,
+  children: List<Node>,
+  params: List<Node>,
+  inferred: InferredNode?,
+  properties: List<Node>,
+) -> Node {
   Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: "", span: span, ident_span: none, children: children,
-    connective: NoConnective,
-
-    params: [], inferred: inferred, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: expr_data
+    occurrence_identity: occurrence_identity, name: node.name, ident: ident, span: node.span,
+    ident_span: node.ident_span, children: children, connective: node.connective, params: params,
+    inferred: inferred, return_cardinality: node.return_cardinality, uses: node.uses,
+    body: node.body, transport: node.transport, properties: properties,
+    type_annotation: node.type_annotation, is_self_recursive: node.is_self_recursive,
+    has_non_tail_self_call: node.has_non_tail_self_call, match_pattern: node.match_pattern,
+    module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker,
+    declaration: node.declaration, expr_data: node.expr_data,
   }
 }
 
-fn make_named_expr_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, expr_data: ExprData, children: List<Node>, inferred: InferredNode?, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
+fn node_with_declaration_identity(
+  node: Node,
+  ident: Int?,
+  declaration_marker: DeclarationMarker,
+  declaration: std.decl_ref.DeclarationRef?,
+) -> Node {
   Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: name, span: span, ident_span: default_ident_span(name: name, span: name_span), children: children,
-    connective: NoConnective,
+    occurrence_identity: node.occurrence_identity, name: node.name, ident: ident, span: node.span,
+    ident_span: node.ident_span, children: node.children, connective: node.connective,
+    params: node.params, inferred: node.inferred, return_cardinality: node.return_cardinality,
+    uses: node.uses, body: node.body, transport: node.transport, properties: node.properties,
+    type_annotation: node.type_annotation, is_self_recursive: node.is_self_recursive,
+    has_non_tail_self_call: node.has_non_tail_self_call, match_pattern: node.match_pattern,
+    module_item_kind: node.module_item_kind, declaration_marker: declaration_marker,
+    declaration: declaration, expr_data: node.expr_data,
+  }
+}
 
+fn node_at_source(
+  node: Node,
+  occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity,
+  name: String,
+  ident: Int?,
+  span: std.types.SourceSpan,
+  ident_span: std.types.SourceSpan?,
+  return_cardinality: Cardinality,
+) -> Node {
+  Node {
+    occurrence_identity: occurrence_identity, name: name, ident: ident, span: span,
+    ident_span: ident_span, children: node.children, connective: node.connective,
+    params: node.params, inferred: node.inferred, return_cardinality: return_cardinality,
+    uses: node.uses, body: node.body, transport: node.transport, properties: node.properties,
+    type_annotation: node.type_annotation, is_self_recursive: node.is_self_recursive,
+    has_non_tail_self_call: node.has_non_tail_self_call, match_pattern: node.match_pattern,
+    module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker,
+    declaration: node.declaration, expr_data: node.expr_data,
+  }
+}
+
+fn make_syntax_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, ident_span: std.types.SourceSpan?, expr_data: ExprData, children: List<Node>, inferred: InferredNode?, span: std.types.SourceSpan) -> Node {
+  Node {
+    ident: Absent, occurrence_identity: occurrence_identity,
+    name: name, span: span, ident_span: ident_span,
+    children: children, connective: NoConnective,
     params: [], inferred: inferred, return_cardinality: Required,
     uses: [], body: none, transport: none, properties: [],
     type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: expr_data
+    has_non_tail_self_call: false, match_pattern: none,
+    module_item_kind: NotAModuleItem, declaration_marker: Unmarked,
+    declaration: none, expr_data: expr_data,
   }
+}
+
+fn make_kernel_node(name: String, span: std.types.SourceSpan, children: List<Node>, inferred: InferredNode?) -> Node {
+  make_syntax_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+    name: name, ident_span: Present { value: kernel_span(name: name) },
+    expr_data: NoExprData, children: children, inferred: inferred, span: span,
+  )
+}
+
+fn make_expr_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, expr_data: ExprData, children: List<Node>, inferred: InferredNode?, span: std.types.SourceSpan) -> Node {
+  make_syntax_node(
+    occurrence_identity: occurrence_identity, name: "", ident_span: none, expr_data: expr_data,
+    children: children, inferred: inferred, span: span,
+  )
+}
+
+fn make_named_expr_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, expr_data: ExprData, children: List<Node>, inferred: InferredNode?, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
+  make_syntax_node(
+    occurrence_identity: occurrence_identity, name: name,
+    ident_span: default_ident_span(name: name, span: name_span), expr_data: expr_data,
+    children: children, inferred: inferred, span: span,
+  )
 }
 
 fn make_pattern_binder_declaration_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, span: std.types.SourceSpan) -> Node {
@@ -937,31 +1018,19 @@ fn make_pattern_binder_declaration_node(occurrence_identity: std.occurrence_iden
 }
 
 fn make_expr_error_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, kind: ExprErrorKind, message: String, span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: "", span: span, ident_span: none, children: [], connective: NoConnective,
-
-    params: [], inferred: Present { value: CompilerError { message: message, span: span } },
-    return_cardinality: Required, uses: [], body: none, transport: none,
-    properties: [], type_annotation: none,
-    is_self_recursive: false, has_non_tail_self_call: false,
-    match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: ExprError { kind: kind, message: message }
-  }
+  make_expr_node(
+    occurrence_identity: occurrence_identity, expr_data: ExprError { kind: kind, message: message },
+    children: [],
+    inferred: Present { value: CompilerError { message: message, span: span } }, span: span,
+  )
 }
 
 fn make_arg_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String?, value: Node, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
   let arg_name = match name { Present { value: n } => n  Absent => "" }
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: arg_name, span: span, ident_span: default_ident_span(name: arg_name, span: name_span), children: [value], connective: NoConnective,
-
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_named_expr_node(
+    occurrence_identity: occurrence_identity, name: arg_name, expr_data: NoExprData, children: [value],
+    inferred: none, span: span, name_span: name_span,
+  )
 }
 
 fn make_arm_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, pattern: MatchPattern, guard: Node?, body: Node, span: std.types.SourceSpan) -> Node {
@@ -980,16 +1049,10 @@ fn make_arm_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIden
 }
 
 fn make_resource_use_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, resource: Node, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: name, span: span, ident_span: default_ident_span(name: name, span: name_span), children: [resource], connective: NoConnective,
-
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_named_expr_node(
+    occurrence_identity: occurrence_identity, name: name, expr_data: NoExprData, children: [resource],
+    inferred: none, span: span, name_span: name_span,
+  )
 }
 
 fn resource_use_name_at(n: Node, source_indices: Map<String, NewlineIndex>) -> String { authored_name_at(source_indices: source_indices, node: n) }
@@ -1002,16 +1065,10 @@ fn resource_use_resource(n: Node) -> Node {
 }
 
 fn make_field_init_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, value: Node, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: name, span: span, ident_span: default_ident_span(name: name, span: name_span), children: [value], connective: NoConnective,
-
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_named_expr_node(
+    occurrence_identity: occurrence_identity, name: name, expr_data: NoExprData, children: [value],
+    inferred: none, span: span, name_span: name_span,
+  )
 }
 
 fn make_field_binding_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, field_name: String, binding: MatchPattern, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
@@ -1033,43 +1090,23 @@ fn field_binding_pattern(n: Node) -> MatchPattern {
 }
 
 fn make_text_part_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, text: String, span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
+  make_expr_node(
     occurrence_identity: occurrence_identity,
-    name: "", span: span, ident_span: none, children: [], connective: NoConnective,
-
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none,
-    module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: ExprLiteral { value: std.syntax.LitStr { value: text } }
-  }
+    expr_data: ExprLiteral { value: std.syntax.LitStr { value: text } }, children: [], inferred: none,
+    span: span,
+  )
 }
 
 fn make_interp_part_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, expr: Node, span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: "", span: span, ident_span: none, children: [expr], connective: NoConnective,
-
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_expr_node(occurrence_identity: occurrence_identity, expr_data: NoExprData, children: [expr], inferred: none, span: span)
 }
 
 fn make_param_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, type_expr: Node, default_value: Node?, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
   let children = match default_value { Present { value: dv } => [type_expr, dv]  Absent => [type_expr] }
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: name, span: span, ident_span: default_ident_span(name: name, span: name_span), children: children, connective: NoConnective,
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_named_expr_node(
+    occurrence_identity: occurrence_identity, name: name, expr_data: NoExprData, children: children,
+    inferred: none, span: span, name_span: name_span,
+  )
 }
 
 fn make_resolved_param_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, type_expr: Node, default_value: Node?, properties: List<Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
@@ -1170,25 +1207,11 @@ fn field_node_default_value(n: Node) -> Node? {
 
 data field_from_key_property_name: String = "from"
 
-fn field_node_from_key(n: Node, source_indices: Map<String, NewlineIndex>) -> String? {
-  match find_property(props: n.properties, prop_name: field_from_key_property_name, source_indices: source_indices) {
-    Present { value: p } => expr_literal_string_optional(expr: p)
-    Absent => none
-  }
-}
-
-fn field_node_span(n: Node) -> std.types.SourceSpan { n.span }
-
 fn make_variant_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, fields: List<Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
-  Node {
-    ident: Absent,
-    occurrence_identity: occurrence_identity,
-    name: name, span: span, ident_span: default_ident_span(name: name, span: name_span), children: fields, connective: NoConnective,
-    params: [], inferred: none, return_cardinality: Required,
-    uses: [], body: none, transport: none, properties: [],
-    type_annotation: none, is_self_recursive: false,
-    has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
-  }
+  make_named_expr_node(
+    occurrence_identity: occurrence_identity, name: name, expr_data: NoExprData, children: fields,
+    inferred: none, span: span, name_span: name_span,
+  )
 }
 
 fn variant_node_name_at(n: Node, source_indices: Map<String, NewlineIndex>) -> String { authored_name_at(source_indices: source_indices, node: n) }
@@ -1539,13 +1562,6 @@ fn field_access_spine(texpr: Node, source_indices: Map<String, NewlineIndex>) ->
 
 fn expr_call_func_at(texpr: Node, source_indices: Map<String, NewlineIndex>) -> String { authored_name_at(source_indices: source_indices, node: texpr) }
 
-fn expr_call_descent_evidence(texpr: Node) -> List<std.induction.SubValueRelation>? {
-  match texpr.expr_data {
-    ExprCall { call_semantics: _, descent_evidence: de } => de
-    _ => none
-  }
-}
-
 fn method_receiver(texpr: Node) -> Node { expr_child_at(texpr: texpr, index: 0, role: "method receiver") }
 fn method_arg_nodes(texpr: Node) -> List<Node> { texpr.children |> skip(1) }
 fn expr_method_name_at(texpr: Node, source_indices: Map<String, NewlineIndex>) -> String { authored_name_at(source_indices: source_indices, node: texpr) }
@@ -1646,7 +1662,10 @@ fn rest_transport_node(occurrence_identity: std.occurrence_identity.NodeOccurren
 }
 
 fn shell_transport_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, argv: List<Node>, env: List<Node>, stdin: Node?, wall_deadline: Node?, span: std.types.SourceSpan) -> Node {
-  let shell_marker = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: span, ident_span: none, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+  let shell_marker = make_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: NoExprData,
+    children: [], inferred: none, span: span,
+  )
   let zero_span = no_span()
   let stdin_props = match stdin {
     Present { value: s } => [make_field_init_node(occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: transport_stdin_key, value: s, span: zero_span, name_span: zero_span)]
@@ -1903,18 +1922,11 @@ fn transport_env(t: Node, source_indices: Map<String, NewlineIndex>) -> List<Nod
 }
 
 fn map_children(node: Node, transform: fn(Node) -> Node) -> Node {
-  Node { occurrence_identity: node.occurrence_identity,
-    name: node.name, ident: node.ident, span: node.span, ident_span: node.ident_span,
-    children: node.children |> map(child => transform(child)),
-    connective: node.connective,
-    params: node.params, inferred: node.inferred,
-    return_cardinality: node.return_cardinality, uses: node.uses,
-    body: node.body, transport: node.transport,
-    properties: node.properties, type_annotation: node.type_annotation,
-    is_self_recursive: node.is_self_recursive,
-    has_non_tail_self_call: node.has_non_tail_self_call,
-    match_pattern: node.match_pattern, module_item_kind: node.module_item_kind, declaration_marker: node.declaration_marker, declaration: node.declaration, expr_data: node.expr_data
-  }
+  node_with_type_parts(
+    node: node, occurrence_identity: node.occurrence_identity, ident: node.ident,
+    children: node.children |> map(child => transform(child)), params: node.params,
+    inferred: node.inferred, properties: node.properties,
+  )
 }
 
 fn expr_has_self_call(texpr: Node, fn_name: String, source_indices: Map<String, NewlineIndex>) -> Bool {
@@ -2059,7 +2071,10 @@ fn module_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdenti
 
 fn import_node(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, module_path: String, is_all: Bool, specific_names: List<Node>, span: std.types.SourceSpan, name_span: std.types.SourceSpan) -> Node {
   let wildcard_marker = if is_all {
-    Present { value: Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: span, ident_span: none, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData } }
+    Present { value: make_expr_node(
+      occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: NoExprData,
+      children: [], inferred: none, span: span,
+    ) }
   } else { none }
   Node { ident: Absent, occurrence_identity: occurrence_identity,
     name: module_path, span: span, ident_span: Present { value: name_span }, children: specific_names, connective: NoConnective,
@@ -2088,7 +2103,11 @@ fn module_items(n: Node) -> List<Node> {
 }
 
 fn leaf_node_with_span(occurrence_identity: std.occurrence_identity.NodeOccurrenceIdentity, name: String, span: std.types.SourceSpan) -> Node {
-  Node { ident: Absent, occurrence_identity: occurrence_identity, name: name, span: span, ident_span: default_ident_span(name: name, span: span), children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+  make_syntax_node(
+    occurrence_identity: occurrence_identity, name: name,
+    ident_span: default_ident_span(name: name, span: span), expr_data: NoExprData, children: [],
+    inferred: none, span: span,
+  )
 }
 
 fn kernel_span(name: String) -> std.types.SourceSpan {
@@ -2209,14 +2228,19 @@ fn provenance_reported_file(p: std.coercion.TypeDeclarationProvenance) -> String
 }
 
 data unit_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Unit", span: kernel_span(name: "Unit"), ident_span: Present { value: kernel_span(name: "Unit") }, children: [], connective: Conj, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data bool_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Bool", span: kernel_span(name: "Bool"), ident_span: Present { value: kernel_span(name: "Bool") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data string_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "String", span: kernel_span(name: "String"), ident_span: Present { value: kernel_span(name: "String") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data symbol_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Symbol", span: kernel_span(name: "Symbol"), ident_span: Present { value: kernel_span(name: "Symbol") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data int_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Int", span: kernel_span(name: "Int"), ident_span: Present { value: kernel_span(name: "Int") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data float_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "Float", span: kernel_span(name: "Float"), ident_span: Present { value: kernel_span(name: "Float") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
-data none_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "None", span: kernel_span(name: "None"), ident_span: Present { value: kernel_span(name: "None") }, children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+data bool_type: Node = make_kernel_node(name: "Bool", span: kernel_span(name: "Bool"), children: [], inferred: none)
+data string_type: Node = make_kernel_node(name: "String", span: kernel_span(name: "String"), children: [], inferred: none)
+data symbol_type: Node = make_kernel_node(name: "Symbol", span: kernel_span(name: "Symbol"), children: [], inferred: none)
+data int_type: Node = make_kernel_node(name: "Int", span: kernel_span(name: "Int"), children: [], inferred: none)
+data float_type: Node = make_kernel_node(name: "Float", span: kernel_span(name: "Float"), children: [], inferred: none)
+data none_type: Node = make_kernel_node(name: "None", span: kernel_span(name: "None"), children: [], inferred: none)
 data tuple_type_name: String = "Tuple"
-data error_type: Node = Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: no_span(), ident_span: none, children: [], connective: NoConnective, params: [], inferred: Present { value: CompilerError { message: "unresolved type", span: no_span() } }, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: ExprError { kind: SemanticExprError, message: "unresolved type" } }
+data error_type: Node = make_expr_node(
+  occurrence_identity: std.occurrence_identity.OccurrenceSynthetic,
+  expr_data: ExprError { kind: SemanticExprError, message: "unresolved type" }, children: [],
+  inferred: Present { value: CompilerError { message: "unresolved type", span: no_span() } },
+  span: no_span(),
+)
 
 fn make_file_span(file: String, start: Int, end: Int) -> std.types.SourceSpan {
   std.types.SourceSpan { file: file, start: start, end: end }
@@ -2442,24 +2466,6 @@ fn intern_find(table: InternTable, s: String) -> Int? {
   }
 }
 
-fn merge_intern_tables(tables: List<InternTable>) -> InternTable {
-  tables |> fold(init: empty_intern_table(), f: (merged, t) =>
-    let merged_allocator = std.occurrence_identity.occurrence_id_allocator_advance_to(
-      alloc: merged.authored_token_ordinals.allocator,
-      min_next: t.authored_token_ordinals
-    )
-    let merged = intern_table_with_authored_token_ordinals(
-      table: merged,
-      authored_token_ordinals: std.occurrence_identity.authored_token_ordinal_space_from_allocator(
-        alloc: merged_allocator
-      )
-    )
-    t.strings |> fold(init: merged, f: (m, s) =>
-      if s == "" { m } else { intern(table: m, s: s).table }
-    )
-  )
-}
-
 fn is_internable_token(shape: TokenShape) -> Bool {
   match shape { ShIdent => true  ShKeyword => true  _ => false }
 }
@@ -2473,11 +2479,17 @@ fn pre_intern_tokens(tokens: List<Token>, table: InternTable) -> InternTable {
 }
 
 fn with_optional_cardinality(n: Node) -> Node {
-  Node { occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span, children: n.children, connective: n.connective, params: n.params, inferred: n.inferred, return_cardinality: CardOptional, uses: n.uses, body: n.body, transport: n.transport, properties: n.properties, type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
+  node_at_source(
+    node: n, occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span,
+    ident_span: n.ident_span, return_cardinality: CardOptional,
+  )
 }
 
 fn with_required_cardinality(n: Node) -> Node {
-  Node { occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span, children: n.children, connective: n.connective, params: n.params, inferred: n.inferred, return_cardinality: Required, uses: n.uses, body: n.body, transport: n.transport, properties: n.properties, type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data }
+  node_at_source(
+    node: n, occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span,
+    ident_span: n.ident_span, return_cardinality: Required,
+  )
 }
 
 fn join_optional_cardinality(left: Cardinality, right: Cardinality) -> Cardinality {

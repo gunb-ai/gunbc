@@ -92,15 +92,6 @@ fn type_summary_lookup(index: TypeSummaryIndex, key: String) -> TypeSummaryLooku
   }
 }
 
-fn type_summary_of_reference(index: TypeSummaryIndex, decls: TypeDeclIndex, type_expr: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> TypeSummaryLookup {
-  match resolve_type_decl_reference(index: decls, type_expr: type_expr, source_indices: source_indices) {
-    TypeDeclResolved { identity: identity, decl: _ } => type_summary_at_key(index: index, key: identity)
-    TypeDeclLeafAmbiguous { leaf: l } => TypeSummaryLeafAmbiguous { leaf: l }
-    TypeDeclKernelSpellingUndecided { leaf: l } => TypeSummaryLeafAmbiguous { leaf: l }
-    TypeDeclNotDeclared => TypeSummaryNotDeclared
-  }
-}
-
 fn type_summary_decided(index: TypeSummaryIndex, key: String) -> TypeSummary? {
   match type_summary_lookup(index: index, key: key) {
     TypeSummaryFound { summary: summary } => Present { value: summary }

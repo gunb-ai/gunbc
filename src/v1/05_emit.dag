@@ -1435,42 +1435,6 @@ fn emit_unified_service_def(
   }
 }
 
-type ExprCategory
-  = ExprCatLeaf
-  | ExprCatCompound
-  | ExprCatControlFlow
-  | ExprCatBinding
-  | ExprCatService
-  | ExprCatNone
-
-fn classify_expr(texpr: v1.std.core.Node) -> ExprCategory {
-  match texpr.expr_data {
-    v1.std.core.ExprLiteral { value: _ } => ExprCatLeaf
-    v1.std.core.ExprElaboratedLiteral { value: _, elaboration: _ } => ExprCatLeaf
-    v1.std.core.ExprError { kind: _, message: _ } => ExprCatLeaf
-    v1.std.core.ExprVar { binding_kind: _ } => ExprCatLeaf
-    v1.std.core.ExprFieldAccess { summary: _ } => ExprCatCompound
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => ExprCatCompound
-    v1.std.core.ExprMethodCall { method_semantics: _ } => ExprCatCompound
-    v1.std.core.ExprRecordLit { parent_enum: _ } => ExprCatCompound
-    v1.std.core.ExprListLit => ExprCatCompound
-    v1.std.core.ExprBinOp { op: _, algebra_field: _ } => ExprCatCompound
-    v1.std.core.ExprUnaryOp { op: _ } => ExprCatCompound
-    v1.std.core.ExprLambda => ExprCatCompound
-    v1.std.core.ExprStringInterp => ExprCatCompound
-    v1.std.core.ExprCast => ExprCatCompound
-    v1.std.core.ExprIndex => ExprCatCompound
-    v1.std.core.ExprSlice => ExprCatCompound
-    v1.std.core.ExprMatch => ExprCatControlFlow
-    v1.std.core.ExprIf => ExprCatControlFlow
-    v1.std.core.ExprForEach => ExprCatControlFlow
-    v1.std.core.ExprBlock => ExprCatControlFlow
-    v1.std.core.ExprLet => ExprCatBinding
-    v1.std.core.ExprReturn => ExprCatControlFlow
-    v1.std.core.NoExprData => ExprCatNone
-  }
-}
-
 type FuncBodyShape
   = FuncBodyLet { name: String, value: v1.std.core.Node, rest: v1.std.core.Node? }
   | FuncBodyBlock { stmts: List<v1.std.core.Node> }
@@ -1959,27 +1923,6 @@ fn emit_unified_typed_func_body(body: v1.std.core.Node, target: v1.compiler.arti
   }
 }
 
-fn is_tco_candidate(texpr: v1.std.core.Node, func_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  match texpr.expr_data {
-    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } => v1.std.core.expr_call_func_at(texpr: texpr, source_indices: source_indices) == func_name
-    v1.std.core.ExprReturn =>
-      is_tco_candidate(texpr: v1.std.core.return_value(texpr: texpr), func_name: func_name, source_indices: source_indices)
-    v1.std.core.ExprIf =>
-      let then_cand = is_tco_candidate(texpr: v1.std.core.if_then_branch(texpr: texpr), func_name: func_name, source_indices: source_indices)
-      let else_cand = match v1.std.core.if_else_branch(texpr: texpr) { Present { value: e } => is_tco_candidate(texpr: e, func_name: func_name, source_indices: source_indices)  Absent => false }
-      then_cand || else_cand
-    v1.std.core.ExprMatch =>
-      v1.std.core.match_arm_nodes(texpr: texpr) |> any(arm_node => is_tco_candidate(texpr: v1.std.core.arm_body(n: arm_node), func_name: func_name, source_indices: source_indices))
-    v1.std.core.ExprLet =>
-      match v1.std.core.let_body(texpr: texpr) { Present { value: b } => is_tco_candidate(texpr: b, func_name: func_name, source_indices: source_indices)  Absent => false }
-    v1.std.core.ExprBlock =>
-      texpr.children |> any(s => is_tco_candidate(texpr: s, func_name: func_name, source_indices: source_indices))
-    v1.std.core.NoExprData =>
-      texpr.children |> any(child => is_tco_candidate(texpr: child, func_name: func_name, source_indices: source_indices))
-    _ => false
-  }
-}
-
 fn emit_export_ident(name: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   match spec.visibility {
@@ -2013,11 +1956,6 @@ fn apply_bridge_method_overrides(name: String, overrides: Map<String, String>) -
 fn emit_let_binding(name: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
   let spec = v1.compiler.emit_core_support.language_spec(target: target)
   v1.compiler.emit_core_support.apply_type_template2(template: spec.annotations.let_binding_inferred, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: value)
-}
-
-fn emit_let_binding_annotated(name: String, type_str: String, value: String, target: v1.compiler.artifact.RenderTarget) -> String {
-  let spec = v1.compiler.emit_core_support.language_spec(target: target)
-  v1.compiler.emit_core_support.apply_type_template3(template: spec.annotations.let_binding_annotated, arg0: v1.compiler.emit_core_support.emit_ident(name: name, target: target), arg1: type_str, arg2: value)
 }
 
 fn emit_return(value: String, target: v1.compiler.artifact.RenderTarget) -> String {
@@ -2547,17 +2485,6 @@ fn emit_expr_var_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.Ren
   if n == "none" { emit_keyword(key: "null", target: target) }
   else if n == "true" || n == "false" { emit_keyword(key: n, target: target) }
   else { v1.compiler.emit_core_support.emit_ident(name: n, target: target) }
-}
-
-fn emit_expr_field_access_shared(expr: v1.std.core.Node, target: v1.compiler.artifact.RenderTarget, emit_field: fn(v1.std.core.Node) -> String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  if v1.compiler.infer_service.is_typed_service_call_receiver(receiver: expr, source_indices: source_indices) {
-    match v1.compiler.infer_service.extract_typed_service_name(receiver: expr, source_indices: source_indices) {
-      Present { value: svc_name } => v1.compiler.emit_core_support.service_var_name(service_name: svc_name)
-      Absent => emit_field(expr)
-    }
-  } else {
-    emit_field(expr)
-  }
 }
 
 type RepresentationCarrier

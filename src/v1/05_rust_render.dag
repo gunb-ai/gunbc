@@ -15,10 +15,6 @@ fn rust_overlayless_alias_leaf_requires_peel(env: v1.compiler.infer_env.TypeEnv,
     && closed_alias_peels_zero_param(env: env, n: n)
 }
 
-fn empty_string_bool_map() -> Map<String, Bool> {
-  empty_map()
-}
-
 fn rust_type_is_rc_wrapped(type_name: String) -> Bool {
   v1.compiler.languages.sharing_type_is_wrapped_for_target(target: v1.compiler.artifact.Rust, type_name: type_name)
 }
@@ -348,14 +344,6 @@ fn alias_decl_arity_refusal_expr(type_name: String) -> String {
   emit_rust_compile_error_expr(message: concat("alias decl arity absent for ", type_name))
 }
 
-fn type_param_is_collection_element_in_values(param_name: String, value_params: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  value_params |> any(vp =>
-    let te = v1.std.core.param_node_type_expr(n: vp)
-    std.types.is_container_type(name: v1.std.core.authored_name_at(source_indices: source_indices, node: te))
-      && (te.children |> any(c => v1.std.core.authored_name_at(source_indices: source_indices, node: c) == param_name))
-  )
-}
-
 type TypeNodeUnitVariantOwnership
   = TypeNodeHasUnitVariantArgument
   | TypeNodeHasNoUnitVariantArgument
@@ -681,7 +669,11 @@ fn rust_qualified_type_reference_spelling(n: v1.std.core.Node, rendered: String,
 }
 
 fn type_variable_node(id: String) -> v1.std.core.Node {
-  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "", span: v1.std.core.no_span(), ident_span: none, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
+  v1.std.core.make_expr_node(
+    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, expr_data: v1.std.core.NoExprData,
+    children: [], inferred: Present { value: v1.std.core.TypeVariable { id: id } },
+    span: v1.std.core.no_span(),
+  )
 }
 
 fn type_var_in_fn_generic_scope(id: String, generic_param_names: List<String>) -> Bool {
@@ -822,39 +814,11 @@ fn field_value_by_name(record: v1.std.core.Node, field_name: String, source_indi
   }
 }
 
-fn literal_string_value(n: v1.std.core.Node) -> String? {
-  match n.expr_data {
-    v1.std.core.ExprLiteral { value: lv } => match lv {
-      LitStr { value: s } => Present { value: s }
-      _ => none
-    }
-    _ => none
-  }
-}
-
-fn record_string_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  match field_value_by_name(record: record, field_name: field_name, source_indices: source_indices) {
-    Present { value: value_node } => literal_string_value(n: value_node)
-    Absent => none
-  }
-}
-
-fn required_literal_string_policy_field(record: v1.std.core.Node, field_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  match field_value_by_name(record: record, field_name: field_name, source_indices: source_indices) {
-    Present { value: n } => literal_string_value(n: n)
-    Absent => none
-  }
-}
-
 fn resolve_emission_coproduct_wire_policy(coproduct_name: String, item: v1.std.core.Node, wire: v1.compiler.rust_wire.EmissionWireContext, source_indices: Map<String, v1.std.core.NewlineIndex>) -> v1.compiler.rust_wire.RustEnumWireSerde {
   match v1.compiler.rust_wire.declared_coproduct_wire_policy(coproduct_name: coproduct_name, item: item, wire: wire, source_indices: source_indices) {
     Present { value: declared_policy } => declared_policy
     Absent => v1.compiler.rust_wire.rust_tagged_object_policy()
   }
-}
-
-fn item_binding_is_named(env: v1.compiler.infer_env.TypeEnv, node: v1.std.core.Node, name: String) -> Bool {
-  v1.compiler.infer_env.authored_name(env: env, node: node) == name || node.name == name
 }
 
 fn emit_rust_compile_error_expr(message: String) -> String {
@@ -1267,18 +1231,6 @@ fn emitted_carrier_bindings(typed: v1.compiler.infer_items.ResolvedGraph, emit_i
       |> map(name => v1.compiler.emit_core_support.EmittedCarrierBinding { symbol: name, identity: concat("phantom zst marker ", name) })
     map_insert(acc, module_name, carriers)
   })
-}
-
-fn has_complex_variants(item: v1.std.core.Node) -> Bool {
-  if item.children |> count == 0 { false }
-  else {
-    item.children |> any(c => c.connective != v1.std.core.NoConnective)
-  }
-}
-
-fn is_simple_disj(item: v1.std.core.Node) -> Bool {
-  let complex = item.children |> filter(v => v.children |> count > 0)
-  complex |> count == 0
 }
 
 fn is_dag_value_type_name(name: String) -> Bool {
@@ -3658,16 +3610,6 @@ fn rust_resource_use_type_spelling(n: v1.std.core.Node, rendered: String, source
   }
 }
 
-fn needs_reference_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if n.connective != v1.std.core.NoConnective || n.children |> count > 0 {
-    true
-  } else {
-    let is_copy = is_rust_value_type(n: n, source_indices: source_indices)
-      || (v1.compiler.infer_types.is_product_type(n: n) && n.children |> count == 0)
-    is_copy == false
-  }
-}
-
 fn is_string_lit_pattern(p: v1.std.core.MatchPattern) -> Bool {
   match p {
     LitPattern { value: v } =>
@@ -4128,18 +4070,6 @@ fn variant_parent_from_binding_kind(binding_kind: v1.std.core.VarBindingKind?) -
   }
 }
 
-fn apply_clone(expr: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template1(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).clone_value, arg0: expr)
-}
-
-fn apply_deref_clone(expr: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template1(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).deref_clone, arg0: expr)
-}
-
-fn apply_field_clone(expr: String, field: String) -> String {
-  v1.compiler.emit_core_support.apply_type_template2(template: v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).field_clone, arg0: expr, arg1: field)
-}
-
 fn clone_iterator_suffix() -> String {
   v1.compiler.languages.sharing_for_target(target: v1.compiler.artifact.Rust).clone_suffix
 }
@@ -4334,37 +4264,6 @@ fn item_forbids_deserialize(item: v1.std.core.Node, emit_info: v1.compiler.infer
   }
 }
 
-fn type_needs_rc(type_node: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  type_needs_rc_seen(type_node: type_node, seen: empty_map(), source_indices: source_indices)
-}
-
-fn type_needs_rc_seen(type_node: v1.std.core.Node, seen: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let normed = v1.compiler.infer_types.normalize_access_type_node(n: type_node)
-  let is_product = v1.compiler.infer_types.is_product_type(n: normed)
-  let is_coproduct = v1.compiler.infer_types.is_coproduct_type(n: normed)
-  if is_product {
-    true
-  } else if is_coproduct {
-    normed.children |> any(child => child.children |> count > 0)
-  } else {
-    let canonical = v1.std.core.authored_name_at(source_indices: source_indices, node: normed)
-    if normed.inferred != none {
-      let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
-      type_needs_rc_seen(type_node: v1.compiler.infer_types.resolved_type(n: normed), seen: next_seen, source_indices: source_indices)
-    } else if canonical != "" && v1.compiler.infer_types.emit_map_has(m: seen, key: canonical) {
-      false
-    } else {
-      let next_seen = if canonical == "" { seen } else { map_insert(seen, canonical, true) }
-      let has_structure = normed.connective != v1.std.core.NoConnective
-      if !has_structure && normed.children |> count == 0 {
-        false
-      } else {
-        type_needs_rc_seen(type_node: normed, seen: next_seen, source_indices: source_indices)
-      }
-    }
-  }
-}
-
 fn rust_runtime_bridge_passes_receiver_by_ref(function_name: String) -> Bool {
   match extdeps.languages.rust.emit.rust_host_bridge_by_runtime_name(runtime_name: function_name) {
     Present { value: shape } => shape.passes_by_ref
@@ -4401,10 +4300,6 @@ fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> Bool {
     Present { value: shape } => shape.wraps_result
     Absent => false
   }
-}
-
-fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_value: Bool) -> Bool {
-  callee_is_function_value == false && extdeps.languages.rust.emit.rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
 
 fn call_semantics_is_function_value(cs: v1.std.core.CallSemantics?) -> Bool {
@@ -5819,45 +5714,53 @@ fn plain_shared_struct_literal_name(lit: v1.std.core.Node, scope: v1.compiler.in
   }
 }
 
-fn dying_rb_temp(field_index: Int, inner_index: Int) -> String {
-  concat("__rb_", v1.compiler.emit_core_support.to_string(value: field_index), "_", v1.compiler.emit_core_support.to_string(value: inner_index))
+fn dying_field_value(shape: DyingLitShape) -> String {
+  match shape {
+    DyingPlain { stored } => stored
+    DyingNested { struct_name, inits } =>
+      let fields = inits |> map(field => concat(v1.compiler.emit_core_support.emit_ident(name: field.name, target: v1.compiler.artifact.Rust), ": ", field.stored))
+      concat(struct_name, " \{ ", fields |> join(separator: ", "), " \}")
+  }
 }
 
-fn dying_inner_literal(struct_name: String, inits: List<DyingLitInit>, field_index: Int) -> String {
-  let rendered = inits |> enumerate |> map(np => concat(v1.compiler.emit_core_support.emit_ident(name: np.second.name, target: v1.compiler.artifact.Rust), ": ", dying_rb_temp(field_index: field_index, inner_index: np.first)))
-  rust_shared_wrap_ctor(inner_expr: concat(struct_name, " \{ ", rendered |> join(separator: ", "), " \}"))
+fn dying_field_temp(index: Int) -> String {
+  concat("__rb_", v1.compiler.emit_core_support.to_string(value: index))
+}
+
+fn dying_replace(slot: String, value: String) -> String {
+  concat("match Rc::get_mut(&mut ", slot, ") \{ Some(__rb_p) => *__rb_p = ", value, ", None => ", slot, " = ", rust_shared_wrap_ctor(inner_expr: value), ", \}")
 }
 
 fn emit_dying_base_literal(plan: DyingLitPlan, base_param: String) -> String {
+  let base = v1.compiler.emit_core_support.emit_ident(name: base_param, target: v1.compiler.artifact.Rust)
+  let nested = plan.fields |> any(f => match f.shape { DyingPlain { stored: _ } => false  DyingNested { struct_name: _, inits: _ } => true })
   let indexed = plan.fields |> enumerate
-  let temp_lets = indexed |> flat_map(pair =>
-    match pair.second.shape {
-      DyingPlain { stored: stored } =>
-        [concat("let ", dying_rb_temp(field_index: pair.first, inner_index: 0), " = ", stored, ";")]
-      DyingNested { struct_name: _, inits: inits } =>
-        inits |> enumerate |> map(ip => concat("let ", dying_rb_temp(field_index: pair.first, inner_index: ip.first), " = ", ip.second.stored, ";"))
-    }
-  )
   let fresh_fields = indexed |> map(pair =>
-    let fld = pair.second
-    let value = match fld.shape {
-      DyingPlain { stored: _ } => dying_rb_temp(field_index: pair.first, inner_index: 0)
-      DyingNested { struct_name: sn, inits: inits } => dying_inner_literal(struct_name: sn, inits: inits, field_index: pair.first)
-    }
-    concat(v1.compiler.emit_core_support.emit_ident(name: fld.name, target: v1.compiler.artifact.Rust), ": ", value)
+    let name = v1.compiler.emit_core_support.emit_ident(name: pair.second.name, target: v1.compiler.artifact.Rust)
+    let value = if nested {
+      let temp = dying_field_temp(index: pair.first)
+      match pair.second.shape {
+        DyingPlain { stored: _ } => temp
+        DyingNested { struct_name: _, inits: _ } => rust_shared_wrap_ctor(inner_expr: temp)
+      }
+    } else { dying_field_value(shape: pair.second.shape) }
+    concat(name, ": ", value)
   )
-  let fresh = rust_shared_wrap_ctor(inner_expr: concat(plan.struct_name, " \{ ", fresh_fields |> join(separator: ", "), " \}"))
+  let fresh = concat(plan.struct_name, " \{ ", fresh_fields |> join(separator: ", "), " \}")
+  if !nested {
+    return concat("\{ let (__rb_next, mut __rb_h) = (", fresh, ", ", base, "); ", dying_replace(slot: "__rb_h", value: "__rb_next"), " __rb_h \}")
+  }
+  let temps = indexed |> map(pair => dying_field_temp(index: pair.first))
+  let values = plan.fields |> map(field => dying_field_value(shape: field.shape))
   let in_place = indexed |> map(pair =>
-    let fld = pair.second
-    let slot = concat("__rb_r.", v1.compiler.emit_core_support.emit_ident(name: fld.name, target: v1.compiler.artifact.Rust))
-    match fld.shape {
-      DyingPlain { stored: _ } => concat(slot, " = ", dying_rb_temp(field_index: pair.first, inner_index: 0), ";")
-      DyingNested { struct_name: sn, inits: inits } =>
-        let inner_assign = inits |> enumerate |> map(np => concat("__rb_c.", v1.compiler.emit_core_support.emit_ident(name: np.second.name, target: v1.compiler.artifact.Rust), " = ", dying_rb_temp(field_index: pair.first, inner_index: np.first), ";"))
-        concat("match Rc::get_mut(&mut ", slot, ") \{ Some(__rb_c) => \{ ", inner_assign |> join(separator: " "), " \} None => \{ ", slot, " = ", dying_inner_literal(struct_name: sn, inits: inits, field_index: pair.first), "; \} \}")
+    let slot = concat("__rb_r.", v1.compiler.emit_core_support.emit_ident(name: pair.second.name, target: v1.compiler.artifact.Rust))
+    let temp = dying_field_temp(index: pair.first)
+    match pair.second.shape {
+      DyingPlain { stored: _ } => concat(slot, " = ", temp, ";")
+      DyingNested { struct_name: _, inits: _ } => dying_replace(slot: slot, value: temp)
     }
   )
-  concat("\{ ", temp_lets |> join(separator: " "), " let mut __rb_h = ", v1.compiler.emit_core_support.emit_ident(name: base_param, target: v1.compiler.artifact.Rust), "; match Rc::get_mut(&mut __rb_h) \{ Some(__rb_r) => \{ ", in_place |> join(separator: " "), " \} None => \{ __rb_h = ", fresh, "; \} \} __rb_h \}")
+  concat("\{ let (", temps |> join(separator: ", "), ", mut __rb_h) = (", values |> join(separator: ", "), ", ", base, "); match Rc::get_mut(&mut __rb_h) \{ Some(__rb_r) => \{ ", in_place |> join(separator: " "), " \} None => __rb_h = ", rust_shared_wrap_ctor(inner_expr: fresh), ", \} __rb_h \}")
 }
 
 fn rust_zero_value(type_name: String) -> String? {
@@ -7664,13 +7567,6 @@ fn native_ingress_startup_reading(descriptor: v1.std.core.Node, env: v1.compiler
         }
       }
     }
-  }
-}
-
-fn native_ingress_ref_reasons(reading: NativeIngressRefReading) -> List<String> {
-  match reading {
-    NativeIngressRefUnread { reason: why } => [why]
-    NativeIngressRefRead { reference: _, node: _ } => []
   }
 }
 

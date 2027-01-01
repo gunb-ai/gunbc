@@ -801,15 +801,11 @@ fn projection_with_declaring_identity(identity: v1.std.core.Node, structural: v1
   if identity.ident_span == none {
     structural
   } else {
-    v1.std.core.Node {
-      occurrence_identity: structural.occurrence_identity, name: structural.name, ident: structural.ident, span: structural.span, ident_span: identity.ident_span,
-      children: structural.children, connective: structural.connective, params: structural.params,
-      inferred: structural.inferred, return_cardinality: structural.return_cardinality, uses: structural.uses,
-      body: structural.body, transport: structural.transport, properties: structural.properties,
-      type_annotation: structural.type_annotation, is_self_recursive: structural.is_self_recursive,
-      has_non_tail_self_call: structural.has_non_tail_self_call, match_pattern: structural.match_pattern,
-      module_item_kind: structural.module_item_kind, declaration_marker: structural.declaration_marker, declaration: structural.declaration, expr_data: structural.expr_data
-    }
+    v1.std.core.node_at_source(
+      node: structural, occurrence_identity: structural.occurrence_identity, name: structural.name,
+      ident: structural.ident, span: structural.span, ident_span: identity.ident_span,
+      return_cardinality: structural.return_cardinality,
+    )
   }
 }
 
@@ -827,39 +823,24 @@ fn census_refinement_rhs(decl: v1.std.core.Node) -> v1.std.core.Node? {
 }
 
 fn projection_node_with_declaration(n: v1.std.core.Node, declaration: std.decl_ref.DeclarationRef) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: Present { value: declaration }, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_declaration_identity(
+    node: n, ident: n.ident, declaration_marker: n.declaration_marker,
+    declaration: Present { value: declaration },
+  )
 }
 
 fn node_with_children_carried(n: v1.std.core.Node, children: List<v1.std.core.Node>) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: n.occurrence_identity, ident: n.ident, children: children,
+    params: n.params, inferred: n.inferred, properties: n.properties,
+  )
 }
 
 fn node_with_inferred_carried(n: v1.std.core.Node, inferred: v1.std.core.InferredNode?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: n.occurrence_identity, ident: n.ident, children: n.children,
+    params: n.params, inferred: inferred, properties: n.properties,
+  )
 }
 
 fn has_structural_projection(resolved: v1.std.core.Node) -> Bool {
@@ -1095,27 +1076,17 @@ fn qualify_borrowed_type_names(n: v1.std.core.Node, owner_module_path: String, e
 }
 
 fn node_with_children(n: v1.std.core.Node, children: List<v1.std.core.Node>) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: children, connective: n.connective, params: n.params,
-    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, ident: n.ident,
+    children: children, params: n.params, inferred: n.inferred, properties: n.properties,
+  )
 }
 
 fn node_with_inferred(n: v1.std.core.Node, inferred: v1.std.core.InferredNode?) -> v1.std.core.Node {
-  v1.std.core.Node {
-    occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
-    children: n.children, connective: n.connective, params: n.params,
-    inferred: inferred, return_cardinality: n.return_cardinality, uses: n.uses,
-    body: n.body, transport: n.transport, properties: n.properties,
-    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
-    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
-    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-  }
+  v1.std.core.node_with_type_parts(
+    node: n, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, ident: n.ident,
+    children: n.children, params: n.params, inferred: inferred, properties: n.properties,
+  )
 }
 
 fn qualify_borrowed_inferred(inferred: v1.std.core.InferredNode?, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>, keep_existing_occurrence: Bool) -> v1.std.core.InferredNode? {
@@ -1573,7 +1544,10 @@ fn env_with_type_variable_bindings(env: TypeEnv, tp_names: List<String>) -> Type
   fold(tp_names, init: env, f: (e, tp_name) =>
     let tp_binding = TypeBinding {
       name: tp_name,
-      resolved: v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: tp_name, span: v1.std.core.kernel_span(name: tp_name), ident_span: Present { value: v1.std.core.kernel_span(name: tp_name) }, children: [], connective: v1.std.core.NoConnective, params: [], inferred: Present { value: v1.std.core.TypeVariable { id: tp_name } }, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: NoExprData },
+      resolved: v1.std.core.make_kernel_node(
+        name: tp_name, span: v1.std.core.kernel_span(name: tp_name), children: [],
+        inferred: Present { value: v1.std.core.TypeVariable { id: tp_name } },
+      ),
       provenance: std.induction.SubValueUnknown, alias_rhs: none
     }
     let shadowed = effective_visible_binding(str_bindings: e.str_bindings, parents: e.parents, name: tp_name)
@@ -2174,16 +2148,11 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
         let substituted_args = child.children |> map(arg =>
           substitute_type_slots_mode(n: arg, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots)
         )
-        v1.std.core.Node {
-          ident: Absent,
-          occurrence_identity: child.occurrence_identity, name: child.name, span: child.span, ident_span: child.ident_span, children: substituted_args,
-          connective: child.connective, params: child.params,
-          inferred: child.inferred, return_cardinality: child.return_cardinality,
-          uses: child.uses, body: child.body, transport: child.transport,
-          properties: child.properties, type_annotation: child.type_annotation,
-          is_self_recursive: child.is_self_recursive,
-          has_non_tail_self_call: child.has_non_tail_self_call, match_pattern: child.match_pattern, module_item_kind: child.module_item_kind, declaration_marker: child.declaration_marker, declaration: child.declaration, expr_data: child.expr_data
-        }
+        v1.std.core.node_with_type_parts(
+          node: child, occurrence_identity: child.occurrence_identity, ident: Absent,
+          children: substituted_args, params: child.params, inferred: child.inferred,
+          properties: child.properties,
+        )
       } else {
         substitute_type_slots_mode(n: child, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots)
       }
@@ -2193,16 +2162,10 @@ fn substitute_type_slots_mode(n: v1.std.core.Node, slot_bindings: Map<String, v1
         Present { value: v1.std.core.Resolved { node: substitute_type_slots_mode(n: rt, slot_bindings: slot_bindings, decl_name: decl_name, source_indices: source_indices, bind_type_variables: bind_type_variables, resolved_slots: resolved_slots) } }
       _ => n.inferred
     }
-    v1.std.core.Node {
-      ident: Absent,
-      occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span, children: new_children,
-      connective: n.connective, params: n.params,
-      inferred: new_inferred, return_cardinality: n.return_cardinality,
-      uses: n.uses, body: n.body, transport: n.transport,
-      properties: n.properties, type_annotation: n.type_annotation,
-      is_self_recursive: n.is_self_recursive,
-      has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-    }
+    v1.std.core.node_with_type_parts(
+      node: n, occurrence_identity: n.occurrence_identity, ident: Absent, children: new_children,
+      params: n.params, inferred: new_inferred, properties: n.properties,
+    )
   }
 }
 
@@ -2320,7 +2283,10 @@ fn alias_rhs_with_index_identity(rhs: v1.std.core.Node, owner_module: String, en
   match declaration_named_in_module(name: spelled, module_path: owner_module, env: env) {
     Absent => none
     Present { value: d } =>
-      Present { value: v1.std.core.Node { ident: Absent, occurrence_identity: rhs.occurrence_identity, name: rhs.name, span: rhs.span, ident_span: rhs.ident_span, children: rhs.children, connective: rhs.connective, params: rhs.params, inferred: rhs.inferred, return_cardinality: rhs.return_cardinality, uses: rhs.uses, body: rhs.body, transport: rhs.transport, properties: rhs.properties, type_annotation: rhs.type_annotation, is_self_recursive: rhs.is_self_recursive, has_non_tail_self_call: rhs.has_non_tail_self_call, match_pattern: rhs.match_pattern, module_item_kind: rhs.module_item_kind, declaration_marker: rhs.declaration_marker, declaration: Present { value: d }, expr_data: rhs.expr_data } }
+      Present { value: v1.std.core.node_with_declaration_identity(
+        node: rhs, ident: Absent, declaration_marker: rhs.declaration_marker,
+        declaration: Present { value: d },
+      ) }
   }
 }
 

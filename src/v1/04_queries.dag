@@ -477,18 +477,10 @@ fn substitute_generics_apply(n: v1.std.core.Node, subst: Map<String, v1.std.core
     if rc_vec_ptr_eq(new_children, n.children) && rc_vec_ptr_eq(new_params, n.params) && new_inferred == n.inferred {
       n
     } else {
-      v1.std.core.Node {
-        ident: Absent,
-        occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: n.name, span: n.span, ident_span: n.ident_span,
-        children: new_children,
-        connective: n.connective,
-        params: new_params,
-        inferred: new_inferred,
-        return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
-        properties: n.properties, type_annotation: n.type_annotation,
-        is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
-        match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-      }
+      v1.std.core.node_with_type_parts(
+        node: n, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, ident: Absent,
+        children: new_children, params: new_params, inferred: new_inferred, properties: n.properties,
+      )
     }
   }
   }

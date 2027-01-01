@@ -1041,20 +1041,16 @@ pub fn index_wire_candidate(
         let key = wire_key(target);
         if (v1_rt::map_get(&batch.index.wanted.clone(), key.clone()) != std::option::Option::None) {
             {
-                let __rb_0_0 = batch.index.clone();
-                let __rb_1_0 = v1_rt::rc_list_push(batch.sources.clone(), row.clone());
-                let mut __rb_h = batch;
+                let (__rb_next, mut __rb_h) = (
+                    WireBatch {
+                        index: batch.index.clone(),
+                        sources: v1_rt::rc_list_push(batch.sources.clone(), row.clone()),
+                    },
+                    batch,
+                );
                 match Rc::get_mut(&mut __rb_h) {
-                    Some(__rb_r) => {
-                        __rb_r.index = __rb_0_0;
-                        __rb_r.sources = __rb_1_0;
-                    }
-                    None => {
-                        __rb_h = Rc::new(WireBatch {
-                            index: __rb_0_0,
-                            sources: __rb_1_0,
-                        });
-                    }
+                    Some(__rb_p) => *__rb_p = __rb_next,
+                    None => __rb_h = Rc::new(__rb_next),
                 }
                 __rb_h
             }
@@ -1065,38 +1061,31 @@ pub fn index_wire_candidate(
                     std::option::Option::None => Rc::new(vec![]),
                 };
                 {
-                    let __rb_0_0 = batch.index.wanted.clone();
-                    let __rb_0_1 = v1_rt::rc_map_insert(
-                        batch.index.candidates.clone(),
-                        key.clone(),
-                        v1_rt::rc_list_push(previous.clone(), row.clone()),
+                    let (__rb_0, __rb_1, mut __rb_h) = (
+                        WireDemands {
+                            wanted: batch.index.wanted.clone(),
+                            candidates: v1_rt::rc_map_insert(
+                                batch.index.candidates.clone(),
+                                key.clone(),
+                                v1_rt::rc_list_push(previous.clone(), row.clone()),
+                            ),
+                        },
+                        batch.sources.clone(),
+                        batch,
                     );
-                    let __rb_1_0 = batch.sources.clone();
-                    let mut __rb_h = batch;
                     match Rc::get_mut(&mut __rb_h) {
                         Some(__rb_r) => {
                             match Rc::get_mut(&mut __rb_r.index) {
-                                Some(__rb_c) => {
-                                    __rb_c.wanted = __rb_0_0;
-                                    __rb_c.candidates = __rb_0_1;
-                                }
-                                None => {
-                                    __rb_r.index = Rc::new(WireDemands {
-                                        wanted: __rb_0_0,
-                                        candidates: __rb_0_1,
-                                    });
-                                }
+                                Some(__rb_p) => *__rb_p = __rb_0,
+                                None => __rb_r.index = Rc::new(__rb_0),
                             }
-                            __rb_r.sources = __rb_1_0;
+                            __rb_r.sources = __rb_1;
                         }
                         None => {
                             __rb_h = Rc::new(WireBatch {
-                                index: Rc::new(WireDemands {
-                                    wanted: __rb_0_0,
-                                    candidates: __rb_0_1,
-                                }),
-                                sources: __rb_1_0,
-                            });
+                                index: Rc::new(__rb_0),
+                                sources: __rb_1,
+                            })
                         }
                     }
                     __rb_h

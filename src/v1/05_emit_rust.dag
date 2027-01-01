@@ -19,10 +19,6 @@ fn render_rust_type(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_in
   }
 }
 
-fn render_rust_arrow_position(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
-  render_rust_fn_sig_type(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
-}
-
 fn render_rust_arrow_type(n: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   render_rust_arrow_type_in_scope(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.value_refs.variant_to_enum, env: emit_info.fn_type_env)
 }
@@ -245,10 +241,6 @@ fn rust_witness_carrier_from_type_node(type_node: v1.std.core.Node, shared_types
       emit_info: emit_info
     )
   }
-}
-
-fn rust_witness_type_arg_render(type_node: v1.std.core.Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
-  rust_witness_carrier_from_type_node(type_node: type_node, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
 }
 
 fn rust_witness_type_arg_from_holds_value_field(fields: List<v1.std.core.Node>, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String? {
@@ -1171,15 +1163,6 @@ fn build_emit_rust_context(typed: v1.compiler.infer_items.ResolvedGraph, declara
   }
 }
 
-fn emit_rust_reference_derived_rows(typed: v1.compiler.infer_items.ResolvedGraph) -> List<gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow> {
-  let ctx = build_emit_rust_context(typed: typed, declarations: none)
-  typed.modules |> flat_map(tm => emit_module_full_with_dispositions(typed_module: tm, ctx: ctx, typed_modules: typed.modules).reference_rows)
-}
-
-fn emit_rust_reference_derived_census(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.rust_render.ReferenceDerivedCensus {
-  v1.compiler.rust_render.reference_derived_census(rows: emit_rust_reference_derived_rows(typed: typed))
-}
-
 fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
   emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, output_form: v1.compiler.artifact.StandaloneAssembly)
 }
@@ -1984,18 +1967,6 @@ fn contracts_imports_for_module(module_name: String, typed_modules: List<v1.comp
   match v1.compiler.rust_imports.typed_module_by_name(module_name: concat(module_name, "_contracts"), typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
     Present { value: tm } => v1.std.core.module_imports(n: tm.module)
     Absent => []
-  }
-}
-
-fn enum_physically_defined_in_module(enum_name: String, module_name: String, typed_modules: List<v1.compiler.infer_items.TypedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>, module_index: v1.compiler.rust_imports.ModuleIndex) -> Bool {
-  match v1.compiler.rust_imports.typed_module_by_name(module_name: module_name, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index) {
-    Absent => false
-    Present { value: tm } =>
-      tm.items |> any(item =>
-        v1.std.core.authored_name_at(source_indices: source_indices, node: item) == enum_name
-        && v1.compiler.emit_core_support.is_type_def_item(item: item)
-        && v1.compiler.infer_types.is_coproduct_type(n: item)
-      )
   }
 }
 
@@ -9712,11 +9683,6 @@ fn emit_operation_test(projection: v1.compiler.emit_core_support.TestProjection,
     indent, "let result = service.", v1.compiler.emit_core_support.emit_ident(name: op_method, target: v1.compiler.artifact.Rust), "(", call_args, ").await;\n",
     indent, "assert!(result.is_ok(), \"", struct_name, ".", projection.operation_name, " should succeed in dry-run mode: {:?}\", result.err());\n",
     "}")
-}
-
-fn emit_mock_prop_setup(mock_prop: v1.std.core.Node, depth: Int, source_indices: Map<String, v1.std.core.NewlineIndex>) -> String {
-  let body_str = v1.compiler.emit.emit_simple_expr(expr: v1.std.core.field_init_node_value(n: mock_prop), target: v1.compiler.artifact.Rust, source_indices: source_indices)
-  concat("let ", v1.std.core.field_init_node_name_at(n: mock_prop, source_indices: source_indices), " = ", body_str, ";")
 }
 
 type NativeEntryEffects {
