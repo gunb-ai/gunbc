@@ -288,10 +288,22 @@ test fn the_dark_install_step_invokes_the_runner_principal_fold() -> Bool {
   }
 }
 
+fn root_mutation_condition(mode: String) -> String {
+  join(["github.event.inputs.mode == '", mode, "' && github.event.inputs.host == '", gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, "'"], "")
+}
+
+fn job_is_guarded(job: v2.std.diagnostic.Outcome<extdeps.github.actions.Job>, mode: String) -> Bool {
+  match v2.std.diagnostic.outcome_accepted_value(job) {
+    std.optional.Absent => false
+    std.optional.Present { value: j } =>
+      j.if_condition == std.optional.Present { value: root_mutation_condition(mode: mode) }
+        && j.environment == std.optional.Present { value: gunbc.fleet.fleet_converge_workflow.fleet_converge_srv1_root_mutation_environment as String }
+  }
+}
+
 test fn the_dark_install_job_guards_on_its_own_dispatch_mode() -> Bool {
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall)))
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.mode == 'approval_broker_dark_install'")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_step_if, pattern: "github.event.inputs.host == 'srv1'")
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_step_if(mode: gunbc.fleet.fleet_converge_workflow.Srv1RootMutation(gunbc.fleet.srv1_root_mutation_mode.ApprovalBrokerDarkInstall)) == "github.event.inputs.mode == 'approval_broker_dark_install'"
+    && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), mode: "approval_broker_dark_install")
 }
 
 test fn fleet_converge_org_actions_mode_binds_secret_and_modeled_entry_holds() -> Bool {
@@ -361,7 +373,11 @@ test fn the_reset_observer_dispatch_admission_step_carries_its_gate_entry_and_in
 test fn the_build_job_carries_the_reset_observer_dispatch_admission() -> Bool {
   match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_reset_observer_dispatch_admission_step()) {
     std.optional.Absent => false
-    std.optional.Present { value: want } => any(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job_own_steps(), st => st == want)
+    std.optional.Present { value: want } =>
+      match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_build_job()) {
+        std.optional.Absent => false
+        std.optional.Present { value: build } => any(build.steps, step => step == want)
+      }
   }
 }
 
@@ -443,13 +459,10 @@ test fn a_step_condition_is_the_wire_value_of_the_mode_it_selects() -> Bool {
 }
 
 test fn srv1_root_mutation_jobs_name_the_protected_environment() -> Bool {
-  let env = gunbc.fleet.fleet_converge_workflow.fleet_converge_srv1_root_mutation_environment as String
-  std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.mode == 'dashboard_deploy'")
-    && std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.event.inputs.host == 'srv1'")
-    && !std.algebra.string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_step_if, pattern: "github.ref")
-    && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
-    && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
-    && (match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job()) { std.optional.Absent => false  std.optional.Present { value: jj } => match jj.environment { std.optional.Present { value: v } => v == env  std.optional.Absent => false } })
+  job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_dashboard_deploy_job(), mode: "dashboard_deploy")
+    && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_broker_dark_install_job(), mode: "approval_broker_dark_install")
+    && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_microvm_controller_install_job(), mode: "microvm_controller_install")
+    && job_is_guarded(job: gunbc.fleet.fleet_converge_workflow.fleet_converge_approval_ntfy_retire_job(), mode: "approval_ntfy_retire")
 }
 
 test fn dashboard_deploy_selects_live_deploy_scope_while_the_plan_modes_do() -> Bool {
