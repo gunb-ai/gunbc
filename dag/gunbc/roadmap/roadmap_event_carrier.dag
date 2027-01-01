@@ -24,7 +24,7 @@ fn roadmap_event_tip_listed(listing: String) -> String? {
 }
 
 fn roadmap_event_branch_tip(layout: RoadmapEventCarrierLayout) -> Optional<String> {
-  match roadmap_event_private_snapshot(layout: layout) {
+  match roadmap_event_snapshot_open(layout: layout) {
     CarrierSnapshotRefused { reason: _ } => none
     CarrierSnapshotReady { layout: private } => {
       let listed = carrier_exec(layout: private, workdir: private.worktree as String, args: extdeps.git.shape_git_ls_remote_heads_args(remote: private.remote, branch: roadmap_events_branch))
@@ -278,26 +278,29 @@ fn roadmap_event_snapshot_common_dir(layout: RoadmapEventCarrierLayout) -> Snaps
   }
 }
 
+fn roadmap_event_snapshot_open(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
+  match roadmap_event_snapshot_common_dir(layout: layout) {
+    SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
+    SnapshotCommonDirRead { path: common_dir } => {
+      let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
+      if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
+      else {
+        let snapshot = RoadmapEventCarrierLayout {
+          remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as std.types.FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
+        match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
+          SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
+          SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
+            reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
+        }
+      }
+    }
+  }
+}
+
 fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
   match roadmap_event_carrier_ensure(layout: layout) {
     CarrierEnsureRefused { step, reason } => CarrierSnapshotRefused { reason: concat(step, concat(": ", reason)) }
-    CarrierReady =>
-      match roadmap_event_snapshot_common_dir(layout: layout) {
-        SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
-        SnapshotCommonDirRead { path: common_dir } => {
-          let temporary = extdeps.shell.shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
-          if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
-          else {
-            let snapshot = RoadmapEventCarrierLayout {
-              remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as std.types.FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
-            match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
-              SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
-              SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
-                reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
-            }
-          }
-        }
-      }
+    CarrierReady => roadmap_event_snapshot_open(layout: layout)
   }
 }
 

@@ -162,3 +162,10 @@ test fn a_setting_of_one_worktree_does_not_divert_the_head_from_the_log() -> Boo
 test fn a_setting_for_the_snapshots_folder_moves_the_head_with_the_log() -> Bool {
   on_a_scratch_ledger(judge: (instance, layout) => head_of_the_fetched_log(instance: instance, layout: layout, settings: for_the_snapshots_folder))
 }
+
+test fn asking_for_the_head_of_a_missing_log_does_not_create_it() -> Bool {
+  on_a_scratch_ledger(judge: (instance, layout) => {
+    let asked = map(["first", "again"], turn => gunbc.roadmap.roadmap_event_carrier.roadmap_event_branch_tip(layout: layout))
+    claim(instance.instance_root as String, asked == [Absent, Absent])
+  })
+}
