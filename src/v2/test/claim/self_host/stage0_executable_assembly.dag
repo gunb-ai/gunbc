@@ -2,21 +2,19 @@ module v2.test.claim.self_host.stage0_executable_assembly
 
 
 
-data probe_partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow> = [
-  gunbc.crate_partition.Stage0PartitionCrateRow {
-    unit_id: v2.workflow.rust_crate_partition.stage0_unit_runtime,
+data probe_partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow> = [
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "probe-foundation",
     crate_dir: "src/v1/probe_foundation",
-    kind: gunbc.crate_partition.Stage0FoundationCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate,
     modules: ["probe_rt"],
     reexport_packages: [],
     carries_non_empty_wrappers: true
   },
-  gunbc.crate_partition.Stage0PartitionCrateRow {
-    unit_id: v2.workflow.rust_crate_partition.stage0_unit_std_core,
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "probe-core",
     crate_dir: "src/v1/probe_core",
-    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: ["probe_types"],
     reexport_packages: ["probe-foundation"],
     carries_non_empty_wrappers: false
@@ -31,19 +29,19 @@ data probe_emitted: std.types.List<String> = ["probe_rt", "probe_types", "probe_
 
 data probe_retained: std.types.List<String> = ["probe_host"]
 
-data probe_wet_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration> = [
-  v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-  v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_spliced", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced }
+data probe_wet_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration> = [
+  gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+  gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_spliced", declaration_route: gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced }
 ]
 
 data probe_declared: std.types.List<String> = ["probe_rt", "probe_types", "probe_unpartitioned", "probe_host", "probe_wet_plain", "probe_wet_spliced"]
 
 fn probe_census_refusals(
   declared: std.types.List<String>,
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>,
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   emitted: std.types.List<String>,
   retained: std.types.List<String>,
-  wet_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  wet_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>,
   roster: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>
 ) -> std.types.List<v2.compiler.self_host.stage0_executable_assembly.Stage0AssemblyOwnershipRefusalCause> {
   v2.compiler.self_host.stage0_executable_assembly.stage0_assembly_ownership_census(
@@ -88,17 +86,17 @@ fn probe_owner_is_retained_host(owner: v2.compiler.self_host.stage0_executable_a
   }
 }
 
-fn probe_route_name(route: v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute) -> String {
+fn probe_route_name(route: gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute) -> String {
   match route {
-    v2.compiler.self_host.stage0_crate_layout.PlainPubMod => "PlainPubMod"
-    v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced => "MacroUsePubModSpliced"
+    gunbc.stage0.stage0_crate_layout.PlainPubMod => "PlainPubMod"
+    gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced => "MacroUsePubModSpliced"
   }
 }
 
 fn probe_owner_is_wet_lib_module(
   owner: v2.compiler.self_host.stage0_executable_assembly.Stage0ExecutableModuleOwner,
   module_basename: String,
-  declaration_route: v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute
+  declaration_route: gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute
 ) -> Bool {
   match owner {
     v2.compiler.self_host.stage0_executable_assembly.WetActuatorLibModuleOwner { module_basename: m, host_package: _, declaration_route: r } =>
@@ -126,8 +124,8 @@ test fn w_every_declared_module_lands_in_exactly_one_arm() -> Bool {
     && any(xs: owners, predicate: fn(o) { probe_owner_is_partitioned(owner: o, module_basename: "probe_types", package_name: "probe-core") })
     && any(xs: owners, predicate: fn(o) { probe_owner_is_host_shell_emitted(owner: o, module_basename: "probe_unpartitioned") })
     && any(xs: owners, predicate: fn(o) { probe_owner_is_retained_host(owner: o, module_basename: "probe_host", retention_row: "src/probe_host.rs") })
-    && any(xs: owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod) })
-    && any(xs: owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_spliced", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced) })
+    && any(xs: owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod) })
+    && any(xs: owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_spliced", declaration_route: gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced) })
     && v2.compiler.self_host.stage0_executable_assembly.stage0_assembly_ownership_disjoint_and_total(
          declared_modules: probe_declared,
          partition_rows: probe_partition_rows,
@@ -196,21 +194,19 @@ fn refusal_is_two_packages(cause: v2.compiler.self_host.stage0_executable_assemb
   }
 }
 
-data probe_duplicate_owner_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow> = [
-  gunbc.crate_partition.Stage0PartitionCrateRow {
-    unit_id: v2.workflow.rust_crate_partition.stage0_unit_runtime,
+data probe_duplicate_owner_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow> = [
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "probe-foundation",
     crate_dir: "src/v1/probe_foundation",
-    kind: gunbc.crate_partition.Stage0FoundationCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate,
     modules: ["probe_types"],
     reexport_packages: [],
     carries_non_empty_wrappers: true
   },
-  gunbc.crate_partition.Stage0PartitionCrateRow {
-    unit_id: v2.workflow.rust_crate_partition.stage0_unit_std_core,
+  gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow {
     package_name: "probe-core",
     crate_dir: "src/v1/probe_core",
-    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate,
     modules: ["probe_types"],
     reexport_packages: ["probe-foundation"],
     carries_non_empty_wrappers: false
@@ -297,7 +293,7 @@ test fn w_compiler_tests_rust_moves_from_host_shell_to_one_partition_surface() -
     && (v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_emitted_owner_count(census: census) == 0)
     && (std.algebra.length(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_declared_modules(
       declared_modules: [module_basename],
-      partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
+      partition_rows: gunbc.stage0.stage0_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
     && !string_contains(
       s: host_shell_lib,
@@ -327,7 +323,7 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
     && (v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_emitted_owner_count(census: census) == 0)
     && (std.algebra.length(xs: v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_declared_modules(
       declared_modules: [module_basename],
-      partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
+      partition_rows: gunbc.stage0.stage0_crate_partition.stage0_module_bearing_crate_rows()
     )) == 0)
     && !string_contains(
       s: host_shell_lib,
@@ -336,8 +332,8 @@ test fn w_infer_resolve_moves_from_host_shell_to_one_partition_surface() -> Bool
 }
 
 test fn w_host_shell_links_the_top_module_bearing_package() -> Bool {
-  let deps = v2.compiler.self_host.stage0_executable_assembly.stage0_host_shell_partition_dependencies
-  let rows = v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows()
+  let deps = gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_partition_dependencies
+  let rows = gunbc.stage0.stage0_crate_partition.stage0_module_bearing_crate_rows()
   let parser = "v1-stage0-v1-parse"
   let inference = "v1-stage0-v1-infer"
   let emitter = "v1-stage0-v1-emit-rust"
@@ -395,8 +391,8 @@ test fn w_wet_generated_module_needs_no_retention_row() -> Bool {
   )
   (std.algebra.length(xs: census.refusals) == 0)
     && (std.algebra.length(xs: census.owners) == 2)
-    && any(xs: census.owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod) })
-    && any(xs: census.owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_spliced", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced) })
+    && any(xs: census.owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod) })
+    && any(xs: census.owners, predicate: fn(o) { probe_owner_is_wet_lib_module(owner: o, module_basename: "probe_wet_spliced", declaration_route: gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced) })
 }
 
 test fn w_a_module_absent_from_the_wet_population_still_refuses() -> Bool {
@@ -418,7 +414,7 @@ test fn w_module_both_retained_and_wet_generated_refuses() -> Bool {
     partition_rows: probe_partition_rows,
     emitted: probe_emitted,
     retained: probe_retained,
-    wet_rows: [v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_host", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }],
+    wet_rows: [gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_host", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod }],
     roster: probe_retention_roster
   )
   (std.algebra.length(xs: refusals) == 1)
@@ -431,7 +427,7 @@ test fn w_module_both_partitioned_and_wet_generated_refuses() -> Bool {
     partition_rows: probe_partition_rows,
     emitted: probe_emitted,
     retained: [],
-    wet_rows: [v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_types", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }],
+    wet_rows: [gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_types", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod }],
     roster: probe_retention_roster
   )
   (std.algebra.length(xs: refusals) == 1)
@@ -444,7 +440,7 @@ test fn w_module_both_ordinary_emitted_and_wet_generated_refuses() -> Bool {
     partition_rows: probe_partition_rows,
     emitted: probe_emitted,
     retained: [],
-    wet_rows: [v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_unpartitioned", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }],
+    wet_rows: [gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_unpartitioned", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod }],
     roster: probe_retention_roster
   )
   (std.algebra.length(xs: refusals) == 1)
@@ -483,8 +479,8 @@ test fn w_wet_module_registered_twice_with_one_route_refuses() -> Bool {
     emitted: probe_emitted,
     retained: [],
     wet_rows: [
-      v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-      v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }
+      gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+      gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod }
     ],
     roster: probe_retention_roster
   )
@@ -499,8 +495,8 @@ test fn w_wet_module_registered_twice_with_conflicting_routes_refuses() -> Bool 
     emitted: probe_emitted,
     retained: [],
     wet_rows: [
-      v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-      v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced }
+      gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+      gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "probe_wet_plain", declaration_route: gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced }
     ],
     roster: probe_retention_roster
   )
@@ -510,7 +506,7 @@ test fn w_wet_module_registered_twice_with_conflicting_routes_refuses() -> Bool 
 
 fn probe_live_owner_for(module_basename: String) -> std.types.List<v2.compiler.self_host.stage0_executable_assembly.Stage0ExecutableModuleOwner> {
   let census = v2.compiler.self_host.stage0_executable_assembly.stage0_live_assembly_ownership_census(
-    declared_modules: v2.compiler.self_host.stage0_crate_layout.stage0_lib_declared_module_basenames(),
+    declared_modules: gunbc.stage0.stage0_crate_layout.stage0_lib_declared_module_basenames(),
     emitted_module_basenames: []
   )
   fold(
@@ -538,7 +534,7 @@ fn probe_basename_occurrences(module_basename: String, xs: std.types.List<String
 
 test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
   let rows = v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations()
-  let declared = v2.compiler.self_host.stage0_crate_layout.stage0_lib_declared_module_basenames()
+  let declared = gunbc.stage0.stage0_crate_layout.stage0_lib_declared_module_basenames()
   let population_is_live = std.algebra.length(xs: rows) > 0
   population_is_live
     && fold(
@@ -557,12 +553,12 @@ test fn w_live_wet_registrations_own_their_declared_modules() -> Bool {
 test fn w_live_wet_population_carries_both_declaration_routes() -> Bool {
   let rows = v2.compiler.self_host.stage0_executable_assembly.stage0_live_wet_lib_module_registrations()
   let named = [
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "v1_interpreter_dispatch_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.MacroUsePubModSpliced },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "evaluation_budget_consequence_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "gunbc_file_transport_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "release_locus_seed_constants_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "native_route_seed_boundary_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod },
-    v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "instrument_registry_generated", declaration_route: v2.compiler.self_host.stage0_crate_layout.PlainPubMod }
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "v1_interpreter_dispatch_generated", declaration_route: gunbc.stage0.stage0_crate_layout.MacroUsePubModSpliced },
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "evaluation_budget_consequence_generated", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "gunbc_file_transport_generated", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "release_locus_seed_constants_generated", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "native_route_seed_boundary_generated", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod },
+    gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration { basename: "instrument_registry_generated", declaration_route: gunbc.stage0.stage0_crate_layout.PlainPubMod }
   ]
   !any(xs: rows, predicate: fn(r) { !any(xs: named, predicate: fn(n) { (n.basename == r.basename) && (probe_route_name(route: n.declaration_route) == probe_route_name(route: r.declaration_route)) }) })
     && !any(xs: named, predicate: fn(n) { !any(xs: rows, predicate: fn(r) { (n.basename == r.basename) && (probe_route_name(route: n.declaration_route) == probe_route_name(route: r.declaration_route)) }) })

@@ -416,7 +416,7 @@ fn emit_fixture(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         selection,
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
         crate::v1_compiler_artifact::RustEmitOutputForm::StandaloneAssembly,
     )
 }

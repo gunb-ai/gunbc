@@ -60,7 +60,7 @@ fn emitted_workspace_relative_path(path: String) -> String {
   if starts_with(s: path, prefix: "./") { replace(path, "./", "") } else { path }
 }
 
-fn emitted_workspace_section(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> String {
+fn emitted_workspace_section(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> String {
   let members = rows
     |> filter(r => r.crate_dir != gunbc.emitted_crate_workspace.emitted_workspace_root_crate_dir)
     |> map(r => concat("    \"", r.crate_dir, "\","))
@@ -68,7 +68,7 @@ fn emitted_workspace_section(rows: std.types.List<gunbc.stage0.stage0_crate_part
   concat("\n[workspace]\nresolver = \"2\"\nmembers = [\n", members, "\n]\n")
 }
 
-fn emitted_workspace_with_section(files: std.types.List<v1.std.core.TextFile>, rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<v1.std.core.TextFile> {
+fn emitted_workspace_with_section(files: std.types.List<v1.std.core.TextFile>, rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>) -> std.types.List<v1.std.core.TextFile> {
   files |> map(f =>
     if f.path == "Cargo.toml" { v1.std.core.TextFile { path: f.path, content: concat(f.content, emitted_workspace_section(rows: rows)) } }
     else { f }

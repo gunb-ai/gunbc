@@ -15,7 +15,7 @@ pub use crate::gunbc_namespace_cut_reference_derived_candidate::{
     ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow,
 };
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
-pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow;
 use crate::std_coercion::TypeDeclarationProvenance::*;
 use crate::std_coercion::TypeRealizationDecision::*;
 pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
@@ -3681,7 +3681,7 @@ pub fn emit_rust(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         typed,
         std::option::Option::None,
         Rc::new(RustModuleRenderSelection::RenderEveryModule),
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
+        crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(),
         RustEmitOutputForm::StandaloneAssembly,
     )
 }
@@ -3690,7 +3690,7 @@ pub fn emit_rust_selected(
     typed: Rc<ResolvedGraph>,
     declarations: Option<Rc<EmitDeclarations>>,
     selection: Rc<RustModuleRenderSelection>,
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    partition_rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
     output_form: RustEmitOutputForm,
 ) -> Rc<EmitResult> {
     {
@@ -30347,7 +30347,7 @@ pub fn render_lib_rs_from_paths(
             __result
         });
         let hand_maintained_mods = if has_compiler_tests.clone() {
-            crate::gunbc_stage0_stage0_crate_layout_generated::generated_pub_mod_block()
+            crate::gunbc_stage0_stage0_crate_layout::emit_stage0_lib_pub_mod_block()
         } else {
             "".to_string()
         };

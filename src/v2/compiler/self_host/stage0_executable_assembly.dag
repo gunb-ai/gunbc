@@ -6,19 +6,13 @@ type Stage0ExecutableModuleOwner
   = EmittedPartitionOwner { module_basename: String, package_name: String }
   | HostShellEmittedOwner { module_basename: String, host_package: String }
   | RetainedHostOwner { module_basename: String, host_package: String, retention_row: String }
-  | WetActuatorLibModuleOwner { module_basename: String, host_package: String, declaration_route: v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute }
+  | WetActuatorLibModuleOwner { module_basename: String, host_package: String, declaration_route: gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute }
   | BinaryEntrypointOwner { target: String, package_name: String }
-
-data stage0_host_shell_package_name: String = "v1-compiler"
 
 data stage0_wet_actuator_surface_name: String = "main_wet generated-artifact actuator"
 
 data stage0_host_shell_emitted_surface_name: String = "v1-compiler emitted mirror"
 data stage0_host_shell_retained_surface_name: String = "v1-compiler retained host source"
-
-data stage0_next_pass_bin_name: String = "gunbc"
-
-data stage0_host_shell_partition_dependencies: std.types.List<String> = ["v1-stage0-v1-infer", "v1-stage0-v1-emit-rust", "v1-stage0-v1-execution"]
 
 fn stage0_retained_module_file_path(module_basename: String) -> String {
   concat("src/", module_basename, ".rs")
@@ -75,16 +69,16 @@ type Stage0AssemblyOwnershipRefusalCause
   | ModuleOwnedByTwoSurfaces { module_basename: String, surfaces: std.types.List<String> }
   | ModuleOwnedByTwoPartitionPackages { module_basename: String, packages: std.types.List<String> }
   | RetainedModuleHasNoRetentionRow { module_basename: String }
-  | WetModuleRegisteredTwice { module_basename: String, routes: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute> }
+  | WetModuleRegisteredTwice { module_basename: String, routes: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute> }
 
 type WetRouteResolution
   = WetRouteAbsent
-  | WetRouteUnique { route: v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute }
-  | WetRouteDuplicate { module_basename: String, routes: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorDeclarationRoute> }
+  | WetRouteUnique { route: gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute }
+  | WetRouteDuplicate { module_basename: String, routes: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorDeclarationRoute> }
 
 fn stage0_wet_route_for_basename(
   module_basename: String,
-  wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>
+  wet_lib_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>
 ) -> WetRouteResolution {
   let matching = fold(
     wet_lib_rows,
@@ -107,7 +101,7 @@ fn stage0_active_ownership_surfaces(
   partition_packages: std.types.List<String>,
   emitted_module_basenames: std.types.List<String>,
   retained_pub_mod_basenames: std.types.List<String>,
-  wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>
+  wet_lib_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>
 ) -> std.types.List<String> {
   let is_partitioned = std.algebra.length(xs: partition_packages) > 0
   let with_partition = if is_partitioned { partition_packages } else { [] }
@@ -126,15 +120,15 @@ fn stage0_active_ownership_surfaces(
 
 fn stage0_resolve_executable_module_owner(
   module_basename: String,
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>,
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   emitted_module_basenames: std.types.List<String>,
   retained_pub_mod_basenames: std.types.List<String>,
-  wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  wet_lib_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>,
   roster_by_path: std.types.Map<String, v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>
 ) -> Stage0AssemblyOwnerResolution {
   let partition_owner = gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(
     module_basename: module_basename,
-    rows: partition_rows |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
+    rows: partition_rows
   )
   let partition_packages = match partition_owner {
     gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: package_name } => [package_name]
@@ -191,7 +185,7 @@ fn stage0_resolve_executable_module_owner(
             Stage0AssemblyOwnerResolved {
               owner: WetActuatorLibModuleOwner {
                 module_basename: module_basename,
-                host_package: stage0_host_shell_package_name,
+                host_package: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name,
                 declaration_route: route
               }
             }
@@ -226,7 +220,7 @@ fn stage0_resolve_non_wet_module_owner(
       Stage0AssemblyOwnerResolved {
         owner: RetainedHostOwner {
           module_basename: module_basename,
-          host_package: stage0_host_shell_package_name,
+          host_package: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name,
           retention_row: retention_row
         }
       }
@@ -235,7 +229,7 @@ fn stage0_resolve_non_wet_module_owner(
     Stage0AssemblyOwnerResolved {
       owner: HostShellEmittedOwner {
         module_basename: module_basename,
-        host_package: stage0_host_shell_package_name
+        host_package: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name
       }
     }
   }
@@ -248,10 +242,10 @@ type Stage0AssemblyOwnershipCensus {
 
 fn stage0_assembly_ownership_census(
   declared_modules: std.types.List<String>,
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>,
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   emitted_module_basenames: std.types.List<String>,
   retained_pub_mod_basenames: std.types.List<String>,
-  wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  wet_lib_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>,
   roster: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>
 ) -> Stage0AssemblyOwnershipCensus {
   let roster_by_path = v2.compiler.self_host.seed_retention_frontier.frontier_index_scan(rows: roster, path_of: fn(row) { row.crate_relative_path }).by_path
@@ -284,10 +278,10 @@ fn stage0_assembly_ownership_census(
 
 fn stage0_assembly_ownership_disjoint_and_total(
   declared_modules: std.types.List<String>,
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>,
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
   emitted_module_basenames: std.types.List<String>,
   retained_pub_mod_basenames: std.types.List<String>,
-  wet_lib_rows: std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration>,
+  wet_lib_rows: std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration>,
   roster: std.types.List<v2.compiler.self_host.seed_retention_frontier.SeedRetentionFrontierRow>
 ) -> Bool {
   let census = stage0_assembly_ownership_census(
@@ -304,33 +298,32 @@ fn stage0_assembly_ownership_disjoint_and_total(
 
 fn stage0_host_shell_declared_modules(
   declared_modules: std.types.List<String>,
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>
 ) -> std.types.List<String> {
   gunbc.stage0.stage0_emitted_edge_admission.stage0_host_shell_module_names(
     declared_modules: declared_modules,
-    owner_inputs: partition_rows |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
+    owner_inputs: partition_rows
   )
 }
 
 fn stage0_partition_owned_module_basenames(
-  partition_rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>
+  partition_rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>
 ) -> std.types.List<String> {
   partition_rows
-    |> map(row => gunbc.crate_partition.stage0_partition_crate_row_to_owner_input(row: row))
     |> filter(owner => gunbc.stage0.stage0_partition_package_graph.stage0_partition_kind_is_module_bearing(kind: owner.kind))
     |> fold(init: [], f: fn(acc, owner) { concat(acc, owner.modules) })
 }
 
 fn stage0_live_partition_owned_module_basenames() -> std.types.List<String> {
-  stage0_partition_owned_module_basenames(partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows())
+  stage0_partition_owned_module_basenames(partition_rows: gunbc.stage0.stage0_crate_partition.stage0_module_bearing_crate_rows())
 }
 
 fn stage0_live_retained_pub_mod_basenames() -> std.types.List<String> {
-  v2.compiler.self_host.stage0_crate_layout.hand_maintained_pub_mod_basenames()
+  gunbc.stage0.stage0_crate_layout.hand_maintained_pub_mod_basenames()
 }
 
-fn stage0_live_wet_lib_module_registrations() -> std.types.List<v2.compiler.self_host.stage0_crate_layout.WetActuatorGeneratedRegistration> {
-  v2.compiler.self_host.stage0_crate_layout.wet_actuator_generated_registrations
+fn stage0_live_wet_lib_module_registrations() -> std.types.List<gunbc.stage0.stage0_crate_layout.WetActuatorGeneratedRegistration> {
+  gunbc.stage0.stage0_crate_layout.wet_actuator_generated_registrations
 }
 
 fn stage0_live_assembly_ownership_census(
@@ -339,7 +332,7 @@ fn stage0_live_assembly_ownership_census(
 ) -> Stage0AssemblyOwnershipCensus {
   stage0_assembly_ownership_census(
     declared_modules: declared_modules,
-    partition_rows: v2.workflow.rust_crate_partition.stage0_module_bearing_crate_rows(),
+    partition_rows: gunbc.stage0.stage0_crate_partition.stage0_module_bearing_crate_rows(),
     emitted_module_basenames: emitted_module_basenames,
     retained_pub_mod_basenames: stage0_live_retained_pub_mod_basenames(),
     wet_lib_rows: stage0_live_wet_lib_module_registrations(),
@@ -349,8 +342,8 @@ fn stage0_live_assembly_ownership_census(
 
 fn stage0_binary_entrypoint_owner() -> Stage0ExecutableModuleOwner {
   BinaryEntrypointOwner {
-    target: stage0_next_pass_bin_name,
-    package_name: stage0_host_shell_package_name
+    target: gunbc.stage0.stage0_partition_package_graph.stage0_next_pass_bin_name,
+    package_name: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name
   }
 }
 
@@ -370,6 +363,6 @@ fn stage0_host_shell_emitted_owner_count(census: Stage0AssemblyOwnershipCensus) 
   )
 }
 
-data stage0_host_shell_emitted_residue_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: HostShellEmittedOwner — the arm empties when v2.workflow.rust_crate_partition assigns every emitted mirror of the executable to a module-bearing partition crate, at which point the host shell declares only retained host modules and stage0_host_shell_emitted_owner_count is 0. It is not retired by a date or by a count target: the arm's population IS the measurement, and it shrinks by partition rows landing.")
+data stage0_host_shell_emitted_residue_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: HostShellEmittedOwner — the arm empties when gunbc.stage0.stage0_crate_partition assigns every emitted mirror of the executable to a module-bearing partition crate, at which point the host shell declares only retained host modules and stage0_host_shell_emitted_owner_count is 0. It is not retired by a date or by a count target: the arm's population IS the measurement, and it shrinks by partition rows landing.")
 
 data stage0_wet_actuator_lib_module_owner_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: WetActuatorLibModuleOwner — the arm empties when every module in it has its authority consumed by the SELF-HOSTED compiler directly, so the seed no longer needs a committed Rust projection of a .dag value and the generated-artifact registration is deleted. It is deliberately NOT the HostShellEmittedOwner condition: partition growth moves emitted mirrors between cargo packages and would never retire one of these rows, because these modules are not mirrors of anything compile_stage0() emits. Each member's own trigger is its artifact's self-host cutover; the arm's population IS the measurement and shrinks by cutovers landing, never by a date or a count target.")

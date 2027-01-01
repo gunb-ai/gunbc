@@ -57,7 +57,7 @@ pub use crate::gunbc_namespace_cut_reference_derived_candidate::{
     ReferenceDerivedCandidateDisposition, ReferenceDerivedCandidateRow,
 };
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
-pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow;
 use crate::std_coercion::TypeDeclarationProvenance::*;
 use crate::std_coercion::TypeRealizationDecision::*;
 pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision};
@@ -3743,7 +3743,7 @@ pub fn stage0_package_name_to_crate_ident(package_name: String) -> String {
 }
 
 pub fn stage0_host_shell_partition_reexport_block(item_attr: String) -> String {
-    Rc::new({ let mut __result = Vec::new(); for pkg in crate::gunbc_stage0_stage0_executable_assembly_generated::generated_host_shell_partition_dependencies().iter().cloned() { __result.push([(item_attr).as_str(), "pub use ", (stage0_package_name_to_crate_ident(pkg.clone())).as_str(), "::*;"].concat()); } __result }).join(&"\n".to_string())
+    Rc::new({ let mut __result = Vec::new(); for pkg in crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies().iter().cloned() { __result.push([(item_attr).as_str(), "pub use ", (stage0_package_name_to_crate_ident(pkg.clone())).as_str(), "::*;"].concat()); } __result }).join(&"\n".to_string())
 }
 
 pub fn build_module_export_sets(
@@ -19656,7 +19656,7 @@ pub fn admit_lib_rs_module_owners(
     written_module_paths: Rc<Vec<String>>,
     has_compiler_tests: bool,
     standalone: bool,
-    partition_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    partition_rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<EmitLibRsAdmission> {
     {
         let file_derived_names = Rc::new(
@@ -19673,8 +19673,7 @@ pub fn admit_lib_rs_module_owners(
                 .map(lib_rs_mod_name_from_path)
                 .collect::<Vec<_>>(),
         );
-        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(partition_rows);
-        match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_lib_rs_declaration_owners(file_derived_names.clone(), written_names, has_compiler_tests.clone(), standalone, owner_inputs)).clone() {
+        match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_lib_rs_declaration_owners(file_derived_names.clone(), written_names, has_compiler_tests.clone(), standalone, partition_rows)).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0LibRsDeclarationOwners::Stage0LibRsDeclarationOwnersRefused { module_basename, packages, .. } => Rc::new(EmitLibRsAdmission::EmitLibRsAdmissionRefused {
     module_basename: module_basename.clone(),
     packages: packages.clone(),

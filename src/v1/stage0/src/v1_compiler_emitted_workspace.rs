@@ -7,7 +7,7 @@ use self::EmittedWorkspaceRealizationRefusal::*;
 use self::EmittedWorkspaceRedRealization::*;
 pub use crate::gunbc_rust_emitted_crate::EmittedRustCrate;
 pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
-pub use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow;
+pub use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::TextFile;
@@ -172,7 +172,7 @@ pub fn emitted_workspace_relative_path(path: String) -> String {
     }
 }
 
-pub fn emitted_workspace_section(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) -> String {
+pub fn emitted_workspace_section(rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>) -> String {
     {
         let members = Rc::new({
             let mut __result = Vec::new();
@@ -205,7 +205,7 @@ pub fn emitted_workspace_section(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) 
 
 pub fn emitted_workspace_with_section(
     files: Rc<Vec<Rc<TextFile>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Vec<Rc<TextFile>>> {
     Rc::new({
         let mut __result = Vec::new();

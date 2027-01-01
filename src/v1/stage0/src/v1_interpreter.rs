@@ -28600,7 +28600,7 @@ mod witness_carrier {
     /// `DemandAcquisition::seed_root_closure` on the strength of its module declaration alone -
     /// no importer required. A module declared there therefore joins the emitted tree and must
     /// be covered by a module-bearing partition row in
-    /// `src/v2/workflow/rust_crate_partition.dag` or by the host shell, or
+    /// `dag/gunbc/stage0/stage0_crate_partition.dag` or by the host shell, or
     /// `gunbc stage0 emit-generated` refuses the candidate with `Stage0EmittedEdgesNotCovered`
     /// naming its endpoints (established by execution: the heal lane refused this carrier's 7
     /// endpoints on the first push, and again at `src/v1/tests/fixtures/`; the pre-existing
