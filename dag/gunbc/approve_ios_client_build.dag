@@ -1,0 +1,148 @@
+module gunbc.approve_ios_client_build
+
+
+type ClientInput {
+  artifact: gunbc.generated_artifact.GeneratedArtifact
+  production: gunbc.generated_artifact_production.GeneratedArtifactProduction
+}
+
+fn approve_ios_client_inputs() -> std.types.List<ClientInput> {
+  [
+    ClientInput { artifact: gunbc.generated_artifact.ApprovalDeviceVectorsArtifact, production: gunbc.auth.approval_device_redemption_fixtures.approval_device_vectors_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosProtocolSwiftArtifact, production: gunbc.approve_ios_swift_protocol.approve_ios_protocol_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosWireSwiftArtifact, production: gunbc.approve_ios_swift_wire.approve_ios_wire_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosEnrolmentMachineSwiftArtifact, production: gunbc.approve_ios_swift_enrolment_machine.approve_ios_enrolment_machine_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosOperationErrorsSwiftArtifact, production: gunbc.approve_ios_swift_operation_errors.approve_ios_operation_errors_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosProtocolVectorTestsSwiftArtifact, production: gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_protocol_vector_tests_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosEnrolmentMachineTestsSwiftArtifact, production: gunbc.approve_ios_swift_enrolment_machine.approve_ios_enrolment_machine_tests_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosOperationErrorsTestsSwiftArtifact, production: gunbc.approve_ios_swift_operation_errors.approve_ios_operation_errors_tests_swift_artifact_production },
+    ClientInput { artifact: gunbc.generated_artifact.ApproveIosProjectYmlArtifact, production: gunbc.approve_ios_project.approve_ios_project_yml_artifact_production }
+  ]
+}
+
+fn client_input_generated(input: ClientInput) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  match gunbc.generated_artifact_production.production_identity_refusal(a: input.artifact, production: input.production) {
+    std.optional.Present { value: reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
+    std.optional.Absent => input.production.generate()
+  }
+}
+
+fn client_input_path(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
+  concat(root, gunbc.generated_artifact.artifact_path(a: a))
+}
+
+fn client_input_readback(path: String, generated: String, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["ApproveIosInputUnreadable: ", path, ": ", error], ""))
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      if content == generated {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: join(["ApproveIosInputDiffers: ", path, " does not hold the bytes its producer generated"], ""))
+      }
+  }
+}
+
+fn write_client_input(root: String, input: ClientInput) -> std.process.ProcessExit {
+  let path = client_input_path(root: root, a: input.artifact)
+  match client_input_generated(input: input) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: join(["ApproveIosInputRefused: ", path, ": ", reason], ""))
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      match gunbc.generated_artifact_write.write_generated_artifact(a: input.artifact, path: path, content: content) {
+        std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+        std.process.ExitSuccess => {
+          let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+          client_input_readback(
+            path: path,
+            generated: content,
+            read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error)
+          )
+        }
+      }
+  }
+}
+
+fn write_client_inputs(root: String, inputs: std.types.List<ClientInput>) -> std.process.ProcessExit {
+  fold(inputs, init: std.process.ExitSuccess, f: fn(acc, p) {
+    match acc {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => write_client_input(root: root, input: p)
+    }
+  })
+}
+
+fn project_source_directories() -> std.types.List<String> {
+  let project_directory = gunbc.generated_artifact.artifact_directory(a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
+  flat_map(concat(gunbc.approve_ios_project.approve_app_sources, gunbc.approve_ios_project.approve_tests_target.sources), s => match s {
+    extdeps.xcodegen.project_spec.SourcePath { path } => [join([project_directory, "/", path], "")]
+    extdeps.xcodegen.project_spec.ResourcePath { path: _ } => []
+  })
+}
+
+fn client_input_paths(inputs: std.types.List<ClientInput>) -> std.types.List<String> {
+  map(inputs, i => gunbc.generated_artifact.artifact_path(a: i.artifact))
+}
+
+fn swift_finding_text(f: gunbc.approve_ios_swift_join.SwiftJoinFinding) -> String {
+  match f {
+    gunbc.approve_ios_swift_join.SwiftFileUnaccounted { path } => concat(path, " is neither generated by this revision nor retained in gunbc.approve_ios_app approve_ios_retained_swift_rows")
+    gunbc.approve_ios_swift_join.SwiftFileDoublyAccounted { path } => concat(path, " is both generated and retained")
+  }
+}
+
+fn source_listing_verdict(inputs: std.types.List<ClientInput>, listed: std.types.List<String>) -> std.process.ProcessExit {
+  let findings = gunbc.approve_ios_swift_join.swift_join_findings(
+    tree: listed,
+    registered: gunbc.approve_ios_swift_join.path_set(paths: client_input_paths(inputs: inputs)),
+    retained: gunbc.approve_ios_swift_join.path_set(paths: gunbc.approve_ios_swift_join.retained_swift_paths())
+  )
+  if length(findings) == 0 {
+    std.process.ExitSuccess
+  } else {
+    std.process.exit_failure(reason: join(["ApproveIosSourceUnaccounted: ", join(map(findings, f => swift_finding_text(f: f)), "; "), ". XcodeGen would compile it. Nothing was deleted: move or delete a file an earlier revision left behind, then run this again"], ""))
+  }
+}
+
+fn source_directory_verdict(root: String, inputs: std.types.List<ClientInput>, directory: String) -> std.process.ProcessExit {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.findutils.find_followed_tree_paths_nul_command(root: concat(root, directory)), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr } => std.process.exit_failure(reason: join(["ApproveIosSourcesUnlisted: ", directory, ": ", stderr], ""))
+    extdeps.shell.exec.ProcessOutputAbsent => std.process.exit_failure(reason: join(["ApproveIosSourcesUnlisted: ", directory, ": the listing was empty"], ""))
+    extdeps.shell.exec.ProcessOutputPresent { text } => source_listing_verdict(
+      inputs: inputs,
+      listed: map(split(s: text, delimiter: "\u{0}"), p => if starts_with(s: p, prefix: root) { substring(s: p, start: string_length(s: root), end: string_length(s: p)) } else { p })
+    )
+  }
+}
+
+fn project_sources_verdict(root: String, inputs: std.types.List<ClientInput>) -> std.process.ProcessExit {
+  fold(project_source_directories(), init: std.process.ExitSuccess, f: fn(acc, d) {
+    match acc {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => source_directory_verdict(root: root, inputs: inputs, directory: d)
+    }
+  })
+}
+
+fn generate_xcode_project(root: String) -> std.process.ProcessExit {
+  let spec = client_input_path(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.xcodegen.generate_command.xcodegen_generate_command(spec_path: spec), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code, stderr } => std.process.exit_failure(
+      reason: join(["XcodeGenFailed: xcodegen generate --spec ", spec, " exited ", std.integer.int_to_decimal_string(exit_code), ": ", stderr], "")
+    )
+    _ => std.process.ExitSuccess
+  }
+}
+
+fn client_project_from(root: String, inputs: std.types.List<ClientInput>, xcodegen: fn(String) -> std.process.ProcessExit) -> std.process.ProcessExit {
+  match write_client_inputs(root: root, inputs: inputs) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess => match project_sources_verdict(root: root, inputs: inputs) {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => xcodegen(root)
+    }
+  }
+}
+
+fn generate_project() -> std.process.ProcessExit {
+  client_project_from(root: "", inputs: approve_ios_client_inputs(), xcodegen: generate_xcode_project)
+}

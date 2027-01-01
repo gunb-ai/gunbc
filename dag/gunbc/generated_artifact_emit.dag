@@ -58,12 +58,9 @@ fn artifact_production(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.g
 
 fn artifact_generate(a: gunbc.generated_artifact.GeneratedArtifact) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   let production = artifact_production(a: a)
-  if !gunbc.generated_artifact.artifact_eq(a: production.artifact, b: a) {
-    gunbc.generated_artifact_production.ArtifactGenerationRefused {
-      reason: concat(concat("the production matched to ", gunbc.generated_artifact.artifact_path(a: a)), concat(" generates ", gunbc.generated_artifact.artifact_path(a: production.artifact)))
-    }
-  } else {
-    artifact_generate_from(a: a, production: production)
+  match gunbc.generated_artifact_production.production_identity_refusal(a: a, production: production) {
+    std.optional.Present { value: reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
+    std.optional.Absent => artifact_generate_from(a: a, production: production)
   }
 }
 
