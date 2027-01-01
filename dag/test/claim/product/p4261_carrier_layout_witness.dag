@@ -1427,7 +1427,7 @@ fn e1_phase_named(key: std.types.NonEmptyStr) -> std.types.List<product.electric
   filter(product.p4261.e1_b.e1_phases, p => p.key == key)
 }
 
-fn phase_with(p: product.electrical.carrier_phase.CarrierPhaseObservation, conditions: product.electrical.continuity.BenchConditions, setting: product.electrical.carrier_phase.SourceSettingStanding, supply: product.electrical.carrier_phase.SupplyReading, held: HeaderBridge?, settling: product.electrical.carrier_phase.PhaseSettling, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
+fn phase_with(p: product.electrical.carrier_phase.CarrierPhaseObservation, conditions: product.electrical.continuity.BenchConditions, setting: product.electrical.carrier_phase.SourceSettingStanding, supply: product.electrical.carrier_phase.SupplyReading, held: product.electrical.carrier_phase.HeaderBridge?, settling: product.electrical.carrier_phase.PhaseSettling, volts: std.types.List<product.electrical.carrier_phase.PhaseNodeVoltage>) -> product.electrical.carrier_phase.CarrierPhaseObservation {
   product.electrical.carrier_phase.CarrierPhaseObservation {
     key: p.key, asset: p.asset, conditions: conditions, setting: setting, supply: supply, switch_vector: p.switch_vector, held: held, recovering_from: p.recovering_from,
     settling: settling, indicators: p.indicators, node_voltages: volts, aliased_voltages: p.aliased_voltages, evidence: p.evidence,
@@ -1673,7 +1673,7 @@ test fn u49_and_u51_are_shift_registers_with_pin_roles() -> Bool {
     && all(parts, c => match product.p4261.readings.mosfet_of(c: c) { Absent => true, Present { value: _ } => false })
     && all(parts, c => match product.p4261.readings.controller_of(c: c) { Absent => true, Present { value: _ } => false })
     && all(component_of(layout: e1_promoted, c: product.p4261.e1_b.e1_u49), c => count(c.terminals) == 0)
-    && all(component_of(layout: e1_promoted, c: product.p4261.e1_b.e1_u51), c => count(c.terminals) == count(e1_u51_probed_pins))
+    && all(component_of(layout: e1_promoted, c: product.p4261.e1_b.e1_u51), c => count(c.terminals) == count(product.p4261.e1_b.e1_u51_probed_pins))
     && finding_holds(layout: e1_promoted, f: product.p4261.findings.ComponentIdentified { component: product.p4261.e1_b.e1_u51 })
     && product.p4261.report.register_pin_direction_text(layout: e1_promoted, c: product.p4261.e1_b.e1_u51, number: 3).contains("U51 pin 3 (E) is READ by the part")
     && product.p4261.report.register_pin_direction_text(layout: e1_promoted, c: product.p4261.e1_b.e1_u51, number: 11).contains("U51 pin 11 (A) is READ by the part")
@@ -1732,10 +1732,10 @@ test fn q300_lead_b_reaches_u51_through_a_junction_not_a_join() -> Bool {
   let two_k = product.electrical.bench_session.RangeFullScale { ohms: 2000 }
   let twenty_k = product.electrical.bench_session.RangeFullScale { ohms: 20000 }
   count(product.p4261.e1_b.e1_u51_resistances) == 14
-    && count(filter(product.p4261.e1_b.e1_u51_resistances, o => any(e1_u51_probed_pins, n => reads_pair(o: o, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: n))))) == 13
+    && count(filter(product.p4261.e1_b.e1_u51_resistances, o => any(product.p4261.e1_b.e1_u51_probed_pins, n => reads_pair(o: o, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: n))))) == 13
     && range_arm(s: pin8) == 0 && range_bounds(s: pin8) == [600, 20000]
     && range_arm(s: to_return) == 2
-    && !any(e1_u51_probed_pins, n => one_node(net: live, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: n)))
+    && !any(product.p4261.e1_b.e1_u51_probed_pins, n => one_node(net: live, a: product.p4261.e1_b.e1_q300_lead_b, b: product.p4261.e1_b.e1_u51_pin(n: n)))
     && product.p4261.report.carrier_input_reading(layout: e1_promoted).contains("Q300 lead b to U51 pin 8 reads MOVING WITH THE RANGE, 600 to 20000 ohm across 3 recorded ranges in 5 readings: a path holding a junction, not a conductor, and no join")
     && product.p4261.report.carrier_input_reading(layout: e1_promoted).contains("Q300 lead b to J20's black lead is valued on one recorded range only (1 readings)")
     && product.p4261.report.carrier_input_reading(layout: k1_promoted).contains("U55 is not a component of this carrier's observation") == false
@@ -2166,7 +2166,7 @@ fn is_contradicted_on_board(s: product.p4261.evidence.AssemblyRevisionStanding) 
   }
 }
 
-fn with_markings(base: product.p4261.carrier.CarrierLayoutObservation, markings: std.types.List<BoardMarking>) -> product.p4261.carrier.CarrierLayoutObservation {
+fn with_markings(base: product.p4261.carrier.CarrierLayoutObservation, markings: std.types.List<product.p4261.carrier.BoardMarking>) -> product.p4261.carrier.CarrierLayoutObservation {
   product.p4261.carrier.CarrierLayoutObservation { ambiguous_designators: [],
     asset: base.asset,
     design: base.design,
@@ -2187,21 +2187,21 @@ fn with_markings(base: product.p4261.carrier.CarrierLayoutObservation, markings:
   }
 }
 
-fn is_pcb_marking(m: BoardMarking) -> Bool {
+fn is_pcb_marking(m: product.p4261.carrier.BoardMarking) -> Bool {
   match m {
     product.p4261.carrier.PcbCode { code: _, printed_beside: _, evidence: _ } => true
     _ => false
   }
 }
 
-fn is_label_marking(m: BoardMarking) -> Bool {
+fn is_label_marking(m: product.p4261.carrier.BoardMarking) -> Bool {
   match m {
     AssemblyLabel { model: _, part_number: _, revision: _, serial: _, evidence: _ } => true
     _ => false
   }
 }
 
-fn k1_standing_with(markings: std.types.List<BoardMarking>) -> product.p4261.evidence.AssemblyRevisionStanding {
+fn k1_standing_with(markings: std.types.List<product.p4261.carrier.BoardMarking>) -> product.p4261.evidence.AssemblyRevisionStanding {
   product.p4261.evidence.assembly_revision_standing(layout: with_markings(base: k1_promoted, markings: markings))
 }
 

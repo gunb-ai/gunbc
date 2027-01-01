@@ -220,13 +220,14 @@ fn project_article_to_ngspice_run(admitted: product.compute_board.admission.Admi
   match first_refusal_or_net_spelling(intent: intent, bindings: article.model_bindings, reference: reference) {
     Present { value: r } => SpiceSliceRefused { cause: r }
     Absent =>
+      let netlist = spice_netlist(intent: intent, reference: reference)
       SpiceSliceProjected {
         receipt: SpiceEmissionReceipt {
           source_article: article.identity,
           source: v2.extdeps.formats.spice.spice_emit_ngspice(netlist: v2.extdeps.formats.spice.SpiceNetlist {
-            title: spice_netlist(intent: intent, reference: reference).title,
+            title: netlist.title,
             body: std.algebra.list_snoc_item(
-              xs: spice_netlist(intent: intent, reference: reference).body,
+              xs: netlist.body,
               item: v2.extdeps.formats.spice.DeckDirective { directive: v2.extdeps.formats.spice.Op }
             ),
           }),
