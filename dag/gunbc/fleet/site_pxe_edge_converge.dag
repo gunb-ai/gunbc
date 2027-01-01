@@ -4247,7 +4247,7 @@ type SitePxeEdgeReadings {
   member_observations: std.types.List<SitePxeEdgeMemberObservation>,
   live_admissions: std.types.List<SitePxeEdgeLiveAdmission>,
   lan: SitePxeEdgeLanBinding,
-  installer_image_observations: std.types.List<SitePxeEdgeInstallerImageObservation>,
+  installer_image_observations: std.types.List<SitePxeEdgeInstallerImageObservation?>,
 }
 
 type SitePxeEdgeBuild sole_constructor {
@@ -4279,11 +4279,11 @@ fn site_pxe_edge_installer_image_observation(target: gunbc.fleet.fleet_known_hos
   }
 }
 
-fn site_pxe_edge_images_to_read(servable: std.types.List<SitePxeEdgePinnedChain>, install_requests: std.types.List<SitePxeEdgeInstallRequest>, decided_at: std.types.EpochMs) -> std.types.List<std.types.NonEmptyStr> {
+fn site_pxe_edge_images_to_read(servable: std.types.List<SitePxeEdgePinnedChain>, install_requests: std.types.List<SitePxeEdgeInstallRequest>, decided_at: std.types.EpochMs) -> std.types.List<std.types.NonEmptyStr?> {
   let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
-  flat_map(site_pxe_edge_request_bindings(admissions: admissions), b => match site_pxe_edge_install_chain(architecture: b.architecture, chains: servable) {
-    Absent => []
-    Present { value: ic } => [site_pxe_edge_installer_image_path(image: ic.image)]
+  map(site_pxe_edge_request_bindings(admissions: admissions), b => match site_pxe_edge_install_chain(architecture: b.architecture, chains: servable) {
+    Absent => Absent
+    Present { value: ic } => std.optional.Present { value: site_pxe_edge_installer_image_path(image: ic.image) }
   })
 }
 
@@ -4309,13 +4309,13 @@ fn site_pxe_edge_build(
   let edge = site_pxe_edge_lan_address(lan: readings.lan)
   let request_macs = site_pxe_edge_request_macs(admissions: admissions)
   let live_macs = site_pxe_edge_live_macs(admissions: readings.live_admissions)
-  let decisions = map(bindings, b => {
+  let decisions = std.algebra.zip_map(a: bindings, b: readings.installer_image_observations, f: fn(b, observation) {
     let install = site_pxe_edge_install_chain(architecture: b.architecture, chains: servable)
     let image = match install {
       Absent => InstallerImageUnplaced { reason: "no servable install chain for the binding's architecture" }
       Present { value: ic } => site_pxe_edge_image_standing(
         image: ic.image,
-        observation: match first(filter(readings.installer_image_observations, o => o.path == site_pxe_edge_installer_image_path(image: ic.image))) {
+        observation: match observation {
           Present { value: o } => o.standing
           Absent => ChainloaderDigestUnobservable { reason: "installer image digest unread" }
         },
@@ -4392,7 +4392,10 @@ fn run_site_pxe_edge(
   let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
   let standings = map(site_pxe_edge_chain_pins, p => site_pxe_edge_chain_standing(pin: p, observations: observations))
   let image_paths = site_pxe_edge_images_to_read(servable: site_pxe_edge_servable_chains(standings: standings), install_requests: install_requests, decided_at: decided_at)
-  let installer_image_observations = map(image_paths, p => site_pxe_edge_installer_image_observation(target: target, context: context, path: p))
+  let installer_image_observations = map(image_paths, entry => match entry {
+    Absent => Absent
+    Present { value: p } => std.optional.Present { value: site_pxe_edge_installer_image_observation(target: target, context: context, path: p) }
+  })
   let build = site_pxe_edge_build(
     readings: SitePxeEdgeReadings {
       privilege: privilege,

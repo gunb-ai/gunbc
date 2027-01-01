@@ -687,7 +687,7 @@ fn edge_member_observations() -> std.types.List<gunbc.fleet.site_pxe_edge_conver
   )
 }
 
-fn edge_installer_image_observations(requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation> {
+fn edge_installer_image_observations(requests: std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallRequest>) -> std.types.List<gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation?> {
   let standings = map(gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, pp => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_standing(pin: pp, observations: edge_member_observations()))
   map(
     gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_images_to_read(
@@ -695,9 +695,14 @@ fn edge_installer_image_observations(requests: std.types.List<gunbc.fleet.site_p
       install_requests: requests,
       decided_at: edge_witness_decision_at,
     ),
-    pp => gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation {
-      path: pp,
-      standing: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: pp, success: true, line: edge_image_digest_line(p: pp as String)),
+    entry => match entry {
+      Absent => Absent
+      std.optional.Present { value: pp } => std.optional.Present {
+        value: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeInstallerImageObservation {
+          path: pp,
+          standing: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_digest_observation(path: pp, success: true, line: edge_image_digest_line(p: pp as String)),
+        },
+      }
     },
   )
 }
