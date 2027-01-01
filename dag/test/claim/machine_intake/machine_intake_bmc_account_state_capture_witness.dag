@@ -16,7 +16,7 @@ fn members() -> std.types.List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember>
   )]
 }
 
-data getaccess_capture: String = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      true       ADMINISTRATOR\n2   operator           false   false      true       ADMINISTRATOR\n3                  true    false      false      NO ACCESS\n4   OEM                false   false      true       OEM\n5                  false   false      false      NO ACCESS\n6                  false   false      false      NO ACCESS\n7                  false   false      false      NO ACCESS\n8                  false   false      false      NO ACCESS\n9                  false   false      false      NO ACCESS\n10                 false   false      false      NO ACCESS\n11                 false   false      false      NO ACCESS\n12                 false   false      false      NO ACCESS\n13                 false   false      false      NO ACCESS\n14                 false   false      false      NO ACCESS\n15                 false   false      false      NO ACCESS\n"
+data getaccess_capture: String = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   root             false   false      true       ADMINISTRATOR\n2   operator           false   false      true       ADMINISTRATOR\n3                  true    false      false      NO ACCESS\n4   OEM                false   false      true       OEM\n5                  false   false      false      NO ACCESS\n6                  false   false      false      NO ACCESS\n7                  false   false      false      NO ACCESS\n8                  false   false      false      NO ACCESS\n9                  false   false      false      NO ACCESS\n10                 false   false      false      NO ACCESS\n11                 false   false      false      NO ACCESS\n12                 false   false      false      NO ACCESS\n13                 false   false      false      NO ACCESS\n14                 false   false      false      NO ACCESS\n15                 false   false      false      NO ACCESS\n"
 
 data accounts_capture: String = "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts\",\"Members\":[{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}],\"Members@odata.count\":1}"
 data account_service_capture: String = "{\"AccountLockoutThreshold\":3,\"AccountLockoutDuration\":600,\"AccountLockoutCounterResetAfter\":600,\"AccountLockoutCounterResetEnabled\":true}"
@@ -25,6 +25,69 @@ data surface_capture: String = "{\"@odata.id\":\"/redfish/v1/\",\"@odata.type\":
 
 fn root_census() -> gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading {
   gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: [gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
+}
+
+fn managed_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_secret_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: "host-021171-bmc-another", version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_secret_version_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "2", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_credential_epoch_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 2,
+  }
+}
+
+fn same_account_other_secret_project_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets-two", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn same_account_other_role_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "root",
+    role: extdeps.bmc.types.AccountRoleOperator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
+}
+
+fn other_break_glass_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+    account: "breakglass",
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
+    credential_epoch: 1,
+  }
 }
 
 fn faithful_captures() -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
@@ -40,7 +103,11 @@ fn faithful_captures() -> gunbc.machine_intake.bmc_account_state_capture.BmcAcco
   }
 }
 
-fn assembled(captures: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures) -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureOutcome
+fn assembled(
+  captures: gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures,
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+  break_glass: gunbc.machine_intake.bmc_secure.ManagedCredentialReference,
+) -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptureOutcome
   admit_callers: [
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "the_assembled_transport_decodes_each_field_from_its_committed_bytes"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fabricated_read"),
@@ -48,19 +115,26 @@ fn assembled(captures: gunbc.machine_intake.bmc_account_state_capture.BmcAccount
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_served_redfish_with_an_unreadable_accounts_body_refuses_never_a_fabricated_census"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_census_entry_the_collection_does_not_list_refuses"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "no_break_glass_answer_assembles_unmaterializable_never_a_substituted_reference"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_secret_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_secret_version_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_credential_epoch_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "one_managed_login_is_the_break_glass_answer_when_the_references_are_one_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_refused_managed_login_is_the_refused_break_glass_answer_when_the_references_are_one_generation"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_malformed_getaccess_table_refuses_user_access_rows_never_a_defaulted_census"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_served_census_over_a_non_redfish_surface_refuses_never_an_unfounded_census"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_garbage_census_read_refuses_never_an_accepted_guess"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "an_empty_census_answer_refuses_never_a_defaulted_managed_acceptance"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "an_unestablished_session_census_read_refuses_never_a_defaulted_managed_rejection"),
     decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_plaintext_service_root_body_refuses_never_an_unfounded_surface"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_secret_project_is_not_the_managed_generation"),
+    decl_ref(module_path: "test.claim.machine_intake.machine_intake_bmc_account_state_capture_witness", decl_name: "a_break_glass_reference_that_differs_only_in_the_role_is_not_the_managed_generation"),
   ]
 {
-  gunbc.machine_intake.bmc_account_state_capture.assemble_account_state_transport(captures: captures)
+  gunbc.machine_intake.bmc_account_state_capture.assemble_account_state_transport(captures: captures, managed: managed, break_glass: break_glass)
 }
 
 test fn the_assembled_transport_decodes_each_field_from_its_committed_bytes() -> Bool {
-  match assembled(captures: faithful_captures()) {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } =>
       t.managed_accepted
@@ -80,7 +154,12 @@ test fn the_assembled_transport_decodes_each_field_from_its_committed_bytes() ->
           _ => false
         }
         && match t.break_glass {
-          gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: _ } => true
+          gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: accepted, answer: answer } =>
+            accepted
+              && answer.read == faithful_captures().census_answer.read
+              && answer.response == faithful_captures().census_answer.response
+              && answer.evidence.label == faithful_captures().census_answer.evidence.label
+              && std.content_hash.content_hash_equal(left: answer.evidence.digest, right: faithful_captures().census_answer.evidence.digest)
           _ => false
         }
   }
@@ -95,7 +174,7 @@ test fn a_lan_capture_without_a_threshold_line_assembles_not_available_not_a_fab
     account_service_answer: c.account_service_answer,
     lan_config_answer: committed("ipmi-get-lan-config", "Set In Progress         : Set Complete\nAuth Type Support       : MD5\n"),
   }
-  match assembled(captures: bare) {
+  match assembled(captures: bare, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.lan_threshold {
       extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdNotAvailable { channel: _ } => true
@@ -113,7 +192,7 @@ test fn an_authentication_refused_census_read_assembles_managed_accepted_false()
     redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
     lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: refused) {
+  match assembled(captures: refused, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } =>
       !t.managed_accepted && t.census.user_access.length() == 0 && t.census.members.length() >= 1
@@ -129,7 +208,7 @@ test fn an_unestablished_session_census_read_refuses_never_a_defaulted_managed_r
     redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
     lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: down) {
+  match assembled(captures: down, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
@@ -144,7 +223,7 @@ test fn an_empty_census_answer_refuses_never_a_defaulted_managed_acceptance() ->
     redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
     lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: empty) {
+  match assembled(captures: empty, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
@@ -159,7 +238,7 @@ test fn a_served_redfish_with_an_unreadable_accounts_body_refuses_never_a_fabric
     redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
     lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.AccountsCollectionUndecodableWhileServed { detail: _ } } => true
     _ => false
   }
@@ -174,17 +253,58 @@ test fn a_census_entry_the_collection_does_not_list_refuses() -> Bool {
     redfish_accounts_answer: c.redfish_accounts_answer, redfish_surface_answer: c.redfish_surface_answer,
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.CensusNamesDisagreeWithCollection { detail: _ } } => true
     _ => false
   }
 }
 
 test fn no_break_glass_answer_assembles_unmaterializable_never_a_substituted_reference() -> Bool {
-  match assembled(captures: faithful_captures()) {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: other_break_glass_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
-      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: _ } => true
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "breakglass")
+          && !std.algebra.string_contains(s: detail as String, pattern: "projects/")
+          && !std.algebra.string_contains(s: detail as String, pattern: "versions/")
+      _ => false
+    }
+  }
+}
+
+fn refused_census_captures() -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+  let c = faithful_captures()
+  gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+    channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
+    census_answer: committed("ipmi-get-user-access", "Error (0): RAKP 2 HMAC is invalid"),
+    redfish_accounts_answer: c.redfish_accounts_answer,
+    redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
+    lan_config_answer: c.lan_config_answer,
+  }
+}
+
+test fn one_managed_login_is_the_break_glass_answer_when_the_references_are_one_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: managed_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: accepted, answer: answer } =>
+        accepted
+          && t.managed_accepted
+          && answer.evidence.label == t.managed_answer.evidence.label
+          && std.content_hash.content_hash_equal(left: answer.evidence.digest, right: t.managed_answer.evidence.digest)
+      _ => false
+    }
+  }
+}
+
+test fn a_refused_managed_login_is_the_refused_break_glass_answer_when_the_references_are_one_generation() -> Bool {
+  match assembled(captures: refused_census_captures(), managed: managed_ref(), break_glass: managed_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassTested { accepted: accepted, answer: answer } =>
+        !accepted
+          && !t.managed_accepted
+          && std.content_hash.content_hash_equal(left: answer.evidence.digest, right: t.managed_answer.evidence.digest)
       _ => false
     }
   }
@@ -194,11 +314,11 @@ test fn a_malformed_getaccess_table_refuses_user_access_rows_never_a_defaulted_c
   let c = faithful_captures()
   let broken = gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: c.channel, channel_members: c.channel_members, redfish_census: c.redfish_census,
-    census_answer: committed("ipmi-get-user-access", "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      false      SUPERVISOR\n"),
+    census_answer: committed("ipmi-get-user-access", "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   root             false   false      false      SUPERVISOR\n"),
     redfish_accounts_answer: c.redfish_accounts_answer, redfish_surface_answer: c.redfish_surface_answer,
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
@@ -213,7 +333,7 @@ test fn a_served_census_over_a_non_redfish_surface_refuses_never_an_unfounded_ce
     redfish_surface_answer: committed("redfish-surface", "{\"error\":{\"code\":\"Base.1.19.GeneralError\",\"message\":\"denied\"}}"),
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.ServedCensusClaimedWithoutSurface { detail: _ } } => true
     _ => false
   }
@@ -228,7 +348,7 @@ test fn a_garbage_census_read_refuses_never_an_accepted_guess() -> Bool {
     redfish_surface_answer: c.redfish_surface_answer, account_service_answer: c.account_service_answer,
     lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.UserAccessRowsUndecodable { detail: _ } } => true
     _ => false
   }
@@ -243,7 +363,7 @@ test fn a_plaintext_service_root_body_refuses_never_an_unfounded_surface() -> Bo
     redfish_surface_answer: committed("redfish-surface", "<!DOCTYPE html><html><body>404 Not Found</body></html>"),
     account_service_answer: c.account_service_answer, lan_config_answer: c.lan_config_answer,
   }
-  match assembled(captures: broken) {
+  match assembled(captures: broken, managed: managed_ref(), break_glass: managed_ref()) {
     gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.RedfishSurfaceUndecodable { detail: _ } } => true
     _ => false
   }
@@ -267,3 +387,70 @@ test fn the_service_root_is_decoded_structurally_not_by_keyword() -> Bool {
     _ => false
   }
 }
+
+
+test fn a_break_glass_reference_that_differs_only_in_the_secret_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_secret_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_secret_version_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_secret_version_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_credential_epoch_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_credential_epoch_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_secret_project_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_secret_project_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
+test fn a_break_glass_reference_that_differs_only_in_the_role_is_not_the_managed_generation() -> Bool {
+  match assembled(captures: faithful_captures(), managed: managed_ref(), break_glass: same_account_other_role_ref()) {
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportUndecodable { cause: _ } => false
+    gunbc.machine_intake.bmc_account_state_capture.CapturedTransportAssembled { transport: t } => match t.break_glass {
+      gunbc.machine_intake.bmc_secure.BreakGlassUnmaterializable { detail: detail } =>
+        std.algebra.string_contains(s: detail as String, pattern: "root")
+          && !std.algebra.string_contains(s: detail as String, pattern: "gunbai-secrets")
+          && !std.algebra.string_contains(s: detail as String, pattern: "host-021171-bmc-another")
+      _ => false
+    }
+  }
+}
+
