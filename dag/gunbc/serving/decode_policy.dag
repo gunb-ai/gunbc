@@ -35,7 +35,8 @@ fn step_rate(requests: std.nat.Nat, accepted: std.types.List<std.measure.Permill
 
 fn added_by_last_guess(accepted: std.types.List<std.measure.Permille>) -> std.measure.Permille {
   let before = accepted.take(n: std.nat.nat_saturating_sub(a: count(accepted), b: 1))
-  std.measure.permille(count: std.nat.nat_saturating_sub(a: sum(ps: accepted), b: sum(ps: before)) * 1000 / (1000 + sum(ps: before)))
+  let total_before = sum(ps: before)
+  std.measure.permille(count: std.nat.nat_saturating_sub(a: sum(ps: accepted), b: total_before) * 1000 / (1000 + total_before))
 }
 
 fn beats(a: std.nat.Nat, b: std.nat.Nat, policy: DecodePolicy) -> Bool { a * 1000 > b * (1000 + std.measure.permille_count(p: policy.improvement)) }
