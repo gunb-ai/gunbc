@@ -1,0 +1,134 @@
+module gunbc.stage0.host_package
+
+
+type HostPackagePlan
+  = HostPackagePlanned { manifest: extdeps.rust.cargo_package.Manifest }
+  | HostPackageRefused { reason: String }
+
+fn auxiliary_binary(name: String) -> extdeps.rust.cargo_package.Binary {
+  let source = extdeps.rust.cargo.cargo_target_source_path(
+    target: extdeps.rust.cargo.Bin { name },
+    package_name: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name
+  )
+  extdeps.rust.cargo_package.Binary { name, path: join(source.segments, "/") }
+}
+
+fn binaries() -> std.types.List<extdeps.rust.cargo_package.Binary> {
+  [
+    extdeps.rust.cargo_package.Binary {
+      name: gunbc.stage0.stage0_partition_package_graph.stage0_next_pass_bin_name,
+      path: "src/main.rs"
+    },
+    auxiliary_binary(name: "cssl_assemble"),
+    auxiliary_binary(name: "codex_app_server_stdio_session")
+  ]
+}
+
+fn host_features(direct: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, owner: String) -> std.types.List<extdeps.rust.cargo.CargoFeature> {
+  let counter = gunbc.stage0.stage0_partition_package_graph.work_counter_feature()
+  let forwarded = gunbc.stage0.stage0_partition_package_graph.interpreter_features() |> map(feature =>
+    gunbc.stage0.stage0_partition_package_graph.forward_feature(feature: feature, packages: [owner]))
+  concat([
+    extdeps.rust.cargo.CargoFeature { name: "default", dependencies: [] },
+    gunbc.stage0.stage0_partition_package_graph.forward_feature(feature: counter, packages: direct |> map(row => row.package_name))
+  ], forwarded)
+}
+
+fn partition_dependency(row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow) -> extdeps.rust.cargo_package.ManifestDependency {
+  extdeps.rust.cargo_package.Explicit {
+    dependency: extdeps.rust.cargo.CargoDependency {
+      name: row.package_name,
+      source: extdeps.rust.cargo.LocalPathDep {
+        path: gunbc.stage0.stage0_partition_package_graph.stage0_crate_dir_to_sibling_dep_path(crate_dir: row.crate_dir)
+      }
+    }
+  }
+}
+
+fn host_manifest(direct: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, owner: String) -> extdeps.rust.cargo_package.Manifest {
+  let runtime = gunbc.stage0.stage0_partition_package_graph.runtime_dependencies(renders_clap_cli: true)
+  let inherited = ["hmac", "hex", "toml"] |> map(name => extdeps.rust.cargo_package.Inherited { name })
+  let explicit = runtime |> map(dep => extdeps.rust.cargo_package.Explicit { dependency: dep })
+  extdeps.rust.cargo_package.Manifest {
+    package: extdeps.rust.cargo.CargoPackage {
+      name: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_package_name,
+      version: extdeps.rust.version.default_stage0_package_version,
+      edition: extdeps.rust.cargo.default_rust_edition,
+      path: gunbc.stage0.stage0_cargo_manifest.stage0_package_root
+    },
+    features: host_features(direct: direct, owner: owner),
+    dependencies: concat(direct |> map(partition_dependency), concat(explicit, inherited)),
+    build_dependencies: [
+      extdeps.rust.cargo_package.Explicit { dependency: gunbc.stage0.stage0_partition_package_graph.runtime_registry_dep(name: "syn", version: "2", features: ["full", "visit"]) },
+      extdeps.rust.cargo_package.Explicit { dependency: gunbc.repo.cargo_workspace_emit.registry(name: "sha2", version: "0.10") }
+    ],
+    binaries: binaries()
+  }
+}
+
+fn supports_counter(
+  row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow,
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
+  deps: std.types.List<String>
+) -> Bool {
+  match row.kind {
+    gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => true
+    _ => match gunbc.stage0.stage0_partition_package_graph.work_counter_dependency(row: row, rows: rows, host_dependencies: deps) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
+    }
+  }
+}
+
+fn plan_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>, deps: std.types.List<String>) -> HostPackagePlan {
+  let direct = deps |> flat_map(dep => rows |> filter(row => row.package_name == dep))
+  let owners = rows |> filter(row => gunbc.stage0.stage0_partition_package_graph.stage0_partition_row_is_module_bearing_package(row: row)
+    && gunbc.stage0.stage0_partition_package_graph.stage0_includes_interpreter(modules: row.modules))
+  if !std.algebra.unique(xs: deps, eq: fn(a, b) { a == b })
+    || !(deps |> all(dep => count(direct |> filter(row => row.package_name == dep)) == 1)) {
+    HostPackageRefused { reason: "each direct host dependency must resolve to one partition row" }
+  } else if !(direct |> all(row => supports_counter(row: row, rows: rows, deps: deps))) {
+    HostPackageRefused { reason: "a direct host dependency cannot forward the work counter" }
+  } else {
+    match owners {
+      std.algebra.Cons { head: owner, tail: std.algebra.Empty } =>
+        if (deps |> any(name => name == owner.package_name)) {
+          HostPackagePlanned { manifest: host_manifest(direct: direct, owner: owner.package_name) }
+        } else {
+          HostPackageRefused { reason: "the interpreter owner must be a direct host dependency" }
+        }
+      _ => HostPackageRefused { reason: "expected a unique interpreter owner" }
+    }
+  }
+}
+
+fn plan() -> HostPackagePlan {
+  plan_over(
+    rows: gunbc.stage0.stage0_crate_partition.stage0_partition_crate_rows(),
+    deps: gunbc.stage0.stage0_partition_package_graph.stage0_host_shell_partition_dependencies
+  )
+}
+
+fn render(manifest: extdeps.rust.cargo_package.Manifest) -> String {
+  extdeps.languages.toml.emit.serialize_toml(doc: extdeps.rust.cargo_package.package_document(
+    manifest: manifest,
+    preamble: ["Generated by gunbc.stage0.host_package from the shared partition and runtime requirements.",
+               "Regenerate with gunbc.instruments.seed_build_artifacts_regen main_wet.",
+               "The interpreter test features default to off. The compiler uses im for persistent collections,",
+               "libc for the thread CPU clock, and syn in build.rs to inspect Rust syntax."]
+  ))
+}
+
+fn host_package_artifact() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  match plan() {
+    HostPackageRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason }
+    HostPackagePlanned { manifest } => gunbc.generated_artifact_production.ArtifactGenerated { content: render(manifest: manifest) }
+  }
+}
+
+data host_package_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.Stage0HostPackageArtifact,
+  generate: host_package_artifact,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
+  provenance: none,
+}

@@ -166,9 +166,13 @@ fn toml_render_entry(e: extdeps.languages.toml.types.TomlEntry) -> String {
   )
 }
 
-fn toml_render_table_header(path: std.types.List<String>) -> String {
+fn toml_render_table_header(kind: extdeps.languages.toml.types.TomlTableKind, path: std.types.List<String>) -> String {
   if count(path) == 0 { "" } else {
-    concat("[", join(path |> map(segment => toml_render_key(key: segment)), "."), "]\n")
+    let key = join(path |> map(segment => toml_render_key(key: segment)), ".")
+    match kind {
+      extdeps.languages.toml.types.StandardTable => concat("[", key, "]\n")
+      extdeps.languages.toml.types.ArrayElementTable => concat("[[", key, "]]\n")
+    }
   }
 }
 
@@ -176,7 +180,7 @@ fn toml_render_table(t: extdeps.languages.toml.types.TomlTable) -> String {
   concat(
     toml_render_comments(texts: t.leading_comments),
     concat(
-      toml_render_table_header(path: t.path),
+      toml_render_table_header(kind: t.kind, path: t.path),
       t.entries |> map(toml_render_entry) |> join(separator: "")
     )
   )

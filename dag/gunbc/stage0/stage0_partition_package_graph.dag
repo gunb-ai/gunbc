@@ -42,3 +42,69 @@ data stage0_host_shell_package_name: String = "v1-compiler"
 data stage0_host_shell_partition_dependencies: std.types.List<String> = ["v1-stage0-v1-infer", "v1-stage0-v1-emit-rust", "v1-stage0-v1-execution", "v1-stage0-v1-host-support"]
 
 data stage0_next_pass_bin_name: String = "gunbc"
+
+fn stage0_crate_dir_to_sibling_dep_path(crate_dir: String) -> String {
+  replace(crate_dir, "src/v1/", "../")
+}
+
+fn stage0_includes_interpreter(modules: std.types.List<String>) -> Bool {
+  any(xs: modules, predicate: fn(m) { m == "v1_interpreter" })
+}
+
+fn interpreter_features() -> std.types.List<extdeps.rust.cargo.CargoFeature> {
+  [
+    extdeps.rust.cargo.CargoFeature { name: "interp_test_witness", dependencies: [] },
+    extdeps.rust.cargo.CargoFeature { name: "test_hooks", dependencies: [] }
+  ]
+}
+
+fn work_counter_feature() -> extdeps.rust.cargo.CargoFeature {
+  extdeps.rust.cargo.CargoFeature { name: "text_lookup_work_counter", dependencies: [] }
+}
+
+fn forward_feature(feature: extdeps.rust.cargo.CargoFeature, packages: std.types.List<String>) -> extdeps.rust.cargo.CargoFeature {
+  extdeps.rust.cargo.CargoFeature {
+    name: feature.name,
+    dependencies: packages |> map(package => concat(package, "/", feature.name))
+  }
+}
+
+fn work_counter_dependency(
+  row: gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow,
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition.Stage0PartitionCrateRow>,
+  host_dependencies: std.types.List<String>
+) -> std.optional.Optional<String> {
+  match row.kind {
+    gunbc.stage0.stage0_crate_partition.Stage0LayeredCoreCrate =>
+      if (host_dependencies |> any(name => name == row.package_name)) {
+        rows |> filter(candidate => match candidate.kind {
+          gunbc.stage0.stage0_crate_partition.Stage0FoundationCrate => (row.reexport_packages |> any(name => name == candidate.package_name))
+          _ => false
+        }) |> map(candidate => candidate.package_name) |> first
+      } else { none }
+    _ => none
+  }
+}
+
+fn runtime_registry_dep(name: String, version: String, features: std.types.List<String>) -> extdeps.rust.cargo.CargoDependency {
+  extdeps.rust.cargo.CargoDependency { name: name, source: extdeps.rust.cargo.RegistryDep { version: version, default_features: true, features: features } }
+}
+
+fn runtime_dependencies(renders_clap_cli: Bool) -> std.types.List<extdeps.rust.cargo.CargoDependency> {
+  let base_deps = [
+    runtime_registry_dep(name: "im", version: "15.1", features: ["serde"]),
+    runtime_registry_dep(name: "unicode-ident", version: "1", features: []),
+    runtime_registry_dep(name: "unicode-properties", version: "0.1", features: ["emoji"]),
+    runtime_registry_dep(name: "serde", version: "1", features: ["derive", "rc"]),
+    runtime_registry_dep(name: "serde_json", version: "1", features: []),
+    runtime_registry_dep(name: "libc", version: "0.2", features: []),
+    runtime_registry_dep(name: "stacker", version: "0.1", features: []),
+    runtime_registry_dep(name: "lazy_static", version: "1", features: []),
+    runtime_registry_dep(name: "ureq", version: "2", features: ["json"]),
+    runtime_registry_dep(name: "sha2", version: "0.10", features: [])
+  ]
+  let cli_deps = if renders_clap_cli {
+    [runtime_registry_dep(name: "clap", version: "4", features: ["derive"])]
+  } else { [] }
+  concat(base_deps, cli_deps)
+}

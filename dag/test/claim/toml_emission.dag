@@ -28,6 +28,7 @@ test fn comments_and_tables_render_at_their_declared_positions() -> Bool {
     preamble_comments: ["top"],
     tables: [
       extdeps.languages.toml.types.TomlTable {
+        kind: extdeps.languages.toml.types.StandardTable,
         path: ["build"],
         leading_comments: [],
         entries: [
@@ -36,6 +37,7 @@ test fn comments_and_tables_render_at_their_declared_positions() -> Bool {
         ]
       },
       extdeps.languages.toml.types.TomlTable {
+        kind: extdeps.languages.toml.types.StandardTable,
         path: ["env"],
         leading_comments: [],
         entries: [extdeps.languages.toml.types.toml_entry(key: "K", value: extdeps.languages.toml.types.TomlString { value: "v" })]
@@ -50,6 +52,7 @@ test fn a_document_without_a_preamble_opens_on_its_first_table() -> Bool {
   extdeps.languages.toml.emit.serialize_toml(doc: extdeps.languages.toml.types.TomlDocument {
     preamble_comments: [],
     tables: [extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
       path: ["build"],
       leading_comments: [],
       entries: [extdeps.languages.toml.types.toml_entry(key: "jobs", value: extdeps.languages.toml.types.TomlInteger { value: 1 })]
@@ -115,6 +118,7 @@ test fn delete_is_escaped_on_every_route_that_shares_the_escaper() -> Bool {
     && (extdeps.languages.toml.emit.serialize_toml(doc: extdeps.languages.toml.types.TomlDocument {
          preamble_comments: [],
          tables: [extdeps.languages.toml.types.TomlTable {
+           kind: extdeps.languages.toml.types.StandardTable,
            path: ["a\u{7f}b"],
            leading_comments: [],
            entries: []
@@ -177,14 +181,19 @@ test fn the_repository_config_is_rendered_by_this_serializer() -> Bool {
 }
 
 test fn table_paths_distinguish_dotted_keys_from_nested_tables() -> Bool {
-  extdeps.languages.toml.emit.toml_render_table_header(path: []) == ""
-    && extdeps.languages.toml.emit.toml_render_table_header(path: ["workspace", "dependencies"]) == "[workspace.dependencies]\n"
-    && extdeps.languages.toml.emit.toml_render_table_header(path: ["profile", "dev", "package", "a.b"]) == "[profile.dev.package.\"a.b\"]\n"
-    && extdeps.languages.toml.emit.toml_render_table_header(path: ["a.b"]) == "[\"a.b\"]\n"
+  extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.StandardTable, path: []) == ""
+    && extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.StandardTable, path: ["workspace", "dependencies"]) == "[workspace.dependencies]\n"
+    && extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.StandardTable, path: ["profile", "dev", "package", "a.b"]) == "[profile.dev.package.\"a.b\"]\n"
+    && extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.StandardTable, path: ["a.b"]) == "[\"a.b\"]\n"
 }
 
 test fn multiline_array_escapes_each_element_as_a_toml_value() -> Bool {
   extdeps.languages.toml.emit.toml_render_value(v: extdeps.languages.toml.types.TomlMultilineArray {
     elements: [extdeps.languages.toml.types.TomlString { value: "a\"b" }, extdeps.languages.toml.types.TomlInteger { value: 3 }]
   }) == "[\n    \"a\\\"b\",\n    3,\n]"
+}
+
+test fn repeated_tables_escape_each_path_component() -> Bool {
+  extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.ArrayElementTable, path: ["bin"]) == "[[bin]]\n"
+    && extdeps.languages.toml.emit.toml_render_table_header(kind: extdeps.languages.toml.types.ArrayElementTable, path: ["a.b", "nested"]) == "[[\"a.b\".nested]]\n"
 }

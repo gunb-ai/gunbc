@@ -75,6 +75,7 @@ fn profile_table(rule: ProfileRule) -> extdeps.languages.toml.types.TomlTable {
   let name = match rule.profile { Dev => "dev"  Test => "test"  Release => "release" }
   let suffix = match rule.scope { WholeProfile => []  PackageOverride { package } => ["package", package] }
   extdeps.languages.toml.types.TomlTable {
+    kind: extdeps.languages.toml.types.StandardTable,
     path: concat(["profile", name], suffix),
     leading_comments: rule.notes,
     entries: rule.settings |> map(profile_entry)
@@ -84,6 +85,7 @@ fn profile_table(rule: ProfileRule) -> extdeps.languages.toml.types.TomlTable {
 fn workspace_document(workspace: Workspace, preamble: std.types.List<String>) -> extdeps.languages.toml.types.TomlDocument {
   let tables = [
     extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
       path: ["workspace"], leading_comments: [],
       entries: [
         text_entry(key: "resolver", value: to_string(workspace.resolver)),
@@ -94,6 +96,7 @@ fn workspace_document(workspace: Workspace, preamble: std.types.List<String>) ->
       ]
     },
     extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
       path: ["workspace", "metadata"], leading_comments: [],
       entries: [
         text_entry(key: "description", value: workspace.description),
@@ -102,6 +105,7 @@ fn workspace_document(workspace: Workspace, preamble: std.types.List<String>) ->
       ]
     },
     extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
       path: ["workspace", "package"], leading_comments: [],
       entries: [
         text_entry(key: "version", value: workspace.version as String),
@@ -110,6 +114,7 @@ fn workspace_document(workspace: Workspace, preamble: std.types.List<String>) ->
       ]
     },
     extdeps.languages.toml.types.TomlTable {
+      kind: extdeps.languages.toml.types.StandardTable,
       path: ["workspace", "dependencies"], leading_comments: [],
       entries: workspace.dependencies |> map(dep => extdeps.languages.toml.types.toml_entry(key: dep.name, value: dependency_value(source: dep.source)))
     }

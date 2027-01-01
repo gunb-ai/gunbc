@@ -142,15 +142,13 @@ pub fn stage0_emit_core_header_doc() -> String {
     .join(&"\n".to_string())
 }
 
-pub fn stage0_crate_dir_to_sibling_dep_path(crate_dir: String) -> String {
-    v1_rt::replace(crate_dir.clone(), "src/v1/".to_string(), "../".to_string())
-}
-
 pub fn partition_crate_dep_path(from_crate_dir: String, to_crate_dir: String) -> String {
     if (from_crate_dir.clone() == ".".to_string()) {
         to_crate_dir.clone()
     } else {
-        stage0_crate_dir_to_sibling_dep_path(to_crate_dir.clone())
+        crate::gunbc_stage0_stage0_partition_package_graph::stage0_crate_dir_to_sibling_dep_path(
+            to_crate_dir.clone(),
+        )
     }
 }
 
@@ -438,69 +436,16 @@ pub fn stage0_crate_boundary_emit_refusal_message(
 }
 }
 
-pub fn emitted_crate_registry_dep(
-    name: String,
-    version: String,
-    features: Rc<Vec<String>>,
-) -> Rc<CargoDependency> {
-    Rc::new(crate::extdeps_rust_cargo::CargoDependency {
-        name: name.clone(),
-        source: Rc::new(CargoDepSource::RegistryDep {
-            version: version.clone(),
-            default_features: true,
-            features: features.clone(),
-        }),
-    })
-}
-
 pub fn emitted_crate_dependencies(
     demand: EmittedCrateDependencyDemand,
 ) -> Rc<Vec<Rc<CargoDependency>>> {
     {
-        let base_deps = Rc::new(vec![
-            emitted_crate_registry_dep(
-                "im".to_string(),
-                "15.1".to_string(),
-                Rc::new(vec!["serde".to_string()]),
-            ),
-            emitted_crate_registry_dep(
-                "unicode-ident".to_string(),
-                "1".to_string(),
-                Rc::new(vec![]),
-            ),
-            emitted_crate_registry_dep(
-                "unicode-properties".to_string(),
-                "0.1".to_string(),
-                Rc::new(vec!["emoji".to_string()]),
-            ),
-            emitted_crate_registry_dep(
-                "serde".to_string(),
-                "1".to_string(),
-                Rc::new(vec!["derive".to_string(), "rc".to_string()]),
-            ),
-            emitted_crate_registry_dep("serde_json".to_string(), "1".to_string(), Rc::new(vec![])),
-            emitted_crate_registry_dep("libc".to_string(), "0.2".to_string(), Rc::new(vec![])),
-            emitted_crate_registry_dep("stacker".to_string(), "0.1".to_string(), Rc::new(vec![])),
-            emitted_crate_registry_dep("lazy_static".to_string(), "1".to_string(), Rc::new(vec![])),
-            emitted_crate_registry_dep(
-                "ureq".to_string(),
-                "2".to_string(),
-                Rc::new(vec!["json".to_string()]),
-            ),
-            emitted_crate_registry_dep("sha2".to_string(), "0.10".to_string(), Rc::new(vec![])),
-        ]);
-        let cli_deps = if demand.renders_clap_cli.clone() {
-            Rc::new(vec![emitted_crate_registry_dep(
-                "clap".to_string(),
-                "4".to_string(),
-                Rc::new(vec!["derive".to_string()]),
-            )])
-        } else {
-            Rc::new(vec![])
-        };
+        let runtime = crate::gunbc_stage0_stage0_partition_package_graph::runtime_dependencies(
+            demand.renders_clap_cli.clone(),
+        );
         let async_deps = if demand.renders_async_services.clone() {
             Rc::new(vec![
-                emitted_crate_registry_dep(
+                crate::gunbc_stage0_stage0_partition_package_graph::runtime_registry_dep(
                     "tokio".to_string(),
                     "1".to_string(),
                     Rc::new(vec!["full".to_string()]),
@@ -518,7 +463,7 @@ pub fn emitted_crate_dependencies(
                         ]),
                     }),
                 }),
-                emitted_crate_registry_dep(
+                crate::gunbc_stage0_stage0_partition_package_graph::runtime_registry_dep(
                     "async-trait".to_string(),
                     "0.1".to_string(),
                     Rc::new(vec![]),
@@ -527,10 +472,7 @@ pub fn emitted_crate_dependencies(
         } else {
             Rc::new(vec![])
         };
-        v1_rt::concat(
-            base_deps.clone(),
-            v1_rt::concat(cli_deps.clone(), async_deps.clone()),
-        )
+        v1_rt::concat(runtime.clone(), async_deps.clone())
     }
 }
 
@@ -674,127 +616,35 @@ pub fn stage0_features_for_crate_kind(kind: Stage0PartitionCrateKind) -> Rc<Vec<
 
 pub fn stage0_partition_row_features(
     row: Rc<Stage0PartitionCrateRow>,
-    deps: Rc<Vec<Rc<CargoDependency>>>,
     rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
     host_dependencies: Rc<Vec<String>>,
 ) -> Rc<Vec<Rc<CargoFeature>>> {
     match row.kind.clone() {
     crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone(), host_dependencies) {
-        Rc::new(vec![crate::v1_compiler_runtime_rust::rt_text_lookup_work_counter_forward(stage0_foundation_package_name(rows.clone()))])
-    } else {
-        Rc::new(vec![])
-    },
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => Rc::new(vec![]),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => Rc::new(vec![]),
+    _ => match crate::gunbc_stage0_stage0_partition_package_graph::work_counter_dependency(row.clone(), rows, host_dependencies) {
+    Some(package) => Rc::new(vec![crate::v1_compiler_runtime_rust::rt_text_lookup_work_counter_forward(package.clone())]),
+    std::option::Option::None => Rc::new(vec![]),
+},
 }
-}
-
-pub fn stage0_partition_row_forwards_work_counter(
-    row: Rc<Stage0PartitionCrateRow>,
-    deps: Rc<Vec<Rc<CargoDependency>>>,
-    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
-    host_dependencies: Rc<Vec<String>>,
-) -> bool {
-    ((stage0_partition_row_is_layered_core(row.clone())
-        && stage0_list_contains_package(host_dependencies, row.package_name.clone()))
-        && stage0_deps_link_package(deps, stage0_foundation_package_name(rows)))
-}
-
-pub fn stage0_partition_row_is_layered_core(row: Rc<Stage0PartitionCrateRow>) -> bool {
-    match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => false,
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => true,
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => false,
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => false,
-}
-}
-
-pub fn stage0_foundation_package_name(rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>) -> String {
-    rows.iter().cloned().fold(
-        "".to_string(),
-        |acc: String, row: Rc<Stage0PartitionCrateRow>| {
-            if (acc.clone() != "".to_string()) {
-                acc.clone()
-            } else {
-                stage0_foundation_row_package_name(row.clone())
-            }
-        },
-    )
-}
-
-pub fn stage0_foundation_row_package_name(row: Rc<Stage0PartitionCrateRow>) -> String {
-    match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => row.package_name.clone(),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => "".to_string(),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => "".to_string(),
-    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => "".to_string(),
-}
-}
-
-pub fn stage0_deps_link_package(deps: Rc<Vec<Rc<CargoDependency>>>, package_name: String) -> bool {
-    ((package_name.clone() != "".to_string())
-        && deps
-            .iter()
-            .cloned()
-            .fold(false, |acc: bool, dep: Rc<CargoDependency>| {
-                if acc {
-                    true
-                } else {
-                    (dep.name.clone() == package_name.clone())
-                }
-            }))
-}
-
-pub fn stage0_list_contains_package(names: Rc<Vec<String>>, package_name: String) -> bool {
-    ((package_name.clone() != "".to_string())
-        && names
-            .iter()
-            .cloned()
-            .fold(false, |acc: bool, name: String| {
-                if acc {
-                    true
-                } else {
-                    (name.clone() == package_name.clone())
-                }
-            }))
-}
-
-pub fn stage0_includes_interpreter(modules: Rc<Vec<String>>) -> bool {
-    {
-        let mut __found = false;
-        for m in modules.iter().cloned() {
-            if (m.clone() == "v1_interpreter".to_string()) {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }
 }
 
 pub fn interpreter_registry_dependencies() -> Rc<Vec<Rc<CargoDependency>>> {
     Rc::new(vec![
-        emitted_crate_registry_dep(
+        crate::gunbc_stage0_stage0_partition_package_graph::runtime_registry_dep(
             "ureq".to_string(),
             "2".to_string(),
             Rc::new(vec!["json".to_string()]),
         ),
-        emitted_crate_registry_dep("hex".to_string(), "0.4".to_string(), Rc::new(vec![])),
-        emitted_crate_registry_dep("hmac".to_string(), "0.12".to_string(), Rc::new(vec![])),
-    ])
-}
-
-pub fn interpreter_features() -> Rc<Vec<Rc<CargoFeature>>> {
-    Rc::new(vec![
-        Rc::new(crate::extdeps_rust_cargo::CargoFeature {
-            name: "interp_test_witness".to_string(),
-            dependencies: Rc::new(vec![]),
-        }),
-        Rc::new(crate::extdeps_rust_cargo::CargoFeature {
-            name: "test_hooks".to_string(),
-            dependencies: Rc::new(vec![]),
-        }),
+        crate::gunbc_stage0_stage0_partition_package_graph::runtime_registry_dep(
+            "hex".to_string(),
+            "0.4".to_string(),
+            Rc::new(vec![]),
+        ),
+        crate::gunbc_stage0_stage0_partition_package_graph::runtime_registry_dep(
+            "hmac".to_string(),
+            "0.12".to_string(),
+            Rc::new(vec![]),
+        ),
     ])
 }
 
@@ -806,7 +656,10 @@ pub fn stage0_partition_row_to_spec_outcome(
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0PartitionRowSpecOutcome> {
     {
-        let execution = stage0_includes_interpreter(row.modules.clone());
+        let execution =
+            crate::gunbc_stage0_stage0_partition_package_graph::stage0_includes_interpreter(
+                row.modules.clone(),
+            );
         let registry = if execution.clone() {
             v1_rt::concat(
                 registry_dependencies.clone(),
@@ -828,8 +681,8 @@ pub fn stage0_partition_row_to_spec_outcome(
     modules: row.modules.clone(),
     reexport_packages: row.reexport_packages.clone(),
     dependencies: deps.clone(),
-    features: v1_rt::concat(stage0_partition_row_features(row.clone(), deps.clone(), rows.clone(), host_dependencies), if execution.clone() {
-            interpreter_features()
+    features: v1_rt::concat(stage0_partition_row_features(row.clone(), rows.clone(), host_dependencies), if execution.clone() {
+            crate::gunbc_stage0_stage0_partition_package_graph::interpreter_features()
         } else {
             Rc::new(vec![])
         }),
@@ -1051,7 +904,10 @@ pub fn render_stage0_layered_core_lib(
             __result
         })
         .join(&"\n".to_string());
-        let execution = stage0_includes_interpreter(spec.modules.clone());
+        let execution =
+            crate::gunbc_stage0_stage0_partition_package_graph::stage0_includes_interpreter(
+                spec.modules.clone(),
+            );
         let dispatch = if execution.clone() {
             [
                 "#[cfg(not(test))]\n#[macro_use]\n",
