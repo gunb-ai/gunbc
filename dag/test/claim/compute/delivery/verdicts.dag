@@ -61,20 +61,6 @@ test fn selection_distinguishes_a_decline_from_a_missing_observation() -> Bool {
     && std.algebra.string_contains(s: receipt, pattern: "\"without_reading\": [\"//test/claim/b_witness:h\"]")
 }
 
-test fn embedded_fixture_programs_are_not_selected() -> Bool {
-  let source = join([
-    "data planted: String = \"module test.claim.example",
-    "test fn planted() -> Bool { true }",
-    "data embedded: String = \\\"// quoted\\\"",
-    "test data inside: Bool = true",
-    "\"",
-    "// a comment with an unmatched quote \"",
-    "test fn real() -> Bool { true }",
-    "test data actual: Bool = true",
-  ], "\n")
-  gunbc.compute.test_selection.test_declaration_names(content: source) == ["real", "actual"]
-}
-
 test fn a_correct_receipt_attached_to_a_different_request_cannot_settle_the_selection() -> Bool {
   let modules = gunbc.compute.remote_build_client.remote_test_claim_modules(selections: test.claim.compute.remote_test_client_witness.w_two_modules())
   let answer = test.claim.compute.remote_test_client_witness.w_serve(asked: modules, kill: none, failed: [], unobserved: [])

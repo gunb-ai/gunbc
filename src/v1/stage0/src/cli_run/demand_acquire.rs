@@ -1858,22 +1858,19 @@ impl DemandAcquisition {
             })
     }
 
-    pub(super) fn marked_decls(
+    pub(super) fn marked_names(
         &self,
         source: &Rc<SourceFile>,
         repo_path: &str,
-    ) -> Result<Vec<super::test_marker::TestMarkedDecl>, String> {
+    ) -> Result<Vec<String>, String> {
         let parsed = self.frontend.borrow_mut().parse(source);
-        match parsed.tree() {
-            Ok(tree) => Ok(super::test_marker::marked_decls_in_tree(
-                &tree,
-                parsed.lines.clone(),
-                source.content.len(),
-            )),
+        let heads = match parsed.tree() {
+            Ok(tree) => super::test_marker::heads_in_tree(&tree, parsed.lines.clone()),
             // A malformed body can still have a readable test head. Discover that identity
             // so its cached full-parse diagnostic reaches the member's outcome.
-            Err(_) => super::test_marker::test_marked_decls(&source.content, repo_path),
-        }
+            Err(_) => super::test_marker::heads_of_unparsed(repo_path, &source.content),
+        };
+        super::test_marker::marked_names(&heads)
     }
 
     pub(super) fn select(
@@ -2801,9 +2798,8 @@ mod tests {
             .parse(&source)
             .tree()
             .is_err());
-        let marked = acquisition.marked_decls(&source, &source.path).unwrap();
-        assert_eq!(marked.len(), 1);
-        assert_eq!(marked[0].name, "observed");
+        let marked = acquisition.marked_names(&source, &source.path).unwrap();
+        assert_eq!(marked, ["observed"]);
     }
 
     #[test]

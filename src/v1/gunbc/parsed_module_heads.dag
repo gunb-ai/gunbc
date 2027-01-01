@@ -1,0 +1,22 @@
+module v1.gunbc.parsed_module_heads
+
+
+fn parsed_module_heads(parsed: v1.compiler.parse.ParseResult, newline_index: v1.std.core.NewlineIndex) -> std.module_heads.ModuleHeads {
+  let source_indices = map_insert(empty_map(), newline_index.file, newline_index)
+  match parsed.error {
+    Present { value: error } => std.module_heads.ModuleHeadsRefused {
+      cause: join([v1.std.core.render_span_location(span: v1.std.core.diagnostic_to_span(d: error.diagnostic), source_indices: source_indices), ": ", v1.std.core.diagnostic_to_message(d: error.diagnostic), "; the source does not parse, so its declarations cannot be read"], ""),
+    }
+    Absent => match parsed.module {
+      Present { value: module } => std.module_heads.ModuleHeadsRead {
+        module_path: module.name,
+        declarations: map(v1.std.core.module_items(n: module), item => std.module_heads.ModuleHeadDeclaration {
+          name: v1.std.core.authored_name_at(source_indices: source_indices, node: item),
+          is_function: item.module_item_kind == v1.std.core.ModuleItemFunction,
+          is_test: item.declaration_marker == v1.std.core.TestMarked,
+        }),
+      }
+      Absent => std.module_heads.ModuleHeadsRefused { cause: concat(newline_index.file, ": the parse produced no module, so its declarations cannot be read") }
+    }
+  }
+}

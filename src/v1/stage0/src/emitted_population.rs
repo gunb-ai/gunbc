@@ -104,6 +104,7 @@
 // src/std_literal_elaboration.rs
 // src/std_machine_constraints.rs
 // src/std_measure.rs
+// src/std_module_heads.rs
 // src/std_nat.rs
 // src/std_node.rs
 // src/std_occurrence_binding.rs
@@ -184,6 +185,7 @@
 // src/v1_gunbc_namespace_reference_derived_closure_production_observations.rs
 // src/v1_gunbc_occurrence_binding_parser_walk.rs
 // src/v1_gunbc_parsed_import_statements.rs
+// src/v1_gunbc_parsed_module_heads.rs
 // src/v1_rt.rs
 // src/v1_std_core.rs
 // src/v1_tests_claim_carrier_realization_census.rs

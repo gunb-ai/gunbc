@@ -215,9 +215,9 @@ fn labelled(targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> std.ty
   })
 }
 
-fn answered(run: gunbc.compute.remote_build_client.RemoteTestRounds, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile>) -> gunbc.roadmap.piece_judge.Answer {
+fn answered(run: gunbc.compute.remote_build_client.RemoteTestRounds, unfound: std.types.List<String>, files: std.types.List<gunbc.compute.test_selection.ClaimFile>) -> gunbc.roadmap.piece_judge.Answer {
   if !gunbc.compute.remote_build_client.remote_test_sent(run: run) { gunbc.roadmap.piece_judge.Unsent { why: join(gunbc.compute.remote_build_client.remote_test_not_sent_causes(run: run), "; ") } }
-  else { gunbc.roadmap.piece_judge.Sent { modules: run.modules, unfound: unfound, marked: marked } }
+  else { gunbc.roadmap.piece_judge.Sent { modules: run.modules, unfound: unfound, files: files } }
 }
 
 fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targets: std.types.List<gunbc.roadmap.piece_judge.Target>) -> gunbc.roadmap.piece_judge.Answer {
@@ -228,7 +228,7 @@ fn remote(identity: String?, bound: std.measure.Second?, checkout: String, targe
     let answer = gunbc.compute.remote_build_client.remote_test_answer(worktree: checkout, patterns: map(asked, a => a.pattern), profile: gunbc.compute.remote_build.remote_build_shared_os_isolation, identity_file: identity, host: none, bound: bound)
     let unfound = map(filter(asked, a => any(answer.unfound, u => u == extdeps.bazel.target_pattern.render_target_pattern(pattern: a.pattern))), a => a.label)
     if !folder.success { gunbc.roadmap.piece_judge.Unsent { why: "the receipt folder could not be made" } }
-    else if count(unfound) == count(asked) { gunbc.roadmap.piece_judge.Sent { modules: [], unfound: unfound, marked: answer.marked } }
-    else { gunbc.roadmap.piece_judgement.answered(run: answer.run, unfound: unfound, marked: answer.marked) }
+    else if count(unfound) == count(asked) { gunbc.roadmap.piece_judge.Sent { modules: [], unfound: unfound, files: answer.files } }
+    else { gunbc.roadmap.piece_judgement.answered(run: answer.run, unfound: unfound, files: answer.files) }
   }
 }

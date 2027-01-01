@@ -11,7 +11,7 @@ type TestRead
   | NotAnswered { why: String }
 
 type Answer
-  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, marked: std.types.List<gunbc.compute.test_selection.MarkedFile> }
+  = Sent { modules: std.types.List<gunbc.compute.remote_build_client.RemoteTestModuleReading>, unfound: std.types.List<String>, files: std.types.List<gunbc.compute.test_selection.ClaimFile> }
   | Unsent { why: String }
 
 type TestResult { name: String, passed_on_main: Bool, failed_without_change: Bool }
@@ -100,8 +100,8 @@ fn uncompiled(refusal: String, cause: String) -> Bool {
   refusal == "claim-module-made-no-observation" && std.algebra.string_contains(s: cause, pattern: "cause=FloorDiscoveryTestMarkersUnreadable ")
 }
 
-fn names_of(marked: std.types.List<gunbc.compute.test_selection.MarkedFile>, entry: String) -> std.types.List<String>? {
-  match filter(marked, m => m.path == entry) |> first { Present { value: m } => Present { value: m.names }  Absent => none }
+fn names_of(files: std.types.List<gunbc.compute.test_selection.ClaimFile>, entry: String) -> std.types.List<String>? {
+  match filter(files, f => f.path == entry) |> first { Present { value: f } => gunbc.compute.test_selection.claim_file_tests(file: f)  Absent => none }
 }
 
 fn labelled(target: Target, name: String) -> String { join([gunbc.roadmap.piece_judge.part(xs: split(s: target.label, delimiter: ":"), n: 0), ":", name], "") }
@@ -125,9 +125,9 @@ fn covered(target: Target, modules: std.types.List<gunbc.compute.remote_build_cl
 fn read_answer(target: Target, asked: Target, answer: Answer) -> TestRead {
   match answer {
     gunbc.roadmap.piece_judge.Unsent { why } => gunbc.roadmap.piece_judge.NotAnswered { why: why }
-    gunbc.roadmap.piece_judge.Sent { modules, unfound, marked } =>
-      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.absent(target: target, asked: asked, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) }
-      else if target.whole && !gunbc.roadmap.piece_judge.covered(target: target, modules: modules, names: gunbc.roadmap.piece_judge.names_of(marked: marked, entry: target.entry)) { gunbc.roadmap.piece_judge.Unread { why: "its file may hold tests that gave no result" } }
+    gunbc.roadmap.piece_judge.Sent { modules, unfound, files } =>
+      if any(unfound, label => label == asked.label) { gunbc.roadmap.piece_judge.absent(target: target, asked: asked, names: gunbc.roadmap.piece_judge.names_of(files: files, entry: target.entry)) }
+      else if target.whole && !gunbc.roadmap.piece_judge.covered(target: target, modules: modules, names: gunbc.roadmap.piece_judge.names_of(files: files, entry: target.entry)) { gunbc.roadmap.piece_judge.Unread { why: "its file may hold tests that gave no result" } }
       else { gunbc.roadmap.piece_judge.read(target: target, asked: asked, modules: filter(modules, m => m.entry == asked.entry)) }
   }
 }

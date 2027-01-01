@@ -212,9 +212,18 @@ test fn work_whose_original_test_falls_on_main_is_proven_only_if_the_test_still_
     && at_merge_kept(with_work: "pass", without: "fail", kept: fail(ran: [])) == "proven if unchanged: old name"
 }
 
+fn file_of(path: String, names: std.types.List<String>) -> gunbc.compute.test_selection.ClaimFile {
+  gunbc.compute.test_selection.ClaimFile { path: path, heads: std.module_heads.ModuleHeadsRead { module_path: "", declarations: map(names, n => std.module_heads.ModuleHeadDeclaration { name: n, is_function: true, is_test: true }) } }
+}
+
+fn torn_answer(asked: gunbc.roadmap.piece_judge.Target) -> String {
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: asked, asked: asked, answer: gunbc.roadmap.piece_judge.Sent {
+    modules: [], unfound: [asked.label], files: [gunbc.compute.test_selection.ClaimFile { path: entry, heads: std.module_heads.ModuleHeadsRefused { cause: "u.dag:2:1: expected" } }] }))
+}
+
 fn file_answer(asked: gunbc.roadmap.piece_judge.Target, names: std.types.List<String>, cs: std.types.List<gunbc.compute.remote_build_client.RemoteTestClaim>, unfound: std.types.List<String> = []) -> String {
   word(r: gunbc.roadmap.piece_judge.read_answer(target: asked, asked: asked, answer: gunbc.roadmap.piece_judge.Sent {
-    modules: if count(cs) == 0 { [] } else { [answer(at: entry, reading: claims(cs: cs))] }, unfound: unfound, marked: [gunbc.compute.test_selection.MarkedFile { path: entry, names: names }] }))
+    modules: if count(cs) == 0 { [] } else { [answer(at: entry, reading: claims(cs: cs))] }, unfound: unfound, files: [file_of(path: entry, names: names)] }))
 }
 
 test fn a_whole_file_is_proof_only_when_every_name_in_it_has_a_result() -> Bool {
@@ -228,6 +237,7 @@ test fn a_whole_file_is_proof_only_when_every_name_in_it_has_a_result() -> Bool 
 test fn a_test_is_missing_only_when_its_file_never_names_it() -> Bool {
   file_answer(asked: one(), names: ["c"], cs: [], unfound: [one().label]) == "fail" && file_answer(asked: one(), names: ["b"], cs: [], unfound: [one().label]) == "unread"
     && file_answer(asked: whole(), names: [], cs: [], unfound: [whole().label]) == "fail" && file_answer(asked: whole(), names: ["b"], cs: [], unfound: [whole().label]) == "unread"
+    && torn_answer(asked: one()) == "fail" && torn_answer(asked: whole()) == "fail"
 }
 
 fn starts(base: String, merges: std.types.List<String>, earlier: std.types.List<String>) -> Bool {
@@ -242,7 +252,7 @@ test fn a_control_starts_from_main_or_the_works_last_merge() -> Bool {
 fn elsewhere() -> gunbc.roadmap.piece_judge.Target { gunbc.roadmap.piece_judge.Target { label: "//test/claim/roadmap/v:x", entry: "dag/test/claim/roadmap/v.dag", whole: false } }
 
 fn from_answer(target: gunbc.roadmap.piece_judge.Target) -> String {
-  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], marked: [] }))
+  word(r: gunbc.roadmap.piece_judge.read_answer(target: target, asked: target, answer: gunbc.roadmap.piece_judge.Sent { modules: [answer(at: "dag/test/claim/roadmap/u.dag", reading: claims(cs: [broke(name: "z")])), answer(at: entry, reading: claims(cs: [held(name: "b")]))], unfound: [elsewhere().label], files: [] }))
 }
 
 test fn one_request_answers_each_file_and_a_missing_test_fails() -> Bool {
@@ -293,8 +303,8 @@ fn one_file_refused(failed: std.types.List<String>) -> String {
   let run = gunbc.compute.remote_build_client.remote_test_rounds(modules: modules, send: _ => test.claim.compute.remote_test_client_witness.w_ran(results: flat_map(modules, m =>
     test.claim.compute.remote_test_client_witness.w_result_of(op: gunbc.compute.remote_build.RemoteRunClaims { modules: [m] },
       answer: if (m.entry as String) == "dag/test/claim/b_witness.dag" { Present { value: refusal } } else { test.claim.compute.remote_test_client_witness.w_serve(asked: [m], kill: none, failed: failed, unobserved: []) }))))
-  let sent = gunbc.roadmap.piece_judgement.answered(run: run, unfound: [], marked: [
-    gunbc.compute.test_selection.MarkedFile { path: "dag/test/claim/a_witness.dag", names: ["f", "g"] }, gunbc.compute.test_selection.MarkedFile { path: "dag/test/claim/b_witness.dag", names: ["h"] }])
+  let sent = gunbc.roadmap.piece_judgement.answered(run: run, unfound: [], files: [
+    file_of(path: "dag/test/claim/a_witness.dag", names: ["f", "g"]), file_of(path: "dag/test/claim/b_witness.dag", names: ["h"])])
   let pairs = map(["a_witness", "b_witness"], stem => {
     let t = gunbc.roadmap.piece_judge.Target { label: join(["//test/claim/", stem, ":all"], ""), entry: join(["dag/test/claim/", stem, ".dag"], ""), whole: true }
     gunbc.roadmap.piece_judge.Pair { name: stem, main: gunbc.roadmap.piece_judge.read_answer(target: t, asked: t, answer: sent), control: fail(ran: []), moved: [] }

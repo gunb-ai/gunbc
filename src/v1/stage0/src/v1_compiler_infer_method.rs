@@ -556,6 +556,10 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         params: Rc::new(vec![named_builtin_param("file".to_string(), "String".to_string()), named_builtin_param("source".to_string(), "String".to_string())]),
         returns: crate::v1_compiler_infer_env::node_with_children(crate::v1_compiler_infer_types::nominal_type_ref("std.import_statement.ParsedImportObservation".to_string()), Rc::new(vec![crate::v1_compiler_infer_types::nominal_type_ref("v2.std.compilers.lexing.Token".to_string())])),
     }));
+                __m.insert("parsed_module_heads".to_string(), Rc::new(BuiltinSignature {
+        params: Rc::new(vec![named_builtin_param("file".to_string(), "String".to_string()), named_builtin_param("source".to_string(), "String".to_string())]),
+        returns: crate::v1_compiler_infer_types::nominal_type_ref("std.module_heads.ModuleHeads".to_string()),
+    }));
                 __m.insert("dependency_resolution_facts_accounted".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![collection_builtin_param("pool_roots".to_string(), "List".to_string(), Rc::new(AlgebraTypeTemplate::NamedTemplate {
         name: "String".to_string(),

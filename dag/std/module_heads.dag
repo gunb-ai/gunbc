@@ -1,0 +1,16 @@
+module std.module_heads
+
+
+type ModuleHeadDeclaration {
+  name: String
+  is_function: Bool
+  is_test: Bool
+}
+
+type ModuleHeads
+  = ModuleHeadsRead { module_path: String, declarations: std.types.List<ModuleHeadDeclaration> }
+  | ModuleHeadsRefused { cause: String }
+
+fn marked_test_names(declarations: std.types.List<ModuleHeadDeclaration>) -> std.types.List<String> {
+  map(filter(declarations, d => d.is_test), d => d.name)
+}

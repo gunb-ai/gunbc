@@ -563,6 +563,7 @@ test fn a_label_that_selects_nothing_beside_held_labels_reads_as_exit_2_and_is_n
     && std.algebra.string_contains(s: receipt, pattern: "\"unfound\": [\"//test/claim/gone_witness:all\"]")
     && std.algebra.string_contains(s: receipt, pattern: "\"exit\": \"2\"")
     && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound), pattern: "labels that selected no claim: //test/claim/gone_witness:all")
+    && std.algebra.string_contains(s: gunbc.compute.remote_build_client.remote_test_summary_line(run: run, receipt_path: "r", unfound: chosen.unfound, files: [gunbc.compute.test_selection.ClaimFile { path: "dag/test/claim/gone_witness.dag", heads: std.module_heads.ModuleHeadsRefused { cause: "dag/test/claim/gone_witness.dag:2:1: expected" } }]), pattern: "unreadable-file: dag/test/claim/gone_witness.dag:2:1: expected")
 }
 
 test fn a_label_that_selects_nothing_beside_a_claim_that_did_not_hold_still_reads_as_exit_2() -> Bool {

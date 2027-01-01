@@ -116,109 +116,32 @@ fn claim_candidate_paths(pattern: extdeps.bazel.target_pattern.TargetPattern, pa
   }
 }
 
-type DeclarationScan {
-  quoted: Bool
-  names: std.types.List<String>
+type ClaimFile { path: String, heads: std.module_heads.ModuleHeads }
+
+fn claim_file_tests(file: ClaimFile) -> std.types.List<String>? {
+  match file.heads {
+    std.module_heads.ModuleHeadsRead { module_path: _, declarations } => std.optional.Present { value: std.module_heads.marked_test_names(declarations: declarations) }
+    std.module_heads.ModuleHeadsRefused { cause: _ } => none
+  }
 }
 
-fn quote_escaped(prefix: String) -> Bool {
-  if prefix.ends_with("\\\\") {
-    quote_escaped(prefix: prefix.substring(start: 0, end: prefix.length() - 2))
-  } else { prefix.ends_with("\\") }
-}
-
-type DeclarationLine {
-  quoted: Bool
-  comment: Bool
-  code: String
-}
-
-fn code_before_comment(text: String) -> String {
-  join(text.split(sep: "//").take(n: 1), "")
-}
-
-fn declaration_line_part(state: DeclarationLine, part: String, closes: Bool) -> DeclarationLine {
-  if state.comment { state }
-  else if state.quoted { DeclarationLine { quoted: !closes || quote_escaped(prefix: part), comment: false, code: state.code } }
-  else if std.algebra.string_contains(s: part, pattern: "//") { DeclarationLine { quoted: false, comment: true, code: join([state.code, code_before_comment(text: part)], " ") } }
-  else { DeclarationLine { quoted: closes, comment: false, code: join([state.code, part], " ") } }
-}
-
-fn declaration_line(line: String, quoted: Bool) -> DeclarationLine {
-  let parts = line.split(sep: "\"")
-  let opened = fold(std.algebra.take_prefix(xs: parts, n: count(parts) - 1), init: DeclarationLine { quoted: quoted, comment: false, code: "" }, f: (state, part) => declaration_line_part(state: state, part: part, closes: true))
-  fold(parts.skip(n: count(parts) - 1), init: opened, f: (state, part) => declaration_line_part(state: state, part: part, closes: false))
-}
-
-fn code_words(code: String, marks: std.types.List<String> = ["\t", "\r", "\}", "\{", ";"]) -> std.types.List<String> {
-  let spaced = fold(marks, init: code, f: (acc, mark) => join(acc.split(sep: mark), " "))
-  filter(spaced.split(sep: " "), w => w != "")
-}
-
-type MarkerScan { before: String, last: String, names: std.types.List<String> }
-
-fn marker_word(word: String) -> Bool {
-  word.ends_with("test") && all(word.substring(start: 0, end: word.length() - 4) |> chars, c => (c >= 48 && c <= 57) || c == 46)
-}
-
-fn marked_names(words: std.types.List<String>) -> std.types.List<String> {
-  fold(words, init: MarkerScan { before: "", last: "", names: [] }, f: (state, word) => {
-    let found = if !marker_word(word: state.before) { [] }
-      else if state.last == "fn" { first_token_name(rest: join(word.split(sep: "<").take(n: 1), ""), stop: "(") }
-      else if state.last == "data" { first_token_name(rest: word, stop: ":") }
-      else { [] }
-    MarkerScan { before: state.last, last: word, names: concat(state.names, found) }
-  }).names
-}
-
-fn test_declaration_names(content: String) -> std.types.List<String> {
-  fold(content.split(sep: "\n"), init: DeclarationScan { quoted: false, names: [] }, f: (state, line) => {
-    let read = declaration_line(line: line, quoted: state.quoted)
-    let names = if std.algebra.string_contains(s: read.code, pattern: "test") { concat(state.names, marked_names(words: code_words(code: read.code))) } else { state.names }
-    DeclarationScan { quoted: read.quoted, names: names }
-  }).names
-}
-
-data blank_marks: std.types.List<String> = ["\t", "\r", "\n", "/"]
-
-data separating_marks: std.types.List<String> = ["\}", "\{", ";", "\"", "\\", "(", ")", "[", "]", "<", ">", ":", ",", ".", "=", "|", "&", "!", "?", "+", "-", "*", "%", "'", "`", "#", "@", "$", "^", "~"]
-
-type MarkedFile { path: String, names: std.types.List<String> }
-
-fn names_in_text(content: String) -> std.types.List<String> {
-  let spaced = fold(separating_marks, init: content, f: (acc, mark) => join(acc.split(sep: mark), join([" ", mark, " "], "")))
-  marked_names(words: code_words(code: spaced, marks: blank_marks))
-}
-
-fn first_token_name(rest: String, stop: String) -> std.types.List<String> {
-  let name = std.algebra.trim(s: fold(rest.split(sep: stop), init: "", f: (acc, part) => if acc == "" { part } else { acc }))
-  if name == "" { [] } else { [name] }
-}
-
-fn module_path_of(content: String) -> String? {
-  fold(content.split(sep: "\n"), init: none, f: (acc, line) =>
-    match acc {
-      std.optional.Present { value: v } => std.optional.Present { value: v }
-      std.optional.Absent => {
-        let t = std.algebra.trim(s: line)
-        if text_has_prefix(text: t, prefix: "module ") { std.optional.Present { value: std.algebra.trim(s: t.substring(start: 7, end: t.length())) } } else { none }
-      }
-    })
+fn unparsed_causes(files: std.types.List<ClaimFile>) -> std.types.List<String> {
+  flat_map(files, f => match f.heads { std.module_heads.ModuleHeadsRefused { cause } => [cause]  _ => [] })
 }
 
 type ClaimCandidate
   = CandidateModule { path: String, module_path: String, functions: std.types.List<String> }
   | CandidateOffStoragePath { path: String, module_path: String, storage_path: String }
-  | CandidateNotAModule { path: String }
+  | CandidateUnparsed { path: String, cause: String }
 
-fn classify_claim_candidate(path: String, content: String) -> ClaimCandidate {
-  match module_path_of(content: content) {
-    std.optional.Absent => CandidateNotAModule { path: path }
-    std.optional.Present { value: m } =>
-      match gunbc.source_layout.layout_module_storage_path(module: m) {
+fn classify_claim_candidate(file: ClaimFile) -> ClaimCandidate {
+  match file.heads {
+    std.module_heads.ModuleHeadsRefused { cause } => CandidateUnparsed { path: file.path, cause: cause }
+    std.module_heads.ModuleHeadsRead { module_path, declarations } =>
+      match gunbc.source_layout.layout_module_storage_path(module: module_path) {
         std.optional.Present { value: stored } =>
-          if stored == path { CandidateModule { path: path, module_path: m, functions: test_declaration_names(content: content) } } else { CandidateOffStoragePath { path: path, module_path: m, storage_path: stored } }
-        std.optional.Absent => CandidateOffStoragePath { path: path, module_path: m, storage_path: "" }
+          if stored == file.path { CandidateModule { path: file.path, module_path: module_path, functions: std.module_heads.marked_test_names(declarations: declarations) } } else { CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: stored } }
+        std.optional.Absent => CandidateOffStoragePath { path: file.path, module_path: module_path, storage_path: "" }
       }
   }
 }
@@ -268,6 +191,7 @@ type TestSelectionRefusal
   | SelectionNoTestFunction { pattern: String, modules: std.types.List<String>, paths: std.types.List<String>, testing_modules: std.types.List<String> }
   | SelectionAllDeclined { pattern: String, long_home: Int, fixture_home: Int, cost_debt: Int, declined: std.types.List<String> }
   | SelectionModuleOffStoragePath { path: String, module_path: String, storage_path: String }
+  | SelectionFileUnparsed { pattern: String, path: String, cause: String }
 
 type TestSelection
   = TestSelectionMade { modules: std.types.List<ClaimModuleMatch> }
@@ -328,6 +252,7 @@ fn selection_unfound(s: TestSelection) -> String? {
       SelectionNoTestFunction { pattern, modules: _, paths: _, testing_modules: _ } => std.optional.Present { value: pattern }
       SelectionAllDeclined { pattern: _, long_home: _, fixture_home: _, cost_debt: _, declined: _ } => std.optional.Absent
       SelectionModuleOffStoragePath { path: _, module_path: _, storage_path: _ } => std.optional.Absent
+      SelectionFileUnparsed { pattern, path: _, cause: _ } => std.optional.Present { value: pattern }
     }
   }
 }
@@ -369,15 +294,19 @@ fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths
   let off = flat_map(candidates, c => match c {
     CandidateOffStoragePath { path, module_path, storage_path } => if module_in_scope(pattern: pattern, module_path: module_path) { [SelectionModuleOffStoragePath { path: path, module_path: module_path, storage_path: storage_path }] } else { [] }
     CandidateModule { path: _, module_path: _, functions: _ } => []
-    CandidateNotAModule { path: _ } => []
+    CandidateUnparsed { path: _, cause: _ } => []
   })
-  match off.first() {
+  let unparsed = flat_map(candidates, c => match c {
+    CandidateUnparsed { path, cause } => if count(claim_candidate_paths(pattern: pattern, paths: [path])) > 0 { [SelectionFileUnparsed { pattern: rendered, path: path, cause: cause }] } else { [] }
+    _ => []
+  })
+  match concat(off, unparsed).first() {
     std.optional.Present { value: cause } => TestSelectionRefused { cause: cause }
     std.optional.Absent => {
       let in_scope = filter(candidates, c => match c {
         CandidateModule { path: _, module_path, functions: _ } => module_in_scope(pattern: pattern, module_path: module_path)
         CandidateOffStoragePath { path: _, module_path: _, storage_path: _ } => false
-        CandidateNotAModule { path: _ } => false
+        CandidateUnparsed { path: _, cause: _ } => false
       })
       if count(in_scope) == 0 {
         TestSelectionRefused { cause: SelectionNoModule { pattern: rendered, storage_path: pattern_storage_path(pattern: pattern), nearest_namespace: nearest_namespace(pattern: pattern, paths: paths) } }
@@ -398,7 +327,7 @@ fn select_test_claims(pattern: extdeps.bazel.target_pattern.TargetPattern, paths
             }
           }
           CandidateOffStoragePath { path: _, module_path: _, storage_path: _ } => []
-          CandidateNotAModule { path: _ } => []
+          CandidateUnparsed { path: _, cause: _ } => []
         })
         if count(matched) == 0 {
           TestSelectionRefused { cause: SelectionNoTestFunction {
@@ -444,6 +373,7 @@ fn test_selection_refusal_text(cause: TestSelectionRefusal) -> String {
       ], "")
     SelectionModuleOffStoragePath { path, module_path, storage_path } =>
       join(["off-storage-path: ", path, " declares module ", module_path, ", which the layout stores at ", if storage_path == "" { "no path" } else { storage_path }, "; a claim is sent by its entry path and named from it, so it would run under a label the pattern did not select"], "")
+    SelectionFileUnparsed { pattern, path: _, cause } => join(["unreadable-file: ", pattern, " reaches a file whose tests cannot be read: ", cause], "")
   }
 }
 
@@ -461,5 +391,6 @@ fn test_selection_refusal_remedy(cause: TestSelectionRefusal) -> LabelRemedy {
       }
     SelectionAllDeclined { pattern: _, long_home: _, fixture_home: _, cost_debt: _, declined: _ } => LabelRemedyNotTheLabel
     SelectionModuleOffStoragePath { path: _, module_path: _, storage_path: _ } => LabelRemedyNotTheLabel
+    SelectionFileUnparsed { pattern: _, path: _, cause: _ } => LabelRemedyNotTheLabel
   }
 }

@@ -9447,8 +9447,7 @@ pub fn run_claims(
         if acquisition.needs_source_policy(source) {
             policy_sources.push(source);
         } else {
-            let marked = acquisition.marked_decls(source, &path)?;
-            let names = marked.into_iter().map(|d| d.name).collect();
+            let names = acquisition.marked_names(source, &path)?;
             entries.insert(path, names);
         }
     }
@@ -10947,6 +10946,7 @@ pub(crate) static INTERPRETER_HOST: v1_interpreter::InterpreterHost =
         declaration: shell_transport_operation_declaration,
         static_argument,
         artifact: pool_acquire::artifact_for,
+        module_heads: test_marker::module_heads,
     };
 
 fn static_argument(

@@ -135,6 +135,7 @@ pub fn stage0_std_surface_modules() -> Rc<Vec<String>> {
         "extdeps_linux_cgroup_v2_memory".to_string(),
         "extdeps_container_oci_digest".to_string(),
         "std_import_statement".to_string(),
+        "std_module_heads".to_string(),
         "gunbc_rust_emitted_edge".to_string(),
         "gunbc_rust_emitted_crate".to_string(),
     ])
@@ -297,6 +298,7 @@ pub fn stage0_v1_execution_modules() -> Rc<Vec<String>> {
             "v1_gunbc_namespace_reference_derived_closure_production_observations".to_string(),
             "v1_gunbc_occurrence_binding_parser_walk".to_string(),
             "v1_gunbc_parsed_import_statements".to_string(),
+            "v1_gunbc_parsed_module_heads".to_string(),
         ]),
         crate::gunbc_stage0_stage0_crate_layout::interpreter_retained_modules(),
     )

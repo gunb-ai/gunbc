@@ -5,98 +5,81 @@
 //! retired). The marker is captured by the grammar, not by a line scanner: `v1.compiler.parse`
 //! `test_marked_item_result` sets `declaration_marker` on the parsed item for both the `fn` and
 //! the `data` form, and the v2 side reads the same channel through `v2.std.declaration_marker`
-//! `TestMarkerChannel`. This module is the seed's single consumer of that mark, so a caller that
-//! wants "which declarations of this source are tests" asks here and never re-derives it from
-//! text.
+//! `TestMarkerChannel`. `v1.gunbc.parsed_module_heads` reads the mark off a parse; this module
+//! supplies it the parse, and a caller that wants "which declarations of this source are tests"
+//! asks here and never re-derives it from text.
 //!
-//! BASIS. The reading is the pooled heads reading (`pool_acquire::heads_reading_for`): the same
-//! grammar as the full parse with function and data-value bodies skipped at token grain, parsed
-//! once per (spelling, bytes) and shared with every other consumer of that file. An item's head
-//! carries the marker, so the heads reading is sufficient and a second parse is never paid.
+//! BASIS. The full parse, then the pooled heads reading (`pool_acquire::heads_reading_for`) for a
+//! source whose body does not parse, so a bad body still has a readable test head. The heads
+//! reading alone is not enough: it skips a data value to the end of its line, and an item that
+//! begins on that line is skipped with it. Neither the tokens nor the tree is retained, because a
+//! selection may read every claim file.
 //!
 //! A PARSE FAILURE REFUSES. There is no fallback to a text scan and no partial answer: a source
 //! that does not parse has no determinable set of test declarations, and a caller that proceeded
 //! on an empty or approximate set would be deciding about tests it could not read.
 
 use crate::cli_run::pool_acquire;
-use crate::v1_std_core::{
-    authored_name_at, diagnostic_to_message, diagnostic_to_span, module_items, CompilerDiagnostic,
-    DeclarationMarker, NewlineIndex, Node,
-};
+use crate::std_module_heads::{marked_test_names, ModuleHeads};
+use crate::v1_compiler_parse::ParseResult;
+use crate::v1_gunbc_parsed_module_heads::parsed_module_heads;
+use crate::v1_std_core::{NewlineIndex, Node};
 use std::rc::Rc;
 
-/// One declaration carrying the authored `test` marker: its authored name and its byte extent in
-/// the source it was read from. The extent runs from the declaration's own head to the head of the
-/// next module item (or the end of the source), so it is derived from item heads alone, which is
-/// exactly what the heads reading guarantees; a body span is never consulted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TestMarkedDecl {
-    pub name: String,
-    pub span_start: i64,
-    pub span_end: i64,
+/// The module name and declaration heads of `source`, read as `file`.
+pub(crate) fn module_heads(file: &str, source: &str) -> Rc<ModuleHeads> {
+    let artifact = crate::v1_compiler_tokenize::tokenize_artifact(
+        source.to_owned(),
+        file.to_owned(),
+        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+    );
+    let lines = crate::v1_std_core::newline_index_from_chars(
+        file.to_owned(),
+        artifact.source_chars.clone(),
+    );
+    let parsed = crate::v1_compiler_parse::parse(
+        crate::v1_compiler_tokenize::module_tokens(artifact),
+        Rc::new(im::hashmap! { file.to_owned() => lines.clone() }),
+    );
+    match parsed.error {
+        None => parsed_module_heads(parsed, lines),
+        Some(_) => heads_of_unparsed(file, source),
+    }
 }
 
-fn located_parse_refusal(lines: Rc<NewlineIndex>, diagnostic: Rc<CompilerDiagnostic>) -> String {
-    let span = diagnostic_to_span(diagnostic.clone());
-    let message = diagnostic_to_message(diagnostic);
-    // THE LOCATION IS THE AUTHORITY'S. This formatted `{file}:{line}:{col}` in host Rust and
-    // invented its own unlocated shape (the bare path) for the one case it thought about -- a span
-    // naming a different file. The authority owns both shapes now, so the arms that site could not
-    // name -- no index for the file, a `<synthetic>` span, an offset outside the indexed text --
-    // come back typed and naming the file, instead of silently looking like a location. The located
-    // text is unchanged (`m.dag:3:7: <message>; the source does not parse, …`).
-    let tail = "; the source does not parse, so its test-marked declarations cannot be read";
-    let source_indices = im::hashmap! {lines.file.clone() => lines};
-    format!(
-        "{}: {message}{tail}",
-        crate::v1_std_core::render_span_location(span, std::rc::Rc::new(source_indices))
+/// The heads of a source whose full parse refused, or the refusal of the heads themselves.
+pub(super) fn heads_of_unparsed(file: &str, source: &str) -> Rc<ModuleHeads> {
+    let reading = pool_acquire::heads_reading_for(file, source);
+    parsed_module_heads(
+        Rc::new(ParseResult {
+            module: reading.module.clone(),
+            error: reading.error.clone(),
+        }),
+        reading.lines.clone(),
     )
 }
 
-/// Every declaration of `source` (read as `file`) carrying the authored `test` marker, `fn` and
-/// `data` forms alike, in source order.
-pub(crate) fn test_marked_decls(source: &str, file: &str) -> Result<Vec<TestMarkedDecl>, String> {
-    let reading = pool_acquire::heads_reading_for(file, source);
-    if let Some(err) = reading.error.as_ref() {
-        return Err(located_parse_refusal(
-            reading.lines.clone(),
-            err.diagnostic.clone(),
-        ));
+/// The names of the declarations carrying the authored `test` marker, in source order.
+pub(crate) fn marked_names(heads: &ModuleHeads) -> Result<Vec<String>, String> {
+    match heads {
+        ModuleHeads::ModuleHeadsRead { declarations, .. } => {
+            Ok(marked_test_names(declarations.clone())
+                .iter()
+                .cloned()
+                .collect())
+        }
+        ModuleHeads::ModuleHeadsRefused { cause } => Err(cause.clone()),
     }
-    let Some(module) = reading.module.as_ref() else {
-        return Err(format!(
-            "{file}: the parse produced no module, so its test-marked declarations cannot be read"
-        ));
-    };
-    Ok(marked_decls_in_tree(
-        module,
-        reading.lines.clone(),
-        source.len(),
-    ))
 }
 
-pub(super) fn marked_decls_in_tree(
-    module: &Rc<Node>,
-    lines: Rc<NewlineIndex>,
-    source_len: usize,
-) -> Vec<TestMarkedDecl> {
-    let source_indices = Rc::new(im::hashmap! {lines.file.clone() => lines});
-    let items = module_items(module.clone());
-    let mut heads: Vec<i64> = items.iter().map(|item| item.span.start).collect();
-    heads.sort_unstable();
-    let source_end = source_len as i64;
-    items
-        .iter()
-        .filter(|item| item.declaration_marker == DeclarationMarker::TestMarked)
-        .map(|item| TestMarkedDecl {
-            name: authored_name_at(source_indices.clone(), item.clone()),
-            span_start: item.span.start,
-            span_end: heads
-                .get(heads.partition_point(|head| *head <= item.span.start))
-                .copied()
-                .unwrap_or(source_end),
-        })
-        .collect()
+pub(super) fn heads_in_tree(module: &Rc<Node>, lines: Rc<NewlineIndex>) -> Rc<ModuleHeads> {
+    parsed_module_heads(
+        Rc::new(ParseResult {
+            module: Some(module.clone()),
+            error: None,
+        }),
+        lines,
+    )
 }
 
 #[cfg(test)]
@@ -122,13 +105,15 @@ test data marked_data_fixture: Bool = true\n";
             .expect("reader thread must not panic")
     }
 
+    fn names(source: &str, file: &str) -> Result<Vec<String>, String> {
+        marked_names(&module_heads(file, source))
+    }
+
     #[test]
     fn marker_found_for_test_fn_and_test_data_and_nothing_else() {
-        let decls =
-            on_big_stack(|| test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/marker_fixture.dag"))
-                .expect("the fixture parses");
-        let names: Vec<_> = decls.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["marked_fn_holds", "marked_data_fixture"]);
+        let marked = on_big_stack(|| names(TWO_MARKED_TWO_PLAIN, "fixtures/marker_fixture.dag"))
+            .expect("the fixture parses");
+        assert_eq!(marked, ["marked_fn_holds", "marked_data_fixture"]);
     }
 
     #[test]
@@ -138,9 +123,9 @@ test data marked_data_fixture: Bool = true\n";
         // source spelled `_test.dag` declares no test at all.
         let (suffixed, plain, no_marker) = on_big_stack(|| {
             (
-                test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/a_test.dag"),
-                test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/a.dag"),
-                test_marked_decls(
+                names(TWO_MARKED_TWO_PLAIN, "fixtures/a_test.dag"),
+                names(TWO_MARKED_TWO_PLAIN, "fixtures/a.dag"),
+                names(
                     "module no_marker\n\nfn only_plain() -> Bool { true }\n",
                     "fixtures/no_marker_test.dag",
                 ),
@@ -151,31 +136,11 @@ test data marked_data_fixture: Bool = true\n";
     }
 
     #[test]
-    fn decl_extent_covers_the_whole_declaration() {
-        let decls =
-            on_big_stack(|| test_marked_decls(TWO_MARKED_TWO_PLAIN, "fixtures/extent_fixture.dag"))
-                .expect("the fixture parses");
-        let fn_decl = decls
-            .iter()
-            .find(|d| d.name == "marked_fn_holds")
-            .expect("marked fn present");
-        let text = &TWO_MARKED_TWO_PLAIN[fn_decl.span_start as usize..fn_decl.span_end as usize];
-        assert!(
-            text.contains("{ true }"),
-            "the extent must reach the end of the body: {text:?}"
-        );
-        assert!(
-            !text.contains("marked_data_fixture"),
-            "the extent must not run into the next declaration: {text:?}"
-        );
-    }
-
-    #[test]
     fn parse_failure_refuses_and_never_falls_back_to_a_text_scan() {
         // An unterminated body: a line scanner would still find `test fn marked_fn_holds`
         // here. The marker reading refuses, naming the file.
         let source = "module broken\n\ntest fn marked_fn_holds() -> Bool {\n  true\n";
-        let err = on_big_stack(move || test_marked_decls(source, "fixtures/broken.dag"))
+        let err = on_big_stack(move || names(source, "fixtures/broken.dag"))
             .expect_err("an unparseable source has no determinable test set");
         assert!(
             err.contains("fixtures/broken.dag"),
