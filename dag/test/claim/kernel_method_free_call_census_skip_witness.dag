@@ -17,13 +17,10 @@ fn run_with_decoy(probe: String) -> gunbc.instruments.multi_module_compile_fixtu
 }
 
 test data a_unique_census_map_does_not_bind_a_bare_kernel_map_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: run_with_decoy(probe: probe_kernel_methods),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: run_with_decoy(probe: probe_kernel_methods))
 test data a_missing_free_call_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: run_with_decoy(probe: probe_missing_name),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: probe_missing_name)),
+    rendered_path: "src/kmfx/probe.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "UnresolvedType", subject: "definitely_not_a_kernel_method")]
+  )
