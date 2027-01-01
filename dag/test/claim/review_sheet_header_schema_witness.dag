@@ -184,16 +184,21 @@ test fn the_classifier_admits_the_valid_shape_it_refused_one_name_away() -> Bool
 data harness_control_source: String = "module probe_review_sheet_header_harness_control\nimport std.types { Int }\nimport gunbc.review_sheet_projection { ci_prospect_sheet_schema }\nfn columns() -> Int { count(ci_prospect_sheet_schema().columns) }\n"
 
 test data the_harness_runs_and_a_clean_source_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
     fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
-    k: 0,
-  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    emitted_file: "src/probe_review_sheet_header_harness_control.rs",
+    includes: ["fn columns"],
+    excludes: [])
 
 test data a_validated_header_schema_cannot_be_authored_outside_the_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_validated_header_schema_forged_probe.dag")),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: "ValidatedHeaderSchema",
-    k: 2)
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_validated_header_schema_forged_probe.dag")),
+      rendered_path: "src/test_probe_review_sheet_validated_header_schema_forged_probe.rs",
+      rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "gunbc.review_sheet_projection.ValidatedHeaderSchema")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_validated_header_schema_carried_probe.dag")),
+      emitted_file: "src/test_probe_review_sheet_validated_header_schema_carried_probe.rs",
+      includes: ["fn carried_schema"],
+      excludes: []),
+  ])
