@@ -76,9 +76,16 @@ pub fn compile_clean_diagnostic_is_hard(d: &Rc<ErrorNode>) -> bool {
 pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
     use crate::v1_std_core::CompilerDiagnostic;
 
+    // Most subjects are one string field. Group them by the field they expose,
+    // keeping the compiler's exhaustive check and the concrete class on each arm.
     macro_rules! project {
-        ($($variant:ident { $($fields:tt)* } => $subject:expr;)*) => {
+        (
+            by_field { $($field:ident => [$($direct:ident),+ $(,)?];)* }
+            $($variant:ident { $($fields:tt)* } => $subject:expr;)*
+        ) => {
             match d.diagnostic.as_ref() {
+                $($(CompilerDiagnostic::$direct { $field, .. } =>
+                    (stringify!($direct).to_owned(), $field.clone()),)+)*
                 $(CompilerDiagnostic::$variant { $($fields)* } =>
                     (stringify!($variant).to_owned(), $subject),)*
             }
@@ -86,37 +93,77 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
     }
 
     project! {
-        UnresolvedImport { module_path, .. } => module_path.clone();
-        MissingExport { name, .. } => name.clone();
-        ImportShadowedByLocalDefinition { name, .. } => name.clone();
-        ImportCollidesWithKernelName { name, .. } => name.clone();
-        KernelMintDeclarationAmbiguousAtImport { name, .. } => name.clone();
-        UnresolvedType { name, .. } => name.clone();
-        UnresolvedQualifiedReference { path, .. } => path.clone();
-        TypeRefMeasureBindingDisagreement { name, .. } => name.clone();
-        UnitVariantPhantomIdentityEvidenceUnavailable { name, .. } => name.clone();
-        TypeMismatch { got, .. } => got.clone();
-        ArityMismatch { name, .. } => name.clone();
-        VariantNotFound { variant, .. } => variant.clone();
-        FieldNotFound { field, .. } => field.clone();
-        MethodNotFound { method, .. } => method.clone();
-        MethodExistenceUndecided { method, .. } => method.clone();
-        MethodExistenceFrontierAdmitted { method, .. } => method.clone();
-        ReceiverTypeUnestablished { method, .. } => method.clone();
-        TextRepresentationUnidentifiedAtBoundary { position, .. } => position.clone();
-        TextCrossingHasNoImplicitRoute { route, .. } =>
-            route.clone();
+        by_field {
+            module_path => [UnresolvedImport];
+            name => [
+                MissingExport, ImportShadowedByLocalDefinition, ImportCollidesWithKernelName,
+                KernelMintDeclarationAmbiguousAtImport, UnresolvedType,
+                TypeRefMeasureBindingDisagreement, UnitVariantPhantomIdentityEvidenceUnavailable,
+                ArityMismatch, DuplicateModule, DuplicateDeclaration, UnlistedImportUse,
+                UnlistedVariantValueUse, ReferenceDerivedImportProviderUnknown,
+                ReferenceDerivedImportExportUnproven, AmbiguousReference,
+                SharedTypeSharingDisagreement, EffectfulSelfRecursionUnrealized,
+                TypeParameterInValuePosition, ContainerSpellingUnrecognized,
+                DeclarationRealizationGap,
+            ];
+            path => [UnresolvedQualifiedReference];
+            got => [TypeMismatch];
+            variant => [VariantNotFound, VariantCollision];
+            field => [
+                FieldNotFound, MissingField, BareNoneNotAdmittedByFieldType,
+                ServiceConfigReferenceJudgmentDeferred,
+            ];
+            method => [
+                MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted,
+                ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded,
+            ];
+            position => [
+                TextRepresentationUnidentifiedAtBoundary, DeclaredTypeNotInhabited,
+                DeclaredTypeInhabitanceUndecided, DeclaredTypeInhabitanceUnmodeled,
+            ];
+            route => [TextCrossingHasNoImplicitRoute];
+            referrer => [TestCodeReferenced];
+            fn_name => [MissingAnnotation];
+            func_name => [ComplexityUnknown];
+            type_name => [
+                SoleConstructorViolation, TypeArgumentArityMismatch, TypeArgumentKindMismatch,
+                EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType,
+                TypeNameCarriesNoRecordConstructor,
+            ];
+            declaration_name => [KernelMintShapeMismatch];
+            source_type => [OptionalCastNotEliminated];
+            constructor_decl_name => [ConstructorCallAdmissionRefused, AdmitCallersEntryNotDeclRef];
+            operation => [
+                ArithmeticWithoutCarrier, ArithmeticAmbiguousCarrier, ArithmeticUndecidedCarrier,
+            ];
+            filename => [ModuleFilenameCollision];
+            symbol => [EmittedSymbolCollision];
+            caller => [
+                EffectSummaryIncompleteAtFunctionValue, EffectSummaryIncompleteAtLocalBinding,
+            ];
+            argument => [
+                CallArgumentNameUnknown, CallArgumentDuplicate, CallNamedArgOnFunctionValue,
+            ];
+            callee => [CallPositionalSurplus];
+            parameter => [CallPositionalDeficit];
+            optional_side => [EqualityOptionalityMismatch];
+            declaration => [
+                EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
+            ];
+            target => [RefinementCastRefused];
+            missing_realization_fact => [CastRealizationRefused];
+            receiver_type => [AlgebraApplicationEvidenceUnavailable];
+            construct => [SiblingOperandEffectOrderUndetermined];
+            pattern => [PresentArmScrutineeTypeUnresolved];
+            grain => [DeclarationRealizationProfile];
+            // The module a partition refused to adopt is the identity of the refusal.
+            module_basename => [Stage0PartitionOwnerEmissionRefused];
+        }
         GeneratedProviderUnavailable { declaration, .. } =>
             format!("{}.{}", declaration.module_path, declaration.decl_name);
-        FrontierOccurrenceBudgetExceeded { method, .. } => method.clone();
-        TestCodeReferenced { referrer, .. } => referrer.clone();
-        MissingField { field, .. } => field.clone();
         NonExhaustiveMatch { .. } => "(non-exhaustive)".to_string();
         CircularDependency { .. } => "(cycle)".to_string();
-        DuplicateModule { name, .. } => name.clone();
         TypeAliasCycle { .. } => "(alias cycle)".to_string();
-        DuplicateDeclaration { name, .. } => name.clone();
-        MissingAnnotation { fn_name, .. } => fn_name.clone();
         ParseError { message, .. } => fixture_message_subject(message);
         InternalError { message, .. } => [("function '", "function"), ("undefined variable '", "variable")]
             .into_iter()
@@ -125,31 +172,7 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
                 Some(format!("{kind}:{name}"))
             })
             .unwrap_or_else(|| fixture_message_subject(message));
-        ComplexityUnknown { func_name, .. } => func_name.clone();
         WhereRefinementUnenforced { predicate, reason, .. } => format!("{predicate}: {reason}");
-        VariantCollision { variant, .. } => variant.clone();
-        SoleConstructorViolation { type_name, .. } => type_name.clone();
-        KernelMintShapeMismatch { declaration_name, .. } => declaration_name.clone();
-        OptionalCastNotEliminated { source_type, .. } => source_type.clone();
-        BareNoneNotAdmittedByFieldType { field, .. } => field.clone();
-        ConstructorCallAdmissionRefused { constructor_decl_name, .. } => constructor_decl_name.clone();
-        AdmitCallersEntryNotDeclRef { constructor_decl_name, .. } => constructor_decl_name.clone();
-        DeclaredTypeNotInhabited { position, .. } =>
-            position.clone();
-        DeclaredTypeInhabitanceUndecided { position, .. } => position.clone();
-        DeclaredTypeInhabitanceUnmodeled { position, .. } => position.clone();
-        ArithmeticWithoutCarrier { operation, .. } => operation.clone();
-        ArithmeticAmbiguousCarrier { operation, .. } => operation.clone();
-        ArithmeticUndecidedCarrier { operation, .. } => operation.clone();
-        UnlistedImportUse { name, .. } => name.clone();
-        UnlistedVariantValueUse { name, .. } => name.clone();
-        ReferenceDerivedImportProviderUnknown { name, .. } => name.clone();
-        ReferenceDerivedImportExportUnproven { name, .. } => name.clone();
-        AmbiguousReference { name, .. } => name.clone();
-        SharedTypeSharingDisagreement { name, .. } => name.clone();
-        EffectfulSelfRecursionUnrealized { name, .. } => name.clone();
-        ModuleFilenameCollision { filename, .. } => filename.clone();
-        EmittedSymbolCollision { symbol, .. } => symbol.clone();
         NativeEffectRealizationRefused { entry, refusals, .. } =>
             format!("{entry}: {}", refusals.iter().cloned().collect::<Vec<_>>().join("; "));
         NativeIngressProgramRefused { program, reasons, .. } =>
@@ -158,36 +181,8 @@ pub(crate) fn fixture_diagnostic_key(d: &ErrorNode) -> (String, String) {
             modules.iter().cloned().collect::<Vec<_>>().join(", ");
         CompilerPipelineEntryDriverUnrecognised { module, driver_reading, .. } =>
             format!("{module}: {driver_reading}");
-        EffectSummaryIncompleteAtFunctionValue { caller, .. } => caller.clone();
-        EffectSummaryIncompleteAtLocalBinding { caller, .. } => caller.clone();
-        CallArgumentNameUnknown { argument, .. } => argument.clone();
-        CallPositionalSurplus { callee, .. } => callee.clone();
-        CallPositionalDeficit { parameter, .. } => parameter.clone();
-        CallArgumentDuplicate { argument, .. } => argument.clone();
-        CallNamedArgOnFunctionValue { argument, .. } => argument.clone();
-        TypeArgumentArityMismatch { type_name, .. } => type_name.clone();
-        TypeArgumentKindMismatch { type_name, .. } => type_name.clone();
-        TypeParameterInValuePosition { name, .. } => name.clone();
-        EqualityOnFunctionMember { type_name, .. } => type_name.clone();
-        EqualityMemberUnjudgeable { type_name, .. } => type_name.clone();
-        EqualityOnInadmissibleType { type_name, .. } => type_name.clone();
-        EqualityOptionalityMismatch { optional_side, .. } => optional_side.clone();
-        EqualityInstantiationBlindGenericSite { declaration, .. } => declaration.clone();
-        CollectionKeyReachesEqualityRoute { declaration, .. } => declaration.clone();
         OccurrenceTransportViolation { .. } => "(occurrence-transport-refusal)".to_string();
-        ContainerSpellingUnrecognized { name, .. } => name.clone();
         TransportEmissionNotModeled { service, operation, .. } => format!("{service}.{operation}");
-        RefinementCastRefused { target, .. } => target.clone();
-        CastRealizationRefused { missing_realization_fact, .. } => missing_realization_fact.clone();
-        ServiceConfigReferenceJudgmentDeferred { field, .. } => field.clone();
-        AlgebraApplicationEvidenceUnavailable { receiver_type, .. } => receiver_type.clone();
-        SiblingOperandEffectOrderUndetermined { construct, .. } => construct.clone();
-        PresentArmScrutineeTypeUnresolved { pattern, .. } => pattern.clone();
-        TypeNameCarriesNoRecordConstructor { type_name, .. } => type_name.clone();
-        DeclarationRealizationGap { name, .. } => name.clone();
-        DeclarationRealizationProfile { grain, .. } => grain.clone();
-        // The module a partition refused to adopt is the identity of the refusal.
-        Stage0PartitionOwnerEmissionRefused { module_basename, .. } => module_basename.clone();
     }
 }
 

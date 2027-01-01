@@ -862,14 +862,15 @@ fn disk_selection_provenance(
 ) -> DiskSelectionProvenance admit_callers: [
   std.decl_ref.decl_ref(module_path: "gunbc.provisioning.ubuntu_autoinstall_seed", decl_name: "select_target_disk")
 ] {
+  let matched = candidate_count(selector: selector, observed: observed)
   DiskSelectionProvenance {
     selector: selector,
     chosen: bound_disk_identity(
       device: admitted,
-      matched: candidate_count(selector: selector, observed: observed),
+      matched: matched,
       observed: std.algebra.length(xs: observed),
     ),
-    matched: candidate_count(selector: selector, observed: observed),
+    matched: matched,
     observed: std.algebra.length(xs: observed),
   }
 }

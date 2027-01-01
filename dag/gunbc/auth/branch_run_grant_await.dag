@@ -45,7 +45,7 @@ fn wait_for_grant_run(key: String, since: std.types.Timestamp, remaining: Int) -
   if remaining <= 0 {
     GrantRunTimedOut
   } else {
-    match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.ListWorkflowRuns(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, workflow_name: gunbc.generated_artifact.artifact_name(a: gunbc.generated_artifact.fleet_converge_yaml_artifact), event: gunbc.auth.oidc_claim_pins.workflow_dispatch_event_name, created_range: concat(">=", since as String))) {
+    match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.ListWorkflowRuns(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, workflow_name: gunbc.generated_artifact.artifact_name(a: gunbc.generated_artifact.FleetConvergeYamlArtifact), event: gunbc.auth.oidc_claim_pins.workflow_dispatch_event_name, created_range: concat(">=", since as String))) {
       extdeps.transports.rest.RestRefused { refusal } => GrantRunFailed { detail: concat("the grant runs could not be listed: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)) }
       extdeps.transports.rest.RestAnswered { answer: got } => wait_on_runs(key: key, since: since, remaining: remaining, runs: got.result.workflow_runs)
     }
