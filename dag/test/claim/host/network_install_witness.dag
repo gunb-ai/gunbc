@@ -372,25 +372,27 @@ fn dispatch(
       std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
         std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
         std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
-        population: population,
-        managed: [],
+        pre: gunbc.host.network_install.network_install_admit_before_publication(
+          population: population,
+          managed: [],
+          intended_controller: controller,
+          board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
+          route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
+          capability_row: install_capability_row(),
+          qualification: std.optional.Absent,
+          window: window,
+        ),
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
-        intended_controller: controller,
         evidence: token,
-        board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
-        route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
-        capability_row: install_capability_row(),
-        qualification: std.optional.Absent,
         journal: journal,
         hold: hold,
         reading: reading,
         decided_at: decided_at,
-        window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
         binding: binding,
-        os_observation: gunbc.host.network_install.InstalledOsNotObserved
+        os_observation: gunbc.host.network_install.InstalledOsNotObserved,
       )
       }
     }
@@ -405,25 +407,27 @@ fn dispatch_with_os(os_observation: gunbc.host.network_install.NetworkInstallOsO
       std.optional.Present { value: secured } => match host_021171_arrival_token(endpoint: controller, secured: secured) {
         std.optional.Absent => gunbc.host.network_install.NetworkInstallDispatchRefused { cause: gunbc.host.network_install.JournalUnreadable { host: install_unit, serial: expected_serial, detail: "the shared arrival-evidence fixture could not mint a secured-controller token for srv15 from its own committed standing" } }
         std.optional.Present { value: token } => gunbc.host.network_install.network_install_dispatch_admission(
-        population: population_of(host: install_unit),
-        managed: [],
+        pre: gunbc.host.network_install.network_install_admit_before_publication(
+          population: population_of(host: install_unit),
+          managed: [],
+          intended_controller: controller,
+          board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
+          route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
+          capability_row: install_capability_row(),
+          qualification: std.optional.Absent,
+          window: window,
+        ),
         host: install_unit,
         expected_serial: expected_serial,
         dispatch_owner: dispatch_owner,
-        intended_controller: controller,
         evidence: token,
-        board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model },
-        route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval,
-        capability_row: install_capability_row(),
-        qualification: std.optional.Absent,
         journal: gunbc.host.network_install.JournalSlotAbsent,
         hold: gunbc.host.network_install.HoldFree,
         reading: reported_disk(host: install_unit, read_at: reading_instant),
         decided_at: 1793300001000,
-        window: window,
         contents_report: contents_report(partition_table: false, filesystems: [], readers: both_readers()),
         binding: staged_binding(),
-        os_observation: os_observation
+        os_observation: os_observation,
       )
       }
     }
