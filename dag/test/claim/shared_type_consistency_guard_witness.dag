@@ -79,6 +79,9 @@ test data w_optqual_present_bare_and_dotted_emit_some: gunbc.instruments.multi_m
     "Some(x.clone())",
     "std::option::Option::None"
   ], ["Optional::Present", "Optional::Absent"])
+test data w_shared_type_consistency_guard_refuses_inconsistent_leaf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.shared_type_consistency_guard_witness.guard_red_source)), rendered_path: "src/guard_red_constant_set.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SharedTypeSharingDisagreement", subject: "Set")])
+
 data foreign_opt_clash_source: String = "module fx.redctrl.foreign_opt\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = Absent | Present \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Present \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Absent\n\}\n"
 
 data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
@@ -87,6 +90,9 @@ test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_modul
     "Maybe::FxPresent",
     "Maybe::FxAbsent"
   ], ["Some(", "Option::None"])
+test data w_foreign_variant_homonym_is_refused_before_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.shared_type_consistency_guard_witness.foreign_opt_clash_source)), rendered_path: "src/fx_redctrl_foreign_opt.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "Present"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "VariantCollision", subject: "Absent")])
+
 data xdecl_unmarked_source: String = "module fx.xdecl.unmarked\ntype Placement = North | South | East | West\nfn turn() -> Placement \{ North \}\nfn is_north(p: Placement) -> Bool \{\n  match p \{\n    North => true\n    South => false\n    East => false\n    West => false\n  \}\n\}\n"
 data xdecl_marked_source: String = "module fx.xdecl.marked\nimport fx.xdecl.unmarked \{ turn, is_north \}\n\ntype LaneTag \{ name: String \}\ntype Placement \{ key: String, tag: LaneTag \}\nfn build() -> Placement \{ Placement \{ key: \"k\", tag: LaneTag \{ name: \"l\" \} \} \}\nfn read_tag(p: Placement) -> String \{ p.tag.name \}\nfn peer_turn_is_north() -> Bool \{ is_north(turn()) \}\nfn change(p: Placement) -> Placement \{ with(p, \{ key: \"next\" \}) \}\n"
 fn xdecl_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {

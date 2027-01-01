@@ -50,10 +50,6 @@ impl StreamCaptureObservation {
             .trim_end()
             .to_string()
     }
-
-    pub fn retained_bytes(&self) -> usize {
-        self.retained.len()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
