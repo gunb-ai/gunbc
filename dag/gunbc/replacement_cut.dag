@@ -705,9 +705,12 @@ fn registry_exact_count(rs: std.types.List<CutRegistration>) -> Int {
 fn admit_cut_registry(rs: std.types.List<CutRegistration>) -> CutRegistryStanding {
   let causes = registry_parent_causes(acc: registry_duplicate_causes(acc: [], rs: rs), rs: rs)
   match count_standing(count: std.algebra.length(xs: causes)) {
-    CountZero => CutRegistryAdmitted {
-      exact_count: registry_exact_count(rs: rs),
-      remeasure_required_count: std.algebra.length(xs: rs) - registry_exact_count(rs: rs),
+    gunbc.replacement_cut.CountZero => {
+      let exact_count = gunbc.replacement_cut.registry_exact_count(rs: rs)
+      gunbc.replacement_cut.CutRegistryAdmitted {
+        exact_count: exact_count,
+        remeasure_required_count: std.algebra.length(xs: rs) - exact_count,
+      }
     }
     CountPositive => CutRegistryRefused { causes: causes }
   }
