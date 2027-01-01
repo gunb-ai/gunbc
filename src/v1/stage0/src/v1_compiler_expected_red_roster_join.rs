@@ -230,31 +230,25 @@ pub fn finalize_not_observed(
     report: Rc<ExpectedRedRosterJoinReport>,
 ) -> Rc<ExpectedRedRosterJoinReport> {
     {
-        let __rb_0_0 = report.run_head.clone();
-        let __rb_1_0 = report.run_note.clone();
-        let __rb_2_0 = Rc::new(
-            report
-                .rows
-                .clone()
-                .iter()
-                .cloned()
-                .map(row_finalized_if_not_observed)
-                .collect::<Vec<_>>(),
+        let (__rb_next, mut __rb_h) = (
+            ExpectedRedRosterJoinReport {
+                run_head: report.run_head.clone(),
+                run_note: report.run_note.clone(),
+                rows: Rc::new(
+                    report
+                        .rows
+                        .clone()
+                        .iter()
+                        .cloned()
+                        .map(row_finalized_if_not_observed)
+                        .collect::<Vec<_>>(),
+                ),
+            },
+            report,
         );
-        let mut __rb_h = report;
         match Rc::get_mut(&mut __rb_h) {
-            Some(__rb_r) => {
-                __rb_r.run_head = __rb_0_0;
-                __rb_r.run_note = __rb_1_0;
-                __rb_r.rows = __rb_2_0;
-            }
-            None => {
-                __rb_h = Rc::new(ExpectedRedRosterJoinReport {
-                    run_head: __rb_0_0,
-                    run_note: __rb_1_0,
-                    rows: __rb_2_0,
-                });
-            }
+            Some(__rb_p) => *__rb_p = __rb_next,
+            None => __rb_h = Rc::new(__rb_next),
         }
         __rb_h
     }

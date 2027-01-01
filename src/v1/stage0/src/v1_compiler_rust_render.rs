@@ -83,7 +83,6 @@ pub use crate::std_types::SourceSpan;
 use crate::v1_compiler_artifact::RenderTarget::*;
 use crate::v1_compiler_artifact::RustModuleRenderSelection::*;
 pub use crate::v1_compiler_artifact::{RenderTarget, RustModuleRenderSelection};
-pub use crate::v1_compiler_coercion::is_copy;
 pub use crate::v1_compiler_emit_core_support::{EmittedCarrierBinding, TestProjection};
 use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::*;
 use crate::v1_compiler_infer_emit_info::TypeSummaryQuestion::*;
@@ -108,16 +107,15 @@ use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::CallTargetIdentity::*;
 use crate::v1_std_core::CompilerDiagnostic::*;
 use crate::v1_std_core::Connective::*;
-use crate::v1_std_core::DeclarationMarker::*;
 use crate::v1_std_core::ExprData::*;
 use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::MatchPattern::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
 use crate::v1_std_core::VarBindingKind::*;
 pub use crate::v1_std_core::{
-    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclarationMarker,
-    DeclaredCallableIdentity, ErrorNode, ExprData, InferredNode, MatchPattern, NewlineIndex, Node,
-    ParsedModuleItemKind, ResolvedCallFormal, TextFile, VarBindingKind,
+    CallSemantics, CallTargetIdentity, CompilerDiagnostic, Connective, DeclaredCallableIdentity,
+    ErrorNode, ExprData, InferredNode, MatchPattern, NewlineIndex, Node, ParsedModuleItemKind,
+    ResolvedCallFormal, TextFile, VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -155,10 +153,6 @@ pub fn rust_overlayless_alias_leaf_requires_peel(env: Rc<TypeEnv>, n: Rc<Node>) 
             && (crate::v1_std_core::qualified_last_segment(name.clone()) == "String".to_string()))
             && closed_alias_peels_zero_param(env.clone(), n.clone()))
     }
-}
-
-pub fn empty_string_bool_map() -> Rc<HashMap<String, bool>> {
-    v1_rt::rc_empty_map::<String, bool>()
 }
 
 pub fn rust_type_is_rc_wrapped(type_name: String) -> bool {
@@ -697,40 +691,6 @@ pub fn closed_alias_peels_zero_param(env: Rc<TypeEnv>, n: Rc<Node>) -> bool {
 
 pub fn alias_decl_arity_refusal_expr(type_name: String) -> String {
     emit_rust_compile_error_expr(["alias decl arity absent for ", (type_name).as_str()].concat())
-}
-
-pub fn type_param_is_collection_element_in_values(
-    param_name: String,
-    value_params: Rc<Vec<Rc<Node>>>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        let mut __found = false;
-        for vp in value_params.iter().cloned() {
-            if {
-                let te = crate::v1_std_core::param_node_type_expr(vp.clone());
-                (crate::std_types::is_container_type(crate::v1_std_core::authored_name_at(
-                    source_indices.clone(),
-                    te.clone(),
-                )) && {
-                    let mut __found = false;
-                    for c in te.children.clone().iter().cloned() {
-                        if (crate::v1_std_core::authored_name_at(source_indices.clone(), c.clone())
-                            == param_name.clone())
-                        {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                })
-            } {
-                __found = true;
-                break;
-            }
-        }
-        __found
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1502,30 +1462,13 @@ pub fn rust_qualified_type_reference_spelling(
 }
 
 pub fn type_variable_node(id: String) -> Rc<Node> {
-    Rc::new(crate::v1_std_core::Node {
-        ident: std::option::Option::None,
-        occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-        name: "".to_string(),
-        span: crate::v1_std_core::no_span(),
-        ident_span: std::option::Option::None,
-        children: Rc::new(vec![]),
-        connective: Connective::NoConnective,
-        params: Rc::new(vec![]),
-        inferred: Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
-        return_cardinality: crate::v1_std_core::Cardinality::Required,
-        uses: Rc::new(vec![]),
-        body: std::option::Option::None,
-        transport: std::option::Option::None,
-        properties: Rc::new(vec![]),
-        type_annotation: std::option::Option::None,
-        is_self_recursive: false,
-        has_non_tail_self_call: false,
-        match_pattern: std::option::Option::None,
-        module_item_kind: ParsedModuleItemKind::NotAModuleItem,
-        declaration_marker: DeclarationMarker::Unmarked,
-        declaration: std::option::Option::None,
-        expr_data: Rc::new(ExprData::NoExprData),
-    })
+    crate::v1_std_core::make_expr_node(
+        Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+        Rc::new(ExprData::NoExprData),
+        Rc::new(vec![]),
+        Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
+        crate::v1_std_core::no_span(),
+    )
 }
 
 pub fn type_var_in_fn_generic_scope(id: String, generic_param_names: Rc<Vec<String>>) -> bool {
@@ -1880,40 +1823,6 @@ pub fn field_value_by_name(
     }
 }
 
-pub fn literal_string_value(n: Rc<Node>) -> Option<String> {
-    match (*n.expr_data.clone()).clone() {
-        crate::v1_std_core::ExprData::ExprLiteral { value: lv, .. } => {
-            match (*lv.clone()).clone() {
-                crate::std_syntax::LiteralValue::LitStr { value: s, .. } => Some(s.clone()),
-                _ => std::option::Option::None,
-            }
-        }
-        _ => std::option::Option::None,
-    }
-}
-
-pub fn record_string_field(
-    record: Rc<Node>,
-    field_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match field_value_by_name(record, field_name, source_indices) {
-        Some(value_node) => literal_string_value(value_node.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn required_literal_string_policy_field(
-    record: Rc<Node>,
-    field_name: String,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Option<String> {
-    match field_value_by_name(record, field_name, source_indices) {
-        Some(n) => literal_string_value(n.clone()),
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
 pub fn resolve_emission_coproduct_wire_policy(
     coproduct_name: String,
     item: Rc<Node>,
@@ -1929,11 +1838,6 @@ pub fn resolve_emission_coproduct_wire_policy(
         Some(declared_policy) => declared_policy.clone(),
         std::option::Option::None => crate::v1_compiler_rust_wire::rust_tagged_object_policy(),
     }
-}
-
-pub fn item_binding_is_named(env: Rc<TypeEnv>, node: Rc<Node>, name: String) -> bool {
-    ((crate::v1_compiler_infer_env::authored_name(env, node.clone()) == name.clone())
-        || (node.name.clone() == name.clone()))
 }
 
 pub fn emit_rust_compile_error_expr(message: String) -> String {
@@ -2880,38 +2784,6 @@ pub fn emitted_carrier_bindings(
             v1_rt::rc_map_insert(acc, module_name.clone(), carriers.clone())
         },
     )
-}
-
-pub fn has_complex_variants(item: Rc<Node>) -> bool {
-    if ((item.children.clone().len() as i64) == 0) {
-        false
-    } else {
-        {
-            let mut __found = false;
-            for c in item.children.clone().iter().cloned() {
-                if (c.connective.clone() != Connective::NoConnective) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
-    }
-}
-
-pub fn is_simple_disj(item: Rc<Node>) -> bool {
-    {
-        let complex = Rc::new({
-            let mut __result = Vec::new();
-            for v in item.children.clone().iter().cloned() {
-                if ((v.children.clone().len() as i64) > 0) {
-                    __result.push(v);
-                }
-            }
-            __result
-        });
-        ((complex.clone().len() as i64) == 0)
-    }
 }
 
 pub fn is_dag_value_type_name(name: String) -> bool {
@@ -7840,68 +7712,47 @@ pub fn bound_fixpoint_schedule(
         > bound_fixpoint_rank(ranks.clone(), cursor))
     {
         {
-            let __rb_0_0 = state.table.clone();
-            let __rb_1_0 = bound_fixpoint_insert_sorted(
-                ranks.clone(),
-                state.current.clone(),
-                dependent.clone(),
+            let (__rb_next, mut __rb_h) = (
+                BoundFixpointSweep {
+                    table: state.table.clone(),
+                    current: bound_fixpoint_insert_sorted(
+                        ranks.clone(),
+                        state.current.clone(),
+                        dependent.clone(),
+                    ),
+                    next: state.next.clone(),
+                    recomputations: state.recomputations.clone(),
+                    traversals: state.traversals.clone(),
+                    visits: state.visits.clone(),
+                },
+                state,
             );
-            let __rb_2_0 = state.next.clone();
-            let __rb_3_0 = state.recomputations.clone();
-            let __rb_4_0 = state.traversals.clone();
-            let __rb_5_0 = state.visits.clone();
-            let mut __rb_h = state;
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.table = __rb_0_0;
-                    __rb_r.current = __rb_1_0;
-                    __rb_r.next = __rb_2_0;
-                    __rb_r.recomputations = __rb_3_0;
-                    __rb_r.traversals = __rb_4_0;
-                    __rb_r.visits = __rb_5_0;
-                }
-                None => {
-                    __rb_h = Rc::new(BoundFixpointSweep {
-                        table: __rb_0_0,
-                        current: __rb_1_0,
-                        next: __rb_2_0,
-                        recomputations: __rb_3_0,
-                        traversals: __rb_4_0,
-                        visits: __rb_5_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
     } else {
         {
-            let __rb_0_0 = state.table.clone();
-            let __rb_1_0 = state.current.clone();
-            let __rb_2_0 =
-                bound_fixpoint_insert_sorted(ranks.clone(), state.next.clone(), dependent.clone());
-            let __rb_3_0 = state.recomputations.clone();
-            let __rb_4_0 = state.traversals.clone();
-            let __rb_5_0 = state.visits.clone();
-            let mut __rb_h = state;
+            let (__rb_next, mut __rb_h) = (
+                BoundFixpointSweep {
+                    table: state.table.clone(),
+                    current: state.current.clone(),
+                    next: bound_fixpoint_insert_sorted(
+                        ranks.clone(),
+                        state.next.clone(),
+                        dependent.clone(),
+                    ),
+                    recomputations: state.recomputations.clone(),
+                    traversals: state.traversals.clone(),
+                    visits: state.visits.clone(),
+                },
+                state,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.table = __rb_0_0;
-                    __rb_r.current = __rb_1_0;
-                    __rb_r.next = __rb_2_0;
-                    __rb_r.recomputations = __rb_3_0;
-                    __rb_r.traversals = __rb_4_0;
-                    __rb_r.visits = __rb_5_0;
-                }
-                None => {
-                    __rb_h = Rc::new(BoundFixpointSweep {
-                        table: __rb_0_0,
-                        current: __rb_1_0,
-                        next: __rb_2_0,
-                        recomputations: __rb_3_0,
-                        traversals: __rb_4_0,
-                        visits: __rb_5_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
@@ -8744,24 +8595,6 @@ pub fn rust_resource_use_type_spelling(
                 source_indices.clone(),
                 env.clone(),
             ),
-        }
-    }
-}
-
-pub fn needs_reference_node(
-    n: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    if ((n.connective.clone() != Connective::NoConnective)
-        || ((n.children.clone().len() as i64) > 0))
-    {
-        true
-    } else {
-        {
-            let is_copy = (is_rust_value_type(n.clone(), source_indices)
-                || (crate::v1_compiler_infer_types::is_product_type(n.clone())
-                    && ((n.children.clone().len() as i64) == 0)));
-            (is_copy.clone() == false)
         }
     }
 }
@@ -9784,34 +9617,6 @@ pub fn variant_parent_from_binding_kind(
     }
 }
 
-pub fn apply_clone(expr: String) -> String {
-    crate::v1_compiler_emit_core_support::apply_type_template1(
-        crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
-            .clone_value
-            .clone(),
-        expr,
-    )
-}
-
-pub fn apply_deref_clone(expr: String) -> String {
-    crate::v1_compiler_emit_core_support::apply_type_template1(
-        crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
-            .deref_clone
-            .clone(),
-        expr,
-    )
-}
-
-pub fn apply_field_clone(expr: String, field: String) -> String {
-    crate::v1_compiler_emit_core_support::apply_type_template2(
-        crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
-            .field_clone
-            .clone(),
-        expr,
-        field,
-    )
-}
-
 pub fn clone_iterator_suffix() -> String {
     crate::v1_compiler_languages::sharing_for_target(RenderTarget::Rust)
         .clone_suffix
@@ -10294,107 +10099,6 @@ pub fn item_forbids_deserialize(
     }
 }
 
-pub fn type_needs_rc(
-    type_node: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    type_needs_rc_seen(
-        type_node,
-        v1_rt::rc_empty_map::<String, bool>(),
-        source_indices,
-    )
-}
-
-pub fn type_needs_rc_seen(
-    mut __tco_loop_type_node: Rc<Node>,
-    mut __tco_loop_seen: Rc<HashMap<String, bool>>,
-    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> bool {
-    {
-        loop {
-            #[allow(unused_mut)]
-            let mut type_node = __tco_loop_type_node;
-            #[allow(unused_mut)]
-            let mut seen = __tco_loop_seen;
-            #[allow(unused_mut)]
-            let mut source_indices = __tco_loop_source_indices;
-            let normed = crate::v1_compiler_infer_types::normalize_access_type_node(type_node);
-            let is_product = crate::v1_compiler_infer_types::is_product_type(normed.clone());
-            let is_coproduct = crate::v1_compiler_infer_types::is_coproduct_type(normed.clone());
-            if is_product.clone() {
-                break true;
-            } else {
-                if is_coproduct.clone() {
-                    break {
-                        let mut __found = false;
-                        for child in normed.children.clone().iter().cloned() {
-                            if ((child.children.clone().len() as i64) > 0) {
-                                __found = true;
-                                break;
-                            }
-                        }
-                        __found
-                    };
-                } else {
-                    let canonical = crate::v1_std_core::authored_name_at(
-                        source_indices.clone(),
-                        normed.clone(),
-                    );
-                    if (normed.inferred.clone() != std::option::Option::None) {
-                        let next_seen = if (canonical.clone() == "".to_string()) {
-                            seen.clone()
-                        } else {
-                            v1_rt::rc_map_insert(seen.clone(), canonical.clone(), true)
-                        };
-                        {
-                            let __tco_0 =
-                                crate::v1_compiler_infer_types::resolved_type(normed.clone());
-                            let __tco_1 = next_seen.clone();
-                            let __tco_2 = source_indices;
-                            __tco_loop_type_node = __tco_0;
-                            __tco_loop_seen = __tco_1;
-                            __tco_loop_source_indices = __tco_2;
-                            continue;
-                        }
-                    } else {
-                        if ((canonical.clone() != "".to_string())
-                            && crate::v1_compiler_infer_types::emit_map_has(
-                                seen.clone(),
-                                canonical.clone(),
-                            ))
-                        {
-                            break false;
-                        } else {
-                            let next_seen = if (canonical.clone() == "".to_string()) {
-                                seen.clone()
-                            } else {
-                                v1_rt::rc_map_insert(seen.clone(), canonical.clone(), true)
-                            };
-                            let has_structure =
-                                (normed.connective.clone() != Connective::NoConnective);
-                            if (!has_structure.clone()
-                                && ((normed.children.clone().len() as i64) == 0))
-                            {
-                                break false;
-                            } else {
-                                {
-                                    let __tco_0 = normed.clone();
-                                    let __tco_1 = next_seen.clone();
-                                    let __tco_2 = source_indices;
-                                    __tco_loop_type_node = __tco_0;
-                                    __tco_loop_seen = __tco_1;
-                                    __tco_loop_source_indices = __tco_2;
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 pub fn rust_runtime_bridge_passes_receiver_by_ref(function_name: String) -> bool {
     match crate::extdeps_languages_rust_emit::rust_host_bridge_by_runtime_name(function_name) {
         Some(shape) => shape.passes_by_ref.clone(),
@@ -10445,14 +10149,6 @@ pub fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> bool {
         Some(shape) => shape.wraps_result.clone(),
         std::option::Option::None => false,
     }
-}
-
-pub fn rust_plain_call_emits_as_runtime_bridge(
-    func: String,
-    callee_is_function_value: bool,
-) -> bool {
-    ((callee_is_function_value.clone() == false)
-        && crate::extdeps_languages_rust_emit::rust_host_bridge_exists_by_runtime_name(func))
 }
 
 pub fn call_semantics_is_function_value(cs: Option<Rc<CallSemantics>>) -> bool {
@@ -13738,59 +13434,84 @@ pub fn plain_shared_struct_literal_name(
     }
 }
 
-pub fn dying_rb_temp(field_index: i64, inner_index: i64) -> String {
+pub fn dying_field_value(shape: Rc<DyingLitShape>) -> String {
+    match (*shape.clone()).clone() {
+        crate::v1_compiler_rust_render::DyingLitShape::DyingPlain { stored: stored, .. } => {
+            stored.clone()
+        }
+        crate::v1_compiler_rust_render::DyingLitShape::DyingNested {
+            struct_name, inits, ..
+        } => {
+            let fields = Rc::new({
+                let mut __result = Vec::new();
+                for field in inits.iter().cloned() {
+                    __result.push(
+                        [
+                            (crate::v1_compiler_emit_core_support::emit_ident(
+                                field.name.clone(),
+                                RenderTarget::Rust,
+                            ))
+                            .as_str(),
+                            ": ",
+                            (field.stored.clone()).as_str(),
+                        ]
+                        .concat(),
+                    );
+                }
+                __result
+            });
+            [
+                (struct_name).as_str(),
+                " { ",
+                (fields.clone().join(&", ".to_string())).as_str(),
+                " }",
+            ]
+            .concat()
+        }
+    }
+}
+
+pub fn dying_field_temp(index: i64) -> String {
     [
         "__rb_",
-        (crate::v1_compiler_emit_core_support::to_string(field_index)).as_str(),
-        "_",
-        (crate::v1_compiler_emit_core_support::to_string(inner_index)).as_str(),
+        (crate::v1_compiler_emit_core_support::to_string(index)).as_str(),
     ]
     .concat()
 }
 
-pub fn dying_inner_literal(
-    struct_name: String,
-    inits: Rc<Vec<Rc<DyingLitInit>>>,
-    field_index: i64,
-) -> String {
-    {
-        let rendered = Rc::new({
-            let mut __result = Vec::new();
-            for np in inits
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(i, v)| (i as i64, v))
-            {
-                __result.push(
-                    [
-                        (crate::v1_compiler_emit_core_support::emit_ident(
-                            np.1.clone().name.clone(),
-                            RenderTarget::Rust,
-                        ))
-                        .as_str(),
-                        ": ",
-                        (dying_rb_temp(field_index.clone(), np.0.clone())).as_str(),
-                    ]
-                    .concat(),
-                );
-            }
-            __result
-        });
-        rust_shared_wrap_ctor(
-            [
-                (struct_name).as_str(),
-                " { ",
-                (rendered.clone().join(&", ".to_string())).as_str(),
-                " }",
-            ]
-            .concat(),
-        )
-    }
+pub fn dying_replace(slot: String, value: String) -> String {
+    [
+        "match Rc::get_mut(&mut ",
+        (slot).as_str(),
+        ") { Some(__rb_p) => *__rb_p = ",
+        (value).as_str(),
+        ", None => ",
+        (slot).as_str(),
+        " = ",
+        (rust_shared_wrap_ctor(value.clone())).as_str(),
+        ", }",
+    ]
+    .concat()
 }
 
 pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> String {
     {
+        let base = crate::v1_compiler_emit_core_support::emit_ident(base_param, RenderTarget::Rust);
+        let nested = {
+            let mut __found = false;
+            for f in plan.fields.clone().iter().cloned() {
+                if match (*f.shape.clone()).clone() {
+                    crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
+                        stored: _, ..
+                    } => false,
+                    crate::v1_compiler_rust_render::DyingLitShape::DyingNested { .. } => true,
+                } {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
         let indexed = Rc::new(
             plan.fields
                 .clone()
@@ -13800,160 +13521,89 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
                 .map(|(i, v)| (i as i64, v))
                 .collect::<Vec<_>>(),
         );
-        let temp_lets = Rc::new({
-            let mut __result = Vec::new();
-            for pair in indexed.iter().cloned() {
-                for __item in (*match (*pair.1.clone().shape.clone()).clone() {
-                    crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
-                        stored: stored,
-                        ..
-                    } => Rc::new(vec![[
-                        "let ",
-                        (dying_rb_temp(pair.0.clone(), 0)).as_str(),
-                        " = ",
-                        (stored).as_str(),
-                        ";",
-                    ]
-                    .concat()]),
-                    crate::v1_compiler_rust_render::DyingLitShape::DyingNested {
-                        inits, ..
-                    } => Rc::new({
-                        let mut __result = Vec::new();
-                        for ip in inits
-                            .iter()
-                            .cloned()
-                            .enumerate()
-                            .map(|(i, v)| (i as i64, v))
-                        {
-                            __result.push(
-                                [
-                                    "let ",
-                                    (dying_rb_temp(pair.0.clone(), ip.0.clone())).as_str(),
-                                    " = ",
-                                    (ip.1.clone().stored.clone()).as_str(),
-                                    ";",
-                                ]
-                                .concat(),
-                            );
-                        }
-                        __result
-                    }),
-                })
-                .iter()
-                .cloned()
-                {
-                    __result.push(__item);
-                }
-            }
-            __result
-        });
         let fresh_fields = Rc::new({
             let mut __result = Vec::new();
             for pair in indexed.iter().cloned() {
                 __result.push({
-                    let fld = pair.1.clone();
-                    let value = match (*fld.shape.clone()).clone() {
-                        crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
-                            stored: _,
-                            ..
-                        } => dying_rb_temp(pair.0.clone(), 0),
-                        crate::v1_compiler_rust_render::DyingLitShape::DyingNested {
-                            struct_name: sn,
-                            inits,
-                            ..
-                        } => dying_inner_literal(sn.clone(), inits.clone(), pair.0.clone()),
+                    let name = crate::v1_compiler_emit_core_support::emit_ident(
+                        pair.1.clone().name.clone(),
+                        RenderTarget::Rust,
+                    );
+                    let value = if nested.clone() {
+                        {
+                            let temp = dying_field_temp(pair.0.clone());
+                            match (*pair.1.clone().shape.clone()).clone() {
+                                crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
+                                    stored: _,
+                                    ..
+                                } => temp.clone(),
+                                crate::v1_compiler_rust_render::DyingLitShape::DyingNested {
+                                    ..
+                                } => rust_shared_wrap_ctor(temp.clone()),
+                            }
+                        }
+                    } else {
+                        dying_field_value(pair.1.clone().shape.clone())
                     };
-                    [
-                        (crate::v1_compiler_emit_core_support::emit_ident(
-                            fld.name.clone(),
-                            RenderTarget::Rust,
-                        ))
-                        .as_str(),
-                        ": ",
-                        (value).as_str(),
-                    ]
-                    .concat()
+                    [(name).as_str(), ": ", (value).as_str()].concat()
                 });
             }
             __result
         });
-        let fresh = rust_shared_wrap_ctor(
-            [
-                (plan.struct_name.clone()).as_str(),
-                " { ",
-                (fresh_fields.clone().join(&", ".to_string())).as_str(),
-                " }",
+        let fresh = [
+            (plan.struct_name.clone()).as_str(),
+            " { ",
+            (fresh_fields.clone().join(&", ".to_string())).as_str(),
+            " }",
+        ]
+        .concat();
+        if !nested.clone() {
+            return [
+                "{ let (__rb_next, mut __rb_h) = (",
+                (fresh).as_str(),
+                ", ",
+                (base).as_str(),
+                "); ",
+                (dying_replace("__rb_h".to_string(), "__rb_next".to_string())).as_str(),
+                " __rb_h }",
             ]
-            .concat(),
-        );
+            .concat();
+        }
+        let temps = Rc::new({
+            let mut __result = Vec::new();
+            for pair in indexed.iter().cloned() {
+                __result.push(dying_field_temp(pair.0.clone()));
+            }
+            __result
+        });
+        let values = Rc::new({
+            let mut __result = Vec::new();
+            for field in plan.fields.clone().iter().cloned() {
+                __result.push(dying_field_value(field.shape.clone()));
+            }
+            __result
+        });
         let in_place = Rc::new({
             let mut __result = Vec::new();
             for pair in indexed.iter().cloned() {
                 __result.push({
-                    let fld = pair.1.clone();
                     let slot = [
                         "__rb_r.",
                         (crate::v1_compiler_emit_core_support::emit_ident(
-                            fld.name.clone(),
+                            pair.1.clone().name.clone(),
                             RenderTarget::Rust,
                         ))
                         .as_str(),
                     ]
                     .concat();
-                    match (*fld.shape.clone()).clone() {
+                    let temp = dying_field_temp(pair.0.clone());
+                    match (*pair.1.clone().shape.clone()).clone() {
                         crate::v1_compiler_rust_render::DyingLitShape::DyingPlain {
                             stored: _,
                             ..
-                        } => [
-                            (slot).as_str(),
-                            " = ",
-                            (dying_rb_temp(pair.0.clone(), 0)).as_str(),
-                            ";",
-                        ]
-                        .concat(),
-                        crate::v1_compiler_rust_render::DyingLitShape::DyingNested {
-                            struct_name: sn,
-                            inits,
-                            ..
-                        } => {
-                            let inner_assign = Rc::new({
-                                let mut __result = Vec::new();
-                                for np in inits
-                                    .iter()
-                                    .cloned()
-                                    .enumerate()
-                                    .map(|(i, v)| (i as i64, v))
-                                {
-                                    __result.push(
-                                        [
-                                            "__rb_c.",
-                                            (crate::v1_compiler_emit_core_support::emit_ident(
-                                                np.1.clone().name.clone(),
-                                                RenderTarget::Rust,
-                                            ))
-                                            .as_str(),
-                                            " = ",
-                                            (dying_rb_temp(pair.0.clone(), np.0.clone())).as_str(),
-                                            ";",
-                                        ]
-                                        .concat(),
-                                    );
-                                }
-                                __result
-                            });
-                            [
-                                "match Rc::get_mut(&mut ",
-                                (slot).as_str(),
-                                ") { Some(__rb_c) => { ",
-                                (inner_assign.clone().join(&" ".to_string())).as_str(),
-                                " } None => { ",
-                                (slot).as_str(),
-                                " = ",
-                                (dying_inner_literal(sn.clone(), inits.clone(), pair.0.clone()))
-                                    .as_str(),
-                                "; } }",
-                            ]
-                            .concat()
+                        } => [(slot).as_str(), " = ", (temp).as_str(), ";"].concat(),
+                        crate::v1_compiler_rust_render::DyingLitShape::DyingNested { .. } => {
+                            dying_replace(slot.clone(), temp.clone())
                         }
                     }
                 });
@@ -13961,16 +13611,17 @@ pub fn emit_dying_base_literal(plan: Rc<DyingLitPlan>, base_param: String) -> St
             __result
         });
         [
-            "{ ",
-            (temp_lets.clone().join(&" ".to_string())).as_str(),
-            " let mut __rb_h = ",
-            (crate::v1_compiler_emit_core_support::emit_ident(base_param, RenderTarget::Rust))
-                .as_str(),
-            "; match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { ",
+            "{ let (",
+            (temps.clone().join(&", ".to_string())).as_str(),
+            ", mut __rb_h) = (",
+            (values.clone().join(&", ".to_string())).as_str(),
+            ", ",
+            (base).as_str(),
+            "); match Rc::get_mut(&mut __rb_h) { Some(__rb_r) => { ",
             (in_place.clone().join(&" ".to_string())).as_str(),
-            " } None => { __rb_h = ",
-            (fresh).as_str(),
-            "; } } __rb_h }",
+            " } None => __rb_h = ",
+            (rust_shared_wrap_ctor(fresh.clone())).as_str(),
+            ", } __rb_h }",
         ]
         .concat()
     }
@@ -18199,18 +17850,6 @@ pub fn native_ingress_startup_reading(
                 }
             }
         }
-    }
-}
-
-pub fn native_ingress_ref_reasons(reading: Rc<NativeIngressRefReading>) -> Rc<Vec<String>> {
-    match (*reading.clone()).clone() {
-        crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefUnread {
-            reason: why,
-            ..
-        } => Rc::new(vec![why.clone()]),
-        crate::v1_compiler_rust_render::NativeIngressRefReading::NativeIngressRefRead {
-            ..
-        } => Rc::new(vec![]),
     }
 }
 

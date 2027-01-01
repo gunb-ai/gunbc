@@ -152,28 +152,25 @@ pub fn kahn_release_dependent(state: Rc<KahnState>, dep: String) -> Rc<KahnState
         };
         let lowered = v1_rt::int_sub(old.clone(), 1);
         {
-            let __rb_0_0 =
-                v1_rt::rc_map_insert(state.in_degree.clone(), dep.clone(), lowered.clone());
-            let __rb_1_0 = state.removed_count.clone();
-            let __rb_2_0 = if (lowered.clone() == 0) {
-                v1_rt::rc_list_push(state.next_queue.clone(), dep.clone())
-            } else {
-                state.next_queue.clone()
-            };
-            let mut __rb_h = state;
+            let (__rb_next, mut __rb_h) = (
+                KahnState {
+                    in_degree: v1_rt::rc_map_insert(
+                        state.in_degree.clone(),
+                        dep.clone(),
+                        lowered.clone(),
+                    ),
+                    removed_count: state.removed_count.clone(),
+                    next_queue: if (lowered.clone() == 0) {
+                        v1_rt::rc_list_push(state.next_queue.clone(), dep.clone())
+                    } else {
+                        state.next_queue.clone()
+                    },
+                },
+                state,
+            );
             match Rc::get_mut(&mut __rb_h) {
-                Some(__rb_r) => {
-                    __rb_r.in_degree = __rb_0_0;
-                    __rb_r.removed_count = __rb_1_0;
-                    __rb_r.next_queue = __rb_2_0;
-                }
-                None => {
-                    __rb_h = Rc::new(KahnState {
-                        in_degree: __rb_0_0,
-                        removed_count: __rb_1_0,
-                        next_queue: __rb_2_0,
-                    });
-                }
+                Some(__rb_p) => *__rb_p = __rb_next,
+                None => __rb_h = Rc::new(__rb_next),
             }
             __rb_h
         }
