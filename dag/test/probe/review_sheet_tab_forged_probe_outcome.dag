@@ -1,0 +1,32 @@
+module test.probe.review_sheet_tab_forged_probe_outcome
+
+
+fn authored_single_tab_response(sheet_id: Int, title: String) -> extdeps.google.sheets.SpreadsheetRead {
+  extdeps.google.sheets.SpreadsheetRead {
+    spreadsheetId: none,
+    sheets: Present {
+      value: [
+        extdeps.google.sheets.SheetsSheetRead {
+          properties: Present {
+            value: extdeps.google.sheets.SheetsSheetPropertiesRead {
+              sheetId: Present { value: sheet_id },
+              title: Present { value: title },
+              index: Present { value: 0 },
+              gridProperties: none,
+            }
+          },
+          data: none,
+          conditionalFormats: none,
+        },
+      ]
+    },
+  }
+}
+
+fn mint_a_located_tab_from_an_authored_ok_outcome(spreadsheet_id: std.types.NonEmptyStr) -> gunbc.review_sheet_tab_locator.ReviewTabStanding {
+  gunbc.review_sheet_tab_locator.review_tab_standing_of_outcome(
+    spreadsheet_id: spreadsheet_id,
+    title: "Sheet1" as std.types.NonEmptyStr,
+    outcome: extdeps.transports.rest.RestAnswered { answer: test.probe.review_sheet_tab_forged_probe_outcome.authored_single_tab_response(sheet_id: 0, title: "Sheet1") },
+  )
+}

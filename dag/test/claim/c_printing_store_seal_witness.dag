@@ -1,22 +1,7 @@
 module test.claim.c_printing_store_seal_witness
 
-fn blocking_total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
-    cmp: cmp,
-    k: k,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
-  )
-}
-
-fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
-    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
-    diagnostic_class: "SoleConstructorViolation",
-    subject_name: subject,
-    k: k,
-  )
+fn sf(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
 data forged_claims_source: String = "module probe_c_printing_forged_claims\nimport std.types { NonEmptyStr }\nimport gunbc.durable_cas_file_store { file_slot_store }\nimport gunbc.fleet.printer_actuation { PrinterStartClaims }\nfn forged(dir: NonEmptyStr) -> PrinterStartClaims {\n  PrinterStartClaims { slots: file_slot_store(root: dir) }\n}\n"
@@ -33,27 +18,53 @@ data forged_bundle_source: String = "module probe_c_printing_forged_bundle\nimpo
 
 data twin_bundle_source: String = "module probe_c_printing_twin_bundle\nimport std.types { NonEmptyStr }\nimport test.fixture.c_printing_store_seal.unsealed { PreparedBundle }\nfn forged(dir: NonEmptyStr) -> PreparedBundle {\n  PreparedBundle { root: dir, attempt: \"a\", identity: \"i\" }\n}\n"
 
+data harmless_claims_source: String = "module probe_c_printing_harmless_claims\nfn forged(claims: gunbc.fleet.printer_actuation.PrinterStartClaims) -> gunbc.fleet.printer_actuation.PrinterStartClaims {\n  claims\n}\n"
+
+data harmless_request_source: String = "module probe_c_printing_harmless_request\nfn forged(store: gunbc.fleet.print_record_stores.PrintRequestStore) -> gunbc.fleet.print_record_stores.PrintRequestStore {\n  store\n}\n"
+
+data harmless_completion_source: String = "module probe_c_printing_harmless_completion\nfn forged(store: gunbc.fleet.print_record_stores.PrintCompletionStore) -> gunbc.fleet.print_record_stores.PrintCompletionStore {\n  store\n}\n"
+
+data harmless_inventory_source: String = "module probe_c_printing_harmless_inventory\nfn forged(store: product.printed_chassis.assembly_inventory_store.CassetteInventoryStore) -> product.printed_chassis.assembly_inventory_store.CassetteInventoryStore {\n  store\n}\n"
+
+data harmless_cad_source: String = "module probe_c_printing_harmless_cad\nfn forged(store: product.printing.cad_runtime_store.CadRuntimeStore) -> product.printing.cad_runtime_store.CadRuntimeStore {\n  store\n}\n"
+
 test data a_forged_claims_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_claims_source, subject: "PrinterStartClaims", k: 1)
-
-test data a_forged_request_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_request_source, subject: "PrintRequestStore", k: 1)
-
-test data a_forged_completion_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_completion_source, subject: "PrintCompletionStore", k: 1)
-
-test data a_forged_inventory_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_inventory_source, subject: "CassetteInventoryStore", k: 1)
-
-test data a_forged_cad_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_cad_source, subject: "CadRuntimeStore", k: 1)
-
-test data a_forged_bundle_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  seal_row(source: forged_bundle_source, subject: "PreparedBundle", k: 1)
-
-test data the_same_forged_bundle_passes_against_the_seal_stripped_twin: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    blocking_total_row(source: twin_bundle_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
-    seal_row(source: twin_bundle_source, subject: "PreparedBundle", k: 0),
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_claims_source), rendered_path: "src/probe_c_printing_forged_claims.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "PrinterStartClaims")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_claims_source), emitted_file: "src/probe_c_printing_harmless_claims.rs", includes: ["fn forged"], excludes: [])
   ])
 
+test data a_forged_request_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_request_source), rendered_path: "src/probe_c_printing_forged_request.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "PrintRequestStore")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_request_source), emitted_file: "src/probe_c_printing_harmless_request.rs", includes: ["fn forged"], excludes: [])
+  ])
+
+test data a_forged_completion_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_completion_source), rendered_path: "src/probe_c_printing_forged_completion.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "PrintCompletionStore")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_completion_source), emitted_file: "src/probe_c_printing_harmless_completion.rs", includes: ["fn forged"], excludes: [])
+  ])
+
+test data a_forged_inventory_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_inventory_source), rendered_path: "src/probe_c_printing_forged_inventory.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "CassetteInventoryStore")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_inventory_source), emitted_file: "src/probe_c_printing_harmless_inventory.rs", includes: ["fn forged"], excludes: [])
+  ])
+
+test data a_forged_cad_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_cad_source), rendered_path: "src/probe_c_printing_forged_cad.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "CadRuntimeStore")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_cad_source), emitted_file: "src/probe_c_printing_harmless_cad.rs", includes: ["fn forged"], excludes: [])
+  ])
+
+data harmless_bundle_source: String = "module probe_c_printing_harmless_bundle\nfn forged(bundle: product.printed_chassis.prepared_bundle_store.PreparedBundle) -> product.printed_chassis.prepared_bundle_store.PreparedBundle {\n  bundle\n}\n"
+
+test data a_forged_bundle_store_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.forged_bundle_source), rendered_path: "src/probe_c_printing_forged_bundle.rs", rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "SoleConstructorViolation", subject: "PreparedBundle")]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.harmless_bundle_source), emitted_file: "src/probe_c_printing_harmless_bundle.rs", includes: ["fn forged"], excludes: [])
+  ])
+
+test data the_same_forged_bundle_passes_against_the_seal_stripped_twin: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.c_printing_store_seal_witness.sf(test.claim.c_printing_store_seal_witness.twin_bundle_source), emitted_file: "src/probe_c_printing_twin_bundle.rs", includes: ["fn forged"], excludes: [])
