@@ -1181,10 +1181,10 @@ fn emit_rust_reference_derived_census(typed: v1.compiler.infer_items.ResolvedGra
 }
 
 fn emit_rust(typed: v1.compiler.infer_items.ResolvedGraph) -> v1.compiler.emit_core_support.EmitResult {
-  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, partition_rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows, output_form: v1.compiler.artifact.StandaloneAssembly)
+  emit_rust_selected(typed: typed, declarations: none, selection: v1.compiler.artifact.RenderEveryModule, packages: gunbc.stage0.stage0_emitted_edge_admission.stage0_emitted_tree_packages(), output_form: v1.compiler.artifact.StandaloneAssembly)
 }
 
-fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?, selection: v1.compiler.artifact.RustModuleRenderSelection, partition_rows: List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>, output_form: v1.compiler.artifact.RustEmitOutputForm) -> v1.compiler.emit_core_support.EmitResult {
+fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations: v1.compiler.infer_emit_info.EmitDeclarations?, selection: v1.compiler.artifact.RustModuleRenderSelection, packages: gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages, output_form: v1.compiler.artifact.RustEmitOutputForm) -> v1.compiler.emit_core_support.EmitResult {
   let ctx = build_emit_rust_context(typed: typed, declarations: declarations)
   let emit_info = ctx.emit_info
   let registry = ctx.registry
@@ -1318,7 +1318,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
       v1.compiler.artifact.StandaloneAssembly => true
       v1.compiler.artifact.WorkspaceFinalFiles => false
     },
-    partition_rows: partition_rows
+    partition_rows: packages.rows
   )
   let lib_rs_refusals = match lib_rs_admission {
     v1.compiler.rust_render.EmitLibRsAdmissionAdmitted { shell_names: _ } => []
@@ -1338,6 +1338,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
     v1.compiler.artifact.StandaloneAssembly => emit_standalone_rust_lane(
       shell_names: lib_rs_shell_names,
       has_compiler_tests: has_pipeline,
+      host_dependencies: packages.host_shell_dependencies,
       main_file: main_file
     )
     v1.compiler.artifact.WorkspaceFinalFiles => v1.compiler.rust_render.emit_workspace_final_lane(main_file: main_file)
@@ -9913,7 +9914,7 @@ fn emit_main_rs(main: v1.compiler.rust_render.PipelineMain, crate_name: String, 
   }
 }
 
-fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool) -> v1.std.core.TextFile {
+fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool, host_dependencies: List<String>) -> v1.std.core.TextFile {
   let mod_names = if has_compiler_tests {
     v1.compiler.rust_render.order_lib_rs_mod_names(mod_names: shell_names)
   } else {
@@ -9935,7 +9936,7 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool)
     |> map(n => concat(generated_item_attr, emit_lib_rs_mod_decl(mod_name: n)))
 
   let hand_maintained_mods = if has_compiler_tests {
-    gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_block
+    gunbc.stage0.stage0_crate_layout.emit_stage0_lib_pub_mod_block()
   } else {
     ""
   }
@@ -9945,7 +9946,7 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool)
     ""
   }
   let partition_reexports = if has_compiler_tests {
-    concat(v1.compiler.rust_render.stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr), "\n\n")
+    concat(v1.compiler.rust_render.stage0_host_shell_partition_reexport_block(item_attr: generated_item_attr, host_dependencies: host_dependencies), "\n\n")
   } else {
     ""
   }
@@ -9965,7 +9966,7 @@ fn render_lib_rs_from_paths(shell_names: List<String>, has_compiler_tests: Bool)
   v1.std.core.TextFile { path: concat(v1.compiler.rust_render.rust_source_root(), "lib", v1.compiler.rust_render.rust_source_ext()), content: concat(content, "\n") }
 }
 
-fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
-  let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests)
+fn emit_standalone_rust_lane(shell_names: List<String>, has_compiler_tests: Bool, host_dependencies: List<String>, main_file: v1.std.core.TextFile) -> List<v1.std.core.TextFile> {
+  let lib_file = render_lib_rs_from_paths(shell_names: shell_names, has_compiler_tests: has_compiler_tests, host_dependencies: host_dependencies)
   [lib_file, main_file]
 }

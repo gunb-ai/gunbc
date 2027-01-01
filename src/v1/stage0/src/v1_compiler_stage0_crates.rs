@@ -19,9 +19,9 @@ use crate::extdeps_rust_cargo::CargoDepSource::*;
 pub use crate::extdeps_rust_cargo::{CargoDepSource, CargoDependency, CargoFeature};
 pub use crate::gunbc_rust_crate_package_ident::PackageIdentBinding;
 pub use crate::gunbc_rust_emitted_crate::EmittedCrateDependencyDemand;
-use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::*;
-pub use crate::gunbc_stage0_stage0_crate_partition_generated::{
-    GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
+use crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::*;
+pub use crate::gunbc_stage0_stage0_crate_partition::{
+    Stage0PartitionCrateKind, Stage0PartitionCrateRow,
 };
 pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
@@ -56,9 +56,8 @@ pub struct Stage0CrateSpec {
     pub features: Rc<Vec<Rc<crate::extdeps_rust_cargo::CargoFeature>>>,
     pub carries_non_empty_wrappers: bool,
     pub package_idents: Rc<Vec<Rc<crate::gunbc_rust_crate_package_ident::PackageIdentBinding>>>,
-    pub partition_rows: Rc<
-        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
-    >,
+    pub partition_rows:
+        Rc<Vec<Rc<crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateRow>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -359,7 +358,7 @@ pub enum Stage0CrateBoundaryEmitOutcome {
 
 pub fn stage0_lookup_package_crate_dir(
     package_name: String,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0PackageCrateDirLookup> {
     {
         let matches = Rc::new({
@@ -373,7 +372,7 @@ pub fn stage0_lookup_package_crate_dir(
         });
         let crate_dir = matches.iter().cloned().fold(
             "".to_string(),
-            |acc: String, row: Rc<GeneratedPartitionCrateRow>| {
+            |acc: String, row: Rc<Stage0PartitionCrateRow>| {
                 if (acc.clone() == "".to_string()) {
                     row.crate_dir.clone()
                 } else {
@@ -607,7 +606,7 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
 pub fn stage0_reexport_path_dependencies_outcome(
     from_crate_dir: String,
     reexport_packages: Rc<Vec<String>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0ReexportPathDepsOutcome> {
     reexport_packages.iter().cloned().fold(Rc::new(Stage0ReexportPathDepsOutcome::Stage0ReexportPathDepsOk {
     deps: Rc::new(vec![]),
@@ -631,27 +630,27 @@ pub fn stage0_reexport_path_dependencies_outcome(
 })
 }
 
-pub fn stage0_partition_row_kind(row: Rc<GeneratedPartitionCrateRow>) -> Stage0CrateKind {
+pub fn stage0_partition_row_kind(row: Rc<Stage0PartitionCrateRow>) -> Stage0CrateKind {
     match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => Stage0CrateKind::FoundationCrate,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => Stage0CrateKind::LayeredCoreCrate,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => Stage0CrateKind::EmitCoreCrate,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => Stage0CrateKind::FacadeCrate,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => Stage0CrateKind::FoundationCrate,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => Stage0CrateKind::LayeredCoreCrate,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => Stage0CrateKind::EmitCoreCrate,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => Stage0CrateKind::FacadeCrate,
 }
 }
 
-pub fn stage0_partition_row_header_doc(row: Rc<GeneratedPartitionCrateRow>) -> String {
+pub fn stage0_partition_row_header_doc(row: Rc<Stage0PartitionCrateRow>) -> String {
     match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => stage0_foundation_header_doc(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => stage0_layered_core_header_doc(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => stage0_emit_core_header_doc(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => partition_facade_header_doc(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => stage0_foundation_header_doc(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => stage0_layered_core_header_doc(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => stage0_emit_core_header_doc(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => partition_facade_header_doc(),
 }
 }
 
 pub fn stage0_partition_row_dependencies_outcome(
-    row: Rc<GeneratedPartitionCrateRow>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    row: Rc<Stage0PartitionCrateRow>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0PartitionRowDepsOutcome> {
     match (*stage0_reexport_path_dependencies_outcome(row.crate_dir.clone(), crate::gunbc_stage0_stage0_partition_package_graph::partition_package_dependency_names_over(row.clone(), rows.clone()), rows.clone())).clone() {
@@ -664,61 +663,57 @@ pub fn stage0_partition_row_dependencies_outcome(
 }
 }
 
-pub fn stage0_features_for_crate_kind(
-    kind: GeneratedPartitionCrateKind,
-) -> Rc<Vec<Rc<CargoFeature>>> {
+pub fn stage0_features_for_crate_kind(kind: Stage0PartitionCrateKind) -> Rc<Vec<Rc<CargoFeature>>> {
     match kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => Rc::new(vec![]),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => Rc::new(vec![]),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => Rc::new(vec![]),
 }
 }
 
 pub fn stage0_partition_row_features(
-    row: Rc<GeneratedPartitionCrateRow>,
+    row: Rc<Stage0PartitionCrateRow>,
     deps: Rc<Vec<Rc<CargoDependency>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
 ) -> Rc<Vec<Rc<CargoFeature>>> {
     match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone()) {
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => crate::v1_compiler_runtime_rust::rust_runtime_cargo_features(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone(), host_dependencies) {
         Rc::new(vec![crate::v1_compiler_runtime_rust::rt_text_lookup_work_counter_forward(stage0_foundation_package_name(rows.clone()))])
     } else {
         Rc::new(vec![])
     },
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => Rc::new(vec![]),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => Rc::new(vec![]),
 }
 }
 
 pub fn stage0_partition_row_forwards_work_counter(
-    row: Rc<GeneratedPartitionCrateRow>,
+    row: Rc<Stage0PartitionCrateRow>,
     deps: Rc<Vec<Rc<CargoDependency>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
 ) -> bool {
     ((stage0_partition_row_is_layered_core(row.clone())
-        && stage0_list_contains_package(
-            crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_dependency_names(
-            ),
-            row.package_name.clone(),
-        ))
+        && stage0_list_contains_package(host_dependencies, row.package_name.clone()))
         && stage0_deps_link_package(deps, stage0_foundation_package_name(rows)))
 }
 
-pub fn stage0_partition_row_is_layered_core(row: Rc<GeneratedPartitionCrateRow>) -> bool {
+pub fn stage0_partition_row_is_layered_core(row: Rc<Stage0PartitionCrateRow>) -> bool {
     match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => false,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => true,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => false,
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => false,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => false,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => true,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => false,
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => false,
 }
 }
 
-pub fn stage0_foundation_package_name(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) -> String {
+pub fn stage0_foundation_package_name(rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>) -> String {
     rows.iter().cloned().fold(
         "".to_string(),
-        |acc: String, row: Rc<GeneratedPartitionCrateRow>| {
+        |acc: String, row: Rc<Stage0PartitionCrateRow>| {
             if (acc.clone() != "".to_string()) {
                 acc.clone()
             } else {
@@ -728,12 +723,12 @@ pub fn stage0_foundation_package_name(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow
     )
 }
 
-pub fn stage0_foundation_row_package_name(row: Rc<GeneratedPartitionCrateRow>) -> String {
+pub fn stage0_foundation_row_package_name(row: Rc<Stage0PartitionCrateRow>) -> String {
     match row.kind.clone() {
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => row.package_name.clone(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => "".to_string(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => "".to_string(),
-    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => "".to_string(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FoundationCrate => row.package_name.clone(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0LayeredCoreCrate => "".to_string(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0EmitCoreCrate => "".to_string(),
+    crate::gunbc_stage0_stage0_crate_partition::Stage0PartitionCrateKind::Stage0FacadeCrate => "".to_string(),
 }
 }
 
@@ -804,9 +799,10 @@ pub fn interpreter_features() -> Rc<Vec<Rc<CargoFeature>>> {
 }
 
 pub fn stage0_partition_row_to_spec_outcome(
-    row: Rc<GeneratedPartitionCrateRow>,
+    row: Rc<Stage0PartitionCrateRow>,
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0PartitionRowSpecOutcome> {
     {
@@ -832,7 +828,7 @@ pub fn stage0_partition_row_to_spec_outcome(
     modules: row.modules.clone(),
     reexport_packages: row.reexport_packages.clone(),
     dependencies: deps.clone(),
-    features: v1_rt::concat(stage0_partition_row_features(row.clone(), deps.clone(), rows.clone()), if execution.clone() {
+    features: v1_rt::concat(stage0_partition_row_features(row.clone(), deps.clone(), rows.clone(), host_dependencies), if execution.clone() {
             interpreter_features()
         } else {
             Rc::new(vec![])
@@ -974,23 +970,21 @@ pub fn stage0_layered_core_reexport_lines_outcome(
 pub fn stage0_direct_render_admission(
     modules: Rc<Vec<String>>,
     package_name: String,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0DirectRenderAdmission> {
-    {
-        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
-        modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc.as_ref()).clone() {
-    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs.clone())).clone() {
+    modules.iter().cloned().fold(Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted), |acc: Rc<Stage0DirectRenderAdmission>, module_basename: String| match (*acc.as_ref()).clone() {
+    crate::v1_compiler_stage0_crates::Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), rows.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => if (owner.clone() == package_name.clone()) {
-            Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted)
-        } else {
-            Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
+        Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModulesAdmitted)
+    } else {
+        Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
     cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnedByAnotherPackage {
     module_basename: module_basename.clone(),
     asked: package_name.clone(),
     owner: owner.clone(),
 }),
 })
-        },
+    },
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerMissing { module_basename: missing_module, .. } => Rc::new(Stage0DirectRenderAdmission::Stage0DirectRenderModuleRefused {
     cause: Rc::new(Stage0ModuleOwnerRefusalCause::Stage0ModuleOwnerMissing {
     module_basename: missing_module.clone(),
@@ -1007,7 +1001,6 @@ pub fn stage0_direct_render_admission(
     cause: cause.clone(),
 }),
 })
-    }
 }
 
 pub fn render_stage0_layered_core_lib_outcome(
@@ -1072,14 +1065,39 @@ pub fn render_stage0_layered_core_lib(
         } else {
             "".to_string()
         };
-        let includes = Rc::new({ let mut __result = Vec::new(); for m in spec.modules.clone().iter().cloned() { __result.push({
-            let retained = { let mut __found = false; for r in crate::gunbc_stage0_stage0_crate_layout_generated::generated_interpreter_retained_modules().iter().cloned() { if (r.clone() == m.clone()) { __found = true; break; } } __found };
-[(if retained.clone() {
-                "#[cfg(not(test))]\n".to_string()
-            } else {
-                "".to_string()
-            }).as_str(), (stage0_crate_mod_include(m.clone())).as_str()].concat()
-}); } __result }).join(&"\n".to_string());
+        let includes = Rc::new({
+            let mut __result = Vec::new();
+            for m in spec.modules.clone().iter().cloned() {
+                __result.push({
+                    let retained = {
+                        let mut __found = false;
+                        for r in
+                            crate::gunbc_stage0_stage0_crate_layout::interpreter_retained_modules()
+                                .iter()
+                                .cloned()
+                        {
+                            if (r.clone() == m.clone()) {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    };
+                    [
+                        (if retained.clone() {
+                            "#[cfg(not(test))]\n".to_string()
+                        } else {
+                            "".to_string()
+                        })
+                        .as_str(),
+                        (stage0_crate_mod_include(m.clone())).as_str(),
+                    ]
+                    .concat()
+                });
+            }
+            __result
+        })
+        .join(&"\n".to_string());
         [
             (spec.header_doc.clone()).as_str(),
             "\n\n",
@@ -1098,11 +1116,9 @@ pub fn render_stage0_layered_core_lib(
 pub fn stage0_emit_shell_module_reexports_outcome(
     modules: Rc<Vec<String>>,
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
 ) -> Rc<Stage0EmitShellReexportsOutcome> {
-    {
-        let owner_inputs = crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_generated_partition_rows_to_owner_inputs(rows);
-        modules.iter().cloned().fold(Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk {
+    modules.iter().cloned().fold(Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk {
     lines: Rc::new(vec![]),
 }), |acc: Rc<Stage0EmitShellReexportsOutcome>, module_basename: String| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused { cause: cause, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsRefused {
@@ -1111,7 +1127,7 @@ pub fn stage0_emit_shell_module_reexports_outcome(
     crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound { package_name: missing, .. } => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound {
     package_name: missing.clone(),
 }),
-    crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines: lines, .. } => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), owner_inputs.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsOk { lines: lines, .. } => match (*crate::gunbc_stage0_stage0_emitted_edge_admission::stage0_partition_module_owner_package_name(module_basename.clone(), rows.clone())).clone() {
     crate::gunbc_stage0_stage0_emitted_edge_admission::Stage0PartitionModuleOwner::Stage0PartitionModuleOwnerOwned { package_name: owner, .. } => match crate::gunbc_rust_crate_package_ident::package_ident_bound(package_idents.clone(), owner.clone()) {
     std::option::Option::None => Rc::new(Stage0EmitShellReexportsOutcome::Stage0EmitShellReexportsIdentUnbound {
     package_name: owner.clone(),
@@ -1133,7 +1149,6 @@ pub fn stage0_emit_shell_module_reexports_outcome(
 }),
 },
 })
-    }
 }
 
 pub fn render_stage0_emit_core_lib_outcome(
@@ -1188,7 +1203,7 @@ pub fn partition_facade_wrapper_reexports_outcome(
 ) -> Rc<Stage0ReexportLinesOutcome> {
     spec.partition_rows.clone().iter().cloned().filter_map(|row| if row.carries_non_empty_wrappers.clone() { std::option::Option::Some(row) } else { std::option::Option::None }).fold(Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesOk {
     lines: Rc::new(vec![]),
-}), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc.as_ref()).clone() {
+}), |acc: Rc<Stage0ReexportLinesOutcome>, row: Rc<Stage0PartitionCrateRow>| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound { package_name: missing, .. } => Rc::new(Stage0ReexportLinesOutcome::Stage0ReexportLinesIdentUnbound {
     package_name: missing.clone(),
 }),
@@ -1223,14 +1238,12 @@ pub fn emit_stage0_crate_lib_outcome(spec: Rc<Stage0CrateSpec>) -> Rc<Stage0Crat
 }
 
 pub fn stage0_crate_plan_outcome() -> Rc<Stage0CratePlanOutcome> {
-    partition_crate_plan_outcome_over(
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
-        stage0_foundation_runtime_dependencies(),
-    )
+    partition_crate_plan_outcome_over(crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(), crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(), stage0_foundation_runtime_dependencies())
 }
 
 pub fn partition_crate_plan_outcome_over(
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CratePlanOutcome> {
     match (*crate::gunbc_rust_crate_package_ident::rust_crate_package_idents(Rc::new({
@@ -1254,6 +1267,7 @@ pub fn partition_crate_plan_outcome_over(
         } => stage0_crate_plan_from_admitted_rows(
             bindings.clone(),
             rows.clone(),
+            host_dependencies,
             registry_dependencies,
         ),
     }
@@ -1261,21 +1275,22 @@ pub fn partition_crate_plan_outcome_over(
 
 pub fn stage0_crate_plan_from_admitted_rows(
     package_idents: Rc<Vec<Rc<PackageIdentBinding>>>,
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CratePlanOutcome> {
     rows.clone().iter().cloned().fold(Rc::new(Stage0CratePlanOutcome::Stage0CratePlanOk {
     plan: Rc::new(Stage0CratePlan {
     crates: Rc::new(vec![]),
 }),
-}), |acc: Rc<Stage0CratePlanOutcome>, row: Rc<GeneratedPartitionCrateRow>| match (*acc.as_ref()).clone() {
+}), |acc: Rc<Stage0CratePlanOutcome>, row: Rc<Stage0PartitionCrateRow>| match (*acc.as_ref()).clone() {
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanRefused {
     cause: cause.clone(),
 }),
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanIdentRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanIdentRefused {
     cause: cause.clone(),
 }),
-    crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanOk { plan: plan, .. } => match (*stage0_partition_row_to_spec_outcome(row.clone(), package_idents.clone(), rows.clone(), registry_dependencies.clone())).clone() {
+    crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanOk { plan: plan, .. } => match (*stage0_partition_row_to_spec_outcome(row.clone(), package_idents.clone(), rows.clone(), host_dependencies.clone(), registry_dependencies.clone())).clone() {
     crate::v1_compiler_stage0_crates::Stage0PartitionRowSpecOutcome::Stage0PartitionRowSpecRefused { cause: cause, .. } => Rc::new(Stage0CratePlanOutcome::Stage0CratePlanRefused {
     cause: cause.clone(),
 }),
@@ -1314,17 +1329,15 @@ pub fn emit_stage0_crate_boundary_files_outcome(
 }
 
 pub fn stage0_crate_boundary_emit_outcome() -> Rc<Stage0CrateBoundaryEmitOutcome> {
-    partition_crate_boundary_emit_outcome_over(
-        crate::gunbc_stage0_stage0_crate_partition_generated::generated_partition_crate_rows(),
-        stage0_foundation_runtime_dependencies(),
-    )
+    partition_crate_boundary_emit_outcome_over(crate::gunbc_stage0_stage0_crate_partition::stage0_partition_crate_rows(), crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_partition_dependencies(), stage0_foundation_runtime_dependencies())
 }
 
 pub fn partition_crate_boundary_emit_outcome_over(
-    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    rows: Rc<Vec<Rc<Stage0PartitionCrateRow>>>,
+    host_dependencies: Rc<Vec<String>>,
     registry_dependencies: Rc<Vec<Rc<CargoDependency>>>,
 ) -> Rc<Stage0CrateBoundaryEmitOutcome> {
-    match (*partition_crate_plan_outcome_over(rows, registry_dependencies)).clone() {
+    match (*partition_crate_plan_outcome_over(rows, host_dependencies, registry_dependencies)).clone() {
     crate::v1_compiler_stage0_crates::Stage0CratePlanOutcome::Stage0CratePlanRefused { cause: cause, .. } => Rc::new(Stage0CrateBoundaryEmitOutcome::Stage0CrateBoundaryEmitRefused {
     cause: stage0_map_package_dir_refusal_to_boundary(cause.clone()),
 }),
