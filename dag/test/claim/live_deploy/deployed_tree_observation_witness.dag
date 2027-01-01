@@ -13,28 +13,32 @@ fn probe_revision_words() -> std.types.List<String> {
 
 data probe_index_path: String = "/tmp/gunbc-deployed-tree-index-probe-attempt"
 
+fn probe_index_guard_words() -> std.types.List<String> {
+  concat(["env"], test.claim.git_inherited_repository_env_wet_witness.held_unset_words())
+}
+
 fn probe_status_words() -> std.types.List<String> {
-  [
-    "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
+  concat(test.claim.live_deploy.deployed_tree_observation_witness.probe_index_guard_words(), [
+    "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "--no-optional-locks",
     "status", "--porcelain=v1", "-z", "--untracked-files=all",
-  ]
+  ])
 }
 
 fn probe_ignored_words() -> std.types.List<String> {
-  [
-    "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
+  concat(test.claim.live_deploy.deployed_tree_observation_witness.probe_index_guard_words(), [
+    "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String,
     "ls-files", "--others", "--ignored", "--exclude-standard", "-z",
-  ]
+  ])
 }
 
 fn probe_read_tree_words() -> std.types.List<String> {
-  [
-    "env", "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
+  concat(test.claim.live_deploy.deployed_tree_observation_witness.probe_index_guard_words(), [
+    "GIT_INDEX_FILE=/tmp/gunbc-deployed-tree-index-probe-attempt",
     "git", "-c", join(["safe.directory=", probe_repo() as String], ""), "-C", probe_repo() as String, "read-tree", "--no-sparse-checkout",
     "8a472fff9e9000600e33cc3559ecfad4ba55e3a3",
-  ]
+  ])
 }
 
 test fn witness_revision_argv_is_admitted_by_the_portability_wall() -> Bool {
@@ -324,6 +328,7 @@ test fn witness_unobservable_is_not_converged_and_keeps_its_cause() -> Bool {
             gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
             gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
             gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
+            gunbc.live_deploy.deployed_tree_observation.TreeLegDeadlineExceeded { leg: _, host: _, argv: _, deadline: _ } => false
           }
             && !gunbc.live_deploy.deployed_tree_observation.deployed_tree_standing_is_converged(
               standing: standing_for(desired: a, obs: gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } }),
@@ -343,10 +348,12 @@ test fn witness_never_attempted_and_ran_and_failed_are_different_arms() -> Bool 
         gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: _, reason: _ } => false
         gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
         gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
+        gunbc.live_deploy.deployed_tree_observation.TreeLegDeadlineExceeded { leg: _, host: _, argv: _, deadline: _ } => false
       }
     gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: _, exit_code: _, stderr: _ } => false
     gunbc.live_deploy.deployed_tree_observation.TreeRevisionUndecodable { text: _ } => false
     gunbc.live_deploy.deployed_tree_observation.TreeStatusUnreadable { detail: _ } => false
+    gunbc.live_deploy.deployed_tree_observation.TreeLegDeadlineExceeded { leg: _, host: _, argv: _, deadline: _ } => false
   }
 }
 

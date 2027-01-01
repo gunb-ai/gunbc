@@ -1,7 +1,7 @@
 module test.claim.git_inherited_repository_env_wet_witness
 
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data git_operations_module_path: String = "dag/extdeps/git.dag"
 
@@ -10,6 +10,30 @@ data guard_separator: String = " "
 data guard_flag_word: String = "-u"
 
 data git_own_list_arguments: std.types.List<String> = ["rev-parse", "--local-env-vars"]
+
+data held_inherited_names: std.types.List<std.types.NonEmptyStr> = [
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_CONFIG",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_GRAFT_FILE",
+  "GIT_INDEX_FILE",
+  "GIT_NO_REPLACE_OBJECTS",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_PREFIX",
+  "GIT_SHALLOW_FILE",
+  "GIT_COMMON_DIR",
+]
+
+fn held_unset_words() -> std.types.List<String> {
+  test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(
+    names: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names,
+  )
+}
 
 data isolated_call_prefix: std.types.List<String> = [
   "env",
@@ -51,9 +75,7 @@ fn expected_unset_words(names: std.types.List<std.types.NonEmptyStr>) -> std.typ
 }
 
 fn guard_words_are_the_pairs_in_order(words: std.types.List<String>, names: std.types.List<std.types.NonEmptyStr>) -> Bool {
-  std.algebra.count_where(xs: words, predicate: fn(w) { w == test.claim.git_inherited_repository_env_wet_witness.guard_flag_word }) == std.algebra.length(xs: names)
-    && std.algebra.count_where(xs: words, predicate: fn(w) { w == "" }) == 0
-    && filter(xs: words, predicate: fn(w) { w != test.claim.git_inherited_repository_env_wet_witness.guard_flag_word }) == test.claim.git_inherited_repository_env_wet_witness.name_words(names: names)
+  words == test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(names: names)
 }
 
 fn declared_words(service: String, operation: String, binds: std.types.List<std.operation_argv.OperationInputBinding>) -> std.types.List<String> {
@@ -244,27 +266,69 @@ test fn an_extra_env_binding_joins_behind_the_same_derived_unsets() -> Bool {
 }
 
 test fn the_untrusted_config_route_keeps_its_sets_and_adds_every_inherited_name() -> Bool {
-  let names = extdeps.git.git_inherited_repository_env_names()
-  extdeps.tools.env.env_bindings_argv(bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings()))
-    == concat(test.claim.git_inherited_repository_env_wet_witness.expected_unset_words(names: names), ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"])
+  let expected = concat(
+    test.claim.git_inherited_repository_env_wet_witness.held_unset_words(),
+    ["GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"],
+  )
+  std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
+    && extdeps.tools.env.env_bindings_argv(bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_untrusted_config_env_bindings())) == expected
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_shared_repository_group_config_command(repo: "/work/repo" as std.types.FilePath))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_core_shared_repository_config_key, extdeps.git.git_core_shared_repository_group_value]))
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_gc_auto_disabled_config_command(repo: "/work/repo" as std.types.FilePath))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_gc_auto_config_key, extdeps.git.git_disabled_config_value]))
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_maintenance_auto_disabled_config_command(repo: "/work/repo" as std.types.FilePath))
+      == concat(["env"], concat(expected, ["git", "-C", "/work/repo", "config", "--local", "--replace-all", extdeps.git.git_maintenance_auto_config_key, extdeps.git.git_disabled_maintenance_config_value]))
+}
+
+test fn the_maintenance_pair_hands_the_guard_once() -> Bool {
+  let repo = "/work/repo"
+  let own_sets = ["HOME=/work/repo", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"]
+  let expected_head = concat(["env"], concat(test.claim.git_inherited_repository_env_wet_witness.held_unset_words(), own_sets))
+  std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_repack_quiet_command(repo: repo as std.types.FilePath))
+      == concat(expected_head, ["git", "-C", repo, "gc", "--quiet"])
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_pack_refs_all_command(repo: repo as std.types.FilePath))
+      == concat(expected_head, ["git", "-C", repo, "pack-refs", "--all"])
+}
+
+test fn a_temporary_index_stands_behind_the_derived_unsets() -> Bool {
+  let repo = "gunbc-witness-repo"
+  let index = "/tmp/gunbc-witness-index"
+  let trust = concat("safe.directory=", repo)
+  let with_index = concat(
+    ["env"],
+    concat(
+      test.claim.git_inherited_repository_env_wet_witness.held_unset_words(),
+      [concat("GIT_INDEX_FILE=", index)],
+    ),
+  )
+  std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_read_tree_command(repo: repo as std.types.NonEmptyStr, index_path: index, revision_hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3"))
+      == concat(with_index, ["git", "-c", trust, "-C", repo, "read-tree", "--no-sparse-checkout", "8a472fff9e9000600e33cc3559ecfad4ba55e3a3"])
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: repo as std.types.NonEmptyStr, index_path: index))
+      == concat(with_index, ["git", "-c", trust, "-C", repo, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+    && extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(repo: repo as std.types.NonEmptyStr, index_path: index))
+      == concat(with_index, ["git", "-c", trust, "-C", repo, "ls-files", "--others", "--ignored", "--exclude-standard", "-z"])
 }
 
 test fn the_push_route_carries_the_same_unsets_on_its_env_bindings() -> Bool {
-  let names = extdeps.git.git_inherited_repository_env_names()
   let words = extdeps.git.git_push_ref_in_repo_argv(
     repo: "/work/repo",
     remote: "origin",
     refspec: "refs/heads/main:refs/heads/main",
     home: "/work/home",
   )
-  std.algebra.count_where(xs: names, predicate: fn(n) { std.algebra.count_where(xs: words, predicate: fn(w) { w == (n as String) }) == 1 }) == std.algebra.length(xs: names)
-    && std.algebra.count_where(xs: words, predicate: fn(w) { w == test.claim.git_inherited_repository_env_wet_witness.guard_flag_word }) == std.algebra.length(xs: names)
-    && any(xs: words, predicate: fn(w) { w == "HOME=/work/home" })
-    && any(xs: words, predicate: fn(w) { w == "GIT_CONFIG_GLOBAL=/dev/null" })
-    && any(xs: words, predicate: fn(w) { w == "GIT_CONFIG_NOSYSTEM=1" })
-    && any(xs: words, predicate: fn(w) { w == "GIT_TERMINAL_PROMPT=0" })
-    && any(xs: words, predicate: fn(w) { w == "push" })
-    && any(xs: words, predicate: fn(w) { w == "refs/heads/main:refs/heads/main" })
+  words == concat(
+    ["env"],
+    concat(
+      test.claim.git_inherited_repository_env_wet_witness.held_unset_words(),
+      concat(
+        ["HOME=/work/home", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0"],
+        ["git", "-C", "/work/repo", "push", "--quiet", "origin", "refs/heads/main:refs/heads/main"],
+      ),
+    ),
+  )
+    && std.algebra.length(xs: test.claim.git_inherited_repository_env_wet_witness.held_inherited_names) > 0
 }
 
 test fn every_git_operation_declared_in_extdeps_git_hands_the_guard_before_the_program() -> Bool {
@@ -291,152 +355,183 @@ test fn git_answers_its_own_list_and_we_hold_that_list() -> Bool {
 }
 
 test fn a_commit_lands_in_the_repository_the_call_names() -> Bool {
-  let dir = extdeps.shell.shell.Mktemp.Dir()
-  if dir.path == "" {
-    false
-  } else {
-  let guarded_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "guarded-own")
-  let guarded_other = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "guarded-other")
-  let control_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "control-own")
-  let control_other = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "control-other")
-  let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: guarded_own)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: guarded_other)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_own)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_other)
-  let guarded_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
-    repo: guarded_own,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the call's commit",
-    inherited: [concat("GIT_DIR=", concat(guarded_other, "/.git"))],
-  )
-  let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file_without_the_guard(
-    repo: control_own,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the call's commit",
-    inherited: [concat("GIT_DIR=", concat(control_other, "/.git"))],
-  )
-  let guarded_own_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_own, target: "HEAD")
-  let guarded_other_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_other, target: "HEAD")
-  let control_own_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_own, target: "HEAD")
-  let control_other_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_other, target: "HEAD")
-  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success
-  made
-    && guarded_commit
-    && control_commit
-    && guarded_own_head.exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: guarded_own_head.stdout) != ""
-    && guarded_other_head.exit_code != 0
-    && control_own_head.exit_code != 0
-    && control_other_head.exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_other_head.stdout) != ""
-    && cleaned
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_git_inherit_lands.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let guarded_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "guarded-own")
+      let guarded_other = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "guarded-other")
+      let control_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "control-own")
+      let control_other = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "control-other")
+      let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: guarded_own)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: guarded_other)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_own)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_other)
+      if !made {
+        false
+      } else {
+        let guarded_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
+          repo: guarded_own,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the call's commit",
+          inherited: [concat("GIT_DIR=", concat(guarded_other, "/.git"))],
+        )
+        let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file_without_the_guard(
+          repo: control_own,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the call's commit",
+          inherited: [concat("GIT_DIR=", concat(control_other, "/.git"))],
+        )
+        let guarded_own_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_own, target: "HEAD")
+        let guarded_other_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_other, target: "HEAD")
+        let control_own_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_own, target: "HEAD")
+        let control_other_head = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: control_other, target: "HEAD")
+        let guarded_own_place = test.claim.git_inherited_repository_env_wet_witness.read_reference(repo: guarded_own, target: "--absolute-git-dir")
+        guarded_commit
+          && control_commit
+          && guarded_own_head.spawned
+          && guarded_own_head.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: guarded_own_head.stdout) != ""
+          && guarded_other_head.spawned
+          && guarded_other_head.exit_code != 0
+          && control_own_head.spawned
+          && control_own_head.exit_code != 0
+          && control_other_head.spawned
+          && control_other_head.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_other_head.stdout) != ""
+          && guarded_own_place.spawned
+          && guarded_own_place.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: guarded_own_place.stdout) == concat(guarded_own, "/.git")
+      }
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
 test fn a_commit_takes_the_index_of_the_repository_it_names() -> Bool {
-  let dir = extdeps.shell.shell.Mktemp.Dir()
-  if dir.path == "" {
-    false
-  } else {
-  let own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "own")
-  let expected = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "expected")
-  let control = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "control")
-  let sibling = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "sibling")
-  let sibling_index = concat(concat(own, "/.git/worktrees/sibling"), "/index")
-  let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: own)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: expected)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control)
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", sibling]).exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(own, "/.git/worktrees/sibling")]).exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(control, "/.git/objects/info")]).exit_code == 0
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(
-      path: concat(control, "/.git/objects/info/alternates"),
-      content: concat(concat(own, "/.git/objects"), "\n"),
-    ).success
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(sibling, "/sibling.txt"), content: "staged in the sibling index only\n").success
-    && test.claim.git_inherited_repository_env_wet_witness.run_isolated(
-      words: ["git", concat(concat("--git-dir=", own), "/.git"), concat("--work-tree=", sibling), "add", "-A"],
-      inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
-    ).exit_code == 0
-  let expected_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
-    repo: expected,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the repository's own content",
-    inherited: [],
-  )
-  let own_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
-    repo: own,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the call's commit",
-    inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
-  )
-  let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_as_handed(
-    repo: control,
-    message: "the call's commit",
-    inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
-  )
-  let own_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: own)
-  let expected_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: expected)
-  let control_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: control)
-  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success
-  made
-    && expected_commit
-    && own_commit
-    && control_commit
-    && own_tree.exit_code == 0
-    && expected_tree.exit_code == 0
-    && control_tree.exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: own_tree.stdout) == test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: expected_tree.stdout)
-    && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_tree.stdout) != test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: own_tree.stdout)
-    && cleaned
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_git_inherit_index.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "own")
+      let expected = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "expected")
+      let control = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "control")
+      let sibling = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "sibling")
+      let sibling_index = concat(concat(own, "/.git/worktrees/sibling"), "/index")
+      let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: own)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: expected)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control)
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", sibling]).exit_code == 0
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(own, "/.git/worktrees/sibling")]).exit_code == 0
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(control, "/.git/objects/info")]).exit_code == 0
+      if !made {
+        false
+      } else {
+        let staged = extdeps.filesystem.filesystem_io.Filesystem.Write(
+          path: concat(control, "/.git/objects/info/alternates"),
+          content: concat(concat(own, "/.git/objects"), "\n"),
+        ).success
+          && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(sibling, "/sibling.txt"), content: "staged in the sibling index only\n").success
+          && test.claim.git_inherited_repository_env_wet_witness.run_isolated(
+            words: ["git", concat(concat("--git-dir=", own), "/.git"), concat("--work-tree=", sibling), "add", "-A"],
+            inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
+          ).exit_code == 0
+        let expected_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
+          repo: expected,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the repository's own content",
+          inherited: [],
+        )
+        let own_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
+          repo: own,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the call's commit",
+          inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
+        )
+        let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_as_handed(
+          repo: control,
+          message: "the call's commit",
+          inherited: [concat("GIT_INDEX_FILE=", sibling_index)],
+        )
+        let own_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: own)
+        let expected_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: expected)
+        let control_tree = test.claim.git_inherited_repository_env_wet_witness.read_tree(repo: control)
+        staged
+          && expected_commit
+          && own_commit
+          && control_commit
+          && own_tree.spawned
+          && own_tree.exit_code == 0
+          && expected_tree.spawned
+          && expected_tree.exit_code == 0
+          && control_tree.spawned
+          && control_tree.exit_code == 0
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: own_tree.stdout) == test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: expected_tree.stdout)
+          && test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: control_tree.stdout) != test.claim.git_inherited_repository_env_wet_witness.trimmed(stdout: own_tree.stdout)
+      }
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 
 test fn no_hook_runs_that_an_inherited_setting_names() -> Bool {
-  let dir = extdeps.shell.shell.Mktemp.Dir()
-  if dir.path == "" {
-    false
-  } else {
-  let own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "own")
-  let control_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: dir.path, name: "control-own")
-  let guard_mark = concat(dir.path, "/guarded-mark")
-  let control_mark = concat(dir.path, "/control-mark")
-  let hook_script = "#!/bin/sh\ntouch \""
-  let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: own)
-    && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_own)
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(own, "/hooks")]).exit_code == 0
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(own, "/hooks/pre-commit"), content: concat(concat(hook_script, guard_mark), "\"\n")).success
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["chmod", "+x", concat(own, "/hooks/pre-commit")]).exit_code == 0
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(control_own, "/hooks")]).exit_code == 0
-    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(control_own, "/hooks/pre-commit"), content: concat(concat(hook_script, control_mark), "\"\n")).success
-    && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["chmod", "+x", concat(control_own, "/hooks/pre-commit")]).exit_code == 0
-  let guarded_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
-    repo: own,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the call's commit under an inherited hooks path",
-    inherited: ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", concat("GIT_CONFIG_VALUE_0=", concat(own, "/hooks"))],
-  )
-  let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file_without_the_guard(
-    repo: control_own,
-    file: "ours.txt",
-    content: "ours\n",
-    message: "the call's commit under an inherited hooks path",
-    inherited: ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", concat("GIT_CONFIG_VALUE_0=", concat(control_own, "/hooks"))],
-  )
-  let guard_mark_absent = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", guard_mark]).exit_code != 0
-  let control_mark_present = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", control_mark]).exit_code == 0
-  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path).success
-  made
-    && guarded_commit
-    && control_commit
-    && guard_mark_absent
-    && control_mark_present
-    && cleaned
+  match test.claim.roadmap.roadmap_event_carrier_fixture.roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_git_inherit_hooks.XXXXXX" as std.types.NonEmptyStr,
+    body: fn(scratch) {
+      let own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "own")
+      let control_own = test.claim.git_inherited_repository_env_wet_witness.repository_under(dir: scratch.path, name: "control-own")
+      let guard_mark = concat(concat(own, "/hooks"), "/guarded-mark")
+      let control_mark = concat(concat(control_own, "/hooks"), "/control-mark")
+      let guard_hook = "#!/bin/sh\ntouch \"$(dirname \"$0\")/guarded-mark\"\n"
+      let control_hook = "#!/bin/sh\ntouch \"$(dirname \"$0\")/control-mark\"\n"
+      let made = test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: own)
+        && test.claim.git_inherited_repository_env_wet_witness.make_repository(repo: control_own)
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(own, "/hooks")]).exit_code == 0
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(own, "/hooks/pre-commit"), content: guard_hook).success
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["chmod", "+x", concat(own, "/hooks/pre-commit")]).exit_code == 0
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["mkdir", "-p", concat(control_own, "/hooks")]).exit_code == 0
+        && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(control_own, "/hooks/pre-commit"), content: control_hook).success
+        && test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["chmod", "+x", concat(control_own, "/hooks/pre-commit")]).exit_code == 0
+      if !made {
+        false
+      } else {
+        let guarded_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file(
+          repo: own,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the call's commit under an inherited hooks path",
+          inherited: ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", concat("GIT_CONFIG_VALUE_0=", concat(own, "/hooks"))],
+        )
+        let control_commit = test.claim.git_inherited_repository_env_wet_witness.commit_of_one_file_without_the_guard(
+          repo: control_own,
+          file: "ours.txt",
+          content: "ours\n",
+          message: "the call's commit under an inherited hooks path",
+          inherited: ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", concat("GIT_CONFIG_VALUE_0=", concat(control_own, "/hooks"))],
+        )
+        let guard_mark_absent = {
+          let read = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", guard_mark])
+          read.spawned && read.exit_code != 0
+        }
+        let control_mark_present = {
+          let read = test.claim.git_inherited_repository_env_wet_witness.run_argv(argv: ["test", "-e", control_mark])
+          read.spawned && read.exit_code == 0
+        }
+        guarded_commit
+          && control_commit
+          && guard_mark_absent
+          && control_mark_present
+      }
+    },
+  ) {
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedMintRefused { detail: _ } => false
+    test.claim.roadmap.roadmap_event_carrier_fixture.RoadmapCarrierScopedRan { judged: judged, sweep: _, root: _, torn_down: torn_down } => judged && torn_down
   }
 }
 

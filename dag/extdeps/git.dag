@@ -20,7 +20,7 @@ data git_maintenance_auto_config_key: String = "maintenance.auto"
 data git_local_env_vars_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
   uri: extdeps.uri.Uri {
     scheme: extdeps.uri.Https
-    locator: "git-scm.com/docs/gitcli"
+    locator: "git-scm.com/docs/git-rev-parse"
   }
 }
 
@@ -107,14 +107,14 @@ fn git_maintenance_auto_disabled_config_command(repo: std.types.FilePath) -> ext
 
 fn git_repack_quiet_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_maintenance_env_bindings(home: repo)),
+    bindings: extdeps.git.git_maintenance_env_bindings(home: repo),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "gc", "--quiet"]),
   )
 }
 
 fn git_pack_refs_all_command(repo: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: extdeps.git.git_guarded_env_bindings(extra: extdeps.git.git_maintenance_env_bindings(home: repo)),
+    bindings: extdeps.git.git_maintenance_env_bindings(home: repo),
     command: extdeps.exec.command.argv_command(program: git_program(), arguments: ["-C", repo as String, "pack-refs", "--all"]),
   )
 }
@@ -1029,7 +1029,7 @@ fn git_temporary_index_env_binding(index_path: String) -> std.env_binding.EnvBin
 
 fn git_in_trusted_repository_read_tree_command(repo: std.types.NonEmptyStr, index_path: String, revision_hex: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: [git_temporary_index_env_binding(index_path: index_path)],
+    bindings: extdeps.git.git_guarded_env_bindings(extra: [extdeps.git.git_temporary_index_env_binding(index_path: index_path)]),
     command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(git_in_trusted_repository_args(repo: repo), items: ["read-tree", "--no-sparse-checkout", revision_hex]),
@@ -1039,7 +1039,7 @@ fn git_in_trusted_repository_read_tree_command(repo: std.types.NonEmptyStr, inde
 
 fn git_in_trusted_repository_status_command(repo: std.types.NonEmptyStr, index_path: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: [git_temporary_index_env_binding(index_path: index_path)],
+    bindings: extdeps.git.git_guarded_env_bindings(extra: [extdeps.git.git_temporary_index_env_binding(index_path: index_path)]),
     command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(
@@ -1052,7 +1052,7 @@ fn git_in_trusted_repository_status_command(repo: std.types.NonEmptyStr, index_p
 
 fn git_in_trusted_repository_ls_files_ignored_command(repo: std.types.NonEmptyStr, index_path: String) -> extdeps.exec.command.ArgvCommand {
   extdeps.exec.command.env_prefixed_command(
-    bindings: [git_temporary_index_env_binding(index_path: index_path)],
+    bindings: extdeps.git.git_guarded_env_bindings(extra: [extdeps.git.git_temporary_index_env_binding(index_path: index_path)]),
     command: extdeps.exec.command.argv_command(
       program: git_program(),
       arguments: concat(
