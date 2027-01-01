@@ -174,7 +174,7 @@ test fn a_leg_that_lost_its_answer_observed_nothing_and_is_not_read_back_as_runn
     && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: lost))
 }
 
-test fn a_readback_of_each_unobserving_answer_states_its_cause_as_one_sentence() -> Bool {
+test fn a_readback_of_each_unobserving_answer_states_its_cause_as_one_text() -> Bool {
   let lost = gunbc.compute.remote_build.HostOutcomeUnknown { detail: "stdout ended without [RESULT] after two hosts, srv-a and srv-b" }
   let full = gunbc.compute.remote_build.HostCapacityFull { detail: "pool srv-pool full at [slot 3 of 4], walk stops here", retry: std.retry_law.RetryHintDelay { delay: std.measure.second(count: 5) } }
   let setup = gunbc.compute.remote_build.HostSetupCheckFails { findings: [gunbc.compute.remote_build_wire.RemoteBuildSetupFinding { subject: "disk" as std.types.NonEmptyStr, detail: "free space 4%, [below floor]" }] }
@@ -190,7 +190,7 @@ test fn a_readback_of_each_unobserving_answer_states_its_cause_as_one_sentence()
       _ => false
     })
     && (match gunbc.compute.remote_build.remote_build_readback_of(a: setup) {
-      std.delivery.ReadbackUnavailable { cause } => cause == "a setup-check exclusion never sent this identity to the host: the host's own setup check fails: disk: free space 4%, [below floor]"
+      std.delivery.ReadbackUnavailable { cause } => cause == "this round sent no work and learned nothing about this identity: the host's own setup check fails: disk: free space 4%, [below floor]"
       _ => false
     })
     && (match gunbc.compute.remote_build.remote_build_readback_of(a: eclass) {
@@ -208,5 +208,5 @@ test fn a_readback_of_each_unobserving_answer_states_its_cause_as_one_sentence()
     && gunbc.compute.remote_build_client.remote_build_open_standing_detail(d: std.delivery.settle_by_readback(
       d: gunbc.compute.remote_build.remote_build_delivery_of(a: lost),
       rb: gunbc.compute.remote_build.remote_build_readback_of(a: lost)
-    )) == "the effect is still open and is settled only by readback, never by a re-send: the leg ended without the host's answer, so it observed nothing about this identity: stdout ended without [RESULT] after two hosts, srv-a and srv-b"
+    )) == "the effect is still open, and only an answer about this identity settles it: the leg ended without the host's answer, so it observed nothing about this identity: stdout ended without [RESULT] after two hosts, srv-a and srv-b"
 }
