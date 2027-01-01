@@ -5,16 +5,27 @@ data nab_inorder_source: String = "module nab_inorder\n\nfn nab_pick(a: Int, b: 
 
 data nab_reordered_source: String = "module nab_reordered\n\nfn nab_pick(a: Int, b: Bool) -> Int \{\n  a\n}\n\nfn nab_use() -> Int \{\n  nab_pick(b: true, a: 1)\n}\n"
 
-test fn the_v1_routes_accept_the_declaration_order_call_which_is_their_positive_control() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nab_inorder_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+test data the_v1_routes_accept_the_declaration_order_call_which_is_their_positive_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.named_argument_binding_two_route_witness.nab_inorder_source)),
+    emitted_file: "src/nab_inorder.rs",
+    includes: ["pub fn nab_pick(a: i64, b: bool) -> i64 {\n    a\n}", "pub fn nab_use() -> i64 {\n    nab_pick(1, true)\n}"],
+    excludes: ["compile_error!("],
+  )
 
-test fn the_v1_routes_bind_out_of_declaration_order_by_name_which_is_the_contract() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nab_reordered_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+test data the_v1_routes_bind_out_of_declaration_order_by_name_which_is_the_contract: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.named_argument_binding_two_route_witness.nab_reordered_source)),
+    emitted_file: "src/nab_reordered.rs",
+    includes: ["pub fn nab_pick(a: i64, b: bool) -> i64 {\n    a\n}", "pub fn nab_use() -> i64 {\n    nab_pick(1, true)\n}"],
+    excludes: ["compile_error!("],
+  )
 
 data nab_wrong_label_source: String = "module nab_wrong_label\n\nfn nab_pick(a: Int, b: Bool) -> Int \{\n  a\n}\n\nfn nab_use() -> Int \{\n  nab_pick(a: 1, c: true)\n}\n"
 
-test fn the_v1_routes_refuse_a_label_the_callee_does_not_declare() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: nab_wrong_label_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["CallArgumentNameUnknown"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
-}
+test data the_v1_routes_refuse_a_label_the_callee_does_not_declare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.named_argument_binding_two_route_witness.nab_wrong_label_source)),
+    rendered_path: "src/nab_wrong_label.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallArgumentNameUnknown", subject: "c"), gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalDeficit", subject: "b")],
+  )
