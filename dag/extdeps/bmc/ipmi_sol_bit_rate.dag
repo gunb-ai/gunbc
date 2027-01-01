@@ -1,0 +1,28 @@
+module extdeps.bmc.ipmi_sol_bit_rate
+
+type IpmiSolBitRate {
+  printed: std.types.NonEmptyStr
+  baud: std.nat.Nat
+}
+
+data ipmi_sol_bit_rates: std.types.List<IpmiSolBitRate> = [
+  IpmiSolBitRate { printed: "9.6" as std.types.NonEmptyStr, baud: 9600 },
+  IpmiSolBitRate { printed: "19.2" as std.types.NonEmptyStr, baud: 19200 },
+  IpmiSolBitRate { printed: "38.4" as std.types.NonEmptyStr, baud: 38400 },
+  IpmiSolBitRate { printed: "57.6" as std.types.NonEmptyStr, baud: 57600 },
+  IpmiSolBitRate { printed: "115.2" as std.types.NonEmptyStr, baud: 115200 },
+]
+
+fn ipmi_sol_bit_rate_of(printed: std.types.NonEmptyStr) -> IpmiSolBitRate? {
+  match std.algebra.list_head(xs: filter(ipmi_sol_bit_rates, r => r.printed == printed)) {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn ipmi_sol_bit_rate_admits(printed: std.types.NonEmptyStr) -> Bool {
+  match ipmi_sol_bit_rate_of(printed: printed) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}

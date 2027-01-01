@@ -31,7 +31,7 @@ fn borrowed_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImag
 
 fn unreadable_size() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
   gunbc.provisioning.seeded_install_media_publish.seeded_image_size_of_wc_answer(
-    answer: "wc: no such file\n",
+    answer: "nope /srv/bmc/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso\n",
     path: unit_standing_path,
   )
 }
@@ -44,12 +44,31 @@ fn unreadable_room() -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveSt
   gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: "df answered nothing" }
 }
 
-fn unit_with_speed(baud: std.types.NonEmptyStr) -> gunbc.fleet.unit_live_image.UnitLiveImageUnit {
+fn sol_rates(volatile: std.types.NonEmptyStr, non_volatile: std.types.NonEmptyStr) -> gunbc.fleet.unit_live_image.UnitLiveImageSpeedReading {
+  gunbc.fleet.unit_live_image.SolBitRates { volatile_kbps: volatile, non_volatile_kbps: non_volatile }
+}
+
+fn recorded_sol_rates() -> gunbc.fleet.unit_live_image.UnitLiveImageSpeedReading {
+  sol_rates(volatile: "115.2" as std.types.NonEmptyStr, non_volatile: "115.2" as std.types.NonEmptyStr)
+}
+
+fn spcr(code: std.types.NonEmptyStr) -> gunbc.fleet.unit_live_image.UnitLiveImageSpeedReading {
+  gunbc.fleet.unit_live_image.SpcrBaud { code: code }
+}
+
+fn speed_of(reading: gunbc.fleet.unit_live_image.UnitLiveImageSpeedReading) -> gunbc.fleet.unit_live_image.UnitLiveImageConsoleSpeed? {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: reading) {
+    gunbc.fleet.unit_live_image.SpeedKnown { speed: s } => std.optional.Present { value: s }
+    gunbc.fleet.unit_live_image.SpeedRefused { why: _ } => std.optional.Absent
+  }
+}
+
+fn unit_with_speed(reading: gunbc.fleet.unit_live_image.UnitLiveImageSpeedReading) -> gunbc.fleet.unit_live_image.UnitLiveImageUnit {
   gunbc.fleet.unit_live_image.UnitLiveImageUnit {
     machine: gunbc.fleet.fleet_host_identity.operator_host_ba61f9,
     architecture: extdeps.toolchain.types.X86_64,
     console_device: "ttyS1" as std.types.NonEmptyStr,
-    console_speed: gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: baud),
+    console_speed: speed_of(reading: reading),
   }
 }
 
@@ -80,13 +99,13 @@ test fn the_john_row_is_one_row_of_the_units_home() -> Bool {
     }
 }
 
-test fn a_speed_reading_that_is_a_number_becomes_a_boot_line() -> Bool {
-  match gunbc.fleet.unit_live_image.unit_live_image_console_kernel_arg(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr)) {
+test fn the_recorded_sol_info_answer_becomes_a_boot_line() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_kernel_arg(unit: unit_with_speed(reading: recorded_sol_rates())) {
     std.optional.Present { value: extdeps.firmware.kernel_cmdline.KernelKeyValue { key: k, value: v } } =>
       k == ("console" as std.types.NonEmptyStr) && v == ("ttyS1,115200" as std.types.NonEmptyStr)
     _ => false
   }
-    && match gunbc.fleet.unit_live_image.unit_live_image_runner_host_row(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr)) {
+    && match gunbc.fleet.unit_live_image.unit_live_image_runner_host_row(unit: unit_with_speed(reading: recorded_sol_rates())) {
       std.optional.Present { value: r } =>
         r.machine == gunbc.fleet.fleet_host_identity.operator_host_ba61f9
           && r.console_device == ("ttyS1" as std.types.NonEmptyStr)
@@ -98,30 +117,79 @@ test fn a_speed_reading_that_is_a_number_becomes_a_boot_line() -> Bool {
     }
 }
 
-test fn a_speed_reading_that_is_no_number_mints_no_speed() -> Bool {
-  match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: "fast" as std.types.NonEmptyStr) {
-    std.optional.Absent => true
-    std.optional.Present { value: _ } => false
+test fn the_recorded_sol_info_answer_mints_the_speed() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: recorded_sol_rates()) {
+    gunbc.fleet.unit_live_image.SpeedKnown { speed: s, read_from: from } =>
+      s.baud == 115200
+        && match from {
+             gunbc.fleet.unit_live_image.SolBitRates { volatile_kbps: v, non_volatile_kbps: n } =>
+               v == ("115.2" as std.types.NonEmptyStr) && n == ("115.2" as std.types.NonEmptyStr)
+             _ => false
+           }
+    _ => false
   }
-    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: " " as std.types.NonEmptyStr) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: recorded_sol_rates())), pattern: "115.2")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: recorded_sol_rates())), pattern: "115200 baud")
+}
+
+test fn a_speed_reading_that_is_no_number_mints_no_speed() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: sol_rates(volatile: "fast" as std.types.NonEmptyStr, non_volatile: "fast" as std.types.NonEmptyStr)) {
+    gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SolRateUnlisted { end: gunbc.fleet.unit_live_image.VolatileEnd, reading: r } } => r == ("fast" as std.types.NonEmptyStr)
+    _ => false
+  }
+    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: sol_rates(volatile: " 115.2" as std.types.NonEmptyStr, non_volatile: "115.2" as std.types.NonEmptyStr)) {
+      gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SolRateUnlisted { end: gunbc.fleet.unit_live_image.VolatileEnd, reading: r } } => r == (" 115.2" as std.types.NonEmptyStr)
+      _ => false
     }
-    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: "0" as std.types.NonEmptyStr) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: spcr(code: "115200" as std.types.NonEmptyStr)) {
+      gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SpcrCodeUnlisted { code: c } } => c == ("115200" as std.types.NonEmptyStr)
+      _ => false
     }
-    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: "-5" as std.types.NonEmptyStr) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+}
+
+test fn a_speed_outside_the_ipmi_bit_rate_list_names_which_end_it_read() -> Bool {
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: sol_rates(volatile: "7" as std.types.NonEmptyStr, non_volatile: "115.2" as std.types.NonEmptyStr))
+  match answer {
+    gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SolRateUnlisted { end: gunbc.fleet.unit_live_image.VolatileEnd, reading: r } } => r == ("7" as std.types.NonEmptyStr)
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "the volatile serial-over-LAN bit rate <7> kbps")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "no default is taken")
+}
+
+test fn a_non_volatile_speed_outside_the_list_is_refused_too() -> Bool {
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: sol_rates(volatile: "115.2" as std.types.NonEmptyStr, non_volatile: "7" as std.types.NonEmptyStr))
+  match answer {
+    gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SolRateUnlisted { end: gunbc.fleet.unit_live_image.NonVolatileEnd, reading: r } } => r == ("7" as std.types.NonEmptyStr)
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "the non-volatile serial-over-LAN bit rate <7> kbps")
+}
+
+test fn two_sol_rates_that_disagree_are_refused_naming_both() -> Bool {
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: sol_rates(volatile: "115.2" as std.types.NonEmptyStr, non_volatile: "57.6" as std.types.NonEmptyStr))
+  match answer {
+    gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SolRatesDisagree { volatile: v, non_volatile: n } } =>
+      v == ("115.2" as std.types.NonEmptyStr) && n == ("57.6" as std.types.NonEmptyStr)
+    _ => false
+  }
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "the volatile serial-over-LAN bit rate <115.2> kbps")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "the non-volatile bit rate <57.6> kbps")
+    && contains(s: gunbc.fleet.unit_live_image.unit_live_image_speed_answer_text(answer: answer), pattern: "does not say which one is in force")
+}
+
+test fn the_spcr_baud_codes_are_the_only_spcr_admission() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: spcr(code: "0x0004" as std.types.NonEmptyStr)) {
+    gunbc.fleet.unit_live_image.SpeedKnown { speed: s } => s.baud == 115200
+    _ => false
+  }
+    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: spcr(code: "0x0000" as std.types.NonEmptyStr)) {
+      gunbc.fleet.unit_live_image.SpeedKnown { speed: s } => s.baud == 9600
+      _ => false
     }
-    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: "115200n8" as std.types.NonEmptyStr) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
-    }
-    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: " 115200" as std.types.NonEmptyStr) {
-      std.optional.Absent => true
-      std.optional.Present { value: _ } => false
+    && match gunbc.fleet.unit_live_image.unit_live_image_console_speed_of(reading: spcr(code: "0x0005" as std.types.NonEmptyStr)) {
+      gunbc.fleet.unit_live_image.SpeedRefused { why: gunbc.fleet.unit_live_image.SpcrCodeUnlisted { code: c } } => c == ("0x0005" as std.types.NonEmptyStr)
+      _ => false
     }
 }
 
@@ -156,7 +224,7 @@ test fn the_refusal_names_both_readings() -> Bool {
 
 test fn a_standing_image_is_admitted_by_digest_alone() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
-    observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: standing_size()),
+    observation: standing_observation(unit: unit_with_speed(reading: recorded_sol_rates()), size: standing_size()),
   )
   contains(s: text, pattern: "host-ba61f9")
     && contains(s: text, pattern: "build key abc")
@@ -167,7 +235,7 @@ test fn a_standing_image_is_admitted_by_digest_alone() -> Bool {
 
 test fn a_standing_image_names_its_measured_size() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
-    observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: standing_size()),
+    observation: standing_observation(unit: unit_with_speed(reading: recorded_sol_rates()), size: standing_size()),
   )
   contains(s: text, pattern: "measured at 2000000000 bytes")
 }
@@ -176,7 +244,7 @@ data borrowed_size_sentence: String = "host-ba61f9: an image with build key abc 
 
 test fn a_size_measured_at_another_file_admits_nothing() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
-    observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: borrowed_size()),
+    observation: standing_observation(unit: unit_with_speed(reading: recorded_sol_rates()), size: borrowed_size()),
   )
   text == borrowed_size_sentence
     && !contains(s: text, pattern: "other.iso")
@@ -186,17 +254,16 @@ test fn a_size_measured_at_another_file_admits_nothing() -> Bool {
 
 test fn an_unreadable_size_admits_nothing() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
-    observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: unreadable_size()),
+    observation: standing_observation(unit: unit_with_speed(reading: recorded_sol_rates()), size: unreadable_size()),
   )
-  contains(s: text, pattern: "but its size could not be read: wc of ")
-    && contains(s: text, pattern: "staging would refuse it and nothing is admitted")
+  text == "host-ba61f9: an image with build key abc stands as image sha256-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef, but its size could not be read: wc of /srv/bmc/gunbc-unit-ubuntu-24.04.3-x86_64-0123456789abcdef.iso answered no byte count: <nope>; staging would refuse it and nothing is admitted."
     && !contains(s: text, pattern: "admitted by digest")
 }
 
 test fn an_image_never_built_names_the_free_room() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: observed_of(
-      unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+      unit: unit_with_speed(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
       resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
       size: standing_size(),
@@ -213,7 +280,7 @@ test fn an_image_never_built_names_the_free_room() -> Bool {
 test fn an_unreadable_room_says_so() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: observed_of(
-      unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+      unit: unit_with_speed(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
       resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
       size: standing_size(),
@@ -226,7 +293,7 @@ test fn an_unreadable_room_says_so() -> Bool {
 
 test fn a_recorded_image_whose_file_is_gone_is_its_own_answer() -> Bool {
   let observation = observed_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
     resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path, recorded: unit_hex },
     size: standing_size(),
@@ -245,7 +312,7 @@ test fn a_recorded_image_whose_file_is_gone_is_its_own_answer() -> Bool {
 
 test fn a_record_that_disagrees_with_the_file_admits_nothing() -> Bool {
   let observation = observed_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
     resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: unit_other_hex },
     size: standing_size(),
@@ -264,7 +331,7 @@ test fn a_record_that_disagrees_with_the_file_admits_nothing() -> Bool {
 
 test fn a_record_naming_no_digest_is_reported_as_unreadable() -> Bool {
   let observation = observed_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
     resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: unit_standing_path, recorded: "nope" as std.types.NonEmptyStr },
     size: standing_size(),
@@ -281,7 +348,7 @@ test fn a_record_naming_no_digest_is_reported_as_unreadable() -> Bool {
 
 test fn a_file_answering_no_digest_is_reported_as_unreadable() -> Bool {
   let observation = observed_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
     resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: unit_standing_path, recorded: unit_hex, observed: "junk" as std.types.NonEmptyStr },
     size: standing_size(),
@@ -297,7 +364,7 @@ test fn a_file_answering_no_digest_is_reported_as_unreadable() -> Bool {
 
 test fn an_unobservable_resolution_is_reported_with_its_account() -> Bool {
   let observation = observed_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     asked: "abc" as std.types.NonEmptyStr,
     resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "the record folder could not be listed" },
     size: standing_size(),
@@ -315,7 +382,7 @@ test fn an_unobservable_resolution_is_reported_with_its_account() -> Bool {
 test fn an_image_built_for_another_unit_names_both_build_keys() -> Bool {
   let text = gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: observed_of(
-      unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+      unit: unit_with_speed(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
       resolution: standing_resolution(key: "zzz" as std.types.NonEmptyStr),
       size: standing_size(),
@@ -455,7 +522,7 @@ fn copy_of(
 
 fn happy_copy() -> gunbc.fleet.unit_live_image.UnitLiveImageCopy {
   copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -529,7 +596,7 @@ fn stage_refused(pushed_path: std.types.NonEmptyStr) -> gunbc.fleet.site_pxe_edg
 
 test fn a_refused_staging_still_carries_its_answer_and_removes_everything() -> Bool {
   match copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -548,7 +615,7 @@ test fn a_refused_staging_still_carries_its_answer_and_removes_everything() -> B
 
 test fn a_room_too_small_for_the_copy_and_the_reserve_refuses_the_copy_and_names_both_numbers() -> Bool {
   let answer = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -568,7 +635,7 @@ test fn a_room_too_small_for_the_copy_and_the_reserve_refuses_the_copy_and_names
 
 test fn an_unobserved_filesystem_relation_counts_the_reserve_too() -> Bool {
   match copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -585,7 +652,7 @@ test fn an_unobserved_filesystem_relation_counts_the_reserve_too() -> Bool {
 
 test fn a_separate_file_system_needs_only_the_copy_itself() -> Bool {
   match copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -603,7 +670,7 @@ test fn a_separate_file_system_needs_only_the_copy_itself() -> Bool {
 
 test fn a_room_too_small_for_the_copy_alone_refuses_even_on_a_separate_file_system() -> Bool {
   match copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -620,7 +687,7 @@ test fn a_room_too_small_for_the_copy_alone_refuses_even_on_a_separate_file_syst
 
 test fn an_unreadable_room_refuses_the_copy_and_removes_everything() -> Bool {
   let answer = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -644,7 +711,7 @@ test fn an_unreadable_room_refuses_the_copy_and_removes_everything() -> Bool {
 
 test fn a_failed_pull_refuses_the_copy_and_still_removes_everything() -> Bool {
   let answer = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: failed_pull,
@@ -666,7 +733,7 @@ test fn a_failed_pull_refuses_the_copy_and_still_removes_everything() -> Bool {
 
 test fn a_failed_push_refuses_the_copy_and_still_removes_everything() -> Bool {
   let answer = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -690,7 +757,7 @@ test fn a_failed_push_refuses_the_copy_and_still_removes_everything() -> Bool {
 
 test fn an_unacquired_runner_scratch_copies_nothing() -> Bool {
   match copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: unacquired_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -710,7 +777,7 @@ test fn an_unacquired_runner_scratch_copies_nothing() -> Bool {
 
 test fn an_unacquired_edge_scratch_still_removes_the_runner_scratch() -> Bool {
   let answer = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: unacquired_scratch(),
     pull: always_done,
@@ -731,7 +798,7 @@ test fn an_unacquired_edge_scratch_still_removes_the_runner_scratch() -> Bool {
 test fn no_copy_answer_names_a_location() -> Bool {
   let happy = happy_copy()
   let small = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -749,7 +816,7 @@ test fn no_copy_answer_names_a_location() -> Bool {
 
 test fn the_copy_text_names_the_reserve_reason_for_the_relation() -> Bool {
   let small = copy_of(
-    unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+    unit: unit_with_speed(reading: recorded_sol_rates()),
     runner_scratch: acquired_runner_scratch(),
     edge_scratch: acquired_edge_scratch(),
     pull: always_done,
@@ -779,7 +846,7 @@ data standing_sentence: String = "host-ba61f9: image with build key abc stands, 
 
 test fn the_standing_sentence_is_written_once_in_the_text_function() -> Bool {
   gunbc.fleet.unit_live_image.unit_live_image_observation_text(
-    observation: standing_observation(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), size: standing_size()),
+    observation: standing_observation(unit: unit_with_speed(reading: recorded_sol_rates()), size: standing_size()),
   ) == standing_sentence
 }
 
@@ -788,7 +855,7 @@ data not_built_sentence: String = "host-ba61f9: no image with build key abc has 
 test fn the_not_built_sentence_is_written_once_in_the_text_function() -> Bool {
   gunbc.fleet.unit_live_image.unit_live_image_observation_text(
     observation: observed_of(
-      unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr),
+      unit: unit_with_speed(reading: recorded_sol_rates()),
       asked: "abc" as std.types.NonEmptyStr,
       resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageNotBuilt { record_path: unit_record_path },
       size: standing_size(),
@@ -809,7 +876,7 @@ test fn a_unit_without_a_speed_stops_the_build_before_anything_else() -> Bool {
 }
 
 test fn a_baked_release_of_another_architecture_refuses_the_build() -> Bool {
-  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(baud: "115200" as std.types.NonEmptyStr), baked: baked_for(architecture: extdeps.toolchain.types.Aarch64), export: gunbc.host_command_binding.LocalCommandHost)
+  let answer = gunbc.fleet.unit_live_image.unit_live_image_build(unit: unit_with_speed(reading: recorded_sol_rates()), baked: baked_for(architecture: extdeps.toolchain.types.Aarch64), export: gunbc.host_command_binding.LocalCommandHost)
   match answer {
     gunbc.fleet.unit_live_image.BuildRefused {
       why: gunbc.fleet.unit_live_image.BakedReleaseArchitectureDiffers { host_architecture: extdeps.toolchain.types.X86_64, baked_architecture: extdeps.toolchain.types.Aarch64 },

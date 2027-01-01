@@ -4,18 +4,86 @@ type UnitLiveImageConsoleSpeed sole_constructor {
   baud: std.nat.Nat
 }
 
-fn unit_live_image_console_speed_of(reading: std.types.NonEmptyStr) -> UnitLiveImageConsoleSpeed? {
-  match parse_int(s: reading as String) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: n } =>
-      if n <= 0 {
-        std.optional.Absent
-      } else {
-        match std.checked_arithmetic.checked_int_magnitude(a: n) {
-          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => std.optional.Absent
-          std.checked_arithmetic.CheckedNatReady { value: v } => std.optional.Present { value: UnitLiveImageConsoleSpeed { baud: v } }
-        }
+type UnitLiveImageSpeedReading
+  = SolBitRates { volatile_kbps: std.types.NonEmptyStr, non_volatile_kbps: std.types.NonEmptyStr }
+  | SpcrBaud { code: std.types.NonEmptyStr }
+
+type UnitLiveImageSolEnd = VolatileEnd | NonVolatileEnd
+
+type UnitLiveImageSpeedProblem
+  = SolRateUnlisted { end: UnitLiveImageSolEnd, reading: std.types.NonEmptyStr }
+  | SolRatesDisagree { volatile: std.types.NonEmptyStr, non_volatile: std.types.NonEmptyStr }
+  | SpcrCodeUnlisted { code: std.types.NonEmptyStr }
+
+type UnitLiveImageSpeedAnswer
+  = SpeedKnown { speed: UnitLiveImageConsoleSpeed, read_from: UnitLiveImageSpeedReading }
+  | SpeedRefused { why: UnitLiveImageSpeedProblem }
+
+fn unit_live_image_console_speed_of(reading: UnitLiveImageSpeedReading) -> UnitLiveImageSpeedAnswer {
+  match reading {
+    SolBitRates { volatile_kbps: v, non_volatile_kbps: n } =>
+      match extdeps.bmc.ipmi_sol_bit_rate.ipmi_sol_bit_rate_of(printed: v) {
+        std.optional.Absent => SpeedRefused { why: SolRateUnlisted { end: VolatileEnd, reading: v } }
+        std.optional.Present { value: rv } =>
+          match extdeps.bmc.ipmi_sol_bit_rate.ipmi_sol_bit_rate_of(printed: n) {
+            std.optional.Absent => SpeedRefused { why: SolRateUnlisted { end: NonVolatileEnd, reading: n } }
+            std.optional.Present { value: rn } =>
+              if rv.baud != rn.baud {
+                SpeedRefused { why: SolRatesDisagree { volatile: v, non_volatile: n } }
+              } else {
+                SpeedKnown { speed: UnitLiveImageConsoleSpeed { baud: rv.baud }, read_from: reading }
+              }
+          }
       }
+    SpcrBaud { code: c } =>
+      match extdeps.firmware.acpi_spcr_baud_rate.acpi_spcr_baud_rate_of(code: c) {
+        std.optional.Absent => SpeedRefused { why: SpcrCodeUnlisted { code: c } }
+        std.optional.Present { value: r } => SpeedKnown { speed: UnitLiveImageConsoleSpeed { baud: r.baud }, read_from: reading }
+      }
+  }
+}
+
+fn unit_live_image_speed_answer_text(answer: UnitLiveImageSpeedAnswer) -> String {
+  match answer {
+    SpeedKnown { speed: s, read_from: from } =>
+      match from {
+        SolBitRates { volatile_kbps: v, non_volatile_kbps: _ } =>
+          join(["the serial-over-LAN bit rate ", v as String, " both ways is ", to_string(s.baud), " baud."], "")
+        SpcrBaud { code: c } =>
+          join(["the serial console redirection table names baud code ", c as String, ", which is ", to_string(s.baud), " baud."], "")
+      }
+    SpeedRefused { why: w } =>
+      match w {
+        SolRateUnlisted { end: e, reading: r } =>
+          join([
+            "the ",
+            unit_live_image_sol_end_text(end: e),
+            " serial-over-LAN bit rate <",
+            r as String,
+            "> kbps is not one of the bit rates the Intelligent Platform Management Interface specification lists for serial-over-LAN; no default is taken and no speed is recorded.",
+          ], "")
+        SolRatesDisagree { volatile: v, non_volatile: n } =>
+          join([
+            "the volatile serial-over-LAN bit rate <",
+            v as String,
+            "> kbps and the non-volatile bit rate <",
+            n as String,
+            "> kbps disagree and the reading does not say which one is in force; no default is taken and no speed is recorded.",
+          ], "")
+        SpcrCodeUnlisted { code: c } =>
+          join([
+            "the serial console redirection table names baud code <",
+            c as String,
+            ">, which is not one of the baud codes that table defines; no default is taken and no speed is recorded.",
+          ], "")
+      }
+  }
+}
+
+fn unit_live_image_sol_end_text(end: UnitLiveImageSolEnd) -> String {
+  match end {
+    VolatileEnd => "volatile"
+    NonVolatileEnd => "non-volatile"
   }
 }
 

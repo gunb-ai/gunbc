@@ -1,0 +1,21 @@
+module extdeps.firmware.acpi_spcr_baud_rate
+
+type AcpiSpcrBaudRate {
+  code: std.types.NonEmptyStr
+  baud: std.nat.Nat
+}
+
+data acpi_spcr_baud_rates: std.types.List<AcpiSpcrBaudRate> = [
+  AcpiSpcrBaudRate { code: "0x0000" as std.types.NonEmptyStr, baud: 9600 },
+  AcpiSpcrBaudRate { code: "0x0001" as std.types.NonEmptyStr, baud: 19200 },
+  AcpiSpcrBaudRate { code: "0x0002" as std.types.NonEmptyStr, baud: 38400 },
+  AcpiSpcrBaudRate { code: "0x0003" as std.types.NonEmptyStr, baud: 57600 },
+  AcpiSpcrBaudRate { code: "0x0004" as std.types.NonEmptyStr, baud: 115200 },
+]
+
+fn acpi_spcr_baud_rate_of(code: std.types.NonEmptyStr) -> AcpiSpcrBaudRate? {
+  match std.algebra.list_head(xs: filter(acpi_spcr_baud_rates, r => r.code == code)) {
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent => std.optional.Absent
+  }
+}
