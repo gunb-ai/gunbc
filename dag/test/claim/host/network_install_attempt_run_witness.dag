@@ -1235,3 +1235,106 @@ test fn a_board_carrier_port_read_from_another_host_records_nothing_and_stages_n
         && ! test.claim.host.network_install_attempt_run_witness.edge_write_followed(answer: answer)
   }
 }
+
+data tagged_attempt_id: std.types.NonEmptyStr = "att-end-tag" as std.types.NonEmptyStr
+
+fn tagged_unit(tag: String) -> gunbc.machine_intake.subject.UnitKey {
+  gunbc.machine_intake.subject.UnitKey {
+    kind: gunbc.machine_intake.subject.BoardUnitKey,
+    value: join(["host-end-tag-", tag], "") as std.types.NonEmptyStr,
+  }
+}
+
+fn tagged_payload(tag: String, unit: gunbc.machine_intake.subject.UnitKey) -> String {
+  join(
+    map(
+      [
+        tag,
+        gunbc.host.network_install_attempt.network_install_attempt_unit_kind_tag(kind: unit.kind),
+        unit.value as String,
+        gunbc.host.network_install_attempt.network_install_attempt_provider_blob(unit: unit),
+        test.claim.host.network_install_attempt_run_witness.tagged_attempt_id as String,
+        extdeps.network.mac.render_mac_address(addr: test.claim.host.install_refusal_reason_witness.client),
+        "S63XWD0YT90123K" as String,
+        std.integer.int_to_decimal_string(value: 1793300000000),
+        std.integer.int_to_decimal_string(value: 1793300006000),
+        "/srv4/tftpboot/grub/grub.cfg-00-25-90-00-00-01" as String,
+        "dispatch-end-tag" as String,
+      ],
+      f => std.judgment_contract.length_prefixed_encode(s: f)
+    ),
+    ""
+  )
+}
+
+fn tagged_store(tag: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  let unit = test.claim.host.network_install_attempt_run_witness.tagged_unit(tag: tag)
+  gunbc.filesystem_model.ModeledFilesystem {
+    directories: ["/", test.claim.host.network_install_attempt_run_witness.attempt_root as String],
+    files: [
+      gunbc.filesystem_model.ModeledFile {
+        path: join(
+          [
+            test.claim.host.network_install_attempt_run_witness.attempt_root as String,
+            "/",
+            gunbc.host.network_install_attempt.network_install_attempt_slot_key(unit: unit) as String,
+            ".1",
+          ],
+          ""
+        ),
+        content: test.claim.host.network_install_attempt_run_witness.tagged_payload(tag: tag, unit: unit),
+      },
+    ],
+    refused_reads: [],
+    stats: [],
+  }
+}
+
+fn tagged_reading(tag: String) -> gunbc.host.network_install_attempt.NetworkInstallAttemptReading {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.host.network_install_attempt_run_witness.run_frame(
+      initial: test.claim.host.network_install_attempt_run_witness.tagged_store(tag: tag)
+    ),
+    subject: fn(_scope) {
+      gunbc.host.network_install_attempt.read_attempt(
+        root: test.claim.host.network_install_attempt_run_witness.attempt_root,
+        unit: test.claim.host.network_install_attempt_run_witness.tagged_unit(tag: tag),
+      )
+    },
+  ) {
+    v2.std.witness_evaluation.WitnessReturned { value: reading, route: _ } => reading
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: diagnostic } =>
+      gunbc.host.network_install_attempt.AttemptSlotUnreadable {
+        detail: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic),
+      }
+    v2.std.witness_evaluation.WitnessInterrupted { at: _, route: _, state: _ } =>
+      gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: "the witness frame was interrupted" }
+  }
+}
+
+fn tagged_kind(tag: String) -> String {
+  match test.claim.host.network_install_attempt_run_witness.tagged_reading(tag: tag) {
+    gunbc.host.network_install_attempt.AttemptSlotAbsent => "absent"
+    gunbc.host.network_install_attempt.AttemptReadingOpen { record: record } =>
+      if record.attempt_id == test.claim.host.network_install_attempt_run_witness.tagged_attempt_id { "open" } else { "open-other-id" }
+    gunbc.host.network_install_attempt.AttemptReadingClosed { record: record } =>
+      if record.attempt_id == test.claim.host.network_install_attempt_run_witness.tagged_attempt_id { "closed" } else { "closed-other-id" }
+    gunbc.host.network_install_attempt.AttemptSlotUnreadable { detail: detail } =>
+      concat("unreadable:", detail)
+    gunbc.host.network_install_attempt.AttemptSlotMalformed { payload: _ } => "malformed"
+  }
+}
+
+test fn an_unknown_end_tag_refuses_the_slot_as_malformed_while_open_and_closed_are_read() -> std.process.ProcessExit {
+  let open_kind = test.claim.host.network_install_attempt_run_witness.tagged_kind(tag: "o")
+  let closed_kind = test.claim.host.network_install_attempt_run_witness.tagged_kind(tag: "c")
+  let unknown_kind = test.claim.host.network_install_attempt_run_witness.tagged_kind(tag: "x")
+  if open_kind == "open" && closed_kind == "closed" && unknown_kind == "malformed" {
+    std.process.ExitSuccess
+  } else {
+    std.process.ExitFailure {
+      code: 1,
+      reason: join(["open=", open_kind, " closed=", closed_kind, " unknown=", unknown_kind], "") as std.types.NonEmptyStr,
+    }
+  }
+}

@@ -216,18 +216,21 @@ fn network_install_attempt_record_of_fields(fields: std.types.List<String>) -> s
                                 match network_install_attempt_paths_from_blob(blob: network_install_attempt_field_at(xs: fields, index: 9)) {
                                   std.optional.Absent => std.optional.Absent
                                   std.optional.Present { value: paths } =>
-                                    std.optional.Present {
-                                      value: NetworkInstallAttemptRecord {
-                                        attempt_id: attempt_id,
-                                        unit: unit,
-                                        card_mac: card_mac,
-                                        disk_serial: disk_serial,
-                                        started_at: started_at,
-                                        expires_at: expires_at,
-                                        binding_paths: paths,
-                                        dispatch_owner: dispatch_owner,
-                                        end: network_install_attempt_end_of_tag(tag: network_install_attempt_field_at(xs: fields, index: 0)),
-                                      },
+                                    match network_install_attempt_end_of_tag(tag: network_install_attempt_field_at(xs: fields, index: 0)) {
+                                      std.optional.Absent => std.optional.Absent
+                                      std.optional.Present { value: end } => std.optional.Present {
+                                        value: NetworkInstallAttemptRecord {
+                                          attempt_id: attempt_id,
+                                          unit: unit,
+                                          card_mac: card_mac,
+                                          disk_serial: disk_serial,
+                                          started_at: started_at,
+                                          expires_at: expires_at,
+                                          binding_paths: paths,
+                                          dispatch_owner: dispatch_owner,
+                                          end: end,
+                                        },
+                                      }
                                     }
                                 }
                             }
@@ -240,8 +243,15 @@ fn network_install_attempt_record_of_fields(fields: std.types.List<String>) -> s
   }
 }
 
-fn network_install_attempt_end_of_tag(tag: String) -> NetworkInstallAttemptEnd =
-  if tag == "c" { AttemptClosedBeforePublication } else { AttemptOpen }
+fn network_install_attempt_end_of_tag(tag: String) -> std.optional.Optional<NetworkInstallAttemptEnd> {
+  if tag == "o" {
+    std.optional.Present { value: AttemptOpen }
+  } else if tag == "c" {
+    std.optional.Present { value: AttemptClosedBeforePublication }
+  } else {
+    std.optional.Absent
+  }
+}
 
 fn network_install_attempt_reading(payload: std.optional.Optional<String>) -> NetworkInstallAttemptReading {
   match payload {
