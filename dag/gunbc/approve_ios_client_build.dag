@@ -1,0 +1,81 @@
+module gunbc.approve_ios_client_build
+
+
+fn approve_ios_client_productions() -> std.types.List<gunbc.generated_artifact_production.GeneratedArtifactProduction> {
+  [
+    gunbc.auth.approval_device_redemption_fixtures.approval_device_vectors_artifact_production,
+    gunbc.approve_ios_swift_protocol.approve_ios_protocol_swift_artifact_production,
+    gunbc.approve_ios_swift_wire.approve_ios_wire_swift_artifact_production,
+    gunbc.approve_ios_swift_enrolment_machine.approve_ios_enrolment_machine_swift_artifact_production,
+    gunbc.approve_ios_swift_operation_errors.approve_ios_operation_errors_swift_artifact_production,
+    gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_protocol_vector_tests_swift_artifact_production,
+    gunbc.approve_ios_swift_enrolment_machine.approve_ios_enrolment_machine_tests_swift_artifact_production,
+    gunbc.approve_ios_swift_operation_errors.approve_ios_operation_errors_tests_swift_artifact_production,
+    gunbc.approve_ios_project.approve_ios_project_yml_artifact_production
+  ]
+}
+
+fn client_input_path(root: String, a: gunbc.generated_artifact.GeneratedArtifact) -> String {
+  concat(root, gunbc.generated_artifact.artifact_path(a: a))
+}
+
+fn client_input_readback(path: String, generated: String, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
+  match read {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["ApproveIosInputUnreadable: ", path, ": ", error], ""))
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+      if content == generated {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: join(["ApproveIosInputDiffers: ", path, " does not hold the bytes its producer generated"], ""))
+      }
+  }
+}
+
+fn write_client_input(root: String, production: gunbc.generated_artifact_production.GeneratedArtifactProduction) -> std.process.ProcessExit {
+  let path = client_input_path(root: root, a: production.artifact)
+  match production.generate() {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: join(["ApproveIosInputRefused: ", path, ": ", reason], ""))
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      match gunbc.generated_artifact_write.write_generated_artifact(a: production.artifact, path: path, content: content) {
+        std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+        std.process.ExitSuccess => {
+          let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+          client_input_readback(
+            path: path,
+            generated: content,
+            read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: back.content, success: back.success, error: back.error)
+          )
+        }
+      }
+  }
+}
+
+fn write_client_inputs(root: String, productions: std.types.List<gunbc.generated_artifact_production.GeneratedArtifactProduction>) -> std.process.ProcessExit {
+  fold(productions, init: std.process.ExitSuccess, f: fn(acc, p) {
+    match acc {
+      std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+      std.process.ExitSuccess => write_client_input(root: root, production: p)
+    }
+  })
+}
+
+fn generate_xcode_project(root: String) -> std.process.ProcessExit {
+  let spec = client_input_path(root: root, a: gunbc.generated_artifact.ApproveIosProjectYmlArtifact)
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.xcodegen.generate_command.xcodegen_generate_command(spec_path: spec), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code, stderr } => std.process.exit_failure(
+      reason: join(["XcodeGenFailed: xcodegen generate --spec ", spec, " exited ", std.integer.int_to_decimal_string(exit_code), ": ", stderr], "")
+    )
+    _ => std.process.ExitSuccess
+  }
+}
+
+fn client_project_from(root: String, productions: std.types.List<gunbc.generated_artifact_production.GeneratedArtifactProduction>) -> std.process.ProcessExit {
+  match write_client_inputs(root: root, productions: productions) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess => generate_xcode_project(root: root)
+  }
+}
+
+fn generate_project() -> std.process.ProcessExit {
+  client_project_from(root: "", productions: approve_ios_client_productions())
+}

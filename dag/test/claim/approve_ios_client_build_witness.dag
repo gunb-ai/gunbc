@@ -1,0 +1,49 @@
+module test.claim.approve_ios_client_build_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data app_directory: String = "apps/approve-ios/"
+
+fn produced_paths() -> std.types.List<String> {
+  map(gunbc.approve_ios_client_build.approve_ios_client_productions(), p => gunbc.generated_artifact.artifact_path(a: p.artifact))
+}
+
+fn target_resource_paths(t: extdeps.xcodegen.project_spec.XcodeGenTarget) -> std.types.List<String> {
+  flat_map(t.sources, s => match s {
+    extdeps.xcodegen.project_spec.ResourcePath { path: p } => [p]
+    extdeps.xcodegen.project_spec.SourcePath { path: _ } => []
+  })
+}
+
+fn registered_app_paths() -> std.types.List<String> {
+  filter(map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a)), p => starts_with(s: p, prefix: app_directory))
+}
+
+test fn every_generated_file_in_the_app_is_written_before_xcodegen() -> Bool {
+  length(registered_app_paths()) > 0
+    && all(registered_app_paths(), p => any(produced_paths(), x => x == p))
+}
+
+test fn every_resource_the_project_reads_outside_the_app_is_written_before_xcodegen() -> Bool {
+  let resources = target_resource_paths(t: gunbc.approve_ios_project.approve_tests_target)
+  length(resources) > 0
+    && all(resources, r => any(produced_paths(), x => concat("../../", x) == r))
+}
+
+test fn no_file_the_mac_build_writes_is_committed() -> Bool {
+  all(gunbc.approve_ios_client_build.approve_ios_client_productions(), p => !gunbc.generated_artifact_commitment.artifact_is_committed(a: p.artifact))
+}
+
+fn readback_reason(read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> String {
+  match gunbc.approve_ios_client_build.client_input_readback(path: "p", generated: "new", read: read) {
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: r } => r
+  }
+}
+
+test fn only_the_generated_bytes_are_accepted_on_readback() -> Bool {
+  readback_reason(read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "new" }) == ""
+    && starts_with(s: readback_reason(read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "old" }), prefix: "ApproveIosInputDiffers: p")
+    && starts_with(s: readback_reason(read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "gone" }), prefix: "ApproveIosInputUnreadable: p")
+}
