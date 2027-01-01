@@ -13,3 +13,58 @@ data supermicro_h11ssl_unit4_live_image: gunbc.fleet.unit_live_image.UnitLiveIma
   console_device: "ttyS1" as std.types.NonEmptyStr,
   console_speed: std.optional.Absent,
 }
+
+data unit_live_image_observe_receipt_path: String = "target/unit-live-image-observe-receipt.txt"
+
+fn supermicro_h11ssl_unit4_record_unread() -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution {
+  gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: "this entry dispatches no record read" }
+}
+
+fn supermicro_h11ssl_unit4_size_unmeasured() -> gunbc.provisioning.seeded_install_media_publish.SeededImageSize {
+  gunbc.provisioning.seeded_install_media_publish.SizeUnreadable { reason: "this entry measures no file" }
+}
+
+fn supermicro_h11ssl_unit4_room_unread() -> gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace {
+  gunbc.fleet.site_pxe_edge_live_staging.FreeSpaceUnreadable { reason: "this entry reads no file system" }
+}
+
+fn supermicro_h11ssl_unit4_sol_info_undispatched() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandNotDispatched { reason: "this entry dispatches no board management controller read" }
+}
+
+fn supermicro_h11ssl_unit4_observe() -> gunbc.fleet.unit_live_image.UnitLiveImageRun {
+  match gunbc.fleet.unit_live_image.unit_live_image_asked_build_key(unit: supermicro_h11ssl_unit4_live_image, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice.ReleaseNotBakedOnThisUnit) {
+    std.optional.Present { value: key } =>
+      gunbc.fleet.unit_live_image.unit_live_image_observe_run(
+        unit: supermicro_h11ssl_unit4_live_image,
+        asked_build_key: key,
+        resolution: supermicro_h11ssl_unit4_record_unread(),
+        standing_size: supermicro_h11ssl_unit4_size_unmeasured(),
+        room: supermicro_h11ssl_unit4_room_unread(),
+        sol_info: supermicro_h11ssl_unit4_sol_info_undispatched,
+      )
+    std.optional.Absent =>
+      gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.ConsoleSpeedMissing { unit: supermicro_h11ssl_unit4_live_image }, read: [] }
+  }
+}
+
+fn supermicro_h11ssl_unit4_observe_wet() -> std.process.ProcessExit {
+  let run = supermicro_h11ssl_unit4_observe()
+  match run {
+    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ }, read: _ } => std.process.ExitSuccess
+    _ => std.process.exit_failure(reason: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run))
+  }
+}
+
+data gunbc_ci_unit_live_image_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
+  module: "gunbc.machine_intake.supermicro_h11ssl_unit_identity",
+  function: "supermicro_h11ssl_unit4_observe_wet",
+)
+
+fn gunbc_ci_unit_live_image_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    target: gunbc_ci_unit_live_image_observe_target,
+    receipt_rel: std.optional.Present { value: unit_live_image_observe_receipt_path },
+  )
+}

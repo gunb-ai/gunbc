@@ -644,3 +644,122 @@ fn unit_live_image_copy_removals_text(runner_scratch_removed: gunbc.host_command
       }
   }
 }
+
+data unit_live_image_sol_non_volatile_label: String = "Non-Volatile Bit Rate (kbps)"
+
+fn unit_live_image_sol_speed_reading(answer: String) -> std.optional.Optional<UnitLiveImageSpeedReading> {
+  match extdeps.bmc.ipmitool_print_read.nonempty(v: extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: answer, label: extdeps.bmc.ipmitool_print_read.ipmi_sol_info_label_text(label: extdeps.bmc.ipmitool_print_read.VolatileBitRate))) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: volatile_rate } =>
+      match extdeps.bmc.ipmitool_print_read.nonempty(v: extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: answer, label: unit_live_image_sol_non_volatile_label)) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: non_volatile_rate } =>
+          std.optional.Present { value: SolBitRates { volatile_kbps: volatile_rate, non_volatile_kbps: non_volatile_rate } }
+      }
+  }
+}
+
+type UnitLiveImageSpeedBlind
+  = ReadingDidNotAnswer
+  | ReadingCarriesNoBitRates
+  | ReadingRefused { answer: UnitLiveImageSpeedAnswer }
+
+type UnitLiveImageRun
+  = Observed { observation: UnitLiveImageObservation, read: std.types.List<std.types.NonEmptyStr> }
+  | SpeedReadingLost { unit: UnitLiveImageUnit, why: UnitLiveImageSpeedBlind, read: std.types.List<std.types.NonEmptyStr> }
+
+fn unit_live_image_unit_with_speed(unit: UnitLiveImageUnit, speed: UnitLiveImageConsoleSpeed) -> UnitLiveImageUnit {
+  UnitLiveImageUnit {
+    machine: unit.machine,
+    architecture: unit.architecture,
+    console_device: unit.console_device,
+    console_speed: std.optional.Present { value: speed },
+  }
+}
+
+fn unit_live_image_asked_build_key(unit: UnitLiveImageUnit, baked: gunbc.runner.runner_host_medium.RunnerHostBakedReleaseChoice) -> std.types.NonEmptyStr? {
+  match unit_live_image_runner_host_row(unit: unit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } =>
+      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: row, baked: baked) {
+        gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } =>
+          std.optional.Present { value: extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: i) }
+        _ => std.optional.Absent
+      }
+  }
+}
+
+fn unit_live_image_observe_run(
+  unit: UnitLiveImageUnit,
+  asked_build_key: std.types.NonEmptyStr,
+  resolution: gunbc.provisioning.seeded_install_media_publish.SeededImageResolution,
+  standing_size: gunbc.provisioning.seeded_install_media_publish.SeededImageSize,
+  room: gunbc.fleet.site_pxe_edge_live_staging.SitePxeEdgeLiveStagingFreeSpace,
+  sol_info: fn() -> gunbc.host_command_binding.HostCommandOutcome,
+) -> UnitLiveImageRun {
+  match unit.console_speed {
+    std.optional.Present { value: _ } =>
+      Observed { observation: unit_live_image_observe(unit: unit, asked_build_key: asked_build_key, resolution: resolution, standing_size: standing_size, room: room), read: [] }
+    std.optional.Absent =>
+      match sol_info() {
+        gunbc.host_command_binding.HostCommandDone { stdout: out } =>
+          match unit_live_image_sol_speed_reading(answer: out) {
+            std.optional.Absent => SpeedReadingLost { unit: unit, why: ReadingCarriesNoBitRates, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+            std.optional.Present { value: reading } =>
+              match unit_live_image_console_speed_of(reading: reading) {
+                SpeedKnown { speed: speed, read_from: _ } =>
+                Observed { observation: unit_live_image_observe(unit: unit_live_image_unit_with_speed(unit: unit, speed: speed), asked_build_key: asked_build_key, resolution: resolution, standing_size: standing_size, room: room), read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+              SpeedRefused { why: w } =>
+                SpeedReadingLost { unit: unit, why: ReadingRefused { answer: SpeedRefused { why: w } }, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+            }
+          }
+        gunbc.host_command_binding.HostCommandFailed { exit_code: _, stderr: _ } =>
+          SpeedReadingLost { unit: unit, why: ReadingDidNotAnswer, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+        gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: _, stdout: _, stderr: _ } =>
+          SpeedReadingLost { unit: unit, why: ReadingDidNotAnswer, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+        gunbc.host_command_binding.HostCommandNotDispatched { reason: _ } =>
+          SpeedReadingLost { unit: unit, why: ReadingDidNotAnswer, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+        gunbc.host_command_binding.HostCommandUnanswered { cause: _ } =>
+          SpeedReadingLost { unit: unit, why: ReadingDidNotAnswer, read: [gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read] }
+      }
+  }
+}
+
+fn unit_live_image_run_text(run: UnitLiveImageRun) -> String {
+  match run {
+    Observed { observation: o, read: _ } => unit_live_image_observation_text(observation: o)
+    SpeedReadingLost { unit: u, why: w, read: _ } =>
+      match w {
+        ReadingDidNotAnswer =>
+          join([u.machine as String, ": the console serial speed is not on its row and the reading `", gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read as String, "` on the board management controller did not answer; nothing is built, copied or admitted until the speed is a row."], "")
+        ReadingCarriesNoBitRates =>
+          join([u.machine as String, ": the reading `", gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read as String, "` answered without naming both the volatile and the non-volatile bit rate; nothing is built, copied or admitted until the speed is a row."], "")
+        ReadingRefused { answer: a } =>
+          join([unit_live_image_speed_answer_text(answer: a), " Nothing is built, copied or admitted until the speed is a row."], "")
+      }
+  }
+}
+
+type UnitLiveImageScratchPair
+  = ScratchPairAcquired { runner_dir: std.types.NonEmptyStr, edge_dir: std.types.NonEmptyStr }
+  | RunnerDirMissing { outcome: gunbc.host_command_binding.ScratchOutcome }
+  | EdgeDirMissing { outcome: gunbc.host_command_binding.ScratchOutcome }
+
+fn unit_live_image_acquire_scratch(kind: gunbc.host_command_binding.HostTransportKind, host: gunbc.host_command_binding.CommandHost) -> gunbc.host_command_binding.ScratchAcquisition {
+  gunbc.host_command_binding.scratch_acquisition_of(
+    kind: kind,
+    prefix: unit_live_image_scratch_prefix,
+    leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: unit_live_image_scratch_template)),
+  )
+}
+
+fn unit_live_image_acquire_scratch_pair(runner: fn() -> gunbc.host_command_binding.ScratchAcquisition, edge: fn() -> gunbc.host_command_binding.ScratchAcquisition) -> UnitLiveImageScratchPair {
+  match runner() {
+    gunbc.host_command_binding.ScratchAcquired { dir: runner_dir } =>
+      match edge() {
+        gunbc.host_command_binding.ScratchAcquired { dir: edge_dir } => ScratchPairAcquired { runner_dir: runner_dir, edge_dir: edge_dir }
+        gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => EdgeDirMissing { outcome: o }
+      }
+    gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RunnerDirMissing { outcome: o }
+  }
+}

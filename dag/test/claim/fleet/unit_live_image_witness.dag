@@ -887,3 +887,192 @@ test fn a_baked_release_of_another_architecture_refuses_the_build() -> Bool {
     && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "Aarch64")
     && contains(s: gunbc.fleet.unit_live_image.unit_live_image_build_text(answer: answer), pattern: "the image is not built")
 }
+
+data unit_sol_recorded_answer: std.types.NonEmptyStr = "Set in progress                 : set-complete\nEnabled                         : true\nPrivilege Level                 : OPERATOR\nCharacter Accumulate Level (ms) : 0\nCharacter Send Threshold        : 0\nRetry Count                     : 0\nRetry Interval (ms)             : 0\nVolatile Bit Rate (kbps)        : 115.2\nNon-Volatile Bit Rate (kbps)    : 115.2\nPayload Channel                 : 1 (0x01)\nPayload Port                    : 623"
+
+fn sol_answer_of(volatile: std.types.NonEmptyStr, non_volatile: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([
+    extdeps.bmc.ipmitool_print_read.ipmi_sol_info_label_text(label: extdeps.bmc.ipmitool_print_read.VolatileBitRate),
+    "        : ",
+    volatile as String,
+    "\n",
+    gunbc.fleet.unit_live_image.unit_live_image_sol_non_volatile_label,
+    "    : ",
+    non_volatile as String,
+  ], "")
+}
+
+fn sol_answer_recorded() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandDone { stdout: unit_sol_recorded_answer as String }
+}
+
+fn sol_answer_disagreeing() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandDone { stdout: sol_answer_of(volatile: "115.2" as std.types.NonEmptyStr, non_volatile: "9.6" as std.types.NonEmptyStr) as String }
+}
+
+fn sol_answer_without_rates() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandDone { stdout: "Enabled : true\nPrivilege Level : OPERATOR" }
+}
+
+fn sol_answer_unlisted() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandDone { stdout: sol_answer_of(volatile: "115.2" as std.types.NonEmptyStr, non_volatile: "7" as std.types.NonEmptyStr) as String }
+}
+
+fn sol_reading_not_dispatched() -> gunbc.host_command_binding.HostCommandOutcome {
+  gunbc.host_command_binding.HostCommandNotDispatched { reason: "the reader was never reached" }
+}
+
+fn observe_with(unit: gunbc.fleet.unit_live_image.UnitLiveImageUnit, sol_info: fn() -> gunbc.host_command_binding.HostCommandOutcome) -> gunbc.fleet.unit_live_image.UnitLiveImageRun {
+  gunbc.fleet.unit_live_image.unit_live_image_observe_run(
+    unit: unit,
+    asked_build_key: "abc" as std.types.NonEmptyStr,
+    resolution: standing_resolution(key: "abc" as std.types.NonEmptyStr),
+    standing_size: standing_size(),
+    room: room_with(bytes: 9000000000),
+    sol_info: sol_info,
+  )
+}
+
+test fn the_recorded_sol_info_answer_yields_both_bit_rates() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_sol_speed_reading(answer: unit_sol_recorded_answer as String) {
+    std.optional.Present { value: SolBitRates { volatile_kbps: v, non_volatile_kbps: n } } => (v as String) == "115.2" && (n as String) == "115.2"
+    _ => false
+  }
+}
+
+test fn a_sol_info_answer_without_both_labels_yields_no_reading() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_sol_speed_reading(answer: "Enabled : true\nPrivilege Level : OPERATOR") {
+    std.optional.Absent => true
+    _ => false
+  }
+}
+
+test fn the_observe_run_with_a_missing_speed_reads_only_the_sol_info_reading() -> Bool {
+  let run = observe_with(unit: john_row(), sol_info: sol_answer_recorded)
+  match run {
+    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.StandingImage { unit: u, built: b, path: _, size: _ }, read: r } =>
+      u.machine == gunbc.fleet.fleet_host_identity.operator_host_ba61f9 && (b.build_key as String) == "abc" && count(r) == 1 && count(filter(r, n => (n as String) == (gunbc.machine_intake.bmc_first_contact_reading.bmc_ipmi_sol_info_read as String))) == 1
+    _ => false
+  }
+}
+
+test fn the_observe_run_with_the_speed_on_the_row_reads_nothing() -> Bool {
+  let run = observe_with(unit: unit_with_speed(reading: recorded_sol_rates()), sol_info: sol_answer_recorded)
+  match run {
+    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.StandingImage { unit: _, built: _, path: _, size: _ }, read: r } => count(r) == 0
+    _ => false
+  }
+}
+
+test fn a_sol_info_reading_that_did_not_answer_refuses_the_run_naming_the_reading() -> Bool {
+  let run = observe_with(unit: john_row(), sol_info: sol_reading_not_dispatched)
+  match run {
+    gunbc.fleet.unit_live_image.SpeedReadingLost { unit: u, why: gunbc.fleet.unit_live_image.ReadingDidNotAnswer, read: _ } =>
+      u.machine == gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "ipmitool sol info <channel>")
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "did not answer")
+    _ => false
+  }
+}
+
+test fn a_sol_info_reading_without_bit_rates_refuses_the_run_naming_both_rates() -> Bool {
+  let run = observe_with(unit: john_row(), sol_info: sol_answer_without_rates)
+  match run {
+    gunbc.fleet.unit_live_image.SpeedReadingLost { unit: _, why: gunbc.fleet.unit_live_image.ReadingCarriesNoBitRates, read: r } =>
+      count(r) == 1
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "volatile")
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "non-volatile")
+    _ => false
+  }
+}
+
+test fn a_sol_info_reading_with_an_unlisted_bit_rate_refuses_the_run_naming_the_end() -> Bool {
+  let run = observe_with(unit: john_row(), sol_info: sol_answer_unlisted)
+  match run {
+    gunbc.fleet.unit_live_image.SpeedReadingLost { unit: _, why: gunbc.fleet.unit_live_image.ReadingRefused { answer: _ }, read: _ } =>
+      string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "7")
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "non-volatile")
+    _ => false
+  }
+}
+
+test fn two_sol_rates_that_disagree_refuse_the_run_naming_both() -> Bool {
+  let run = observe_with(unit: john_row(), sol_info: sol_answer_disagreeing)
+  match run {
+    gunbc.fleet.unit_live_image.SpeedReadingLost { unit: _, why: gunbc.fleet.unit_live_image.ReadingRefused { answer: _ }, read: _ } =>
+      string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "115.2")
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "9.6")
+    _ => false
+  }
+}
+
+test fn no_observe_outcome_names_a_build_a_copy_or_a_scratch() -> Bool {
+  !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: john_row(), sol_info: sol_answer_recorded)), pattern: "scratch")
+    && !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: john_row(), sol_info: sol_answer_recorded)), pattern: "mktemp")
+    && !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: john_row(), sol_info: sol_reading_not_dispatched)), pattern: "scp")
+    && !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: john_row(), sol_info: sol_answer_without_rates)), pattern: "scratch")
+    && !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: john_row(), sol_info: sol_answer_unlisted)), pattern: "mktemp")
+    && !string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: observe_with(unit: unit_with_speed(reading: recorded_sol_rates()), sol_info: sol_answer_recorded)), pattern: "scp")
+}
+
+test fn the_john_observe_entry_reports_the_missing_speed_and_reads_nothing() -> Bool {
+  let run = gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_observe()
+  match run {
+    gunbc.fleet.unit_live_image.Observed { observation: gunbc.fleet.unit_live_image.ConsoleSpeedMissing { unit: u }, read: r } =>
+      u.machine == gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+        && count(r) == 0
+        && string_contains(s: gunbc.fleet.unit_live_image.unit_live_image_run_text(run: run), pattern: "ipmitool sol info <channel>")
+    _ => false
+  }
+}
+
+test fn the_john_wet_entry_fails_with_the_missing_speed_sentence() -> Bool {
+  match gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit4_observe_wet() {
+    std.process.ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "host-ba61f9")
+        && string_contains(s: r, pattern: "ipmitool sol info <channel>")
+        && !string_contains(s: r, pattern: "image sha256-")
+    std.process.ExitSuccess => false
+  }
+}
+
+fn scratch_acquired(dir: std.types.NonEmptyStr) -> gunbc.host_command_binding.ScratchAcquisition {
+  gunbc.host_command_binding.ScratchAcquired { dir: dir }
+}
+
+fn scratch_runner_acquired() -> gunbc.host_command_binding.ScratchAcquisition {
+  scratch_acquired(dir: "/var/tmp/gunbc-unit-live-image.runner" as std.types.NonEmptyStr)
+}
+
+fn scratch_edge_acquired() -> gunbc.host_command_binding.ScratchAcquisition {
+  scratch_acquired(dir: "/var/tmp/gunbc-unit-live-image.edge" as std.types.NonEmptyStr)
+}
+
+fn scratch_runner_missing() -> gunbc.host_command_binding.ScratchAcquisition {
+  gunbc.host_command_binding.ScratchNotAcquired { outcome: gunbc.host_command_binding.CreationFailed { exit_code: 1, stderr: "no directory" } }
+}
+
+fn scratch_edge_missing() -> gunbc.host_command_binding.ScratchAcquisition {
+  gunbc.host_command_binding.ScratchNotAcquired { outcome: gunbc.host_command_binding.CreationUnanswered { cause: "no answer" } }
+}
+
+test fn both_scratch_dirs_are_named_when_both_are_acquired() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch_pair(runner: scratch_runner_acquired, edge: scratch_edge_acquired) {
+    gunbc.fleet.unit_live_image.ScratchPairAcquired { runner_dir: rd, edge_dir: ed } => (rd as String) == "/var/tmp/gunbc-unit-live-image.runner" && (ed as String) == "/var/tmp/gunbc-unit-live-image.edge"
+    _ => false
+  }
+}
+
+test fn an_unacquired_runner_scratch_never_asks_for_the_edge_dir() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch_pair(runner: scratch_runner_missing, edge: scratch_edge_acquired) {
+    gunbc.fleet.unit_live_image.RunnerDirMissing { outcome: gunbc.host_command_binding.CreationFailed { exit_code: e, stderr: s } } => e == 1 && s == "no directory"
+    _ => false
+  }
+}
+
+test fn an_unacquired_edge_scratch_names_its_own_outcome() -> Bool {
+  match gunbc.fleet.unit_live_image.unit_live_image_acquire_scratch_pair(runner: scratch_runner_acquired, edge: scratch_edge_missing) {
+    gunbc.fleet.unit_live_image.EdgeDirMissing { outcome: gunbc.host_command_binding.CreationUnanswered { cause: c } } => c == "no answer"
+    _ => false
+  }
+}
