@@ -106,3 +106,20 @@ test data a_present_wrapper_at_a_required_field_is_refused: gunbc.instruments.mu
     rendered_path: "src/dw_claim_b_opt.rs",
     rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "DeclaredTypeNotInhabited", subject: "record literal field 'diagnostics'")]
   )
+
+data bare_list_source: String = "module dw_claim_b_bare\nimport std.types { List }\ntype Foo { items: List }\n"
+
+data parameterized_list_source: String = "module dw_claim_b_param\nimport std.types { List }\ntype Foo { items: List<Int> }\n"
+
+test data a_bare_container_without_type_arguments_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.diagnostics_semantic_classes_witness.bare_list_source)),
+    rendered_path: "src/dw_claim_b_bare.rs",
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ArityMismatch", subject: "List")]
+  )
+
+test data a_parameterized_container_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.diagnostics_semantic_classes_witness.parameterized_list_source)),
+    paths: ["src/dw_claim_b_param.rs"]
+  )
