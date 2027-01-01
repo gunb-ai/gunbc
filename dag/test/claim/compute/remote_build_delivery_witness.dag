@@ -173,3 +173,40 @@ test fn a_leg_that_lost_its_answer_observed_nothing_and_is_not_read_back_as_runn
     })
     && !std.delivery.may_resend_non_idempotent(d: gunbc.compute.remote_build.remote_build_delivery_of(a: lost))
 }
+
+test fn a_readback_of_each_unobserving_answer_states_its_cause_as_one_sentence() -> Bool {
+  let lost = gunbc.compute.remote_build.HostOutcomeUnknown { detail: "stdout ended without [RESULT] after two hosts, srv-a and srv-b" }
+  let full = gunbc.compute.remote_build.HostCapacityFull { detail: "pool srv-pool full at [slot 3 of 4], walk stops here", retry: std.retry_law.RetryHintDelay { delay: std.measure.second(count: 5) } }
+  let setup = gunbc.compute.remote_build.HostSetupCheckFails { findings: [gunbc.compute.remote_build_wire.RemoteBuildSetupFinding { subject: "disk" as std.types.NonEmptyStr, detail: "free space 4%, [below floor]" }] }
+  let eclass = gunbc.compute.remote_build.HostExecutionClassRefused { admission: gunbc.fabric.fabric_executor_class.ExecutionClassUnclassified { host: "srv-a" as product.host_identity.HostIdentity, required: std.optional.Absent }, detail: "amd64 requested, host arch arm64 [unclassified]" }
+  let route = gunbc.compute.remote_build.HostRouteDoesNotServe { detail: "route fabric-build, no host [serves]" }
+  let name = gunbc.compute.remote_build.HostNameUnresolved { name: "srv-gone", detail: "resolver found no address for srv-gone, tried tailnet and dns" }
+  (match gunbc.compute.remote_build.remote_build_readback_of(a: lost) {
+    std.delivery.ReadbackUnavailable { cause } => cause == "the leg ended without the host's answer, so it observed nothing about this identity: stdout ended without [RESULT] after two hosts, srv-a and srv-b"
+    _ => false
+  })
+    && (match gunbc.compute.remote_build.remote_build_readback_of(a: full) {
+      std.delivery.ReadbackUnavailable { cause } => cause == "a capacity answer reports the pool, not this identity's standing: pool srv-pool full at [slot 3 of 4], walk stops here"
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_readback_of(a: setup) {
+      std.delivery.ReadbackUnavailable { cause } => cause == "a setup-check exclusion never sent this identity to the host: the host's own setup check fails: disk: free space 4%, [below floor]"
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_readback_of(a: eclass) {
+      std.delivery.ReadbackUnavailable { cause } => cause == "an execution-class placement refusal never observed this identity's standing: amd64 requested, host arch arm64 [unclassified]"
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_readback_of(a: route) {
+      std.delivery.ReadbackUnavailable { cause } => cause == "a route-placement refusal never observed this identity's standing: route fabric-build, no host [serves]"
+      _ => false
+    })
+    && (match gunbc.compute.remote_build.remote_build_readback_of(a: name) {
+      std.delivery.ReadbackUnavailable { cause } => cause == "the client could not resolve the host's name, so no leg reached it: resolver found no address for srv-gone, tried tailnet and dns"
+      _ => false
+    })
+    && gunbc.compute.remote_build_client.remote_build_open_standing_detail(d: std.delivery.settle_by_readback(
+      d: gunbc.compute.remote_build.remote_build_delivery_of(a: lost),
+      rb: gunbc.compute.remote_build.remote_build_readback_of(a: lost)
+    )) == "the effect is still open and is settled only by readback, never by a re-send: the leg ended without the host's answer, so it observed nothing about this identity: stdout ended without [RESULT] after two hosts, srv-a and srv-b"
+}
