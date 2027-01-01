@@ -82,6 +82,20 @@ fn stage0_std_core_modules() -> std.types.List<String> {
 fn stage0_std_nodes_modules() -> std.types.List<String> {
   [
     "std_kernel_spelling",
+    "std_occurrence_identity",
+    "std_generated_provider",
+    "std_source_annotation",
+    "std_operator_realization",
+    "v1_std_core"
+  ]
+}
+
+fn stage0_std_surface_modules() -> std.types.List<String> {
+  [
+    "std_effects",
+    "extdeps_uri_path",
+    "std_interface_summary",
+    "std_trait_derive_shape",
     "std_keyed_row",
     "std_keyed_roster",
     "std_roster_frontier",
@@ -94,23 +108,9 @@ fn stage0_std_nodes_modules() -> std.types.List<String> {
     "std_list",
     "extdeps_linux_cgroup_v2_memory",
     "extdeps_container_oci_digest",
-    "std_occurrence_identity",
-    "std_generated_provider",
-    "std_source_annotation",
-    "std_operator_realization",
     "std_import_statement",
-    "v1_std_core",
     "gunbc_rust_emitted_edge",
     "gunbc_rust_emitted_crate"
-  ]
-}
-
-fn stage0_std_surface_modules() -> std.types.List<String> {
-  [
-    "std_effects",
-    "extdeps_uri_path",
-    "std_interface_summary",
-    "std_trait_derive_shape"
   ]
 }
 
@@ -336,6 +336,18 @@ fn stage0_all_partitioned_modules() -> std.types.List<String> {
     |> concat(stage0_resolved_program_codec_modules())
 }
 
+fn stage0_standard_layer_dependencies() -> std.types.List<String> {
+  ["v1-stage0-runtime", "v1-stage0-std-core"]
+}
+
+fn stage0_language_dependencies() -> std.types.List<String> {
+  concat(stage0_standard_layer_dependencies(), ["v1-stage0-std-surface"])
+}
+
+fn stage0_foundation_packages() -> std.types.List<String> {
+  concat(stage0_language_dependencies(), ["v1-stage0-extdeps-languages", "v1-stage0-std-nodes"])
+}
+
 fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow> {
   [
     gunbc.crate_partition.Stage0PartitionCrateRow {
@@ -362,10 +374,7 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
       crate_dir: "src/v1/stage0_std_nodes",
       kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: stage0_std_nodes_modules(),
-      reexport_packages: [
-        "v1-stage0-runtime",
-        "v1-stage0-std-core"
-      ],
+      reexport_packages: stage0_standard_layer_dependencies(),
       carries_non_empty_wrappers: false
     },
     gunbc.crate_partition.Stage0PartitionCrateRow {
@@ -374,10 +383,7 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
       crate_dir: "src/v1/stage0_std_surface",
       kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: stage0_std_surface_modules(),
-      reexport_packages: [
-        "v1-stage0-runtime",
-        "v1-stage0-std-core"
-      ],
+      reexport_packages: stage0_standard_layer_dependencies(),
       carries_non_empty_wrappers: false
     },
     gunbc.crate_partition.Stage0PartitionCrateRow {
@@ -386,11 +392,7 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
       crate_dir: "src/v1/stage0_extdeps_languages",
       kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: stage0_extdeps_language_modules(),
-      reexport_packages: [
-        "v1-stage0-runtime",
-        "v1-stage0-std-core",
-        "v1-stage0-std-surface"
-      ],
+      reexport_packages: stage0_language_dependencies(),
       carries_non_empty_wrappers: false
     },
     gunbc.crate_partition.Stage0PartitionCrateRow {
@@ -399,13 +401,7 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
       crate_dir: "src/v1/stage0_v1_parse",
       kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: stage0_v1_parse_modules(),
-      reexport_packages: [
-        "v1-stage0-runtime",
-        "v1-stage0-std-core",
-        "v1-stage0-std-surface",
-        "v1-stage0-extdeps-languages",
-        "v1-stage0-std-nodes"
-      ],
+      reexport_packages: stage0_foundation_packages(),
       carries_non_empty_wrappers: false
     },
     gunbc.crate_partition.Stage0PartitionCrateRow {
@@ -414,13 +410,7 @@ fn stage0_module_bearing_crate_rows() -> std.types.List<gunbc.crate_partition.St
       crate_dir: "src/v1/stage0_v1_artifact",
       kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
       modules: stage0_v1_artifact_modules(),
-      reexport_packages: [
-        "v1-stage0-runtime",
-        "v1-stage0-std-core",
-        "v1-stage0-std-surface",
-        "v1-stage0-extdeps-languages",
-        "v1-stage0-std-nodes"
-      ],
+      reexport_packages: stage0_foundation_packages(),
       carries_non_empty_wrappers: false
     },
     gunbc.crate_partition.Stage0PartitionCrateRow {

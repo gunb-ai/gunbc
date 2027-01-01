@@ -441,3 +441,17 @@ test fn host_support_owns_workspace_assembly_and_secondary_backends() -> Bool {
       _ => false
     })
 }
+
+test fn syntax_core_and_independent_emitted_edges_have_separate_owners() -> Bool {
+  let rows = gunbc.stage0.stage0_emitted_edge_admission.stage0_generated_partition_rows_to_owner_inputs(
+    rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows
+  )
+  match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "v1_std_core", rows: rows) {
+    gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-std-nodes" } =>
+      match gunbc.stage0.stage0_emitted_edge_admission.stage0_partition_module_owner_package_name(module_basename: "gunbc_rust_emitted_edge", rows: rows) {
+        gunbc.stage0.stage0_emitted_edge_admission.Stage0PartitionModuleOwnerOwned { package_name: "v1-stage0-std-surface" } => true
+        _ => false
+      }
+    _ => false
+  }
+}
