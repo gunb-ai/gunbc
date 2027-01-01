@@ -318,12 +318,14 @@ fn carry_names_lines(route_root: String) -> std.types.List<String> {
 
 fn turn_mean_lines(binding_ttl: std.measure.Second) -> std.types.List<String> {
   [
-    "if u and u.turn and ngx.status == 200 and ngx.ctx.usage and ngx.ctx.route_at and ngx.ctx.session then",
-    concat("  ", gunbc.serving.reading_cost.read_seconds_line),
+    "if u and ngx.status == 200 and ngx.ctx.usage and ngx.ctx.session then",
     "  local usage, k = ngx.ctx.usage, 'turn_s:' .. u.name",
     "  state:set('ptok:' .. ngx.md5(ngx.ctx.session):sub(1, 10), usage.prompt + usage.generated, " + std.nat.nat_to_decimal_string(value: std.measure.second_count(s: binding_ttl)) + ")",
-    "  local took = ngx.now() - ngx.ctx.route_at - read_s(u.turn, usage.prompt - usage.cached)",
-    "  if took > 0 then state:set(k, ((state:get(k) or u.turn.reply_s) * (100 - ROUTER_POLICY.turn_mean_weight) + took * ROUTER_POLICY.turn_mean_weight) / 100) end",
+    "  if u.turn and ngx.ctx.route_at then",
+    concat("    ", gunbc.serving.reading_cost.read_seconds_line),
+    "    local took = ngx.now() - ngx.ctx.route_at - read_s(u.turn, usage.prompt - usage.cached)",
+    "    if took > 0 then state:set(k, ((state:get(k) or u.turn.reply_s) * (100 - ROUTER_POLICY.turn_mean_weight) + took * ROUTER_POLICY.turn_mean_weight) / 100) end",
+    "  end",
     "end",
   ]
 }

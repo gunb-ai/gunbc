@@ -84,4 +84,4 @@ data read_seconds_line: String = "local function read_s(t, n) local a = t.added 
 
 data whole_prompt_line: String = "local function whole_prompt_s(t, n) return math.max(n / t.prefill, read_s(t, n)) end"
 
-data rows_without_reading_line: String = "for _, u in ipairs(ROUTER_UPSTREAMS) do if u.turn and not (u.turn.prefill and u.turn.added) then u.turn = nil end end"
+data rows_without_reading_line: String = "for _, u in ipairs(ROUTER_UPSTREAMS) do local t = u.turn local a = type(t) == 'table' and type(t.added) == 'table' and t.added or \{} for _, n in ipairs(\{a.short_tokens or false, a.short_us or false, a.long_tokens or false, a.long_us or false, type(t) == 'table' and t.prefill or false}) do if type(n) ~= 'number' then u.turn = nil end end end"
