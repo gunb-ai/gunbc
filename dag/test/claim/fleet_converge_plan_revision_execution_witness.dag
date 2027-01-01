@@ -12,13 +12,18 @@ data plan_checkout_binding: gunbc.actions_run_binding.ActionsRunBinding = gunbc.
   execution_revision: sha_plan,
 }
 
+fn never_reusable_for_witness(dispatch_tip: String, plan_revision: String) -> gunbc.actions_run_binding.PlanRevisionReuse {
+  gunbc.actions_run_binding.PlanRevisionNotReusable { cause: join(["witness: ", dispatch_tip, " does not descend from ", plan_revision], "") }
+}
+
 test fn apply_dispatch_admits_the_plan_revision() -> Bool {
   let admitted = gunbc.actions_run_binding.admit_optional_expected_revision_given(
     read: gunbc.actions_run_binding.ExpectedRevisionPresent { revision: sha_plan },
     binding: plan_checkout_binding,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.fleet_converge_plan_revision_execution_witness.never_reusable_for_witness(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
   )
   match admitted {
-    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == sha_plan
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } => a.revision == test.claim.fleet_converge_plan_revision_execution_witness.sha_plan
     _ => false
   }
 }
@@ -27,9 +32,10 @@ test fn omitted_expected_revision_admits_the_plan_checkout_not_main() -> Bool {
   let admitted = gunbc.actions_run_binding.admit_optional_expected_revision_given(
     read: gunbc.actions_run_binding.ExpectedRevisionAbsent { variable: "RLM_EXPECTED_REVISION", detail: "unset" },
     binding: plan_checkout_binding,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.fleet_converge_plan_revision_execution_witness.never_reusable_for_witness(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
   )
   match admitted {
-    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == sha_plan
+    gunbc.actions_run_binding.RunRevisionAdmitted { admitted: a } => a.revision == test.claim.fleet_converge_plan_revision_execution_witness.sha_plan
     _ => false
   }
 }
@@ -38,9 +44,10 @@ test fn main_tip_expected_revision_refuses_naming_the_plan_checkout() -> Bool {
   let refused = gunbc.actions_run_binding.admit_optional_expected_revision_given(
     read: gunbc.actions_run_binding.ExpectedRevisionPresent { revision: sha_main },
     binding: plan_checkout_binding,
+    descending: fn(dispatch_tip, plan_revision) { test.claim.fleet_converge_plan_revision_execution_witness.never_reusable_for_witness(dispatch_tip: dispatch_tip, plan_revision: plan_revision) },
   )
   match refused {
-    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } => e == sha_main && o == sha_plan
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o, descending_cause: _ } => e == test.claim.fleet_converge_plan_revision_execution_witness.sha_main && o == test.claim.fleet_converge_plan_revision_execution_witness.sha_plan
     _ => false
   }
 }

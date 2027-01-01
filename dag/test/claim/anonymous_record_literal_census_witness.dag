@@ -38,21 +38,21 @@ fn patch_of_b() -> v1.std.core.Node {
   record_literal(field: "b", value: field_value(start: 17), start: 13, end: 21)
 }
 
-fn sites_of(n: v1.std.core.Node) -> List<v1.compiler.emit_rust.AnonymousRecordLiteralSite> {
+fn sites_of(n: v1.std.core.Node) -> List<v1.compiler.rust_render.AnonymousRecordLiteralSite> {
   v1.compiler.emit_rust.anonymous_record_literal_sites(n: n, scope: v1.compiler.emit.empty_emit_scope())
 }
 
-fn site_is_patch_at(site: v1.compiler.emit_rust.AnonymousRecordLiteralSite, start: Int, receiver: String) -> Bool {
+fn site_is_patch_at(site: v1.compiler.rust_render.AnonymousRecordLiteralSite, start: Int, receiver: String) -> Bool {
   match site {
-    v1.compiler.emit_rust.RecordUpdatePatchSite { literal: l, receiver: r } => l.span.start == start && r == receiver
-    v1.compiler.emit_rust.StandaloneRecordLiteralSite { literal: _ } => false
+    v1.compiler.rust_render.RecordUpdatePatchSite { literal: l, receiver: r } => l.span.start == start && r == receiver
+    v1.compiler.rust_render.StandaloneRecordLiteralSite { literal: _ } => false
   }
 }
 
-fn site_is_standalone_at(site: v1.compiler.emit_rust.AnonymousRecordLiteralSite, start: Int) -> Bool {
+fn site_is_standalone_at(site: v1.compiler.rust_render.AnonymousRecordLiteralSite, start: Int) -> Bool {
   match site {
-    v1.compiler.emit_rust.StandaloneRecordLiteralSite { literal: l } => l.span.start == start
-    v1.compiler.emit_rust.RecordUpdatePatchSite { literal: _, receiver: _ } => false
+    v1.compiler.rust_render.StandaloneRecordLiteralSite { literal: l } => l.span.start == start
+    v1.compiler.rust_render.RecordUpdatePatchSite { literal: _, receiver: _ } => false
   }
 }
 
@@ -76,46 +76,46 @@ test fn a_literal_passed_to_a_declared_function_spelled_with_stays_a_standalone_
   (sites |> count) == 1 && sites |> all(s => site_is_standalone_at(site: s, start: 13))
 }
 
-fn census_row(start: Int, arm: v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm) -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusRow {
-  v1.compiler.emit_rust.AnonymousRecordLiteralCensusRow {
+fn census_row(start: Int, arm: v1.compiler.rust_render.AnonymousRecordLiteralCensusArm) -> v1.compiler.rust_render.AnonymousRecordLiteralCensusRow {
+  v1.compiler.rust_render.AnonymousRecordLiteralCensusRow {
     module_name: "census_fixture",
     span: fixture_span(start: start, end: start + 8),
     at: none,
     field_names: ["b"],
-    expectation: v1.compiler.emit_rust.LiteralMintedItsOwnProduct,
+    expectation: v1.compiler.rust_render.LiteralMintedItsOwnProduct,
     realization: arm
   }
 }
 
-fn tuple_arm() -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm {
-  v1.compiler.emit_rust.CensusRealizedAsRecordLiteral { realization: v1.compiler.emit_rust.RecordLiteralTuple { roster: ["b"] } }
+fn tuple_arm() -> v1.compiler.rust_render.AnonymousRecordLiteralCensusArm {
+  v1.compiler.rust_render.CensusRealizedAsRecordLiteral { realization: v1.compiler.rust_render.RecordLiteralTuple { roster: ["b"] } }
 }
 
-fn record_arm() -> v1.compiler.emit_rust.AnonymousRecordLiteralCensusArm {
-  v1.compiler.emit_rust.CensusRealizedAsRecordLiteral { realization: v1.compiler.emit_rust.RecordLiteralStruct { name: "RlrSpec" } }
+fn record_arm() -> v1.compiler.rust_render.AnonymousRecordLiteralCensusArm {
+  v1.compiler.rust_render.CensusRealizedAsRecordLiteral { realization: v1.compiler.rust_render.RecordLiteralStruct { name: "RlrSpec" } }
 }
 
 test fn closures_that_agree_on_an_occurrence_keep_one_row() -> Bool {
-  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: tuple_arm())]])
+  let merge = v1.compiler.rust_render.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: tuple_arm())]])
   (merge.rows |> count) == 1
     && (merge.disagreements |> count) == 0
-    && v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
+    && v1.compiler.rust_render.anonymous_record_literal_census_agrees(merge: merge)
 }
 
 test fn closures_that_disagree_on_an_occurrence_are_a_typed_disagreement() -> Bool {
-  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: record_arm())]])
-  let report = v1.compiler.emit_rust.anonymous_record_literal_census_report(merge: merge)
+  let merge = v1.compiler.rust_render.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 13, arm: record_arm())]])
+  let report = v1.compiler.rust_render.anonymous_record_literal_census_report(merge: merge)
   (merge.rows |> count) == 1
     && (merge.disagreements |> count) == 1
-    && !v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
-    && merge.disagreements |> all(d => v1.compiler.emit_rust.anonymous_record_literal_arm_word(a: d.kept.realization) == "tuple" && v1.compiler.emit_rust.anonymous_record_literal_arm_word(a: d.other.realization) == "nominal")
+    && !v1.compiler.rust_render.anonymous_record_literal_census_agrees(merge: merge)
+    && merge.disagreements |> all(d => v1.compiler.rust_render.anonymous_record_literal_arm_word(a: d.kept.realization) == "tuple" && v1.compiler.rust_render.anonymous_record_literal_arm_word(a: d.other.realization) == "nominal")
     && (report |> filter(line => line.starts_with("disagree\t")) |> count) == 2
     && (report |> filter(line => line == "disagreements\t1") |> count) == 1
 }
 
 test fn distinct_occurrences_are_each_kept() -> Bool {
-  let merge = v1.compiler.emit_rust.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 30, arm: record_arm())]])
+  let merge = v1.compiler.rust_render.anonymous_record_literal_census_merge(per_entry: [[census_row(start: 13, arm: tuple_arm())], [census_row(start: 30, arm: record_arm())]])
   (merge.rows |> count) == 2
     && (merge.disagreements |> count) == 0
-    && v1.compiler.emit_rust.anonymous_record_literal_census_agrees(merge: merge)
+    && v1.compiler.rust_render.anonymous_record_literal_census_agrees(merge: merge)
 }

@@ -451,7 +451,7 @@ pub fn symbol_index_bare_declarations(index: Rc<SymbolIndex>, name: String) -> R
             ..
         }) => Rc::new({
             let mut __result = Vec::new();
-            for c in cs.iter().cloned() {
+            for c in cs.iter() {
                 __result.push(c.binding.resolved.clone());
             }
             __result
@@ -1959,7 +1959,7 @@ pub fn global_bare_unique_chain_candidate(
 ) -> Option<Rc<GlobalBareCandidate>> {
     {
         let chain = global_bare_chain_candidates(env_module_path, candidates);
-        match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { __result.push(c.module_path.clone()); } __result }))).clone() {
+        match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter() { __result.push(c.module_path.clone()); } __result }))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: owner, .. } => { let mut __result = std::option::Option::None; for c in chain.iter().cloned() { if (c.module_path.clone() == owner.clone()) { __result = __result.or(std::option::Option::Some(c)); } } __result },
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => std::option::Option::None,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => std::option::Option::None,
@@ -1997,7 +1997,7 @@ pub fn global_bare_strict_ambiguity_candidates(env: Rc<TypeEnv>, name: String) -
                 crate::v1_compiler_infer_occurrence_binding::ambiguity_labels_from_decide(
                     Rc::new({
                         let mut __result = Vec::new();
-                        for c in chain.iter().cloned() {
+                        for c in chain.iter() {
                             __result.push(c.module_path.clone());
                         }
                         __result
@@ -2478,7 +2478,7 @@ pub fn global_bare_is_ambiguous(env: Rc<TypeEnv>, name: String) -> bool {
                 {
                     let chain =
                         global_bare_chain_candidates(env.module_path.clone(), cands.clone());
-                    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter().cloned() { __result.push(c.module_path.clone()); } __result }))).clone() {
+                    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in chain.iter() { __result.push(c.module_path.clone()); } __result }))).clone() {
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => true,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => false,
     crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => false,

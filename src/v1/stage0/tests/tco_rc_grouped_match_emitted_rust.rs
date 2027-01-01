@@ -7,13 +7,11 @@
 //! enrolled as an integration target; all-target clippy compiles the harness, but required CI
 //! does not execute Rust integration tests. Direct execution is not scheduled coverage.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod emitted;
+
 use std::rc::Rc;
 
-use v1_compiler::v1_compiler_artifact::RenderTarget;
-use v1_compiler::v1_compiler_compile::{compile_sources, SourceFile};
-use v1_compiler::v1_std_core::diagnostic_to_message;
+use v1_compiler::v1_compiler_compile::SourceFile;
 
 const SOURCE: &str = r#"module tco_rc_grouped_probe
 
@@ -33,71 +31,20 @@ fn walk(e: TcoProbeExpr, acc: Int) -> Int {
 }
 "#;
 
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn unique_rlib(deps: &Path, name: &str) -> PathBuf {
-    let prefix = format!("lib{name}-");
-    let matches: Vec<_> = std::fs::read_dir(deps)
-        .expect("read test dependency directory")
-        .map(|entry| entry.expect("read dependency entry").path())
-        .filter(|path| {
-            let filename = path.file_name().unwrap().to_string_lossy();
-            filename.starts_with(&prefix) && filename.ends_with(".rlib")
-        })
-        .collect();
-    assert_eq!(
-        matches.len(),
-        1,
-        "ambiguous or absent {name} artifact: {matches:?}"
-    );
-    matches[0].clone()
-}
-
 #[test]
 fn tail_call_match_groups_enumerated_nested_rc_arms() {
-    let result = compile_sources(
-        Rc::new(
-            vec![Rc::new(SourceFile {
-                path: "tco_rc_grouped_probe.dag".into(),
-                content: SOURCE.into(),
-            })]
-            .into(),
-        ),
-        RenderTarget::Rust,
-    );
-    let modules: Vec<_> = result
-        .files
-        .iter()
-        .filter(|file| file.path == "src/tco_rc_grouped_probe.rs")
-        .collect();
-    assert_eq!(
-        modules.len(),
-        1,
-        "emission did not produce the specimen: {:?}",
-        result
-            .diagnostics
-            .iter()
-            .map(|d| diagnostic_to_message(d.diagnostic.clone()))
-            .collect::<Vec<_>>()
-    );
-    let emitted = &modules[0].content;
-    assert!(
+    emitted::run(
+        "tco_rc_grouped_probe",
+        Rc::new(im::vector![Rc::new(SourceFile {
+            path: "tco_rc_grouped_probe.dag".into(),
+            content: SOURCE.into()
+        })]),
+        |emitted| {
+            assert!(
         emitted.contains("loop"),
         "the specimen must exercise the tail-call lowering, not the value lowering:\n{emitted}"
     );
-    let root = std::env::temp_dir().join(format!("gunbc-tco-rc-grouped-{}", std::process::id()));
-    std::fs::create_dir(&root).expect("create isolated specimen directory");
-    let scratch = Scratch(root);
-    std::fs::write(scratch.0.join("tco_rc_grouped_probe.rs"), emitted)
-        .expect("retain emitted bytes unchanged");
-    std::fs::write(
-        scratch.0.join("main.rs"),
+        },
         r#"pub use v1_compiler::*;
 mod tco_rc_grouped_probe;
 fn main() {
@@ -112,39 +59,5 @@ fn main() {
     assert_eq!(walk(pair(lit(1), pair(lit(9), neg(lit(5)))), 0), -3);
 }
 "#,
-    )
-    .expect("write harness around emitted module");
-    let executable = std::env::current_exe().expect("locate test executable");
-    let deps = executable.parent().expect("test dependency directory");
-    let output = Command::new("rustc")
-        .arg("--edition=2021")
-        .arg(scratch.0.join("main.rs"))
-        .arg("-L")
-        .arg(format!("dependency={}", deps.display()))
-        .arg("--extern")
-        .arg(format!(
-            "v1_compiler={}",
-            unique_rlib(deps, "v1_compiler").display()
-        ))
-        .arg("--extern")
-        .arg(format!("im={}", unique_rlib(deps, "im").display()))
-        .arg("--extern")
-        .arg(format!("serde={}", unique_rlib(deps, "serde").display()))
-        .arg("-o")
-        .arg(scratch.0.join("specimen"))
-        .output()
-        .expect("invoke rustc on emitted specimen");
-    assert!(
-        output.status.success(),
-        "emitted Rust refused: {}\n{emitted}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let run = Command::new(scratch.0.join("specimen"))
-        .output()
-        .expect("execute compiled specimen");
-    assert!(
-        run.status.success(),
-        "grouped tail-call behavior failed: {}",
-        String::from_utf8_lossy(&run.stderr)
     );
 }

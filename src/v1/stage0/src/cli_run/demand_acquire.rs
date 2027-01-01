@@ -54,31 +54,10 @@ thread_local! {
 // so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
 static READ_SET_COLLECTOR: std::sync::Mutex<Option<AcquiredReads>> = std::sync::Mutex::new(None);
 
-/// The read-set facts an acquisition recorded, and for each directory and file what it held when the
-/// acquisition first read it, so a publication can refuse a fact that moved after it was read.
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub(crate) struct AcquiredReads {
-    pub facts: BTreeSet<(String, String)>,
-    pub observed: std::collections::BTreeMap<(String, String), String>,
-}
-
-impl AcquiredReads {
-    fn insert(&mut self, kind: &str, path: &str, observation: Option<&str>) {
-        self.facts.insert((kind.to_string(), path.to_string()));
-        if let Some(observation) = observation {
-            self.observed
-                .entry((kind.to_string(), path.to_string()))
-                .or_insert_with(|| observation.to_string());
-        }
-    }
-
-    pub(crate) fn observed(&self, kind: &str, path: &str) -> Option<&str> {
-        self.observed
-            .get(&(kind.to_string(), path.to_string()))
-            .map(String::as_str)
-    }
-}
-
+/// Each (kind, path) consulted, in replay order. A probe has no observation.
+/// Keep the first available file or directory observation so a later read
+/// cannot hide a change between acquisition and publication.
+pub(crate) type AcquiredReads = BTreeMap<(String, String), Option<String>>;
 pub(crate) type ReadFacts = Rc<AcquiredReads>;
 
 thread_local! {
@@ -119,8 +98,8 @@ pub(crate) fn read_set_replay(reads: &AcquiredReads) {
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    for (kind, path) in &reads.facts {
-        read_set_record_acquired(out.clone(), kind, path, reads.observed(kind, path));
+    for ((kind, path), observation) in reads {
+        read_set_record_acquired(out.as_deref(), kind, path, observation.as_deref());
     }
 }
 
@@ -170,7 +149,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
     if out.is_none() && !read_set_collecting() && !read_fact_frame_open() {
         return;
     }
-    read_set_record_to(out.clone(), kind, path, consumed);
+    read_set_record_to(out.as_deref(), kind, path, consumed);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -200,7 +179,7 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
         if let Ok(target) = current.read_link() {
             read_set_record_to(
-                out.clone(),
+                out.as_deref(),
                 "file",
                 &super::module_index_path_key(&current),
                 None,
@@ -222,12 +201,17 @@ fn read_set_record_chain(kind: &str, path: &str, consumed: Option<&str>) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(out, kind, &super::module_index_path_key(&current), consumed);
+        read_set_record_to(
+            out.as_deref(),
+            kind,
+            &super::module_index_path_key(&current),
+            consumed,
+        );
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
-fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Option<&str>) {
+fn read_set_record_to(out: Option<&str>, kind: &str, path: &str, consumed: Option<&str>) {
     let held = read_fact_frame_open() || read_set_collecting();
     let observation = match kind {
         "dir" if held => Some(super::resolved_program_store::observe_directory(
@@ -244,15 +228,17 @@ fn read_set_record_to(out: Option<String>, kind: &str, path: &str, consumed: Opt
     read_set_record_acquired(out, kind, path, observation.as_deref());
 }
 
-fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>) {
-    READ_FACT_FRAMES.with(|frames| {
-        for frame in frames.borrow_mut().iter_mut() {
-            frame.insert(kind, path, listing);
+fn read_set_record_acquired(out: Option<&str>, kind: &str, path: &str, observation: Option<&str>) {
+    let remember = |reads: &mut AcquiredReads| {
+        let prior = reads.entry((kind.to_owned(), path.to_owned())).or_default();
+        if prior.is_none() {
+            *prior = observation.map(str::to_owned);
         }
-    });
+    };
+    READ_FACT_FRAMES.with(|frames| frames.borrow_mut().iter_mut().for_each(remember));
     if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
         if let Some(reads) = slot.as_mut() {
-            reads.insert(kind, path, listing);
+            remember(reads);
         }
     }
     let Some(out) = out.filter(|o| !o.is_empty()) else {
@@ -267,7 +253,7 @@ fn read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing
     let written = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&out)
+        .open(out)
         .and_then(|mut f| writeln!(f, "{line}"));
     if let Err(e) = written {
         // A receipt that silently lost a fact would let a skip decision trust an incomplete read set.
@@ -897,12 +883,8 @@ impl DeclarationWork {
                         targets.entry(owner).or_default().extend(op.service.clone());
                     }
                 }
-                references = refs
-                    .bare
-                    .iter()
+                references = super::bare_reference_names(&refs.positions)
                     .chain(refs.authored_types.iter())
-                    .chain(refs.positions.undotted.iter())
-                    .chain(refs.positions.dotted_heads.iter())
                     .cloned()
                     .collect();
                 let declared = local_names.keys().cloned().collect();
@@ -1362,10 +1344,8 @@ impl DemandAcquisition {
             .map(|(_, path)| path.clone())
             .collect();
         let facts = build_import_adjacency(
-            closure
-                .sources
-                .iter()
-                .map(|(module, source)| (module.as_str(), source.path.as_str())),
+            &closure.sources,
+            |source| source.path.as_str(),
             closure
                 .imports
                 .iter()
@@ -1387,39 +1367,36 @@ impl DemandAcquisition {
             .any(|r| super::same_canonical_file(r, &spelling))
             && !source_root_is_governed_layout(&spelling);
         let mut seeds = Vec::new();
+        let mut policy = None;
+        let mut consider = |name: String, source: Rc<SourceFile>| {
+            if name == "v1.compiler.seed_host_policy" {
+                policy = Some(source.clone());
+            }
+            if crate::v1_compiler_seed_host_policy::seed_module_starts_closure(name) {
+                seeds.push(source);
+            }
+        };
         if retained {
             let ws = workspace_root();
-            for source in self.custom.values() {
+            for (name, source) in &self.custom {
                 if under_source_roots(std::slice::from_ref(&spelling), &ws.join(&source.path)) {
-                    seeds.push(source.clone());
+                    consider(name.clone(), source.clone());
                 }
             }
         } else {
-            let mut entries = Vec::new();
             read_set_record("dir", &workspace_relative_repo_path(&spelling));
-            super::collect_dag_files_result(root, &mut entries)?;
-            for entry in entries {
-                let path = super::module_index_path_key(entry.path());
-                let content = entry
-                    .read()
+            for entry in super::collect_dag_files_result(root)? {
+                let source = read_acquired_source(&entry)
                     .map_err(|e| format!("read {}: {e}", entry.path().display()))?;
-                if !entry.is_derived() {
-                    read_set_record_consumed(&path, &content);
-                }
-                if extract_module_path(&content).is_some() {
-                    seeds.push(Rc::new(SourceFile { path, content }));
+                if let Some(name) = extract_module_path(&source.content) {
+                    consider(name, Rc::new(source));
                 }
             }
         }
         // Calls from the Rust host and its generated entry points are invisible
         // to the DAG reference walk. Give only seed assembly these extra entry
         // modules. Their own dependencies follow the ordinary closure below.
-        let policy = seeds
-            .iter()
-            .find(|source| {
-                extract_module_path(&source.content).as_deref()
-                    == Some("v1.compiler.seed_host_policy")
-            })
+        let policy = policy
             .ok_or_else(|| "seed assembly requires v1.compiler.seed_host_policy".to_owned())?;
         let inputs = super::string_list_data_from_module_source(
             &policy.path,
@@ -1565,13 +1542,13 @@ impl DemandAcquisition {
             let options = match self.admitted_program_closure(&entry_path) {
                 Ok(closure) => Rc::new(CompilePipelineOptions {
                     program_source_closure: Rc::new(closure.into()),
-                    ..(&**options).clone()
+                    ..(**options).clone()
                 }),
                 Err(cause) => {
                     eprintln!("gunbc: running-program closure refused: {cause}");
                     Rc::new(CompilePipelineOptions {
                         program_source_closure: Rc::new(im::Vector::new()),
-                        ..(&**options).clone()
+                        ..(**options).clone()
                     })
                 }
             };
@@ -1860,14 +1837,6 @@ impl DemandAcquisition {
         &self,
         path: &str,
         functions: &[impl AsRef<str>],
-    ) -> Result<ResolvedEntry, EntryResolveRefusal> {
-        self.resolve_path_checking(path, functions, None)
-    }
-
-    pub(super) fn resolve_path_checking(
-        &self,
-        path: &str,
-        functions: &[impl AsRef<str>],
         reuse: Option<&mut super::provider_acquire::CheckReuse>,
     ) -> Result<ResolvedEntry, EntryResolveRefusal> {
         let (module, source) = read_entry(path)?;
@@ -1944,6 +1913,19 @@ impl DemandAcquisition {
     }
 }
 
+// A derived roster is built from the reads of its members. Recording the
+// synthetic path as a file would make a replay seek a file that never existed.
+fn read_acquired_source(
+    file: &super::derived_row_roster::AcquiredDag,
+) -> std::io::Result<SourceFile> {
+    let path = super::module_index_path_key(file.path());
+    let content = file.read()?;
+    if !file.is_derived() {
+        read_set_record_consumed(&path, &content);
+    }
+    Ok(SourceFile { path, content })
+}
+
 fn claim_source_collision(first: &str, second: &str) -> String {
     super::claim_source_refusal_rendered(
         second,
@@ -2004,41 +1986,26 @@ fn layout_modules_beneath(
             read_set_record("probe", &dir_rel);
             continue;
         }
-        let mut files = Vec::new();
-        super::collect_dag_files_result(&dir, &mut files)?;
-        for acquired in files {
-            let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
-                .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(declared) = extract_module_path(&content) else {
+        for acquired in super::collect_dag_files_result(&dir)? {
+            let source = read_acquired_source(&acquired)
+                .map_err(|e| format!("failed to read {}: {e}", acquired.path().display()))?;
+            let rel = &source.path;
+            let Some(declared) = extract_module_path(&source.content) else {
                 return Err(format!(
                     "cause=ClaimSourceWithoutModule path={rel} -- a source under a selected \
                      package declares no module"
                 ));
             };
-            if acquired.is_derived() {
-                found.push((
-                    declared,
-                    Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-                ));
-                continue;
+            if !acquired.is_derived() {
+                let expected = module_storage_relative(&declared)?;
+                if expected != *rel {
+                    return Err(format!(
+                        "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
+                         -- a module is found by its layout path, so one stored elsewhere refuses"
+                    ));
+                }
             }
-            let expected = module_storage_relative(&declared)?;
-            if expected != rel {
-                return Err(format!(
-                    "cause=ModuleOffLayoutPath module={declared} path={rel} expected={expected} \
-                     -- a module is found by its layout path, so one stored elsewhere refuses"
-                ));
-            }
-            found.push((
-                declared,
-                Rc::new(v1_compiler_compile::SourceFile { path: rel, content }),
-            ));
+            found.push((declared, Rc::new(source)));
         }
     }
     Ok(found)
@@ -2088,29 +2055,26 @@ fn demanded_module_names(
     Ok((names, imports))
 }
 
-/// The layout trees are the governed roots; every other `--source-root` is a custom
-/// tree whose files are not at `<root(a)>/b/c.dag` under the workspace. The spellings are the
-/// projection of `gunbc.source_layout` `layout_governed_roots`, so admission and the layout have
-/// one authority.
-pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
-    let spelling = root.trim_end_matches('/');
-    if layout_root_is_governed(spelling) {
-        return true;
+// A governed spelling or another path to the same directory uses layout
+// lookup. Validate a custom root once, before the caller walks its files.
+fn custom_source_root(root: &str) -> Result<Option<String>, String> {
+    if layout_root_is_governed(root.trim_end_matches('/')) {
+        return Ok(None);
     }
-    let anchored = super::anchor_source_root(root);
-    let abs = Path::new(&anchored);
-    let abs = if abs.is_absolute() {
-        abs.to_path_buf()
-    } else {
-        workspace_root().join(abs)
-    };
-    let Ok(canon) = abs.canonicalize() else {
-        return false;
-    };
-    let ws = workspace_root();
-    LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
-        matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
-    })
+    let anchored = super::admit_source_root(root)?;
+    if let Ok(canon) = Path::new(&anchored).canonicalize() {
+        let ws = workspace_root();
+        if LAYOUT_GOVERNED_ROOTS.iter().any(|directory| {
+            matches!(ws.join(directory).canonicalize(), Ok(candidate) if candidate == canon)
+        }) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(anchored))
+}
+
+pub(super) fn source_root_is_governed_layout(root: &str) -> bool {
+    matches!(custom_source_root(root), Ok(None))
 }
 
 /// Walk only non-governed roots. A wet `gunbc run --source-root dag --source-root src/v2`
@@ -2156,27 +2120,15 @@ fn custom_root_census_walk(
     let mut by_module: std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>> =
         std::collections::HashMap::new();
     for root in source_roots {
-        if source_root_is_governed_layout(root) {
+        let Some(anchored) = custom_source_root(root)? else {
             continue;
-        }
-        // A ROOT THAT IS NOT A DIRECTORY REFUSES; IT IS NOT SKIPPED. Skipping dropped a typo'd or
-        // uncommitted root from the population silently (review 90892); the admission is the
-        // whole-tree builder's own (`admit_source_root`).
-        let anchored = super::admit_source_root(root)?;
+        };
         read_set_record("dir", &workspace_relative_repo_path(&anchored));
-        let root_path = Path::new(&anchored);
-        let mut files = Vec::new();
-        super::collect_dag_files_result(root_path, &mut files)?;
-        for acquired in files {
+        for acquired in super::collect_dag_files_result(Path::new(&anchored))? {
             let path = acquired.path();
-            let rel = super::module_index_path_key(path);
-            let content = acquired
-                .read()
+            let source = read_acquired_source(&acquired)
                 .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-            if !acquired.is_derived() {
-                read_set_record_consumed(&rel, &content);
-            }
-            let Some(name) = extract_module_path(&content) else {
+            let Some(name) = extract_module_path(&source.content) else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
@@ -2187,39 +2139,34 @@ fn custom_root_census_walk(
                 }
                 continue;
             };
-            let src = Rc::new(v1_compiler_compile::SourceFile { path: rel, content });
             if let Some(existing) = by_module.get(&name) {
-                if existing.path != src.path {
+                if existing.path != source.path {
                     match duplicates {
                         CustomRootDuplicate::Refuse
                             if population == CustomRootPopulation::ClaimSources =>
                         {
-                            return Err(claim_source_collision(&existing.path, &src.path))
+                            return Err(claim_source_collision(&existing.path, &source.path))
                         }
                         CustomRootDuplicate::Refuse => {
                             return Err(format!(
                                 "module {name} is declared in both {} and {}",
-                                existing.path, src.path
+                                existing.path, source.path
                             ))
                         }
                         CustomRootDuplicate::FirstRootWins => continue,
                     }
                 }
             }
-            by_module.insert(name, src);
+            by_module.insert(name, Rc::new(source));
         }
     }
     Ok(by_module)
 }
 
-/// ONE MODULE'S SOURCE UNDER THE POOL ROOTS, BY SOURCE-ROOT AUTHORITY: each root, in order, is asked
-/// whether it holds `name` -- a governed root through the layout path (`read_governed_layout_module`),
-/// a custom root through the custom census (only a file that lies under that root). The first root
-/// that holds it owns it under `FirstRootWins`; under `Refuse` a second DISTINCT file in another root
-/// is the duplicate refusal, whichever kinds the two roots are. This is the whole-tree builders'
-/// meaning (`try_build_module_index[_primary_precedence]`), which the census-first read had changed:
-/// the custom census skips governed roots, so a governed/custom duplicate was never seen and custom
-/// won silently under either policy and either root order. `gunbc run` (Refuse) shares the rule.
+/// Follow the same source-root order as `try_build_module_index`. Consult
+/// governed roots by layout path and custom roots through their census.
+/// Reading the custom census first would hide governed duplicates from
+/// `Refuse` and give a later custom root precedence under `FirstRootWins`.
 fn read_layout_module(
     source_roots: &[String],
     custom: &std::collections::HashMap<String, Rc<v1_compiler_compile::SourceFile>>,
@@ -2401,24 +2348,33 @@ mod tests {
     // this test never sets GUNBC_READ_SET_OUT and cannot race a sibling test's acquisition.
     #[test]
     fn read_set_receipt_records_each_fact_once_and_only_when_asked() {
-        let dir = std::env::temp_dir().join(format!("gunbc-read-set-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::cli_run::test_directory();
         let out = dir.join("read-set.txt");
         let _ = std::fs::remove_file(&out);
-        let dest = Some(out.to_string_lossy().into_owned());
+        let dest = out.to_str();
         super::read_set_record_to(None, "file", "dag/never/recorded.dag", None);
-        super::read_set_record_to(Some(String::new()), "file", "dag/never/recorded.dag", None);
+        super::read_set_record_to(Some(""), "file", "dag/never/recorded.dag", None);
         assert!(!out.exists(), "no destination must write nothing");
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
-        super::read_set_record_to(dest.clone(), "probe", "dag/b.dag", None);
-        super::read_set_record_to(dest.clone(), "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "file", "dag/a.dag", None);
+        super::read_set_record_to(dest, "probe", "dag/b.dag", None);
+        super::read_set_record_to(dest, "file", "dag/a.dag", None);
         super::read_set_record_to(dest, "dir", "dag/gunbc/rung_drop", None);
+        let (_, reads) = super::with_read_facts(|| {
+            for seen in [None, Some("first"), Some("changed")] {
+                super::read_set_record_acquired(None, "file", "dag/a.dag", seen);
+            }
+            super::read_set_record_acquired(None, "probe", "dag/a.dag", None);
+        });
+        assert_eq!(
+            reads[&("file".into(), "dag/a.dag".into())].as_deref(),
+            Some("first")
+        );
+        assert_eq!(reads[&("probe".into(), "dag/a.dag".into())], None);
         let text = std::fs::read_to_string(&out).expect("receipt written");
         assert_eq!(
             text,
             "file dag/a.dag\nprobe dag/b.dag\ndir dag/gunbc/rung_drop\n"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     use super::{
@@ -2567,18 +2523,12 @@ mod tests {
             .expect("repo root")
     }
 
-    fn fixture_dir() -> PathBuf {
+    fn fixture_dir() -> crate::cli_run::PrivateProbeRoot {
         fixture_dir_under(&repo_root())
     }
 
-    fn fixture_dir_under(root: &Path) -> PathBuf {
-        let dir = root.join("target").join(format!(
-            "gunbc-demand-acquire-{}-{}",
-            std::process::id(),
-            FIXTURE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&dir).expect("fixture dir");
-        dir
+    fn fixture_dir_under(root: &Path) -> crate::cli_run::PrivateProbeRoot {
+        crate::cli_run::create_private_probe_root(&root.join("target")).expect("fixture dir")
     }
 
     #[test]
@@ -2589,7 +2539,7 @@ mod tests {
         let roots = [
             repo_root().join("dag"),
             repo_root().join("src/v2"),
-            dir.clone(),
+            dir.to_path_buf(),
         ]
         .map(|path| path.to_string_lossy().into_owned());
         // Import this module in both arms so its same-named function is present but uncalled.
@@ -2669,7 +2619,6 @@ mod tests {
             };
             assert!(refusal.message().contains(cause), "{}", refusal.message());
         }
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -2686,7 +2635,6 @@ mod tests {
         let without = resolve_entry_graph_demand_acquired(&roots, &entry_s);
         fs::write(dir.join("garbage.dag"), "this is not a module ((((").unwrap();
         let with = resolve_entry_graph_demand_acquired(&roots, &entry_s);
-        let _ = fs::remove_dir_all(&dir);
         assert!(without.is_ok(), "{without:?}");
         assert_eq!(
             without.is_ok(),
@@ -2695,7 +2643,7 @@ mod tests {
         );
     }
 
-    fn write_identity_fixture(dir: &PathBuf) -> (String, String) {
+    fn write_identity_fixture(dir: &Path) -> (String, String) {
         fs::write(
             dir.join("imported.dag"),
             "module test.scoped_identity.imported\n\nfn imported_claim() -> Bool { true }\n",
@@ -2732,14 +2680,8 @@ mod tests {
         let (root, entry) = write_identity_fixture(&dir);
         let roots = [root];
         let outcome = resolve_entry_graph_demand_acquired(&roots, &entry);
-        let names = match &outcome {
-            Ok((g, _)) => acquired_module_names(g),
-            Err(e) => {
-                let _ = fs::remove_dir_all(&dir);
-                panic!("demand acquire of custom-root import: {e}");
-            }
-        };
-        let _ = fs::remove_dir_all(&dir);
+        let names =
+            acquired_module_names(&outcome.expect("demand acquire of custom-root import").0);
         assert!(
             names.iter().any(|n| n == "test.scoped_identity.imported"),
             "imported sibling must be in the acquired graph: {names:?}"
@@ -2756,21 +2698,8 @@ mod tests {
         let roots = [root];
         let demand = resolve_entry_graph_demand_acquired(&roots, &entry);
         let tree = crate::cli_run::resolve_entry_graph(&roots, &entry);
-        let demand_names = match &demand {
-            Ok((g, _)) => acquired_module_names(g),
-            Err(e) => {
-                let _ = fs::remove_dir_all(&dir);
-                panic!("demand arm: {e}");
-            }
-        };
-        let tree_names = match &tree {
-            Ok((g, _)) => acquired_module_names(g),
-            Err(e) => {
-                let _ = fs::remove_dir_all(&dir);
-                panic!("tree arm: {e}");
-            }
-        };
-        let _ = fs::remove_dir_all(&dir);
+        let demand_names = acquired_module_names(&demand.expect("demand arm").0);
+        let tree_names = acquired_module_names(&tree.expect("tree arm").0);
         assert!(
             demand_names
                 .iter()
@@ -2826,7 +2755,6 @@ mod tests {
                     );
                 }
             }
-            fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -2857,7 +2785,6 @@ mod tests {
                 Some(&vec![target_path]),
                 "import separator {whitespace:?}"
             );
-            fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -2892,7 +2819,6 @@ mod tests {
         let closure = crate::cli_run::entry_resolve::provider_closure_of(&index, &module).unwrap();
         let (readings, fresh_parses) =
             crate::cli_run::reference_reading_parse_control(&index).unwrap();
-        fs::remove_dir_all(dir).unwrap();
         assert!(
             closure.len() >= 2 && readings >= 2,
             "the imported module must be read"
@@ -2916,7 +2842,6 @@ mod tests {
             .unwrap();
         let (module, source) = &selected[0];
         let outcome = acquisition.resolve(module, source, &[] as &[String]);
-        fs::remove_dir_all(dir).unwrap();
         match outcome {
             Err(EntryResolveRefusal::ClosureDiagnostics { message }) => {
                 eprintln!("import parse diagnostic: {message}");
@@ -3166,7 +3091,6 @@ mod tests {
             read(&cust_first, super::CustomRootDuplicate::Refuse).err(),
         );
         let _ = std::fs::remove_file(&gfile);
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(outcome.0, "[dag, custom] primary precedence: governed wins");
         assert!(outcome.1, "[custom, dag] primary precedence: custom wins");
         assert!(
@@ -3216,7 +3140,6 @@ mod tests {
         std::fs::write(&provider, [0xffu8, 0xfe, 0xfd]).expect("corrupt the provider");
         let rebuilt =
             session.build_demand_acquired_index(&module, &source, &["probe_provider".to_owned()]);
-        let _ = std::fs::remove_dir_all(&dir);
         let index = rebuilt.expect("the seeded rebuild must not read the provider again");
         assert!(
             Rc::ptr_eq(&index.source_files["probe_provider"], &provider_source),
@@ -3287,14 +3210,13 @@ mod tests {
                 crate::v1_interpreter::ExecutionMode::Hermetic,
             );
             let value = crate::v1_interpreter::evaluate_entry(&ctx, "pick", &[]).unwrap();
-            assert_eq!(ctx.format_value(&value), "7");
+            assert_eq!(value.to_string(), "7");
         }
         let actual = v1_compiler_compile::emit_resolved_for_target(settled, RenderTarget::Rust);
         let expected = v1_compiler_compile::emit_resolved_for_target(fresh, RenderTarget::Rust);
         assert_eq!(actual.diagnostics, expected.diagnostics);
         assert!(!actual.files.is_empty());
         assert_eq!(actual.files, expected.files);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     /// CONTROL FOR THE COMPILE PROVIDER LOOP: `host_text_crossing_only` imports only
@@ -3354,7 +3276,10 @@ mod tests {
 
     const QUALIFIED_PROVIDER: &str = "module qp.lib\n\ntype Color\n  = Red\n  | Green\n\ntype Pair = Pair { left: Int, right: Int }\n\ntype Config = Config { enabled: Bool }\n\ndata base: Int = 3\n\ndata config: Config = Config { enabled: true }\n\ntype Row = Row { lib: Int }\n\ndata rows: List<Row> = [Row { lib: 5 }]\n\nfn twice(x: Int) -> Int { x + x }\n";
 
-    fn qualified_fixture(entry_module: &str, entry_body: &str) -> (PathBuf, String, String) {
+    fn qualified_fixture(
+        entry_module: &str,
+        entry_body: &str,
+    ) -> (crate::cli_run::PrivateProbeRoot, String, String) {
         let dir = fixture_dir();
         fs::create_dir_all(dir.join("qp")).expect("fixture qp dir");
         fs::write(dir.join("qp/lib.dag"), QUALIFIED_PROVIDER).expect("provider");
@@ -3407,7 +3332,7 @@ mod tests {
 
     #[test]
     fn selected_and_full_graphs_evaluate_the_same_reached_declarations() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "consumer",
             "fn main() -> Bool { qp.lib.twice(x: qp.lib.base) == 6 }\n\nfn unused() -> Int { 0 }\n",
         );
@@ -3416,7 +3341,6 @@ mod tests {
         let (selected, selected_lines) =
             super::resolve_entry_graph_demand_acquired_scoped(&roots, &entry, &["main".into()])
                 .unwrap();
-        fs::remove_dir_all(dir).unwrap();
         let item = |graph: &v1_compiler_compile::ResolvedGraph, owner: &str, name: &str| {
             graph
                 .modules
@@ -3468,9 +3392,8 @@ mod tests {
             ("field_of_value", "fn main() -> Bool { qp.lib.config.enabled }\n"),
         ];
         for (module, body) in rows {
-            let (dir, root, entry) = qualified_fixture(module, body);
+            let (_dir, root, entry) = qualified_fixture(module, body);
             let (names, diags, value) = qualified_outcome(&[root], &entry);
-            let _ = fs::remove_dir_all(&dir);
             assert!(
                 names.iter().any(|n| n == "qp.lib"),
                 "{module}: qp.lib must be acquired from its qualified reference: {names:?} {diags:?}"
@@ -3482,12 +3405,11 @@ mod tests {
 
     #[test]
     fn a_projection_off_a_binder_acquires_no_same_named_module() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "projection",
             "type Wrap = Wrap { lib: Int }\n\nfn read(qp: qp.projection.Wrap) -> Int { qp.lib }\n\nfn main() -> Bool { qp.projection.read(qp: qp.projection.Wrap { lib: 4 }) == 4 }\n",
         );
         let (names, diags, value) = qualified_outcome(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
         assert!(
             !names.iter().any(|n| n == "qp.lib"),
             "a projection off the parameter `qp` read the module qp.lib: {names:?}"
@@ -3498,12 +3420,11 @@ mod tests {
 
     #[test]
     fn a_type_parameter_of_a_sibling_declaration_does_not_hide_a_qualified_root() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "sibling_type_parameter",
             "type Box<qp> = Box { item: qp }\n\nfn main() -> Bool { qp.lib.twice(x: 3) == 6 }\n",
         );
         let (names, diags, value) = qualified_outcome(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
         assert!(
             names.iter().any(|n| n == "qp.lib"),
             "a type parameter named qp in a sibling declaration hid qp.lib: {names:?} {diags:?}"
@@ -3542,9 +3463,8 @@ mod tests {
             ),
         ];
         for (module, body, expected) in rows {
-            let (dir, root, entry) = qualified_fixture(module, body);
+            let (_dir, root, entry) = qualified_fixture(module, body);
             let (_, diags, _) = qualified_outcome(&[root], &entry);
-            let _ = fs::remove_dir_all(&dir);
             assert!(
                 diags.iter().any(|d| d.contains(expected)),
                 "{module}: expected a refusal naming the path ({expected}): {diags:?}"
@@ -3560,7 +3480,7 @@ mod tests {
 
     #[test]
     fn a_bare_cross_module_reference_refuses_as_unbound() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "bare",
             "fn anchor(c: qp.lib.Color) -> Int { 0 }\n\nfn main() -> Bool { twice(x: 3) == 6 }\n",
         );
@@ -3573,7 +3493,6 @@ mod tests {
             )),
         )
         .expect("the settle reaches a result");
-        let _ = fs::remove_dir_all(&dir);
         let settled: Vec<String> = sources.iter().map(|s| s.path.clone()).collect();
         let diags: Vec<String> = resolved
             .diagnostics
@@ -3595,24 +3514,22 @@ mod tests {
 
     #[test]
     fn a_for_binder_scopes_its_body_not_its_collection() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "for_local",
             "type Row = Row { lib: Int }\n\nfn main() -> Bool {\n  let rows = [qp.for_local.Row { lib: 4 }]\n  let seen = for qp in rows { qp.lib }\n  true\n}\n",
         );
         let (names, diags, value) = qualified_outcome(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
         assert!(
             !names.iter().any(|n| n == "qp.lib"),
             "a projection off the for binder `qp` read the module qp.lib: {names:?}"
         );
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(value, "Bool(true)");
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "for_collection",
             "fn main() -> Bool {\n  let seen = for qp in qp.lib.rows { qp.lib }\n  true\n}\n",
         );
         let (names, diags, value) = qualified_outcome(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
         assert!(
             names.iter().any(|n| n == "qp.lib"),
             "the collection reads qp.lib before the binder is in scope: {names:?} {diags:?}"
@@ -3634,9 +3551,8 @@ mod tests {
             ),
         ];
         for (module, body) in rows {
-            let (dir, root, entry) = qualified_fixture(module, body);
+            let (_dir, root, entry) = qualified_fixture(module, body);
             let (names, diags, value) = qualified_outcome(&[root], &entry);
-            let _ = fs::remove_dir_all(&dir);
             assert!(
                 names.iter().any(|n| n == "qp.lib"),
                 "{module}: the default's qualified reference must acquire qp.lib: {names:?} {diags:?}"
@@ -3676,12 +3592,11 @@ mod tests {
 
     #[test]
     fn a_qualified_unit_variant_type_reference_names_its_declaring_type() {
-        let (dir, root, entry) = qualified_fixture(
+        let (_dir, root, entry) = qualified_fixture(
             "phantom",
             "type Tag<T> = Tag { n: Int }\n\nfn read(t: qp.phantom.Tag<qp.lib.Color.Red>) -> Int { t.n }\n\nfn main() -> Bool { qp.phantom.read(t: qp.phantom.Tag { n: 2 }) == 2 }\n",
         );
         let outcome = resolve_entry_graph_demand_acquired(&[root], &entry);
-        let _ = fs::remove_dir_all(&dir);
         let (graph, _) = outcome.unwrap_or_else(|e| panic!("the phantom fixture resolves: {e}"));
         let modules: Vec<String> = acquired_module_names(&graph);
         let entry_module = graph
@@ -3757,7 +3672,6 @@ mod tests {
             .build_demand_acquired_index(&module, &source, &[])
             .expect("layout closure");
         let (names, diags, value) = qualified_outcome(&roots, &entry);
-        let _ = fs::remove_dir_all(&dir);
         let held = index
             .source_files
             .get(roster)
@@ -3798,7 +3712,6 @@ mod tests {
                 dir.to_string_lossy().into_owned(),
             ];
             let outcome = qualified_outcome(&roots, &entry.to_string_lossy());
-            let _ = fs::remove_dir_all(&dir);
             outcome
         };
         let (names, diags, value) = probe(&source);
@@ -3861,7 +3774,6 @@ mod tests {
             CustomRootDuplicate::Refuse,
             v1_compiler_compile::default_compile_pipeline_options(),
         );
-        let _ = fs::remove_dir_all(&dir);
         let (run_graph, _) = run.expect("the run resolve settles the fixture");
         let (_, gating) = gating.expect("the gating settle reaches a result");
         let gating_graph = gating

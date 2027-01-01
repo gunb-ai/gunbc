@@ -1,22 +1,10 @@
-use std::rc::Rc;
-
+use crate::helpers::resolve_one;
 use v1_compiler::cli_run::make_eval_context;
-use v1_compiler::v1_compiler_compile::{compile_to_resolved, SourceFile};
 use v1_compiler::v1_interpreter::{evaluate_entry, ExecutionMode, Value};
 use v1_compiler::v1_std_core::{diagnostic_to_message, diagnostic_to_span, source_text_at};
 
-fn compile(
-    path: &str,
-    source: &str,
-) -> Rc<v1_compiler::v1_compiler_compile::ResolvedPipelineResult> {
-    compile_to_resolved(Rc::new(im::vector![Rc::new(SourceFile {
-        path: path.to_string(),
-        content: source.to_string(),
-    })]))
-}
-
 fn evaluate(path: &str, source: &str) -> Value {
-    let resolved = compile(path, source);
+    let resolved = resolve_one(path, source);
     let graph = resolved
         .graph
         .clone()
@@ -55,7 +43,7 @@ fn explicit_subtraction_and_unary_statement_keep_their_values() {
     // This keeps that refusal covered; the check in 04_infer.dag is correct and untouched.
     let nonfinal_refused =
         "module explicit_unary_nonfinal\nfn f() -> Int {\n  let a = 10\n  (-1)\n  a\n}\n";
-    let refused = compile("explicit_unary_nonfinal.dag", nonfinal_refused);
+    let refused = resolve_one("explicit_unary_nonfinal.dag", nonfinal_refused);
     assert!(
         refused
             .diagnostics
@@ -70,7 +58,7 @@ fn explicit_subtraction_and_unary_statement_keep_their_values() {
 #[test]
 fn ambiguous_prefix_infix_newline_boundary_refuses_at_both_spans() {
     let ambiguous = "module ambiguous\nfn f() -> Int {\n  10\n  - 1\n}\n";
-    let refused = compile("ambiguous.dag", ambiguous);
+    let refused = resolve_one("ambiguous.dag", ambiguous);
     let expected_message = "ambiguous newline before prefix/infix operator '-': move the infix operator before the newline or parenthesize the unary expression";
     let matching: Vec<_> = refused
         .diagnostics

@@ -40,6 +40,10 @@ type RestrictedCompileBundle {
   triple: extdeps.toolchain.types.TargetTriple
 }
 
+fn restricted_compile_external_packages_hex(packages: std.types.List<extdeps.rust.cargo_lock.CargoLockPackage>) -> String {
+  std.content_hash.sha256_hex_of_text(text: join(extdeps.rust.cargo_lock.cargo_lock_external_lines(packages: packages) |> sort_by(l => l), "\n"))
+}
+
 type RestrictedCompileExternalPackages
   = ExternalPackagesApproved
   | ExternalPackagesDiffer { observed: String, approved: std.content_hash.Sha256Digest }
@@ -49,7 +53,7 @@ fn restricted_compile_external_packages(approved: std.content_hash.Sha256Digest,
   match extdeps.rust.cargo_lock.cargo_lock_read(text: lock_text) {
     extdeps.rust.cargo_lock.CargoLockUnreadable { reason } => ExternalPackagesUnreadable { reason: reason }
     extdeps.rust.cargo_lock.CargoLockPackages { packages } => {
-      let observed = std.content_hash.sha256_hex_of_text(text: join(extdeps.rust.cargo_lock.cargo_lock_external_lines(packages: packages) |> sort_by(l => l), "\n"))
+      let observed = restricted_compile_external_packages_hex(packages: packages)
       if observed == (approved.hex as String) { ExternalPackagesApproved } else { ExternalPackagesDiffer { observed: observed, approved: approved } }
     }
   }

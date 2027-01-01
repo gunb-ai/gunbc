@@ -55,6 +55,27 @@ fn fci1_assert_checkpoint_token(token: std.types.NonEmptyStr) -> std.process.Pro
   } else { std.process.exit_failure(reason: join(["unknown or duplicate FCI-1 checkpoint token: ", token as String], "")) }
 }
 
+fn fci1_execution_context_verdict(generated: gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmission, sourced: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
+  match generated {
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmissionRefused { reason } => std.process.exit_failure(reason: reason)
+    gunbc.fabric.fci1_bounded_execution_context_emit.Fci1BoundedExecutionContextEmitted { content: expected } =>
+      match sourced {
+        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: concat("the FCI-1 execution context could not be read: ", error))
+        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } =>
+          if content == expected { std.process.ExitSuccess }
+          else { std.process.exit_failure(reason: "the FCI-1 execution context differs from what this tree generates; regenerate it with gunbc.instruments.generated_artifact_gate main_wet_one and commit it") }
+      }
+  }
+}
+
+fn fci1_assert_execution_context_is_current() -> std.process.ProcessExit {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.Fci1BoundedExecutionContextArtifact))
+  fci1_execution_context_verdict(
+    generated: gunbc.fabric.fci1_bounded_execution_context_emit.expected_fci1_bounded_execution_context_env(),
+    sourced: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+  )
+}
+
 fn fci1_checkpoint_reached(token: std.types.NonEmptyStr, phase: std.types.NonEmptyStr, path: String) -> std.process.ProcessExit {
   if token == phase && std.algebra.length(xs: filter(fci1_checkpoints(), c => fci1_checkpoint_token(checkpoint: c) == token)) == 1 {
     let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join([
@@ -283,7 +304,9 @@ fn cp_probe_demand() -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
   )
 }
 
-data fci1_projected_sudoers_path: std.types.NonEmptyStr = gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }) as std.types.NonEmptyStr
+fn fci1_projected_sudoers() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.runner.runner_host_grants.runner_host_sudoers_artifact_production(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).generate()
+}
 
 fn fci1_root_owner() -> extdeps.posix.identity.PosixOwnerSpec {
   extdeps.posix.identity.PosixOwnerSpec { user: extdeps.posix.identity.PosixUserId { value: 0 }, group: extdeps.posix.identity.PosixGroupId { value: 0 } }
@@ -310,10 +333,10 @@ fn fci1_assert_host_preconditions_on(slot: gunbc.build_cache.build_cache_instanc
   match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc.runner.runner_host_grants.runner_host_sudoers_install_path) {
     extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => std.process.exit_failure(reason: "FCI-1 sudoers readback unavailable")
     extdeps.tools.sha256sum.Sha256FileDigest { digest: observed_digest } =>
-      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: fci1_projected_sudoers_path) {
-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => std.process.exit_failure(reason: "FCI-1 projected sudoers artifact unavailable")
-        extdeps.tools.sha256sum.Sha256FileDigest { digest: projected_digest } =>
-      if (observed_digest.hex as String) != (projected_digest.hex as String) {
+      match fci1_projected_sudoers() {
+        gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => std.process.exit_failure(reason: concat("FCI-1 projected sudoers refused: ", reason))
+        gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      if (observed_digest.hex as String) != std.content_hash.sha256_hex_of_text(text: content) {
         std.process.exit_failure(reason: "FCI-1 installed sudoers differs from the exact-tree generated projection")
       } else {
         match gunbc.host.host_effect_realize.srv3_observe_path_owner(path: "/home/ghrunner", transport: gunbc.host.host_effect.LocalShell) {

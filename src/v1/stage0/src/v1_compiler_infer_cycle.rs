@@ -254,7 +254,7 @@ pub fn detect_type_cycles_kahn(
     {
         let all_names = Rc::new({
             let mut __result = Vec::new();
-            for b in Rc::new(v1_rt::map_values(&bindings)).iter().cloned() {
+            for b in Rc::new(v1_rt::map_values(&bindings)).iter() {
                 __result.push(b.name.clone());
             }
             __result

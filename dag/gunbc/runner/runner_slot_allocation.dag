@@ -58,6 +58,10 @@ fn host_transitional_ci_slot_identities(host: product.host_identity.HostIdentity
   map(filter(transitional_ci_slots, t => (t.identity.host as String) == (host as String)), t => t.identity)
 }
 
+fn host_ci_slots_serve_only_pinned_jobs(host: product.host_identity.HostIdentity) -> Bool {
+  host_transitional_ci_slot_count(host: host) > 0
+}
+
 fn host_transitional_ci_slot_count(host: product.host_identity.HostIdentity) -> Int {
   host_transitional_ci_slot_identities(host: host).length()
 }
@@ -1319,16 +1323,17 @@ fn host_fleet_slot_indices(host: product.host_identity.HostIdentity, committed: 
   let deploy_kept = std.algebra.take_prefix(deploy, fleet_count)
   let transitional = host_transitional_ci_slot_identities(host: host)
   let transitional_kept = host_transitional_slots_within_width(host: host, committed: committed)
+  let every_slot = map(std.nat.nat_range_inclusive(lo: 1, hi: committed), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i })
   let ci_kept = std.algebra.take_prefix(
     filter(
-      map(std.nat.nat_range_inclusive(lo: 1, hi: committed), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }),
+      every_slot,
       id => !identity_in_list(identity: id, members: authored) && !identity_in_list(identity: id, members: deploy) && !identity_in_list(identity: id, members: transitional)
     ),
     fleet_count - deploy_kept.length() - transitional_kept.length()
   )
   map(
     filter(
-      map(std.nat.nat_range_inclusive(lo: 1, hi: committed), i => gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }),
+      every_slot,
       id => identity_in_list(identity: id, members: deploy_kept) || identity_in_list(identity: id, members: transitional_kept) || identity_in_list(identity: id, members: ci_kept)
     ),
     id => id.slot_index

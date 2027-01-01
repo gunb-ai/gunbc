@@ -224,12 +224,20 @@ fn unit_shape(host: Host, anchor: String, unit: String) -> String {
 
 data config_reader: String = "import json,sys,re,os\nfor path in sys.argv[1:]:\n try:\n  with open(path) as f: obj=json.load(f)\n  def walk(d):\n   if isinstance(d,str) and ' --' in d: yield from walk(d.split())\n   if isinstance(d,dict):\n    for k,v in d.items():\n     if k in ('max_context','context','ctx','ctx_size','parallel','n_parallel','max_ctx','max_seq_len','n_ctx','slots','kv_resident','max_tokens','max_sessions','pool_workers','max_context_length','max_batch_size','gpu_layers','concurrency','n_slots','max_concurrency','context_length','n_gpu_layers') and type(v)==int: yield k+'='+str(v)\n     if k in ('kv','kv_format','model','model_name','model_path','weights','model_id','quant','quantization','layer_split','cache_type','kv_type','kv_cache_dtype','model_file','experts','dtype') and isinstance(v,str) and re.fullmatch(r'[a-zA-Z0-9_./:+-]{1,256}',v): yield k+'='+os.path.basename(v)\n     if isinstance(v,(dict,list)): yield from walk(v)\n   if isinstance(d,list):\n    for i,v in enumerate(d):\n     if v in ('--max-context','--parallel','--kv-resident','--pool-workers','--kv','--layer-split') and i+1<len(d) and re.fullmatch(r'[a-zA-Z0-9_,.-]{1,32}',str(d[i+1])): yield v[2:].replace('-','_')+'='+str(d[i+1]).replace(',','+')\n     yield from walk(v)\n  print(os.path.basename(path),','.join(walk(obj)))\n except (ValueError,OSError): print(os.path.basename(path),'unread')\n"
 
+fn config_row_paths(id: product.host_identity.HostIdentity) -> std.types.List<String> {
+  if product.host_identity.host_identity_eq(a: id, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) { ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"] }
+    else if product.host_identity.host_identity_eq(a: id, b: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) { ["/home/ubuntu/strata-pool/cfg-ken.json"] }
+    else {
+      match std.list.first_where(gunbc.serving.strata_card_unit.strata_card_hosts, h => product.host_identity.host_identity_eq(a: h.install.host, b: id)) {
+        std.optional.Absent => [] as std.types.List<String>
+        std.optional.Present { value: h } => map(h.cards, row => gunbc.serving.strata_card_unit.strata_card_config_path(i: h.install, deployment: gunbc.serving.strata_names.strata_card_deployment(names: h.install.names, card: row.card)))
+      }
+    }
+}
+
 fn config_rows(host: Host, anchor: String) -> String {
   let dan = product.host_identity.host_identity_eq(a: host.id, b: gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-  let paths = if dan { ["/home/briansrls/strata-pool/run-83.json", "/home/briansrls/strata-pool/run-c3.json", "/home/briansrls/qwen4/cfg-p2-c229376.json"] }
-    else if starts_with(s: host.endpoint, prefix: "ken.") { ["/home/ubuntu/strata-pool/cfg-ken.json"] }
-    else if host.endpoint == "srv3" || host.endpoint == "srv4" { map(["0", "1"], i => join(["/home/ubuntu/qwen4-percard/run/", host.endpoint, "-strata-", i, ".json"], "")) }
-    else { [] as std.types.List<String> }
+  let paths = gunbc.instruments.fleet_gpu_thermal.config_row_paths(id: host.id)
   if count(paths) == 0 { "" } else {
     let run = if dan { ["sudo", "-n", "-u", "briansrls", "python3", "-I", "-"] } else { ["python3", "-I", "-"] }
     let r = extdeps.ssh.session.ssh_session_exec_portable_words_with_stdin(client_args: concat(ssh_options(host: host, anchor: anchor), concat(run, paths)), stdin_payload: config_reader, wall_deadline: deadline())

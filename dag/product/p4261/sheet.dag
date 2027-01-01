@@ -780,8 +780,10 @@ fn measurement_tag(n: std.nat.Nat) -> String {
 
 fn link_lines(s: PartialSheet) -> std.types.List<DrawnLine> {
   concat([DrawnLine { kind: "head", text: "MEASUREMENTS (bound the path, join nothing; M-numbers mark their points on the drawing)" }],
-    flat_map(numbered_links(ls: s.links), m => concat(concat(
-      [DrawnLine { kind: if link_admissible(states: s.states, l: m.link) { "link" } else { "refused" }, text: join([measurement_tag(n: m.number), "  ", m.link.key as String, ": ", tt(t: m.link.first), "  to  ", tt(t: m.link.second), if link_admissible(states: s.states, l: m.link) { "" } else { join(["   [REFUSED: ", join(link_refusals(states: s.states, l: m.link), "; "), "]"], "") }], "") }],
+    flat_map(numbered_links(ls: s.links), m =>
+      let admissible = link_admissible(states: s.states, l: m.link)
+      concat(concat(
+      [DrawnLine { kind: if admissible { "link" } else { "refused" }, text: join([measurement_tag(n: m.number), "  ", m.link.key as String, ": ", tt(t: m.link.first), "  to  ", tt(t: m.link.second), if admissible { "" } else { join(["   [REFUSED: ", join(link_refusals(states: s.states, l: m.link), "; "), "]"], "") }], "") }],
       concat(map(m.link.observed, o => DrawnLine { kind: "link", text: reading_line(o: o) }), map(m.link.beeps, o => DrawnLine { kind: "link", text: beep_line(o: o) }))),
       concat(outside_lines(states: s.states, os: outside_between(states: s.states, a: m.link.first, b: m.link.second)),
         map(outside_beeps_between(states: s.states, a: m.link.first, b: m.link.second), o => DrawnLine { kind: "outside", text: join([beep_line(o: o), "   [outside the sheet's state: ", why_not_in_state(states: s.states, asset: o.asset, order: o.order, conditions: o.conditions), "]"], "") })))))

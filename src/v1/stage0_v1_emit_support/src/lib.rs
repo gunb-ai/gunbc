@@ -43,6 +43,9 @@ pub mod extdeps_version_semver;
 #[path = "../../stage0/src/gunbc_cli_dispatch_surface.rs"]
 pub mod gunbc_cli_dispatch_surface;
 #[rustfmt::skip]
+#[path = "../../stage0/src/gunbc_entry_one_path.rs"]
+pub mod gunbc_entry_one_path;
+#[rustfmt::skip]
 #[path = "../../stage0/src/gunbc_host_placement.rs"]
 pub mod gunbc_host_placement;
 #[rustfmt::skip]

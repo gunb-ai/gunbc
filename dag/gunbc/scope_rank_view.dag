@@ -134,31 +134,22 @@ data scope_rank_view_readers: std.types.List<ScopeMapReader> = [
     after_cutover: "the resolved declarer already carries its module, so the second lookup disappears rather than moving",
   },
   {
-    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v4_bridge_family"),
-    reads: "the scope item_registry, for the entry's module_name",
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "try_resolved_declaration_realization"),
+    reads: "file_module_paths for the resolved declaration's source file",
     demand: ProvenanceTest {
-      what_is_read: "info.module_name, compared against one bridge family's module",
-      decides: "whether a name in the family's roster is that family's, or a homonym from elsewhere in the scope",
+      what_is_read: "the module that owns the resolved function and its generated dispatch lookup",
+      decides: "whether the selected declaration has a primitive handler or is a homonym from another module",
     },
-    after_cutover: "same -- the declarer's module is part of the resolution result",
+    after_cutover: "use the owner carried by the resolved declaration",
   },
   {
-    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "is_v2_std_collection_map_grounded_fn"),
-    reads: "the scope item_registry, for the entry's module_name",
+    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "executed_implementation"),
+    reads: "file_module_paths for the resolved declaration's source file",
     demand: ProvenanceTest {
-      what_is_read: "info.module_name, compared against the v2 std collection module",
-      decides: "whether a call takes the primitive map grounding instead of evaluating the authored body",
+      what_is_read: "the same owner and handler selection used to execute the declaration",
+      decides: "which implementation to report for the call",
     },
-    after_cutover: "same -- the declarer's module is part of the resolution result",
-  },
-  {
-    reader: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run", decl_name: "definer_module_for_name"),
-    reads: "the exact registry key, falling back to the leaf owner index on a miss",
-    demand: ProvenanceTest {
-      what_is_read: "info.module_name of the winner, falling back to the leaf of a dotted spelling",
-      decides: "the defining module or ambiguity for the declared-import test observation",
-    },
-    after_cutover: "the one row this census leaves open: whether it is in the population at all depends on which graph its callers pass, and the cutover closes that rather than assuming it",
+    after_cutover: "use the owner carried by the resolved declaration",
   },
   {
     reader: std.decl_ref.decl_ref(module_path: "v1_compiler.v1_interpreter", decl_name: "eval_var"),

@@ -657,6 +657,7 @@ fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> Bool {
 
 type HigherOrderMethodSpec {
   method_name: String
+  yields: RustSequenceYield?
   inline_template: String
   fn_ref_template: String
   wraps_in_sharing: Bool
@@ -686,6 +687,38 @@ fn rust_retain_value(retention: RustSequenceRetention, value: String) -> String 
   }
 }
 
+type RustElementDemand
+  = RustNeedsValue
+  | RustNeedsReference
+  | RustCanInspect
+
+type RustTraversalPlan {
+  input: RustElementDemand
+  adapter: String?
+}
+
+fn rust_traversal_plan(spec: HigherOrderMethodSpec, demand: RustSequenceUse, properties: std.computation.ExpressionProperties) -> RustTraversalPlan {
+  match spec.yields {
+    std.optional.Absent => RustTraversalPlan { input: RustNeedsValue, adapter: none }
+    std.optional.Present { value: yields } =>
+      let input = if yields != RustMatchingInput && std.computation.can_inspect_input(properties: properties) {
+        RustCanInspect
+      } else { RustNeedsValue }
+      let adapter = if demand == RustImmediateTraversal && spec.wraps_in_sharing && std.computation.can_skip_or_reorder(properties: properties) {
+        std.optional.Present { value: rust_inline_adapter(yields: yields) }
+      } else { std.optional.Absent }
+      RustTraversalPlan { input, adapter }
+  }
+}
+
+fn rust_inline_adapter(yields: RustSequenceYield) -> String {
+  match yields {
+    RustMappedValue => "\{iter\}.map(|\{param\}| \{body\})"
+    RustMatchingInput => "\{iter\}.filter_map(|\{param\}| if \{body\} \{ std::option::Option::Some(\{param\}) \} else \{ std::option::Option::None \})"
+    RustInnerValues => "\{iter\}.map(|\{param\}| \{body\}).flat_map(v1_rt::take_owned)"
+  }
+}
+
 fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: RustSequenceRetention) -> HigherOrderMethodSpec {
   let init = match retention {
     RustKeepSequence => "\{buffer\}::new()"
@@ -710,6 +743,7 @@ fn rust_transform_spec(method: String, yields: RustSequenceYield, retention: Rus
   }
   HigherOrderMethodSpec {
     method_name: method,
+    yields: std.optional.Present { value: yields },
     inline_template: concat("\{ let mut __result = ", init, "; for \{param\} in \{iter\} \{ ", step, " \} __result \}"),
     fn_ref_template: result,
     wraps_in_sharing: retention == RustKeepSequence,
@@ -727,8 +761,8 @@ fn rust_sequence_transform(method: String, retention: RustSequenceRetention) -> 
 }
 
 data rust_predicate_methods: List<HigherOrderMethodSpec> = [
-  { method_name: "any", inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
-  { method_name: "all", inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
+  { method_name: "any", yields: std.optional.Absent, inline_template: "\{ let mut __found = false; for \{param\} in \{iter\} \{ if \{body\} \{ __found = true; break; \} \} __found \}", fn_ref_template: "\{iter\}.any(\{arg\})", wraps_in_sharing: false },
+  { method_name: "all", yields: std.optional.Absent, inline_template: "\{ let mut __all = true; for \{param\} in \{iter\} \{ if !(\{body\}) \{ __all = false; break; \} \} __all \}", fn_ref_template: "\{iter\}.all(\{arg\})", wraps_in_sharing: false },
 ]
 
 fn rust_higher_order_method(method: String) -> std.optional.Optional<HigherOrderMethodSpec> {

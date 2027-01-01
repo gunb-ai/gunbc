@@ -157,9 +157,13 @@ fn mtcollins1_census_image_publish_wet() -> std.process.ProcessExit {
   }
   let rendered = render_census_publish_attempt(a: attempt)
   let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_census_image_receipt_path, content: rendered)
-  if written.success == false {
-    std.process.exit_failure(reason: concat("mtcollins1 census image: the receipt could not be written: ", written.error, "\n", rendered))
-  } else if census_publish_attempt_holds(a: attempt) {
+  census_publish_exit_of(a: attempt, rendered: rendered, receipt_written: written.success, write_error: written.error)
+}
+
+fn census_publish_exit_of(a: CensusPublishAttempt, rendered: String, receipt_written: Bool, write_error: String) -> std.process.ProcessExit {
+  if receipt_written == false {
+    std.process.exit_failure(reason: concat("mtcollins1 census image: the receipt could not be written: ", write_error, "\n", rendered))
+  } else if census_publish_attempt_holds(a: a) {
     std.process.ExitSuccess
   } else {
     std.process.exit_failure(reason: concat("mtcollins1 census image publication did not hold:\n", rendered))

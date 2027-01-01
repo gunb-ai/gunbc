@@ -32,7 +32,8 @@ use crate::instrument_registry_generated::{
     CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
 };
 use crate::v1_interpreter::{
-    list_value, record_value, str_value, variant_value, InterpContext, Value,
+    fields_get, list_value, record_value, str_value, symbol_text, variant_value, InterpContext,
+    Value,
 };
 
 use crate::{
@@ -226,23 +227,17 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
         .collect();
     if !missing.is_empty() {
         let named: Vec<String> = missing.into_iter().cloned().collect();
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!(
-                "heads-reading-differential: subject unreached (source root absent): {}",
-                named.join(", ")
-            ),
-        };
+        return subject_unreached(format!(
+            "heads-reading-differential: subject unreached (source root absent): {}",
+            named.join(", ")
+        ));
     }
     let d = cli_run::heads_reading_differential(source_roots);
     if d.modules_compared == 0 {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!(
-                "heads-reading-differential: subject unreached (source population index refused): {}",
-                source_roots.join(", ")
-            ),
-        };
+        return subject_unreached(format!(
+            "heads-reading-differential: subject unreached (source population index refused): {}",
+            source_roots.join(", ")
+        ));
     }
     let mut message = format!(
         "heads-reading-differential: compared={} divergent={} occurrence_identity_only={} narrowed={} regressed={} both_refused={}",
@@ -347,10 +342,7 @@ fn instrument_subject_absence_refusal(
 /// refuses, located, before any producer is selected (see `instrument_subject_absence_refusal`).
 fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
     if let Some(refusal) = instrument_subject_absence_refusal(&producer, label) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: invocation_refusal_rendered(&refusal),
-        };
+        return invocation_refused(invocation_refusal_rendered(&refusal));
     }
     match producer {
         TargetProducer::HeadsReadingDifferential => {
@@ -385,15 +377,12 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
-        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: invocation_refusal_rendered(
-                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
-                    label: label.to_string(),
-                    row: row.to_string(),
-                },
-            ),
-        },
+        TargetProducer::DeclaredOperation { row } => invocation_refused(
+            invocation_refusal_rendered(&InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                label: label.to_string(),
+                row: row.to_string(),
+            }),
+        ),
     }
 }
 
@@ -419,14 +408,31 @@ fn run_cli_wire_program(
     outcome
 }
 
-fn emitted_build_outcome(
+fn emitted_build_outcome<T>(
     label: &str,
-    status: i64,
-    warnings: i64,
-    headers: &[String],
-    counters: String,
+    prefix: &str,
+    run: Result<cli_run::native_lane_runner::CompilerRun<T>, String>,
+    describe: impl FnOnce(T) -> String,
 ) -> InvocationOutcome {
-    match cli_run::emitted_build_not_clean_cause(label, status, warnings, headers) {
+    let held = match run {
+        Ok(held) => held,
+        Err(cause) => return subject_unreached(cause),
+    };
+    let counters = format!(
+        "{prefix}: closure={} binary={} seed={} exit_status={} warning_count={} {}",
+        held.closure_identity,
+        held.binary_identity,
+        held.seed_identity,
+        held.exit_status,
+        held.warning_count,
+        describe(held.door),
+    );
+    match cli_run::emitted_build_not_clean_cause(
+        label,
+        held.exit_status,
+        held.warning_count,
+        &held.warning_headers,
+    ) {
         Some(cause) => InvocationOutcome {
             termination: InvocationTermination::InvocationObservationDidNotHold,
             message: format!("{cause}\n{counters}"),
@@ -435,6 +441,13 @@ fn emitted_build_outcome(
             termination: InvocationTermination::InvocationObservationHeld,
             message: counters,
         },
+    }
+}
+
+fn invocation_refused(message: String) -> InvocationOutcome {
+    InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message,
     }
 }
 
@@ -460,28 +473,12 @@ fn subject_unreached(message: String) -> InvocationOutcome {
 /// the absorbing answer gunbc.design_argument::fail_closed forbids, and here it would report a broken bench as a
 /// broken compiler.
 fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
-    match cli_run::run_self_host(source_roots) {
-        Ok(held) => {
-            let counters = format!(
-                "self-host v1->v2: closure={} binary={} seed={} exit_status={} warning_count={} \
-                 door_refusal_reason=\"{}\"",
-                held.closure_identity,
-                held.binary_identity,
-                held.seed_identity,
-                held.exit_status,
-                held.warning_count,
-                held.door_refusal_reason,
-            );
-            emitted_build_outcome(
-                "SELF-HOST",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-                counters,
-            )
-        }
-        Err(cause) => subject_unreached(cause),
-    }
+    emitted_build_outcome(
+        "SELF-HOST",
+        "self-host v1->v2",
+        cli_run::native_lane_runner::run_self_host(source_roots),
+        |reason| format!("door_refusal_reason=\"{reason}\""),
+    )
 }
 
 /// THE NATIVE FRONTIER PRODUCER: did one complete native run keep the debt
@@ -501,20 +498,17 @@ fn run_self_host(source_roots: &[String]) -> InvocationOutcome {
 /// no debt would be a vacuous pass. `not-a-measurement` means the receipt failed an integrity
 /// clause or the pattern was narrower than the universe, so the subject was not reached.
 fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
-    match cli_run::run_v2_native_frontier(source_roots) {
+    match cli_run::native_lane_runner::run_required_v2_native(source_roots, None) {
         Ok(run) => {
             let termination = match run.frontier.as_str() {
                 "held" | "advanced" | "grew-by-owned-correctness-flip" => InvocationTermination::InvocationObservationHeld,
                 "lost" | "unminted" => InvocationTermination::InvocationObservationDidNotHold,
                 "not-a-measurement" => InvocationTermination::InvocationSubjectUnreached,
                 other => {
-                    return InvocationOutcome {
-                        termination: InvocationTermination::InvocationSubjectUnreached,
-                        message: format!(
+                    return subject_unreached(format!(
                             "v2-native-frontier: the emitted binary reported an unknown frontier word {other:?}; \
                              v2.workflow.native_frontier_ratchet native_frontier_verdict_word and this match must agree"
-                        ),
-                    }
+                        ))
                 }
             };
             InvocationOutcome {
@@ -522,7 +516,7 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
                 message: format!(
                     "v2-native-frontier: frontier={} (lane qualification: {}); findings and any proposed \
                      roster are the [native-frontier] and [native-frontier-roster] lines above",
-                    run.frontier, run.admission_summary
+                    run.frontier, run.summary
                 ),
             }
         }
@@ -551,32 +545,21 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
 /// nothing until `walk_cli_door` ran it, so the instrument admitted a door that compiled and was
 /// never opened.
 fn run_v2_native_cli(source_roots: &[String]) -> InvocationOutcome {
-    match cli_run::run_v2_native_cli(source_roots) {
-        Ok(held) => {
-            let counters = format!(
-                "v2-native-cli: closure={} binary={} seed={} exit_status={} warning_count={} \
-                 door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
-                 generation_one_executable={}",
-                held.closure_identity,
-                held.binary_identity,
-                held.seed_identity,
-                held.exit_status,
-                held.warning_count,
-                held.door_exit_status,
-                held.door_emitted_bytes,
-                held.door_refusal_exit_status,
-                held.generation_one_executable,
-            );
-            emitted_build_outcome(
-                "V2-NATIVE-CLI",
-                held.exit_status,
-                held.warning_count,
-                &held.warning_headers,
-                counters,
+    emitted_build_outcome(
+        "V2-NATIVE-CLI",
+        "v2-native-cli",
+        cli_run::native_lane_runner::run_v2_native_cli(source_roots),
+        |door| {
+            format!(
+                "door_exit_status={} door_emitted_bytes={} door_refusal_exit_status={} \
+             generation_one_executable={}",
+                door.exit_status,
+                door.emitted_bytes,
+                door.refusal_exit_status,
+                door.generation_one_executable.display(),
             )
-        }
-        Err(cause) => subject_unreached(cause),
-    }
+        },
+    )
 }
 
 /// THE EMITTED-WORKSPACE PRODUCER (Pkg7e). SubjectUnreached when the emission, the plan, the render
@@ -612,9 +595,10 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
 }
 
 fn enter_instrument_workspace(label: &str) -> Result<(), InvocationOutcome> {
-    std::env::set_current_dir(cli_run::workspace_root()).map_err(|cause| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("{label}: refused: could not anchor at the workspace root: {cause}"),
+    std::env::set_current_dir(cli_run::workspace_root()).map_err(|cause| {
+        invocation_refused(format!(
+            "{label}: refused: could not anchor at the workspace root: {cause}"
+        ))
     })
 }
 
@@ -652,11 +636,7 @@ impl<'a> InstrumentReader<'a> {
             .functions
             .get(name)
             .ok_or_else(|| format!("{}: {name} was not requested", self.path))?;
-        let args: Vec<_> = args
-            .into_iter()
-            .map(|(k, v)| (Some(k.to_owned()), v))
-            .collect();
-        crate::v1_interpreter::evaluate_entry(&self.ctx, function, &args)
+        super::evaluate_named(&self.ctx, function, args)
             .map_err(|cause| format!("{} {name} failed: {cause}", self.path))
     }
 
@@ -669,7 +649,7 @@ impl<'a> InstrumentReader<'a> {
         let value = self
             .call(function, args)
             .map_err(|cause| subject_unreached(format!("{label}: {cause}")))?;
-        let cause = match cli_run::classify_cli_wire(&value, &self.ctx) {
+        let cause = match cli_run::classify_cli_wire(&value) {
             cli_run::CliWireClass::Printable { bytes, exit } => return Ok((bytes, exit)),
             cli_run::CliWireClass::Unprintable { cause } => format!("renderer refused: {cause}"),
             cli_run::CliWireClass::NotCliWire { type_name } => {
@@ -679,10 +659,7 @@ impl<'a> InstrumentReader<'a> {
                 format!("malformed CliWireResponse: {detail}")
             }
         };
-        Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!("{label}: {cause}"),
-        })
+        Err(invocation_refused(format!("{label}: {cause}")))
     }
 
     /// Instrument reports keep their bytes even on a negative observation.
@@ -729,20 +706,11 @@ mod instrument_reader_tests {
 
     #[test]
     fn only_requested_projections_owned_by_the_entry_can_run() {
-        let root = create_private_probe_root(&cli_run::workspace_root().join("target")).unwrap();
-        let probes = root.join("probes");
-        std::fs::create_dir(&probes).unwrap();
-        let entry = probes.join("reader.dag");
-        std::fs::write(
-            &entry,
-            "module probes.reader\nfn score() -> Int { probes.peer.score() + 1 }\nfn load_peer() -> Int { probes.peer.foreign() }\n",
-        )
-        .unwrap();
-        std::fs::write(
-            probes.join("peer.dag"),
-            "module probes.peer\nfn score() -> Int { 40 }\nfn foreign() -> Int { 99 }\n",
-        )
-        .unwrap();
+        let root = cli_run::test_source_tree(&cli_run::workspace_root(), &[
+            ("probes/reader.dag", "module probes.reader\nfn score() -> Int { probes.peer.score() + 1 }\nfn load_peer() -> Int { probes.peer.foreign() }\n"),
+            ("probes/peer.dag", "module probes.peer\nfn score() -> Int { 40 }\nfn foreign() -> Int { 99 }\n"),
+        ]);
+        let entry = root.join("probes/reader.dag");
         let path = entry.to_str().unwrap();
         let roots = [root.display().to_string()];
         let reader = InstrumentReader::load(path, &roots, &["score", "load_peer"]).unwrap();
@@ -807,18 +775,13 @@ fn instrument_strings(value: &Value, what: &str) -> Result<Vec<String>, String> 
         .collect()
 }
 
-fn instrument_field<'a>(
-    ctx: &InterpContext,
-    value: &'a Value,
-    name: &str,
-) -> Result<&'a Value, String> {
+fn instrument_field<'a>(value: &'a Value, name: &str) -> Result<&'a Value, String> {
     let Value::Record { fields, .. } = value else {
         return Err(format!(
             "expected a record with field {name}, got {value:?}"
         ));
     };
-    ctx.field(fields, name)
-        .ok_or_else(|| format!("missing field {name}"))
+    fields_get(fields, name).ok_or_else(|| format!("missing field {name}"))
 }
 
 fn instrument_text(value: &Value, what: &str) -> Result<String, String> {
@@ -867,12 +830,11 @@ fn native_claim_child_deadline_from_binding(
             other => Err(format!("{DEADLINE} expected a positive Int, got {other:?}")),
         }
     })
-    .map_err(|detail| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    .map_err(|detail| {
+        invocation_refused(format!(
             "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
              module={authority} entry={entry} — {detail}"
-        ),
+        ))
     })
 }
 
@@ -903,7 +865,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         let mut seed = Vec::new();
         let mut native = Vec::new();
         for item in plan.iter() {
-            let field = |name| instrument_field(ctx, item, name);
+            let field = |name| instrument_field(item, name);
             let route = field("route")?;
             let Value::Variant {
                 variant_name,
@@ -913,16 +875,16 @@ fn run_cardinality_realization() -> InvocationOutcome {
             else {
                 return Err(format!("{PLAN} route {route:?} is not a PlannedRoute"));
             };
-            let (rows, name) = if ctx.sym_eq(*variant_name, "SeedRoute") {
+            let (rows, name) = if symbol_text(variant_name) == "SeedRoute" {
                 (&mut seed, "entry")
-            } else if ctx.sym_eq(*variant_name, "NativeRoute") {
+            } else if symbol_text(variant_name) == "NativeRoute" {
                 (&mut native, "module")
             } else {
                 return Err(format!(
                     "{PLAN} route {route:?} is neither SeedRoute nor NativeRoute"
                 ));
             };
-            let Some(Value::Str(path)) = ctx.field(fields, name) else {
+            let Some(Value::Str(path)) = fields_get(fields, name) else {
                 return Err(format!("{PLAN} route {route:?} names no {name}"));
             };
             rows.push((path.as_ref(), field("target")?, field("specimen")?));
@@ -1041,7 +1003,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
             record(row, outcome);
         }
         let standing = reader.call(STANDING, vec![("observations", list_value(observations))])?;
-        let (termination, verdict) = probe_verdict(cli_run::classify_exit(&standing, ctx));
+        let (termination, verdict) = probe_verdict(cli_run::classify_exit(&standing));
         Ok(InvocationOutcome {
             termination,
             message: format!("{}\n{LABEL}: {verdict}", rendered.join("\n")),
@@ -1084,12 +1046,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
                 ),
             };
         }
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: cause.message,
-            }
-        }
+        Err(cause) => return subject_unreached(cause.message),
     };
     let status = i64::from(run.status.unwrap_or(-1));
     let standing =
@@ -1124,16 +1081,13 @@ fn read_serve_binding<T>(
     entry: &str,
     function: &str,
     producer: &str,
-    decode: impl FnOnce(String, &InterpContext, &Value) -> Result<T, String>,
+    decode: impl FnOnce(String, &Value) -> Result<T, String>,
 ) -> Result<T, String> {
     instrument_binding(entry, function, |ctx, value| {
         let binding = instrument_optional(ctx, value)?
             .ok_or_else(|| format!("no {producer} binding names the entry {entry}"))?;
-        let reader = instrument_text(
-            instrument_field(ctx, &binding, "reader")?,
-            "the probe reader",
-        )?;
-        decode(reader, ctx, &binding)
+        let reader = instrument_text(instrument_field(&binding, "reader")?, "the probe reader")?;
+        decode(reader, &binding)
     })
 }
 
@@ -1143,16 +1097,16 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
         entry,
         READ,
         "NativeServeProgramProducer",
-        |reader, ctx, binding| {
+        |reader, binding| {
             // Only strings cross into the reader's separate symbol table.
-            let declared = instrument_field(ctx, binding, "declared")?;
+            let declared = instrument_field(binding, "declared")?;
             let Value::List(items) = declared else {
                 return Err(format!("the declared phases are not a List: {declared:?}"));
             };
             if let Some(other) = items.iter().find(|item| !matches!(item, Value::Str(_))) {
                 return Err(format!("a declared phase is not a String: {other:?}"));
             }
-            let flag = |name: &str| match instrument_field(ctx, binding, name)? {
+            let flag = |name: &str| match instrument_field(binding, name)? {
                 Value::Bool(b) => Ok(*b),
                 other => Err(format!("{READ}.{name} is not a Bool: {other:?}")),
             };
@@ -1175,7 +1129,7 @@ fn read_interpreted_serve_binding(entry: &str) -> Result<(String, u64), String> 
         entry,
         "interpreted_serve_binding_for_entry",
         "InterpretedServeProgramProducer",
-        |reader, ctx, binding| match instrument_field(ctx, binding, "admit_deadline_ms")? {
+        |reader, binding| match instrument_field(binding, "admit_deadline_ms")? {
             Value::Int(ms) if *ms > 0 => Ok((reader, *ms as u64)),
             Value::Int(_) => Err(format!(
                 "the binding's boot budget for {entry} is not positive"
@@ -1234,7 +1188,7 @@ impl<'a> ParityProbe<'a> {
         let result = reader.call(PARITY_PLAN, vec![("entry", str_value(entry))])?;
         let plan = instrument_optional(&reader.ctx, &result)?
             .ok_or_else(|| format!("{} returned no plan for {entry}", reader.path))?;
-        let field = |name| instrument_field(&reader.ctx, &plan, name);
+        let field = |name| instrument_field(&plan, name);
         let argv = instrument_strings(field("argv")?, "the launch argv")?;
         let requests = instrument_strings(field("requests")?, "the requests")?;
         let prefix = instrument_text(field("announce_prefix")?, "the announcement prefix")?;
@@ -1288,10 +1242,7 @@ fn run_interpreted_serve_program(entry: &str, fixture: Option<&str>) -> Invocati
     } else {
         "interpreted-serve-parity"
     };
-    let refuse = |cause: String| InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("{label}: refused: {cause}"),
-    };
+    let refuse = |cause: String| invocation_refused(format!("{label}: refused: {cause}"));
     let unreached = |cause: String| subject_unreached(format!("{label}: {cause}"));
     let run = || -> Result<InvocationOutcome, InvocationOutcome> {
         enter_instrument_workspace(label)?;
@@ -1403,12 +1354,9 @@ fn run_interpreted_serve_parity_witness(
                 "the door died before exchanging".into(),
             );
         };
-        let receipt = instrument_text(
-            instrument_field(ctx, &boot, "receipt")?,
-            "the canned receipt",
-        )?;
+        let receipt = instrument_text(instrument_field(&boot, "receipt")?, "the canned receipt")?;
         let frames = instrument_strings(
-            instrument_field(ctx, &boot, "responses")?,
+            instrument_field(&boot, "responses")?,
             "the canned responses",
         )?;
         let mut answers = Vec::new();
@@ -1636,10 +1584,7 @@ fn interpreted_serve_door_start(
             continue;
         };
         let port = digits.parse::<u16>().ok().filter(|port| *port != 0)
-            .ok_or_else(|| InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("interpreted-serve-parity: the door announced a port this run cannot read: {line}"),
-            })?;
+            .ok_or_else(|| invocation_refused(format!("interpreted-serve-parity: the door announced a port this run cannot read: {line}")))?;
         if let Some(status) = service
             .child
             .try_wait()
@@ -1712,10 +1657,9 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let binding = match read_native_serve_binding(entry) {
         Ok(binding) => binding,
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{label_name}: the binding row is unreadable: {cause}"),
-            }
+            return invocation_refused(format!(
+                "{label_name}: the binding row is unreadable: {cause}"
+            ))
         }
     };
     const PHASES: &str = "native_serve_probe_phases_refused";
@@ -1753,13 +1697,10 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         .and_then(|v| instrument_strings(&v, PHASES));
     match refusals {
         Ok(causes) if causes.is_empty() => {}
-        Ok(causes) => return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: format!(
+        Ok(causes) => return invocation_refused(format!(
                 "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={} — {}",
                 binding.reader, causes.join("; ")
-            ),
-        },
+            )),
         Err(cause) => return subject_unreached(format!("{label_name}: {cause}")),
     }
     let words = |name, args| instrument_strings(&reader.call(name, args)?, name);
@@ -1839,10 +1780,9 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let launches = match plan {
         Ok(plan) => plan,
         Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("{label_name}: the probe plan is unreadable: {cause}"),
-            }
+            return subject_unreached(format!(
+                "{label_name}: the probe plan is unreadable: {cause}"
+            ))
         }
     };
     let run = cli_run::run_native_serve_program(
@@ -1855,12 +1795,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     );
     let run = match run {
         Ok(run) => run,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: cause,
-            }
-        }
+        Err(cause) => return subject_unreached(cause),
     };
     let statuses = |items: &[Option<i32>]| {
         list_value(
@@ -1908,7 +1843,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         ),
     ];
     let standing = match reader.call(STANDING, args) {
-        Ok(value) => cli_run::classify_exit(&value, &reader.ctx),
+        Ok(value) => cli_run::classify_exit(&value),
         Err(cause) => {
             return subject_unreached(format!("{label_name}: the probe reader failed: {cause}"))
         }
@@ -1985,33 +1920,22 @@ fn native_route_default_pattern() -> Result<TargetPattern, Rc<patterns::TargetPa
 /// `SubjectUnreached` while letting a definite member failure through unchanged.
 fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
     let rendered = patterns::render_target_pattern(pattern.clone());
-    match cli_run::run_required_v2_native(&self_host_source_roots(), Some(&rendered)) {
-        cli_run::NativeRouteOutcome::LaneQualificationHeld {
-            summary,
-            member_termination,
-            termination,
-        } => native_member_outcome(
+    match cli_run::native_lane_runner::run_required_v2_native(
+        &self_host_source_roots(),
+        Some(&rendered),
+    ) {
+        Ok(run) => native_member_outcome(
             &rendered,
-            &member_termination,
-            &termination,
-            "the lane's qualification held",
-            &summary,
+            &run.member_termination,
+            &run.termination,
+            if run.lane_qualified {
+                "the lane's qualification held"
+            } else {
+                "the lane's qualification REFUSED"
+            },
+            &run.summary,
         ),
-        cli_run::NativeRouteOutcome::LaneQualificationRefused {
-            summary,
-            member_termination,
-            termination,
-        } => native_member_outcome(
-            &rendered,
-            &member_termination,
-            &termination,
-            "the lane's qualification REFUSED",
-            &summary,
-        ),
-        cli_run::NativeRouteOutcome::Unreached { cause } => InvocationOutcome {
-            termination: InvocationTermination::InvocationSubjectUnreached,
-            message: format!("native test route: {rendered} — {cause}"),
-        },
+        Err(cause) => subject_unreached(format!("native test route: {rendered} — {cause}")),
     }
 }
 
@@ -2038,10 +1962,7 @@ fn native_member_outcome(
     ) {
         (Ok(member), Ok(termination)) => (member, termination),
         (Err(cause), _) | (_, Err(cause)) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("native test route: {rendered} — {cause}"),
-            }
+            return subject_unreached(format!("native test route: {rendered} — {cause}"))
         }
     };
     let members_note = match member {
@@ -2148,69 +2069,58 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
         | O::HostToolUnresolved { .. }
         | O::HostEffectRefused { .. }
         | O::CacheNamespaceUnobserved { .. }
-        | O::Panicked { .. }
-        | O::NotAttempted { .. } => ClaimRouteVerdict::ClaimUnobserved,
+        | O::Panicked { .. } => ClaimRouteVerdict::ClaimUnobserved,
     }
 }
 
-/// `gunbc.target_invocation` `claim_route_termination`, mirrored: a definite failure dominates, an
-/// unobserved member or an empty selection is `SubjectUnreached`.
-fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> InvocationTermination {
-    if verdicts.contains(&ClaimRouteVerdict::ClaimDidNotHold) {
-        InvocationTermination::InvocationObservationDidNotHold
-    } else if verdicts.contains(&ClaimRouteVerdict::ClaimUnobserved) || verdicts.is_empty() {
-        InvocationTermination::InvocationSubjectUnreached
-    } else {
-        InvocationTermination::InvocationObservationHeld
-    }
-}
-
-/// The ONE FOLD: printed lines and the exit status are BOTH derived here, from the single
-/// collection of per-claim outcomes the route established once. Nothing else computes the route's
-/// verdict.
-///
-/// The fold keys on the claim IDENTITY (module path and function), so the contract "exactly one
-/// outcome per identity" is enforced at the only place that turns outcomes into a result: a second
-/// outcome for identity A is dropped and the run cannot certify SUCCESS -- though a definite failure
-/// still keeps precedence over the duplicate in the exit status -- so a duplicated outcome for A can
-/// never stand in for a missing B. Every kept identity's verdict is folded by the EXISTING rule
-/// `claim_route_termination` -- the policy is not redesigned here.
+/// Count the first result for each (module, function). A duplicate or an
+/// unmatched operand prevents a successful batch, but does not mask a failure.
+/// The printed verdict and the count come from the same decision.
+#[derive(Default)]
 struct ClaimRouteFold {
     lines: Vec<String>,
-    verdicts: Vec<ClaimRouteVerdict>,
+    held: usize,
+    did_not_hold: usize,
+    unobserved: usize,
     duplicate: Option<String>,
-    /// The operands (rendered) that selected no discovered claim, each already carrying its own located
-    /// line in `lines`. `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: they are not
-    /// claims, so they are not counted among `verdicts`, and each folds into the exit as one unobserved
-    /// result (`claim_route_batch_termination`), so a member another operand selected cannot stand in for
-    /// an operand that selected nothing.
+    // An operand selecting nothing contributes a line but no member.
     unmatched: Vec<String>,
-    /// Each distinct module refusal behind an unresolved member, rendered ONCE for stderr. A refusal
-    /// is a fact about the module, not about any one claim, so the claim lines name its kind and
-    /// point here instead of each repeating its text: an entry whose closure carries thousands of
-    /// diagnostics would otherwise print them once per selected claim.
+    // Distinct module refusals are printed once on stderr for the batch.
     refusals: Vec<String>,
 }
 
-impl ClaimRouteFold {
-    fn count(&self, verdict: ClaimRouteVerdict) -> usize {
-        self.verdicts.iter().filter(|x| **x == verdict).count()
-    }
+fn record_claim_verdict(fold: &mut ClaimRouteFold, verdict: ClaimRouteVerdict) -> &'static str {
+    let (count, word) = match verdict {
+        ClaimRouteVerdict::ClaimHeld => (&mut fold.held, CLAIM_ROUTE_VERDICT_WORD_HELD),
+        ClaimRouteVerdict::ClaimDidNotHold => (
+            &mut fold.did_not_hold,
+            CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
+        ),
+        ClaimRouteVerdict::ClaimUnobserved => {
+            (&mut fold.unobserved, CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED)
+        }
+    };
+    *count += 1;
+    word
+}
 
-    /// THE ONE EXIT STATUS. The existing `claim_route_termination` rule decides: a definite failure
-    /// dominates (exit 1), otherwise an unobserved member or an empty selection is the subject
-    /// unreached (exit 2), otherwise success (exit 0). A duplicated identity is a broken
-    /// one-outcome-per-claim contract, so it blocks SUCCESS only: it upgrades a would-be success to
-    /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
-    /// never softens an unobserved/empty result (which already exits 2).
+fn claim_route_selected_count(fold: &ClaimRouteFold) -> usize {
+    fold.held + fold.did_not_hold + fold.unobserved
+}
+
+impl ClaimRouteFold {
+    // See gunbc.target_invocation.claim_route_batch_termination.
     fn termination(&self) -> InvocationTermination {
-        let base = claim_route_termination(&self.verdicts);
-        if (self.duplicate.is_some() || !self.unmatched.is_empty())
-            && base == InvocationTermination::InvocationObservationHeld
+        if self.did_not_hold > 0 {
+            InvocationTermination::InvocationObservationDidNotHold
+        } else if self.held == 0
+            || self.unobserved > 0
+            || self.duplicate.is_some()
+            || !self.unmatched.is_empty()
         {
             InvocationTermination::InvocationSubjectUnreached
         } else {
-            base
+            InvocationTermination::InvocationObservationHeld
         }
     }
 }
@@ -2227,153 +2137,110 @@ fn claim_route_member_label(m: &cli_run::ClaimRouteMember) -> Label {
     })
 }
 
-/// `gunbc.target_invocation` `claim_route_unmatched_operands`, mirrored: the operands no member's label lies
-/// within. Selection is driven by the discovered corpus, so an exact label naming a claim that does not
-/// exist -- or a set form over a package with no claims -- selects no member and would otherwise leave no
-/// trace in the fold at all.
-fn claim_route_unmatched_operands<'a>(
-    patterns: &'a [TargetPattern],
-    members: &[cli_run::ClaimRouteMember],
-) -> Vec<&'a TargetPattern> {
-    // Retain only the outstanding operands, in caller order. Each candidate is
-    // converted once and can discharge several overlapping operands.
-    let mut outstanding: Vec<_> = patterns.iter().map(|p| (p, p.clone())).collect();
-    for member in members {
-        if outstanding.is_empty() {
-            break;
-        }
-        let inner = Rc::new(patterns::TargetPattern::SingleTarget {
-            label: claim_route_member_label(member),
-        });
-        outstanding
-            .retain(|(_, outer)| !patterns::target_pattern_within(inner.clone(), outer.clone()));
-    }
-    outstanding.into_iter().map(|(p, _)| p).collect()
-}
-
 fn claim_route_fold(
     patterns: &[TargetPattern],
     members: &[cli_run::ClaimRouteMember],
     standings: &[Option<ClaimEvalStepStanding>],
 ) -> ClaimRouteFold {
-    let mut lines = Vec::with_capacity(members.len());
-    let mut verdicts = Vec::with_capacity(members.len());
-    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-    let mut duplicate = None;
-    let mut refused: Vec<(&str, &str, &str)> = Vec::new();
+    use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
+    use std::fmt::Write;
+
+    let mut fold = ClaimRouteFold {
+        lines: Vec::with_capacity(members.len()),
+        ..ClaimRouteFold::default()
+    };
+    let mut outstanding = patterns.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    let mut refused = Vec::new();
     for (index, m) in members.iter().enumerate() {
-        let label = labels::render_label(claim_route_member_label(m));
-        if !seen.insert((m.module_path.clone(), m.function.clone())) {
-            // This identity already carries an outcome. Keep the first printed line; refuse to
-            // let the duplicate fold, so it cannot satisfy the contract in another claim's place.
-            if duplicate.is_none() {
-                duplicate = Some(label);
-            }
+        let member = claim_route_member_label(m);
+        if !seen.insert((&m.module_path, &m.function)) {
+            fold.duplicate
+                .get_or_insert_with(|| labels::render_label(member));
             continue;
         }
-        let verdict = claim_route_verdict(&m.outcome);
-        let word = match verdict {
-            ClaimRouteVerdict::ClaimHeld => CLAIM_ROUTE_VERDICT_WORD_HELD,
-            ClaimRouteVerdict::ClaimDidNotHold => CLAIM_ROUTE_VERDICT_WORD_DID_NOT_HOLD,
-            ClaimRouteVerdict::ClaimUnobserved => CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED,
-        };
-        // THE ONE LINE, per the ruled schema:
-        //   <label> <VERDICT> outcome=<kind> [cause=<token>] [code=<n>] [at=<file:line:col>] [detail="<quoted>"] eval_steps=<n> cpu_ms=<n>
-        // `outcome` is the CLOSED kind name (never Rust Debug, which is not a schema); `cause` and
-        // `code` are the only machine keys beyond the verdict; every free-text fact goes to `detail`,
-        // the LAST field, double-quoted and single-line, and parsers never key on it. `at=` is emitted
-        // only where a file:line:col is known -- on this revision no claim outcome carries one (the
-        // raise path records a byte offset, not a line/col; a panic carries no location), so it stays
-        // absent rather than fabricated. Populating it once a source location is carried on the
-        // outcome is the deferred trigger, not this item.
-        use cli_run::{ClaimMemberOutcome as M, ClaimOutcome as O};
-        let (kind, cause, code, detail): (&str, Option<String>, Option<i32>, Option<String>) =
-            match &m.outcome {
-                M::Evaluated(o) => {
-                    let cause = match o {
-                        O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
-                        // The runner's own refusal of a fixture row: its token is the closed arm
-                        // name, so `cause=` is a key and `detail=` carries the located text.
-                        O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
-                        O::CacheNamespaceUnobserved { cause, .. } => {
-                            Some(cause.token().to_string())
-                        }
-                        // The cause token is the TYPED payload kind decided at the catch site, so a
-                        // non-string panic renders `non_string_payload`, never `string_payload`.
-                        O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
-                        _ => None,
-                    };
-                    let code = match o {
-                        O::ExitFailure { code, .. } => Some(*code),
-                        _ => None,
-                    };
-                    let detail = match o {
-                        O::RuntimeError { message, .. } => Some(message.clone()),
-                        O::Panicked { payload, .. } => Some(payload.clone()),
-                        O::ExitFailure { reason, .. } => reason.clone(),
-                        O::NotBool { got } => Some(got.clone()),
-                        O::NotAttempted { halted_by } => Some(halted_by.clone()),
-                        O::HostToolUnresolved { name, .. } => Some(name.clone()),
-                        O::HostEffectRefused { operation, .. } => Some(operation.clone()),
-                        O::FixtureCheckRefused { cause } => Some(cause.to_string()),
-                        O::CacheNamespaceUnobserved { detail, .. } => Some(detail.clone()),
-                        _ => None,
-                    };
-                    (cli_run::claim_outcome_kind(o), cause, code, detail)
-                }
-                M::Unresolved(r) => {
-                    if !refused.iter().any(|(module, kind, message)| {
-                        *module == m.module_path && *kind == r.kind() && *message == r.message()
-                    }) {
-                        refused.push((m.module_path.as_str(), r.kind(), r.message()));
+        if !outstanding.is_empty() {
+            let inner = Rc::new(patterns::TargetPattern::SingleTarget {
+                label: member.clone(),
+            });
+            outstanding
+                .retain(|outer| !patterns::target_pattern_within(inner.clone(), outer.clone()));
+        }
+        let label = labels::render_label(member);
+        let word = record_claim_verdict(&mut fold, claim_route_verdict(&m.outcome));
+        let mut line = format!("{label} {word} outcome=");
+        let rendered;
+        let detail: Option<&str> = match &m.outcome {
+            M::Evaluated(outcome) => {
+                line.push_str(cli_run::claim_outcome_kind(outcome));
+                let mut tag = |token: &str| {
+                    line.push_str(" cause=");
+                    line.push_str(token);
+                };
+                match outcome {
+                    O::Pass | O::Fail | O::BudgetInterrupted { .. } => None,
+                    O::RuntimeError { cause, message, .. } => {
+                        tag(cause.token());
+                        Some(message)
                     }
-                    (
-                        r.kind(),
-                        None,
-                        None,
-                        Some(format!(
-                            "module {} did not resolve; its refusal is printed once on stderr",
-                            m.module_path
-                        )),
-                    )
+                    O::FixtureCheckRefused { cause } => {
+                        tag(cause.token());
+                        rendered = cause.to_string();
+                        Some(&rendered)
+                    }
+                    O::CacheNamespaceUnobserved { cause, detail, .. } => {
+                        tag(cause.token());
+                        Some(detail)
+                    }
+                    O::Panicked {
+                        payload_kind,
+                        payload,
+                    } => {
+                        tag(payload_kind.token());
+                        Some(payload)
+                    }
+                    O::ExitFailure { code, reason } => {
+                        write!(line, " code={code}").unwrap();
+                        reason.as_deref()
+                    }
+                    O::NotBool { got } => Some(got),
+                    O::HostToolUnresolved { name, .. } => Some(name),
+                    O::HostEffectRefused { operation, .. } => Some(operation),
                 }
-            };
-        let mut line = format!("{label} {word} outcome={kind}");
-        if let Some(cause) = &cause {
-            line.push_str(&format!(" cause={cause}"));
+            }
+            M::Unresolved(r) => {
+                let refusal = (m.module_path.as_str(), r.kind(), r.message());
+                if !refused.contains(&refusal) {
+                    refused.push(refusal);
+                }
+                line.push_str(r.kind());
+                rendered = format!(
+                    "module {} did not resolve; its refusal is printed once on stderr",
+                    m.module_path
+                );
+                Some(&rendered)
+            }
+        };
+        if let Some(detail) = detail {
+            line.push_str(" detail=");
+            line.push_str(&quote_detail(detail));
         }
-        if let Some(code) = code {
-            line.push_str(&format!(" code={code}"));
-        }
-        if let Some(detail) = &detail {
-            line.push_str(&format!(" detail={}", quote_detail(detail)));
-        }
-        line.push_str(&format!(" eval_steps={} cpu_ms={}", m.eval_steps, m.cpu_ms));
+        write!(line, " eval_steps={} cpu_ms={}", m.eval_steps, m.cpu_ms).unwrap();
         if let Some(Some(standing)) = standings.get(index) {
             line.push_str(&claim_eval_step_standing_fields(standing));
         }
-        lines.push(line);
-        verdicts.push(verdict);
+        fold.lines.push(line);
     }
-    // EVERY OPERAND THAT SELECTED NOTHING IS LOCATED, after the members: the operand is the key (it is not a
-    // claim identity, and none is invented for it), the verdict is UNOBSERVED because no observation was
-    // taken, and `OperandSelectedNothing` is its closed kind.
-    let mut unmatched = Vec::new();
-    for pattern in claim_route_unmatched_operands(patterns, members) {
-        let rendered = patterns::render_target_pattern(pattern.clone());
-        lines.push(format!(
+    for pattern in outstanding {
+        let rendered = patterns::render_target_pattern(pattern);
+        fold.lines.push(format!(
             "{rendered} {CLAIM_ROUTE_VERDICT_WORD_UNOBSERVED} outcome={CLAIM_ROUTE_OUTCOME_KIND_OPERAND_SELECTED_NOTHING} detail={} eval_steps=0 cpu_ms=0",
             quote_detail("the operand selected no discovered claim")
         ));
-        unmatched.push(rendered);
+        fold.unmatched.push(rendered);
     }
-    ClaimRouteFold {
-        lines,
-        verdicts,
-        duplicate,
-        unmatched,
-        refusals: claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES),
-    }
+    fold.refusals = claim_route_module_refusals(&refused, CLAIM_ROUTE_MODULE_REFUSAL_SHOWN_BYTES);
+    fold
 }
 
 /// THE MODULE REFUSALS, ONCE EACH, UNDER ONE BYTE BUDGET FOR THE RUN. Every refusal gets a header
@@ -2385,10 +2252,10 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
     let mut remaining = budget;
     let mut out = Vec::new();
     for (module, kind, message) in refused {
-        let all: Vec<&str> = message.lines().collect();
+        let total = message.lines().count();
         let mut shown: Vec<String> = Vec::new();
         let mut cut_first = false;
-        for line in &all {
+        for line in message.lines() {
             if line.len() <= remaining {
                 remaining -= line.len();
                 shown.push(format!("claim route:   {line}"));
@@ -2407,7 +2274,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
         }
         let note = if cut_first {
             format!("its first line follows, cut at the run's refusal budget of {budget} bytes")
-        } else if shown.len() == all.len() {
+        } else if shown.len() == total {
             "all follow".to_string()
         } else if shown.is_empty() {
             format!("none shown: the run's refusal budget of {budget} bytes is spent")
@@ -2419,7 +2286,7 @@ fn claim_route_module_refusals(refused: &[(&str, &str, &str)], budget: usize) ->
         };
         out.push(format!(
             "claim route: module {module} did not resolve (outcome={kind}): {} line(s) of refusal, {note}",
-            all.len()
+            total
         ));
         out.extend(shown);
     }
@@ -2588,8 +2455,8 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepNeedsSubject") => {
-            let Some(Value::Str(path)) = ctx.field(fields, "path") else {
+        } if symbol_text(variant_name) == "ClaimEvalStepNeedsSubject" => {
+            let Some(Value::Str(path)) = fields_get(fields, "path") else {
                 return Err("a corpus-census subject path is not text".to_string());
             };
             let content = std::fs::read_to_string(
@@ -2613,8 +2480,8 @@ fn claim_eval_step_standing_of(
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepJudged") => {
-            match (ctx.field(fields, "budget"), ctx.field(fields, "blocks")) {
+        } if symbol_text(variant_name) == "ClaimEvalStepJudged" => {
+            match (fields_get(fields, "budget"), fields_get(fields, "blocks")) {
                 (Some(Value::Int(budget)), Some(Value::Bool(blocks))) => {
                     let budget_steps = *budget;
                     Ok(if *blocks {
@@ -2623,26 +2490,20 @@ fn claim_eval_step_standing_of(
                         ClaimEvalStepStanding::Admits { budget_steps }
                     })
                 }
-                _ => Err(format!(
-                    "invalid budget decision: {}",
-                    ctx.format_value(&decision)
-                )),
+                _ => Err(format!("invalid budget decision: {decision}")),
             }
         }
         Value::Variant {
             variant_name,
             fields,
             ..
-        } if ctx.sym_eq(*variant_name, "ClaimEvalStepUnjudged") => Err(format!(
+        } if symbol_text(variant_name) == "ClaimEvalStepUnjudged" => Err(format!(
             "the budget policy refused the corpus-census allowance: {}",
-            ctx.field(fields, "reason")
-                .map(|r| ctx.format_value(r))
+            fields_get(fields, "reason")
+                .map(ToString::to_string)
                 .unwrap_or_default()
         )),
-        _ => Err(format!(
-            "unexpected budget decision: {}",
-            ctx.format_value(&decision)
-        )),
+        _ => Err(format!("unexpected budget decision: {decision}")),
     }
 }
 
@@ -2716,12 +2577,7 @@ fn run_claim_selection(
         Ok((members, standings))
     }) {
         Ok(judged) => judged,
-        Err(cause) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationSubjectUnreached,
-                message: format!("claim route: {rendered} — {cause}"),
-            }
-        }
+        Err(cause) => return subject_unreached(format!("claim route: {rendered} — {cause}")),
     };
     // Both the printed lines and the exit status come from the ONE fold over this collection.
     let fold = claim_route_fold(patterns, &members, &standings);
@@ -2742,10 +2598,10 @@ fn run_claim_selection(
     if let Some(line) = crate::v1_interpreter::expectation_frontier_receipt_line() {
         eprintln!("{line}");
     }
-    let held = fold.count(ClaimRouteVerdict::ClaimHeld);
-    let did_not_hold = fold.count(ClaimRouteVerdict::ClaimDidNotHold);
-    let unobserved = fold.count(ClaimRouteVerdict::ClaimUnobserved);
-    let selected = fold.verdicts.len();
+    let held = fold.held;
+    let did_not_hold = fold.did_not_hold;
+    let unobserved = fold.unobserved;
+    let selected = claim_route_selected_count(&fold);
     if let Some(label) = fold.duplicate.as_deref() {
         return InvocationOutcome {
             termination: fold.termination(),
@@ -2756,7 +2612,7 @@ fn run_claim_selection(
             ),
         };
     }
-    let mut note = if fold.verdicts.is_empty() {
+    let mut note = if selected == 0 {
         claim_route_empty_selection_note(patterns)
     } else {
         String::new()
@@ -2878,11 +2734,22 @@ pub struct TestInvocationOptions {
     pub dry_run: bool,
 }
 
+// Admission has already decided which modes permit a store. Opening it
+// records the trimmed path. Only an effect lookup reads from that path.
+fn open_fixture_store(
+    path: Option<&str>,
+) -> Option<Rc<crate::recorded_fixture::RecordedFixtureStore>> {
+    path.map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(crate::recorded_fixture::RecordedFixtureStore::open)
+        .map(Rc::new)
+}
+
 impl TestInvocationOptions {
     /// THE FLAGS AS THE MODEL DECLARES THEM: `gunbc.test_admission` `TestModeFlags`, built from what
     /// the caller spelled and nothing else. An omitted store and a blank store stay distinct here,
     /// because which of them may hold which mode is the authority's question, answered once for a
-    /// batch in `TestOperandClasses::admit_execution_mode` on that batch's own route.
+    /// batch in `admit_batch` on that batch's own route.
     fn model_flags(&self) -> Rc<TestModeFlags> {
         let store = self.fixture_store.as_deref().unwrap_or("");
         Rc::new(TestModeFlags {
@@ -2896,14 +2763,6 @@ impl TestInvocationOptions {
             source_roots_nonempty: !self.source_roots.is_empty(),
             fixture_store: store.to_owned(),
         })
-    }
-
-    fn fixture_store_path(&self) -> Option<std::path::PathBuf> {
-        self.fixture_store
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(std::path::PathBuf::from)
     }
 
     // A whitespace-only argument is absent. Keep all other path bytes, including
@@ -2955,22 +2814,18 @@ impl TestInvocationOptions {
 /// WHY ONE INVOCATION RUNS ONE ROUTE. The counts are in the message because the remedy is to pass
 /// separate invocations, and a reader needs to know what was mixed with what.
 fn mixed_batch_refusal(native: i64, claim: i64, exact: i64) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    invocation_refused(format!(
             "gunbc test: one invocation runs one route's batch; this mixed {native} native, {claim} claim and {exact} registry operand(s). Pass them as separate invocations -- an invocation's result is derived by one rule, and a mixed batch would have two",
-        ),
-    }
+        ))
 }
 
 /// THE ONE REFUSAL SHAPE FOR AN OPTION THE BATCH'S ROUTE CANNOT RECEIVE. Names the option, the route
 /// it was spelled on, and the reason -- the reason differs per option, so it is passed in rather than
 /// written twice.
 fn option_on_other_route_refusal(option: &str, route: &str, why: &str) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("gunbc test: {option} is a claim-route option; {route}. {why}"),
-    }
+    invocation_refused(format!(
+        "gunbc test: {option} is a claim-route option; {route}. {why}"
+    ))
 }
 
 /// `gunbc.test_admission` `test_source_root_not_walkable`, mirrored: `Some(reason)` when the walk could
@@ -2996,36 +2851,14 @@ fn test_source_root_not_walkable(root: &str) -> Option<String> {
 /// second claim added to a batch -- it is a second run whose result the route's fold has no rule for.
 /// The plan's batch is the CLAIM batch; widening these two is a change to those routes, not to this one.
 fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!(
+    invocation_refused(format!(
             "gunbc test: the {route} route runs one operand per invocation and this named {count}; the batch form is the claim route's (claim-entrypoints-cutover, gunb-ai/gunbc#16872)",
-        ),
-    }
+        ))
 }
 
 pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
-    // THE DECIDABLE REFUSALS, BEFORE ANY HOST EFFECT (gunb-ai/gunbc#18210 review P1, round 3).
-    // THE RULE: everything refused here is decided WITHOUT the promotion probe, so no answer here
-    // can turn on what the roots hold. The prelude may do real host work -- the user-work re-exec
-    // and the memory-cgroup bind can call systemctl, re-exec through systemd-run and write cgroup
-    // state -- and a request that was ALWAYS going to refuse must not pay for it. The body below
-    // repeats every check (defence in depth); what this block guarantees is ORDER.
-    //   * The boundary read, the operand fold and the empty-batch refusal are pure (the fold reads
-    //     only the generated boundary and universes), so their refusals -- including a classification
-    //     refusal, which round 2 found being discarded and re-reported after the prelude -- return
-    //     here, before any host effect.
-    //   * When every exact label in the batch is registry-bound, promotion cannot move any operand:
-    //     the body's OWN pure decision (`reading_outcome`: option, mixed-batch, claim-mode,
-    //     blank-root, single-operand) runs here -- every refusal the body
-    //     would reach without the probe, from one enumeration rather than a hand-kept copy (round 4).
-    //   * When an exact label is UNBOUND, the batch's class is the probe's answer. A combination
-    //     refused under EVERY class promotion could produce (e.g. `--wet --dry-run`, refused on the
-    //     claim batch AND on a non-claim batch) is still decidable and is refused here; only
-    //     refusals whose answer DEPENDS on the promoted class wait, and the body runs them after the
-    //     prelude and before any producer. The probe itself -- a census walk and module reads in
-    //     `cli_run::demand_acquire`, read-only unless `GUNBC_READ_SET_OUT` asks for a receipt, which
-    //     an ordinary invocation does not -- never runs outside the envelope this line would open.
+    // Refuse decidable requests before re-exec or a cgroup bind. If promotion
+    // can affect the answer, the module lookup must wait for that envelope.
     let classes = match classify_decidable(options) {
         Ok(classes) => classes,
         Err(refused) => return refused,
@@ -3035,11 +2868,6 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         .iter()
         .all(|label| instrument_registry_binds(Rc::clone(label)))
     {
-        // THE BODY'S OWN PURE DECISION for a finished class reading (round 4): option, mixed-batch,
-        // claim-mode, blank-root and single-operand refusals all run here,
-        // so every refusal the body would reach WITHOUT the probe is hoisted, not one of them by
-        // hand-maintained copy. `reading_outcome` is the single enumeration of that decision; the
-        // body repeats it after the prelude as defence in depth.
         if let Some(refused) = reading_outcome(&classes, options) {
             return refused;
         }
@@ -3059,10 +2887,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     let bind = crate::memory_governor::apply_memory_cgroup_bind();
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if let Some(diagnostic) = crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind) {
-        return InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: diagnostic,
-        };
+        return invocation_refused(diagnostic);
     }
     // THE THIRD ACT: what bounds this run, decided and READ before the producer. The required job
     // passes `GUNBC_MEMORY_ENVELOPE_REQUIRED=slot` on every subject step
@@ -3075,10 +2900,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Ok(envelope) => envelope,
         Err(refusal) => {
             eprintln!("{refusal}");
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: refusal,
-            };
+            return invocation_refused(refusal);
         }
     };
     let outcome = test_verb_after(
@@ -3099,10 +2921,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         }
         Some(Err(violation)) => {
             eprintln!("{violation}");
-            InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("{}\n{violation}", outcome.message),
-            }
+            invocation_refused(format!("{}\n{violation}", outcome.message))
         }
     }
 }
@@ -3532,10 +3351,7 @@ fn stale_binary_refusal(freshness: Rc<BinaryFreshness>) -> Option<InvocationOutc
             None
         }
         BinaryFreshness::BinaryStale { .. } | BinaryFreshness::BinaryFreshnessUndecided { .. } => {
-            Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: line,
-            })
+            Some(invocation_refused(line))
         }
     }
 }
@@ -3567,36 +3383,57 @@ impl TestOperandClasses {
     fn batch_route(&self) -> Rc<TestBatchRoute> {
         admission::test_selection_batch_route(self.selection())
     }
+}
 
-    fn is_claim_selection(&self) -> bool {
-        *self.batch_route() == TestBatchRoute::ClaimBatch
-    }
-
-    /// THE OPTION SURFACE, ADMITTED ONCE FOR THIS BATCH by the authority:
-    /// `gunbc.test_admission` `admit_test_execution_mode`, asked on this batch's OWN route with the
-    /// flags as the model declares them. A caller asserts nothing about which batch it is on, so a
-    /// refusal cannot be dodged by a caller that believes it is on another one.
-    fn admit_execution_mode(
-        &self,
-        options: &TestInvocationOptions,
-    ) -> Rc<TestExecutionModeAdmission> {
-        admission::admit_test_execution_mode(self.batch_route(), options.model_flags())
-    }
-
-    /// THE BOUNDARY, AND NOTHING ELSE: the granted mode, or the sentence the authority's own
-    /// `test_execution_mode_refusal_rendered` gives this denial. No prose and no priority order lives
-    /// on this side of the boundary, so there is no second answer to disagree with the first.
-    fn admitted_execution_mode(
-        &self,
-        options: &TestInvocationOptions,
-    ) -> Result<Option<crate::v1_interpreter::ExecutionMode>, String> {
-        match self.admit_execution_mode(options).as_ref() {
-            TestExecutionModeAdmission::TestExecutionModeGranted { mode } => Ok(Some(*mode)),
-            TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled => Ok(None),
-            TestExecutionModeAdmission::TestExecutionModeDenied { cause } => Err(
+// Keep option refusal ahead of mixed-batch and operand-count refusals,
+// both before host effects and when dispatching the resolved selection.
+fn admit_batch(
+    classes: &TestOperandClasses,
+    options: &TestInvocationOptions,
+) -> Result<Option<crate::v1_interpreter::ExecutionMode>, InvocationOutcome> {
+    use TestExecutionModeAdmission::*;
+    let route = classes.batch_route();
+    let admission = admission::admit_test_execution_mode(route.clone(), options.model_flags());
+    let mode = match admission.as_ref() {
+        TestExecutionModeGranted { mode } => Some(*mode),
+        TestExecutionModeGrantedUnspelled => None,
+        TestExecutionModeDenied { cause } => {
+            if let TestExecutionModeRefusal::OptionOnOtherRoute { option } = cause.as_ref() {
+                let reason = if !classes.native.is_empty() {
+                    "the native route compiles and builds under the native compiler's own authority"
+                } else if !classes.exact.is_empty() {
+                    "an instrument subject is one registry binding, run by its own producer"
+                } else {
+                    "no claim was named, so there is no claim evaluation for the option to reach"
+                };
+                return Err(option_on_other_route_refusal(
+                    option, reason,
+                    "the execution mode and the corpus are options on claim evaluation, which is the claim route",
+                ));
+            }
+            return Err(test_option_refusal(
                 admission::test_execution_mode_refusal_rendered(cause.clone()),
-            ),
+            ));
         }
+    };
+    match route.as_ref() {
+        TestBatchRoute::MixedBatch {
+            native,
+            claim,
+            exact,
+        } => Err(mixed_batch_refusal(*native, *claim, *exact)),
+        TestBatchRoute::NativeBatch if classes.native.len() != 1 => Err(
+            single_operand_route_refusal("native test", classes.native.len()),
+        ),
+        TestBatchRoute::InstrumentRegistryBatch { .. } | TestBatchRoute::NoOperandsSelected
+            if classes.exact.len() != 1 =>
+        {
+            Err(single_operand_route_refusal(
+                "instrument registry",
+                classes.exact.len(),
+            ))
+        }
+        _ => Ok(mode),
     }
 }
 
@@ -3629,13 +3466,12 @@ fn operand_classes(
             claim: claim.clone(),
             seen: seen.clone(),
         }),
-        TestOperandsRefused { operand, cause } => Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
+        TestOperandsRefused { operand, cause } => Err(invocation_refused(
+            crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
                 operand.clone(),
                 cause.clone(),
             ),
-        }),
+        )),
     }
 }
 
@@ -3677,76 +3513,42 @@ fn classify_decidable(
     let native_universe = match native_route_default_pattern() {
         Ok(universe) => universe,
         Err(cause) => {
-            return Err(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
+            return Err(invocation_refused(format!(
                     "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
                      src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
                      gunbc.native_route_universe native_route_default_pattern by \
                      gunbc.native_route_seed_boundary_emit, so regenerate it rather than route without a boundary\n  cause: {}",
                     crate::native_route_seed_boundary_generated::NATIVE_ROUTE_DEFAULT_PATTERN,
                     patterns::target_pattern_refusal_text(cause)
-                ),
-            });
+                )));
         }
     };
     let claim_universe = claim_route_universe();
     let classes = classify_test_operands(&options.operands, &native_universe, &claim_universe)?;
     if classes.selected_is_empty() {
-        return Err(InvocationOutcome {
-            termination: InvocationTermination::InvocationRefused,
-            message: "gunbc test: an invocation names at least one target; nothing was supplied"
-                .to_string(),
-        });
+        return Err(invocation_refused(
+            "gunbc test: an invocation names at least one target; nothing was supplied".to_string(),
+        ));
     }
     Ok(classes)
 }
 
-/// WHAT THE BODY WOULD ANSWER for one finished class reading, refusing or running: `None` means the
-/// reading RUNS (a pure claim batch with an admitted mode, one native pattern, one bound subject).
+// The same batch decision runs again after the promotion probe. Outside the
+// work envelope only a blank root can refuse. Walkability needs the filesystem.
 fn reading_outcome(
     reading: &TestOperandClasses,
     options: &TestInvocationOptions,
 ) -> Option<InvocationOutcome> {
-    if let Some(refused) = claim_route_option_refusal(reading, options) {
+    if let Err(refused) = admit_batch(reading, options) {
         return Some(refused);
     }
-    if let Some(refused) = mixed_batch_refusal_if_mixed(reading) {
-        return Some(refused);
-    }
-    if !reading.claim.is_empty() {
-        if let Err(reason) = reading.admitted_execution_mode(options) {
-            return Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("gunbc test: {reason}"),
-            });
-        }
-        // THE PURE HALF of the root admission, shared with the body's `admitted_source_roots`
-        // (round 4, review P1): a blank spelled root is decided from the argv, so it refuses here
-        // and never pays for the prelude. Walkability stays with the body, inside the envelope --
-        // it reads the filesystem, which is what the envelope bounds.
-        if let Err(reason) = options.selected_source_roots(&[]) {
-            return Some(root_refusal_outcome(reason));
-        }
+    if reading.claim.is_empty() {
         return None;
     }
-    if !reading.native.is_empty() {
-        return if reading.native.len() != 1 {
-            Some(single_operand_route_refusal(
-                "native test",
-                reading.native.len(),
-            ))
-        } else {
-            None
-        };
-    }
-    if reading.exact.len() != 1 {
-        return Some(single_operand_route_refusal(
-            "instrument registry",
-            reading.exact.len(),
-        ));
-    }
-    None
+    options
+        .selected_source_roots(&[])
+        .err()
+        .map(test_option_refusal)
 }
 
 /// THE UNANIMOUS REFUSAL (round 3, operator-ruled): with an unbound exact label in the batch the
@@ -3794,67 +3596,8 @@ fn unanimous_promotion_refusal(
     })
 }
 
-/// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
-fn root_refusal_outcome(reason: String) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("gunbc test: {reason}"),
-    }
-}
-
-fn claim_route_option_refusal(
-    classes: &TestOperandClasses,
-    options: &TestInvocationOptions,
-) -> Option<InvocationOutcome> {
-    if classes.is_claim_selection() {
-        return None;
-    }
-    // THE DECISION IS THE TYPED JUDGMENT, consumed verbatim (round 3 P1-3): the non-claim arm of
-    // `gunbc.test_admission` `admit_test_execution_mode` is what the native and registry routes
-    // decide on -- production calls THIS function, on this batch's own route as the fold decided it,
-    // so the differential witness over `admit_test_execution_mode` covers what production decides for
-    // those routes, variant to variant, and not a shadow. Only the RENDERING is route-specific here.
-    let cause = match classes.admit_execution_mode(options).as_ref() {
-        TestExecutionModeAdmission::TestExecutionModeDenied { cause } => cause.clone(),
-        _ => return None,
-    };
-    let option = match cause.as_ref() {
-        TestExecutionModeRefusal::OptionOnOtherRoute { option } => option.as_str(),
-        _ => {
-            return Some(InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!(
-                    "gunbc test: {}",
-                    admission::test_execution_mode_refusal_rendered(cause.clone())
-                ),
-            })
-        }
-    };
-    let route = if !classes.native.is_empty() {
-        "the native route compiles and builds under the native compiler's own authority"
-    } else if !classes.exact.is_empty() {
-        "an instrument subject is one registry binding, run by its own producer"
-    } else {
-        "no claim was named, so there is no claim evaluation for the option to reach"
-    };
-    Some(option_on_other_route_refusal(
-        option,
-        route,
-        "the execution mode and the corpus are options on claim evaluation, which is the claim route",
-    ))
-}
-
-/// A mixed batch cannot be answered by one executor. Use the generated
-/// route so a native operand cannot silently discard a registry operand.
-fn mixed_batch_refusal_if_mixed(classes: &TestOperandClasses) -> Option<InvocationOutcome> {
-    match admission::test_selection_batch_route(classes.selection()).as_ref() {
-        admission::TestBatchRoute::MixedBatch {
-            native,
-            claim,
-            exact,
-        } => Some(mixed_batch_refusal(*native, *claim, *exact)),
-        _ => None,
-    }
+fn test_option_refusal(reason: String) -> InvocationOutcome {
+    invocation_refused(format!("gunbc test: {reason}"))
 }
 
 pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
@@ -3900,16 +3643,13 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                     .cloned()
                     .map(labels::render_label)
                     .collect();
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationSubjectUnreached,
-                    message: format!(
-                        "gunbc test: {} is bound to no instrument, and whether it names a claim \
+                return subject_unreached(format!(
+                    "gunbc test: {} is bound to no instrument, and whether it names a claim \
                          could not be decided because module lookup in ({}) failed — no \
                          observation\n  cause: {cause}",
-                        unbound.join(", "),
-                        roots.join(", ")
-                    ),
-                };
+                    unbound.join(", "),
+                    roots.join(", ")
+                ));
             }
         };
         prepared = Some(acquisition);
@@ -3923,73 +3663,35 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         classes
     };
 
-    // THE EMPTY-BATCH REFUSAL lives in `classify_decidable` (it runs before the probe too); the
-    // promotion cannot change `selected`, so there is no second copy to keep honest here.
-
-    // THE ROUTE, DECIDED FROM WHAT THE BATCH CONTAINS. An option that belongs to the claim route is
-    // refused on every other route, because there is no claim evaluation there for it to reach -- and it
-    // is refused BEFORE any producer is selected, so an option cannot be silently dropped on a route
-    // that ignores it and read as honoured.
-    if let Some(refused) = claim_route_option_refusal(&classes, options) {
-        return refused;
-    }
-    if let Some(refused) = mixed_batch_refusal_if_mixed(&classes) {
-        return refused;
-    }
-    let (exact, native, claim) = (
-        classes.exact.clone(),
-        classes.native.clone(),
-        classes.claim.clone(),
-    );
-    if !claim.is_empty() {
-        let execution_mode = match classes.admitted_execution_mode(options) {
-            Ok(explicit) => {
-                cli_run::execution_mode_for(explicit, /*is_claim*/ true, options.dry_run)
-            }
-            Err(reason) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("gunbc test: {reason}"),
-                }
-            }
-        };
+    let explicit = match admit_batch(&classes, options) {
+        Ok(mode) => mode,
+        Err(refused) => return refused,
+    };
+    if !classes.claim.is_empty() {
+        let execution_mode = cli_run::execution_mode_for(explicit, true, options.dry_run);
         let roots = match options.admitted_source_roots(cli_run::witness_layer_roots) {
             Ok(roots) => roots,
-            Err(reason) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("gunbc test: {reason}"),
-                }
-            }
+            Err(reason) => return test_option_refusal(reason),
         };
         return run_claim_selection(
-            &claim.iter().cloned().collect::<Vec<_>>(),
+            &classes.claim.iter().cloned().collect::<Vec<_>>(),
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
-            cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
+            open_fixture_store(options.fixture_store.as_deref()),
             options.eval_step_standing,
         );
     }
-    if !native.is_empty() {
-        if native.len() != 1 {
-            return single_operand_route_refusal("native test", native.len());
-        }
-        return run_native_test_route(&native[0]);
+    if let Some(pattern) = classes.native.front() {
+        return run_native_test_route(pattern);
     }
-    if exact.len() != 1 {
-        return single_operand_route_refusal("instrument registry", exact.len());
-    }
-    let key = labels::render_label(exact[0].clone());
+    let key = labels::render_label(classes.exact[0].clone());
     match instrument_registry()
         .into_iter()
         .find(|(candidate, _)| labels::render_label(candidate.clone()) == key)
     {
         None => {
             let refusal = InvocationRefusal::TargetIsUnknown { target: key };
-            InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: invocation_refusal_rendered(&refusal),
-            }
+            invocation_refused(invocation_refusal_rendered(&refusal))
         }
         Some((_, producer)) => run_producer(producer, &key),
     }
@@ -4015,17 +3717,13 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let excludes = match cli_run::floor_prepared_subject_exclusions() {
         Ok(excludes) => excludes,
         Err(refusal) => {
-            return InvocationOutcome {
-                termination: InvocationTermination::InvocationRefused,
-                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
-            }
+            return invocation_refused(format!("typed-graph-exclusive-bytes: refused: {refusal}"))
         }
     };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
-        let result = crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(
-            picked.sources.into(),
-        ));
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(std::rc::Rc::new(picked.into()));
         std::rc::Rc::try_unwrap(result)
             .ok()
             .and_then(|r| r.graph)
@@ -4044,78 +3742,32 @@ fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
 /// refuses when `anonymous_record_literal_census_agrees` does not hold; keeping one row per literal
 /// occurrence, and typing the occurrences two closures classify differently, are the fold's.
 fn run_anonymous_record_literal_census() -> InvocationOutcome {
-    use crate::v1_interpreter::Value;
     let label = "anonymous-record-literal-census";
+    if let Err(outcome) = enter_instrument_workspace(label) {
+        return outcome;
+    }
     let stop = |termination: InvocationTermination, message: String| InvocationOutcome {
         termination,
         message: format!("{label}: {message}"),
     };
-    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
-        return stop(
-            InvocationTermination::InvocationRefused,
-            format!("refused: could not anchor at the workspace root: {e}"),
-        );
-    }
-    const ROSTER_ENTRY: &str = "dag/gunbc/instrument_targets.dag";
     const ROSTER: &str = "anonymous_record_literal_census_entries";
-    let roots = vec!["dag".to_string(), "src/v2".to_string()];
-    let (_, ctx, _) = match cli_run::load_entry_for_functions(
-        &cli_run::EntrySession::per_entry(&roots),
-        cli_run::ProgramEntry::Path(ROSTER_ENTRY),
-        &[ROSTER],
-        crate::v1_interpreter::ExecutionMode::Wet,
-        None,
-        None,
-    ) {
-        Ok(resolved) => resolved,
-        Err(cause) => {
-            return stop(
-                InvocationTermination::InvocationSubjectUnreached,
-                format!("resolve failed for {ROSTER_ENTRY}: {cause}"),
-            )
-        }
-    };
-    let roster_value = crate::v1_interpreter::evaluate_entry(&ctx, ROSTER, &[]);
-    let entries: Vec<String> = match &roster_value {
-        Ok(Value::List(items)) => {
-            let mut out = Vec::new();
-            for item in items.iter() {
-                match item {
-                    Value::Str(s) => out.push(s.to_string()),
-                    other => {
-                        return stop(
-                            InvocationTermination::InvocationSubjectUnreached,
-                            format!("{ROSTER} row {other:?} is not a String"),
-                        )
-                    }
-                }
-            }
-            out
-        }
-        Ok(other) => {
-            return stop(
-                InvocationTermination::InvocationSubjectUnreached,
-                format!("{ROSTER} returned {other:?}, not a list"),
-            )
-        }
-        Err(cause) => {
-            return stop(
-                InvocationTermination::InvocationSubjectUnreached,
-                format!("{ROSTER} failed: {cause}"),
-            )
-        }
-    };
-    drop(roster_value);
-    drop(ctx);
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    // Release the roster program before resolving any of the entries it names.
+    let entries =
+        match InstrumentReader::load("dag/gunbc/instrument_targets.dag", &roots, &[ROSTER])
+            .and_then(|reader| reader.call(ROSTER, vec![]))
+            .and_then(|value| instrument_strings(&value, ROSTER))
+        {
+            Ok(entries) => entries,
+            Err(cause) => return stop(InvocationTermination::InvocationSubjectUnreached, cause),
+        };
     if entries.is_empty() {
         return stop(
             InvocationTermination::InvocationRefused,
             format!("refused: {ROSTER} names no entry"),
         );
     }
-    let mut per_entry: im::Vector<
-        Rc<im::Vector<Rc<crate::v1_compiler_emit_rust::AnonymousRecordLiteralCensusRow>>>,
-    > = im::Vector::new();
+    let mut per_entry = im::Vector::new();
     for entry in &entries {
         eprintln!("{label}: phase=resolve entry={entry}");
         let entry_abs = cli_run::workspace_root().join(entry);
@@ -4145,13 +3797,13 @@ fn run_anonymous_record_literal_census() -> InvocationOutcome {
         per_entry.push_back(found);
     }
     let merge =
-        crate::v1_compiler_emit_rust::anonymous_record_literal_census_merge(Rc::new(per_entry));
+        crate::v1_compiler_rust_render::anonymous_record_literal_census_merge(Rc::new(per_entry));
     let report =
-        crate::v1_compiler_emit_rust::anonymous_record_literal_census_report(merge.clone());
+        crate::v1_compiler_rust_render::anonymous_record_literal_census_report(merge.clone());
     for line in report.iter() {
         println!("{line}");
     }
-    if !crate::v1_compiler_emit_rust::anonymous_record_literal_census_agrees(merge.clone()) {
+    if !crate::v1_compiler_rust_render::anonymous_record_literal_census_agrees(merge.clone()) {
         return stop(
             InvocationTermination::InvocationRefused,
             format!(
@@ -4195,20 +3847,14 @@ fn typed_graph_exclusive_bytes_over(
         let class_name = set.iter().map(|c| c.name()).collect::<Vec<_>>().join("+");
         let graph = match subject() {
             Ok(g) => g,
-            Err(e) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationSubjectUnreached,
-                    message: format!("{label}: subject unreached: {e}"),
-                }
-            }
+            Err(e) => return subject_unreached(format!("{label}: subject unreached: {e}")),
         };
         match cli_run::typed_module_class_exclusive_bytes(graph, set) {
             Ok(r) => raw.push((class_name, r)),
             Err(cause) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("{label}: class {class_name} unattributable: {cause}"),
-                }
+                return invocation_refused(format!(
+                    "{label}: class {class_name} unattributable: {cause}"
+                ))
             }
         }
     }
@@ -4235,12 +3881,9 @@ fn typed_graph_exclusive_bytes_over(
             ("own_entries", r.own_entries),
         ] {
             let Ok(value) = i64::try_from(count) else {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!(
-                        "{label}: class {class} carries a {name} count past the i64 the fold reads"
-                    ),
-                };
+                return invocation_refused(format!(
+                    "{label}: class {class} carries a {name} count past the i64 the fold reads"
+                ));
             };
             fields.push((name, Value::Int(value)));
         }
@@ -4256,22 +3899,15 @@ fn typed_graph_exclusive_bytes_over(
     )
 }
 
-/// ONE SCRATCH CLAIM CORPUS, written where the module index will find it and named so two controls that
-/// build different corpora cannot read each other's. `name` is the directory suffix; `files` are
-/// `(file, source)` pairs placed under `<dir>/test/claim`, which is the claim universe's location under a
-/// root -- the same shape the route's own discovery expects.
+/// A private claim corpus under the same test/claim directory discovery reads.
 #[cfg(test)]
-fn scratch_claim_root(name: &str, files: &[(&str, &str)]) -> String {
-    let dir = cli_run::workspace_root()
-        .join("target")
-        .join(format!("gunbc_claim_route_contract_{name}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    let claim_dir = dir.join("test").join("claim");
-    std::fs::create_dir_all(&claim_dir).expect("scratch claim dir");
-    for (file, body) in files {
-        std::fs::write(claim_dir.join(file), body).expect("scratch claim source");
-    }
-    dir.to_string_lossy().into_owned()
+fn scratch_claim_root(files: &[(&str, &str)]) -> cli_run::PrivateProbeRoot {
+    let dir =
+        cli_run::create_private_probe_root(&cli_run::workspace_root().join("target")).unwrap();
+    let claim_dir = dir.join("test/claim");
+    std::fs::create_dir_all(&claim_dir).unwrap();
+    cli_run::write_test_files(&claim_dir, files);
+    dir
 }
 
 #[cfg(test)]
@@ -4346,10 +3982,7 @@ mod claim_route_result_contract_tests {
     fn standing_reuses_the_budget_program_and_rejudges_each_measurement() {
         let root = cli_run::workspace_root();
         std::env::set_current_dir(&root).expect("enter workspace");
-        let store = root
-            .join("target")
-            .join(format!("standing-store-{}", std::process::id()));
-        std::fs::create_dir_all(&store).unwrap();
+        let store = cli_run::test_source_tree(&root, &[]);
         let roots = ["dag".to_string(), "src/v2".to_string()];
         let judge = |steps| {
             let acquisition = cli_run::DemandAcquisition::for_claims(&roots).unwrap();
@@ -4367,7 +4000,7 @@ mod claim_route_result_contract_tests {
             ),
             [None]
         );
-        assert!(std::fs::read_dir(&store).unwrap().next().is_none());
+        assert!(std::fs::read_dir(store.path()).unwrap().next().is_none());
         let first = judge(0);
         let [Some(ClaimEvalStepStanding::Admits { budget_steps }), None] = first.as_slice() else {
             panic!("expected a budget and an unjudged failure: {first:?}");
@@ -4414,7 +4047,6 @@ mod claim_route_result_contract_tests {
         )
         .unwrap();
         assert_eq!(judge(0), [Some(ClaimEvalStepStanding::Unjudged), None]);
-        std::fs::remove_dir_all(store).unwrap();
     }
 
     /// A JUDGED LINE CLOSES WITH ITS STANDING, after `cpu_ms=`, so `gunbc.target_invocation`
@@ -4581,113 +4213,76 @@ mod claim_route_result_contract_tests {
         );
     }
 
-    // ---- held ---------------------------------------------------------------------------
-    #[test]
-    fn a_held_claim_is_held_and_the_route_exits_zero() {
-        let (lines, status, fold) = route_fold(&[member("test.claim.zz", "a_holds", O::Pass)]);
-        assert_eq!(status, 0);
+    #[track_caller]
+    fn check_claim(name: &str, outcome: O, word: &str, exit: i32) {
+        let (lines, status, fold) = route_fold(&[member("test.claim.zz", name, outcome)]);
         assert_eq!(lines.len(), 1);
         assert!(
-            lines[0].contains("a_holds") && lines[0].contains("HELD"),
+            lines[0].starts_with(&format!("//test/claim/zz:{name} {word} ")),
             "{lines:?}"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimHeld), 1);
+        assert_eq!(status, exit);
+        assert_eq!(
+            [fold.held, fold.did_not_hold, fold.unobserved],
+            [0, 1, 2].map(|code| usize::from(code == exit)),
+        );
     }
 
-    // ---- false --------------------------------------------------------------------------
+    #[test]
+    fn a_held_claim_is_held_and_the_route_exits_zero() {
+        check_claim("a_holds", O::Pass, "HELD", 0);
+    }
+
     #[test]
     fn a_false_claim_did_not_hold_and_the_route_exits_one() {
-        let (lines, status, _) = route_fold(&[member("test.claim.zz", "b_fails", O::Fail)]);
-        assert_eq!(status, 1);
-        assert!(lines[0].contains("b_fails") && lines[0].contains("DID-NOT-HOLD"));
+        check_claim("b_fails", O::Fail, "DID-NOT-HOLD", 1);
     }
 
-    // ---- non-Bool -----------------------------------------------------------------------
     #[test]
     fn a_non_bool_claim_is_an_observation_that_did_not_hold() {
-        let (_lines, status, fold) = route_fold(&[member(
-            "test.claim.zz",
+        check_claim(
             "c_nonbool",
             O::NotBool { got: "5".into() },
-        )]);
-        assert_eq!(
-            status, 1,
-            "a non-Bool observation is did-not-hold, never unobserved"
+            "DID-NOT-HOLD",
+            1,
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
     }
 
-    // ---- runtime error ------------------------------------------------------------------
     #[test]
     fn a_runtime_error_is_unobserved_and_the_route_exits_two() {
-        let (_lines, status, fold) =
-            route_fold(&[member("test.claim.zz", "d_error", runtime_error())]);
-        assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        check_claim("d_error", runtime_error(), "UNOBSERVED", 2);
     }
 
-    // ---- unwind -------------------------------------------------------------------------
     #[test]
     fn an_unwind_is_unobserved_not_a_failing_claim() {
-        let (_lines, status, fold) = route_fold(&[member(
-            "test.claim.zz",
-            "e_unwind",
-            O::Panicked {
-                payload: "boom".into(),
-                payload_kind: K::StringPayload,
-            },
-        )]);
-        assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        let panic = O::Panicked {
+            payload: "boom".into(),
+            payload_kind: K::StringPayload,
+        };
+        check_claim("e_unwind", panic, "UNOBSERVED", 2);
     }
 
-    // ---- budget interrupt ---------------------------------------------------------------
     #[test]
     fn a_budget_interrupt_is_unobserved_not_a_failing_claim() {
-        let (_lines, status, fold) =
-            route_fold(&[member("test.claim.zz", "f_budget", budget_interrupt())]);
-        assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        check_claim("f_budget", budget_interrupt(), "UNOBSERVED", 2);
     }
 
-    // ---- ExitFailure code 1 (the definite refusal) --------------------------------------
     #[test]
     fn a_definite_process_exit_refusal_is_did_not_hold() {
-        let (_lines, status, fold) = route_fold(&[member(
-            "test.claim.zz",
-            "g_exit1",
-            O::ExitFailure {
-                code: 1,
-                reason: Some("refused".into()),
-            },
-        )]);
-        assert_eq!(
-            status, 1,
-            "a code-1 protocol refusal is an observation that did not hold"
-        );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
+        let refusal = O::ExitFailure {
+            code: 1,
+            reason: Some("refused".into()),
+        };
+        check_claim("g_exit1", refusal, "DID-NOT-HOLD", 1);
     }
 
-    // ---- ExitFailure code 2 (THE REPAIR) ------------------------------------------------
     #[test]
     fn a_process_exit_code_two_is_unobserved_not_a_failing_claim() {
-        let (lines, status, fold) = route_fold(&[member(
-            "test.claim.zz",
-            "h_exit2",
-            O::ExitFailure {
-                code: 2,
-                reason: Some("unreached".into()),
-            },
-        )]);
-        assert_eq!(
-            status, 2,
-            "code 2 is the claim-runner's own 'subject unreached' protocol result"
-        );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
-        assert!(
-            lines[0].contains("UNOBSERVED"),
-            "must not be reported as a failing claim: {lines:?}"
-        );
+        let unreached = O::ExitFailure {
+            code: 2,
+            reason: Some("unreached".into()),
+        };
+        check_claim("h_exit2", unreached, "UNOBSERVED", 2);
     }
 
     // ---- false together with unobserved: exits 1 and reports both -----------------------
@@ -4705,8 +4300,8 @@ mod claim_route_result_contract_tests {
             ),
         ]);
         assert_eq!(status, 1, "a definite failure dominates");
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.did_not_hold, 1);
+        assert_eq!(fold.unobserved, 1);
         // BOTH are reported, on their own located lines.
         assert!(lines
             .iter()
@@ -4722,16 +4317,9 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&[]);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert!(fold.verdicts.is_empty());
+        assert_eq!(claim_route_selected_count(&fold), 0);
     }
 
-    // ---- a resolve failure is NOT a finding: it is the absence of an observation -------------
-    //
-    // The route calls the TYPED resolve, so each refusal carries its own kind, and the fold maps
-    // EVERY unresolved entry to UNOBSERVED (plan section 2: a known selected claim that cannot
-    // execute gets an unobserved outcome with its cause). A resolve finding is not evidence the claim
-    // evaluated and did not hold. `NotAttempted` is NOT reused here -- it means "a sibling's unwind
-    // stopped the line."
     #[test]
     fn a_closure_diagnostic_is_unobserved_and_held_siblings_still_run() {
         // The brief's A/B/C case: A holds, B cannot resolve, C holds. A and C run; B is located as
@@ -4752,17 +4340,12 @@ mod claim_route_result_contract_tests {
             status, 2,
             "one unobserved among held siblings, no definite failure -> subject unreached (exit 2)"
         );
+        assert_eq!(fold.held, 2, "A and C still run");
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimHeld),
-            2,
-            "A and C still run"
-        );
-        assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimUnobserved),
-            1,
+            fold.unobserved, 1,
             "B is an absence of an observation, not a finding"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 0);
+        assert_eq!(fold.did_not_hold, 0);
         assert!(
             lines.iter().any(|l| l.contains("b_broken")
                 && l.contains("UNOBSERVED")
@@ -4794,7 +4377,7 @@ mod claim_route_result_contract_tests {
             },
         )]);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
         assert!(
             lines[0].contains("UNOBSERVED") && lines[0].contains("outcome=EntryMissing"),
             "the located arm is keyed: {lines:?}"
@@ -4832,7 +4415,7 @@ mod claim_route_result_contract_tests {
             .collect();
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(status, 2);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 18);
+        assert_eq!(fold.unobserved, 18);
         assert!(
             lines.iter().all(|l| !l.contains("Watt")),
             "no claim line repeats the module's refusal text"
@@ -4896,7 +4479,7 @@ mod claim_route_result_contract_tests {
             status, 2,
             "an unresolved infrastructure refusal is no observation, never a finding"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimUnobserved), 1);
+        assert_eq!(fold.unobserved, 1);
     }
 
     // ---- an operand that selected nothing is located, and a held claim cannot hide it -------
@@ -4912,7 +4495,7 @@ mod claim_route_result_contract_tests {
             "A held and B selected nothing: the batch has no observation for B"
         );
         assert_eq!(
-            fold.verdicts.len(),
+            claim_route_selected_count(&fold),
             1,
             "no claim identity is invented for B"
         );
@@ -4951,7 +4534,7 @@ mod claim_route_result_contract_tests {
         assert_eq!(status, 2);
         assert!(fold.duplicate.as_deref().is_some());
         assert_eq!(
-            fold.verdicts.len(),
+            claim_route_selected_count(&fold),
             1,
             "the duplicate is dropped, not counted"
         );
@@ -4985,7 +4568,7 @@ mod claim_route_result_contract_tests {
             fold.duplicate.as_deref().is_some(),
             "the duplicate is still recorded (it blocks success)"
         );
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimDidNotHold), 1);
+        assert_eq!(fold.did_not_hold, 1);
         assert!(
             lines
                 .iter()
@@ -5077,16 +4660,14 @@ mod claim_route_result_contract_tests {
         // Both the printed lines and the exit status come from THIS one collection.
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(members.len(), 9, "one outcome per selected identity");
-        assert_eq!(fold.verdicts.len(), 9);
-        assert_eq!(fold.count(ClaimRouteVerdict::ClaimHeld), 4); // zz_a, zz_c, held, passes
+        assert_eq!(claim_route_selected_count(&fold), 9);
+        assert_eq!(fold.held, 4); // zz_a, zz_c, held, passes
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimDidNotHold),
-            3,
+            fold.did_not_hold, 3,
             "the definite observations: fails, nonbool, refused(1)"
         );
         assert_eq!(
-            fold.count(ClaimRouteVerdict::ClaimUnobserved),
-            2,
+            fold.unobserved, 2,
             "the code-2 exit AND B's unresolved closure -- both absences of an observation"
         );
         // A definite failure is present, so the route exits 1 -- and A and C still ran, B is located.
@@ -5122,21 +4703,7 @@ mod claim_route_result_contract_tests {
         let (lines, status, fold) = route_fold(&members);
         assert_eq!(status, 2);
         assert!(lines.is_empty());
-        assert!(fold.verdicts.is_empty());
-    }
-
-    // ---- scratch claim root + the real route --------------------------------------------
-    fn scratch_root(name: &str, files: &[(&str, &str)]) -> String {
-        let dir = cli_run::workspace_root()
-            .join("target")
-            .join(format!("gunbc_claim_route_contract_{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        let claim_dir = dir.join("test").join("claim");
-        std::fs::create_dir_all(&claim_dir).expect("scratch claim dir");
-        for (file, body) in files {
-            std::fs::write(claim_dir.join(file), body).expect("scratch claim source");
-        }
-        dir.to_string_lossy().into_owned()
+        assert_eq!(claim_route_selected_count(&fold), 0);
     }
 
     /// Run the REAL claim route over one scratch corpus, selecting ONLY the scratch modules (the
@@ -5158,25 +4725,11 @@ mod claim_route_result_contract_tests {
         files: &[(&str, &str)],
         module_selected: &dyn Fn(&str) -> bool,
     ) -> Vec<ClaimRouteMember> {
-        std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_root("shared", files);
-        // The floor discovery authority and every real import a scratch fixture's closure can reach
-        // are under the floor's own witness roots, so the index walk uses them; the scratch dir is
-        // prepended so the scratch modules themselves are in the index.
-        let mut roots = vec![scratch];
+        let scratch = scratch_claim_root(files);
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
-        // The witness exercises SELECTION, not a mode: it asks the question an unspelled `gunbc test`
-        // asks, which `execution_mode_for` answers Hermetic, and passes no fixture store.
-        cli_run::run_claims(
-            &cli_run::DemandAcquisition::for_claims(&roots).expect("admit the fixture roots"),
-            &[],
-            module_selected,
-            &|_, _| true,
-            crate::v1_interpreter::ExecutionMode::Hermetic,
-            None,
-            None,
-        )
-        .expect("the scratch corpus must resolve to a collection, not a route refusal")
+        route_over(&roots, &[], module_selected)
+            .expect("the scratch corpus must resolve to a collection, not a route refusal")
     }
 
     fn route_over(
@@ -5222,40 +4775,28 @@ mod claim_route_result_contract_tests {
         labels
     }
 
-    struct GovernedClaimPackage(std::path::PathBuf);
-
-    impl GovernedClaimPackage {
-        fn new(package: &str, files: &[(&str, &str)]) -> Self {
-            let dir = cli_run::workspace_root()
-                .join("dag/test/claim")
-                .join(package);
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("governed fixture package");
-            for (file, body) in files {
-                std::fs::write(dir.join(file), body).expect("governed fixture source");
-            }
-            GovernedClaimPackage(dir)
+    fn governed_claim_package(package: &str, files: &[(&str, &str)]) -> cli_run::PrivateProbeRoot {
+        let dir = cli_run::workspace_root()
+            .join("dag/test/claim")
+            .join(package);
+        let root =
+            cli_run::create_exclusive_probe_root(dir).expect("exclusive governed fixture package");
+        for (file, body) in files {
+            std::fs::write(root.join(file), body).expect("governed fixture source");
         }
-    }
-
-    impl Drop for GovernedClaimPackage {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
+        root
     }
 
     #[test]
     #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
     fn a_generated_provider_is_acquired_whatever_else_the_batch_selects() {
         let importer = "test.claim.zz_coercion_importer";
-        let scratch = scratch_root(
-            "provider_batch",
-            &[(
+        let scratch = scratch_claim_root(&[(
                 "zz_coercion_importer.dag",
                 "module test.claim.zz_coercion_importer\n\nimport std.coercion { dag_can_cast }\n\ntest fn zz_imports_the_route() -> Bool {\n  dag_can_cast(source_type: \"Int\", target_type: \"Int\") || true\n}\n",
             )],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let crossing = "test.claim.host_text_crossing_entry_witness";
         let isolated = route_over(&roots, &[module_scope(crossing, false)], &|m| m == crossing)
@@ -5285,9 +4826,7 @@ mod claim_route_result_contract_tests {
     fn a_bare_name_binds_alike_whatever_else_the_batch_selects() {
         let parent = "test.claim.zz_bare_parent";
         let child = "test.claim.zz_bare_parent.child";
-        let scratch = scratch_root(
-            "bare_batch",
-            &[
+        let scratch = scratch_claim_root(&[
                 (
                     "zz_bare_parent.dag",
                     "module test.claim.zz_bare_parent\n\nfn zz_bare_unique_helper() -> Bool {\n  true\n}\n\ntest fn zz_parent_calls_its_helper() -> Bool {\n  zz_bare_unique_helper()\n}\n",
@@ -5298,7 +4837,7 @@ mod claim_route_result_contract_tests {
                 ),
             ],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let isolated = route_over(&roots, &[module_scope(child, false)], &|m| m == child)
             .expect("the isolated child is a collection, not a route refusal");
@@ -5328,7 +4867,7 @@ mod claim_route_result_contract_tests {
     #[ignore = "drives the real claim route over the live corpus; run with --release --ignored"]
     fn every_spelling_of_a_governed_root_selects_the_same_subtree() {
         let package = format!("zz_claim_route_spelling_{}", std::process::id());
-        let _fixture = GovernedClaimPackage::new(
+        let _fixture = governed_claim_package(
             &package,
             &[
                 (
@@ -5372,20 +4911,23 @@ mod claim_route_result_contract_tests {
         let package = format!("zz_claim_route_dup_{}", std::process::id());
         let child = format!("test.claim.{package}.child");
         let body = format!("module {child}\n\ntest fn zz_child() -> Bool {{\n  true\n}}\n");
-        let _fixture = GovernedClaimPackage::new(&package, &[("child.dag", &body)]);
+        let _fixture = governed_claim_package(&package, &[("child.dag", &body)]);
         let governed_path = format!("dag/test/claim/{package}/child.dag");
-        let custom = scratch_root(
-            &format!("dup_{}", std::process::id()),
-            &[("child.dag", &body)],
-        );
-        let custom_path = format!(
-            "target/gunbc_claim_route_contract_dup_{}/test/claim/child.dag",
-            std::process::id()
-        );
+        let custom = scratch_claim_root(&[("child.dag", &body)]);
+        let custom_path = custom
+            .strip_prefix(cli_run::workspace_root())
+            .unwrap()
+            .join("test/claim/child.dag")
+            .display()
+            .to_string();
         let subtree = format!("test.claim.{package}");
         let prefix = format!("{subtree}.");
         let selected = |m: &str| m.starts_with(&prefix);
-        let both_roots = vec!["dag".to_string(), "src/v2".to_string(), custom.clone()];
+        let both_roots = vec![
+            "dag".to_string(),
+            "src/v2".to_string(),
+            custom.display().to_string(),
+        ];
         for (spelling, scope) in [
             ("subtree", module_scope(&subtree, true)),
             (":all", module_scope(&child, false)),
@@ -5402,7 +4944,6 @@ mod claim_route_result_contract_tests {
                 "{spelling} must name both files: {cause}"
             );
         }
-        let _ = std::fs::remove_dir_all(&custom);
         let governed_only = vec!["dag".to_string(), "src/v2".to_string()];
         let members = route_over(
             &governed_only,
@@ -5449,7 +4990,14 @@ mod native_route_termination_tests {
     #[test]
     fn claim_route_termination_matches_the_model() {
         use ClaimRouteVerdict::*;
-        let status = |v: &[ClaimRouteVerdict]| invocation_exit_status(claim_route_termination(v));
+        let status = |verdicts: &[ClaimRouteVerdict]| {
+            let mut fold = ClaimRouteFold::default();
+            for verdict in verdicts {
+                record_claim_verdict(&mut fold, *verdict);
+            }
+            assert_eq!(claim_route_selected_count(&fold), verdicts.len());
+            invocation_exit_status(fold.termination())
+        };
         assert_eq!(status(&[ClaimHeld, ClaimHeld]), 0);
         assert_eq!(status(&[ClaimHeld, ClaimDidNotHold]), 1);
         assert_eq!(status(&[ClaimUnobserved, ClaimDidNotHold]), 1);
@@ -5543,7 +5091,7 @@ mod binary_freshness_tests {
     use cli_run::build_slice_identity::{
         build_slice_files, build_slice_identity, build_slice_roots,
     };
-    use std::path::{Path, PathBuf};
+    use cli_run::write_test_files;
 
     fn observed(carried: &str, checkout: &str) -> BinaryProvenanceObservation {
         BinaryProvenanceObservation::ProvenanceObserved {
@@ -5553,42 +5101,33 @@ mod binary_freshness_tests {
         }
     }
 
-    fn write(root: &Path, rel: &str, body: &str) {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, body).unwrap();
-    }
-
     /// A workspace shaped like this one: the seed build inputs (`rust-toolchain` absent, as here),
     /// the executable's package with its projection, one linked partition crate, and non-members
     /// beside them.
-    fn fixture(root: &Path) {
-        let _ = std::fs::remove_dir_all(root);
-        for f in [
-            "Cargo.toml",
-            "Cargo.lock",
-            "rust-toolchain.toml",
-            ".cargo/config.toml",
-        ] {
-            write(root, f, f);
-        }
-        write(root, "src/v1/stage0/Cargo.toml", "pkg");
-        write(root, "src/v1/stage0/build.rs", "fn main() {}");
-        write(
-            root,
-            "src/v1/stage0/linked_partition_crates.generated.txt",
-            "# header\nsrc/v1/part\n",
+    fn fixture() -> cli_run::PrivateProbeRoot {
+        let dir = cli_run::test_directory();
+        write_test_files(
+            &dir,
+            &[
+                ("Cargo.toml", "Cargo.toml"),
+                ("Cargo.lock", "Cargo.lock"),
+                ("rust-toolchain.toml", "rust-toolchain.toml"),
+                (".cargo/config.toml", ".cargo/config.toml"),
+                ("src/v1/stage0/Cargo.toml", "pkg"),
+                ("src/v1/stage0/build.rs", "fn main() {}"),
+                (
+                    "src/v1/stage0/linked_partition_crates.generated.txt",
+                    "# header\nsrc/v1/part\n",
+                ),
+                ("src/v1/stage0/src/main.rs", "fn main() {}"),
+                ("src/v1/stage0/src/cli_run/deep.rs", "// deep"),
+                ("src/v1/part/Cargo.toml", "part"),
+                ("src/v1/part/src/lib.rs", ""),
+                ("src/v1/stage0/tests/integration.rs", ""),
+                ("dag/std/types.dag", "module std.types"),
+            ],
         );
-        write(root, "src/v1/stage0/src/main.rs", "fn main() {}");
-        write(root, "src/v1/stage0/src/cli_run/deep.rs", "// deep");
-        write(root, "src/v1/part/Cargo.toml", "part");
-        write(root, "src/v1/part/src/lib.rs", "");
-        write(root, "src/v1/stage0/tests/integration.rs", "");
-        write(root, "dag/std/types.dag", "module std.types");
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("build-slice-{}-{name}", std::process::id()))
+        dir
     }
 
     /// THE RELATION, OVER REAL FILES. The identity is the same for the same bytes at another path
@@ -5596,10 +5135,8 @@ mod binary_freshness_tests {
     /// with a dag/ edit or a test-only file outside the linked sources.
     #[test]
     fn the_build_slice_identity_is_content_over_the_members_only() {
-        let a = scratch("a");
-        let b = scratch("b");
-        fixture(&a);
-        fixture(&b);
+        let a = fixture();
+        let b = fixture();
         let base = build_slice_identity(&a).unwrap();
         assert!(
             base.starts_with("sha256:") && base.len() == 7 + 64,
@@ -5610,8 +5147,13 @@ mod binary_freshness_tests {
             base,
             "location-independent"
         );
-        write(&b, "dag/std/types.dag", "module std.types // edited");
-        write(&b, "src/v1/stage0/tests/integration.rs", "// edited");
+        write_test_files(
+            &b,
+            &[
+                ("dag/std/types.dag", "module std.types // edited"),
+                ("src/v1/stage0/tests/integration.rs", "// edited"),
+            ],
+        );
         assert_eq!(
             build_slice_identity(&b).unwrap(),
             base,
@@ -5625,8 +5167,8 @@ mod binary_freshness_tests {
             "src/v1/stage0/build.rs",
             ".cargo/config.toml",
         ] {
-            fixture(&b);
-            write(&b, member, "edited");
+            let b = fixture();
+            write_test_files(&b, &[(member, "edited")]);
             assert_ne!(
                 build_slice_identity(&b).unwrap(),
                 base,
@@ -5634,7 +5176,7 @@ mod binary_freshness_tests {
             );
         }
         // A FILE MOVED BETWEEN TWO MEMBERS IS A DIFFERENT SLICE: the path is in the preimage.
-        fixture(&b);
+        let b = fixture();
         std::fs::rename(
             b.join("src/v1/stage0/src/cli_run/deep.rs"),
             b.join("src/v1/stage0/src/deep.rs"),
@@ -5648,27 +5190,25 @@ mod binary_freshness_tests {
             "src/v1/part/build.rs",
             ".cargo/extra.toml",
         ] {
-            fixture(&b);
-            write(&b, added, "added");
+            let b = fixture();
+            write_test_files(&b, &[(added, "added")]);
             assert_ne!(build_slice_identity(&b).unwrap(), base, "{added} added");
         }
         // AN ABSENT SEED-INPUT FILE is a different slice, not a refusal: its path left the preimage.
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
         assert_ne!(build_slice_identity(&b).unwrap(), base);
         // A REQUIRED MEMBER ABSENT, A NON-FILE AT A FILE INPUT, OR A PROJECTED CRATE WITH NO src
         // REFUSES, never a smaller slice.
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_dir_all(b.join(".cargo")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        fixture(&b);
+        let b = fixture();
         std::fs::create_dir_all(b.join("rust-toolchain")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        fixture(&b);
+        let b = fixture();
         std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
         assert!(build_slice_identity(&b).is_err());
-        let _ = std::fs::remove_dir_all(&a);
-        let _ = std::fs::remove_dir_all(&b);
     }
 
     /// WATCHED EQUALS HASHED (the build script's `rerun-if-changed` list is `build_slice_roots`):
@@ -5728,8 +5268,7 @@ mod binary_freshness_tests {
     /// and an edit to a member moves the checkout line only.
     #[test]
     fn the_build_slice_identity_report_derives_the_checkout_line_from_the_named_tree() {
-        let root = scratch("report");
-        fixture(&root);
+        let root = fixture();
         let derived = build_slice_identity(&root).unwrap();
         assert_ne!(
             derived, CARRIED_BUILD_SLICE_IDENTITY,
@@ -5747,17 +5286,14 @@ mod binary_freshness_tests {
             edited,
             format!("checkout {moved}\ncarried {CARRIED_BUILD_SLICE_IDENTITY}\n")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A tree with no build slice refuses; the verb never prints a checkout line it did not derive.
     #[test]
     fn the_build_slice_identity_report_refuses_a_tree_with_no_slice() {
-        let empty = scratch("report-empty");
-        std::fs::create_dir_all(&empty).unwrap();
+        let empty = cli_run::test_directory();
         let refused = build_slice_identity_report(&empty).expect_err("no slice, no identity");
         assert!(refused.contains("cannot be derived"), "{refused}");
-        let _ = std::fs::remove_dir_all(&empty);
     }
 
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
@@ -5808,32 +5344,28 @@ mod registry_rows_identity_tests {
     /// fixture -- omitting it makes twenty distinct producers compare equal.
     type RowReading = (String, Option<String>, Option<String>, Option<String>);
 
-    fn text(
-        ctx: &crate::v1_interpreter::InterpContext,
-        fields: &[(crate::v1_interpreter::Symbol, Value)],
-        name: &str,
-    ) -> Option<String> {
-        match ctx.field(fields, name) {
+    fn text(fields: &[(crate::v1_interpreter::Symbol, Value)], name: &str) -> Option<String> {
+        match fields_get(fields, name) {
             Some(Value::Str(s)) => Some(s.to_string()),
             _ => None,
         }
     }
 
-    fn row_label(ctx: &crate::v1_interpreter::InterpContext, target: &Value) -> String {
+    fn row_label(target: &Value) -> String {
         let Value::Record { fields, .. } = target else {
             panic!("binding target is not a Label")
         };
-        let Some(Value::Record { fields: name, .. }) = ctx.field(fields, "target") else {
+        let Some(Value::Record { fields: name, .. }) = fields_get(fields, "target") else {
             panic!("Label.target missing")
         };
-        let target_name = text(ctx, name, "name").expect("TargetName.name");
-        let package = match ctx.field(fields, "package") {
+        let target_name = text(name, "name").expect("TargetName.name");
+        let package = match fields_get(fields, "package") {
             Some(Value::Variant {
                 variant_name,
                 fields,
                 ..
-            }) if ctx.sym_eq(*variant_name, "PackagePath") => {
-                let Some(Value::List(segments)) = ctx.field(fields, "segments") else {
+            }) if symbol_text(variant_name) == "PackagePath" => {
+                let Some(Value::List(segments)) = fields_get(fields, "segments") else {
                     panic!("PackagePath.segments missing")
                 };
                 segments
@@ -5878,41 +5410,42 @@ mod registry_rows_identity_tests {
             let Value::Record { fields, .. } = binding else {
                 panic!("binding is not a record")
             };
-            let label = row_label(&ctx, ctx.field(fields, "target").expect("binding.target"));
+            let label = row_label(fields_get(fields, "target").expect("binding.target"));
             let Some(Value::Variant {
                 variant_name,
                 fields: producer,
                 ..
-            }) = ctx.field(fields, "producer")
+            }) = fields_get(fields, "producer")
             else {
                 panic!("{label}: producer is not a variant")
             };
-            let (entry, function, fixture) = if ctx.sym_eq(*variant_name, "CliWireProgramProducer")
-            {
-                let Some(Value::Record { fields: target, .. }) = ctx.field(producer, "target")
-                else {
-                    panic!("{label}: CliWire target missing")
+            let (entry, function, fixture) =
+                if symbol_text(variant_name) == "CliWireProgramProducer" {
+                    let Some(Value::Record { fields: target, .. }) = fields_get(producer, "target")
+                    else {
+                        panic!("{label}: CliWire target missing")
+                    };
+                    let Some(Value::Record {
+                        fields: declaration,
+                        ..
+                    }) = fields_get(target, "declaration")
+                    else {
+                        panic!("{label}: target declaration missing")
+                    };
+                    let module = text(declaration, "module_path").expect("declaration module");
+                    let name = text(declaration, "decl_name").expect("declaration name");
+                    let path = cli_run::source_layout_lookup::module_storage_relative(&module)
+                        .expect("repository entry path");
+                    (Some(path), Some(name), None)
+                } else {
+                    (text(producer, "entry"), None, text(producer, "fixture"))
                 };
-                let Some(Value::Record {
-                    fields: declaration,
-                    ..
-                }) = ctx.field(target, "declaration")
-                else {
-                    panic!("{label}: target declaration missing")
-                };
-                let module = text(&ctx, declaration, "module_path").expect("declaration module");
-                let name = text(&ctx, declaration, "decl_name").expect("declaration name");
-                let path = cli_run::source_layout_lookup::module_storage_relative(&module)
-                    .expect("repository entry path");
-                (Some(path), Some(name), None)
-            } else {
-                (
-                    text(&ctx, producer, "entry"),
-                    None,
-                    text(&ctx, producer, "fixture"),
-                )
-            };
-            let reading = (ctx.resolve(*variant_name), entry, function, fixture);
+            let reading = (
+                symbol_text(variant_name).to_owned(),
+                entry,
+                function,
+                fixture,
+            );
             assert!(
                 rows.insert(label.clone(), reading).is_none(),
                 "duplicate row {label}"
@@ -6196,16 +5729,12 @@ mod test_batch_admission_controls {
     use super::*;
 
     /// One request, as the CLI would hand it: nothing spelled but the operands.
+    use crate::v1_interpreter::ExecutionMode;
+
     fn request(operands: &[&str]) -> TestInvocationOptions {
         TestInvocationOptions {
-            eval_step_standing: false,
             operands: operands.iter().map(|o| o.to_string()).collect(),
-            hermetic: false,
-            wet: false,
-            record: false,
-            fixture_store: None,
-            source_roots: Vec::new(),
-            dry_run: false,
+            ..Default::default()
         }
     }
 
@@ -6254,22 +5783,19 @@ mod test_batch_admission_controls {
     const CANARY: &str =
         "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed";
 
-    /// THE BATCH THE OPTIONS DESCRIBE, classified by the same fold production uses, so a row asks the
-    /// authority what a real batch's route is instead of asserting one.
-    fn batch_of(options: &TestInvocationOptions) -> TestOperandClasses {
+    fn classify(operands: &[&str]) -> Result<TestOperandClasses, InvocationOutcome> {
         let (native, claim) = universes();
-        match classify_test_operands(&options.operands, &native, &claim) {
-            Ok(classes) => classes,
-            Err(refused) => panic!("the batch was refused: {}", refused.message),
-        }
+        classify_test_operands(&request(operands).operands, &native, &claim)
     }
 
-    fn classified(operands: &[&str]) -> TestOperandClasses {
-        let (native, claim) = universes();
-        let operands: Vec<String> = operands.iter().map(|o| o.to_string()).collect();
-        match classify_test_operands(&operands, &native, &claim) {
-            Ok(classes) => classes,
-            Err(refused) => panic!("the fold refused: {}", refused.message),
+    pub(super) fn admitted(operands: &[&str]) -> TestOperandClasses {
+        classify(operands).unwrap_or_else(|out| panic!("{}", out.message))
+    }
+
+    fn refused(operands: &[&str]) -> InvocationOutcome {
+        match classify(operands) {
+            Ok(classes) => panic!("unexpectedly selected {} operand(s)", classes.seen.len()),
+            Err(out) => out,
         }
     }
 
@@ -6278,7 +5804,7 @@ mod test_batch_admission_controls {
     #[test]
     fn an_unbound_exact_label_whose_module_resolves_is_a_claim() {
         let routed = admit_resolvable_exact_targets(
-            &classified(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
+            &admitted(&[CANARY, "//test/manual/roadmap_launch_canary_oracle_typo:x"]),
             &|_| false,
             |label| labels::render_label(label) == CANARY,
         )
@@ -6290,7 +5816,7 @@ mod test_batch_admission_controls {
         );
         assert_eq!(routed.claim.len(), 1);
         assert!(
-            !routed.is_claim_selection(),
+            *routed.batch_route() != TestBatchRoute::ClaimBatch,
             "a batch holding an unknown exact stays mixed"
         );
     }
@@ -6298,12 +5824,10 @@ mod test_batch_admission_controls {
     /// A lookup failure leaves the exact label undecided and carries the located source error.
     #[test]
     fn a_failed_module_lookup_leaves_the_subject_unreached() {
-        let root = scratch_claim_root(
-            "unindexable_exact_label",
-            &[("headerless.dag", "fn not_a_module() -> Bool { true }\n")],
-        );
+        let root =
+            scratch_claim_root(&[("headerless.dag", "fn not_a_module() -> Bool { true }\n")]);
         let mut options = request(&[CANARY]);
-        options.source_roots = vec![root];
+        options.source_roots = vec![root.display().to_string()];
         let out = test_verb(&options);
         assert_eq!(
             out.termination,
@@ -6317,7 +5841,7 @@ mod test_batch_admission_controls {
 
     #[test]
     fn an_unbound_exact_label_whose_module_does_not_resolve_stays_unknown() {
-        let routed = admit_resolvable_exact_targets(&classified(&[CANARY]), |_| false, |_| false)
+        let routed = admit_resolvable_exact_targets(&admitted(&[CANARY]), |_| false, |_| false)
             .unwrap_or_else(|r| panic!("{}", r.message));
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
@@ -6325,7 +5849,7 @@ mod test_batch_admission_controls {
     #[test]
     fn a_registry_bound_label_keeps_its_producer_even_when_a_module_resolves() {
         let routed = admit_resolvable_exact_targets(
-            &classified(&["//gunbc/instruments:self-host"]),
+            &admitted(&["//gunbc/instruments:self-host"]),
             &instrument_registry_binds,
             &|_| true,
         )
@@ -6333,183 +5857,109 @@ mod test_batch_admission_controls {
         assert_eq!((routed.exact.len(), routed.claim.len()), (1, 0));
     }
 
-    /// The fold, as `test_verb` uses it. `InvocationOutcome` carries no `Debug`, so a refusal is reported
-    /// through the message the caller would have read rather than through a derived dump.
-    pub(super) fn admitted(operands: &[&str]) -> TestOperandClasses {
-        let (native_universe, claim_universe) = universes();
-        classify_test_operands(
-            &operands
-                .iter()
-                .map(|o| o.to_string())
-                .collect::<Vec<String>>(),
-            &native_universe,
-            &claim_universe,
-        )
-        .unwrap_or_else(|refused| panic!("the batch was refused: {}", refused.message))
+    fn granted(options: &TestInvocationOptions, explicit: Option<ExecutionMode>) {
+        let mode = classify_decidable(options)
+            .and_then(|c| admit_batch(&c, options))
+            .unwrap_or_else(|out| panic!("{}", out.message));
+        assert_eq!(mode, explicit);
+        assert_eq!(
+            cli_run::execution_mode_for(mode, true, options.dry_run),
+            explicit.unwrap_or(ExecutionMode::Hermetic)
+        );
     }
 
-    fn refused(operands: &[&str]) -> InvocationOutcome {
-        let (native_universe, claim_universe) = universes();
-        match classify_test_operands(
-            &operands
-                .iter()
-                .map(|o| o.to_string())
-                .collect::<Vec<String>>(),
-            &native_universe,
-            &claim_universe,
-        ) {
-            Ok(classes) => panic!(
-                "the batch was admitted; it had to be refused (selected {} operand(s))",
-                classes.seen.len()
-            ),
-            Err(refused) => refused,
+    fn denied(options: TestInvocationOptions, fragments: &[&str]) {
+        let classes = classify_decidable(&options).unwrap_or_else(|out| panic!("{}", out.message));
+        let out = admit_batch(&classes, &options).expect_err("batch must refuse");
+        check_refusal(out, fragments);
+    }
+
+    #[track_caller]
+    fn check_refusal(out: InvocationOutcome, fragments: &[&str]) {
+        assert_eq!(out.termination, InvocationTermination::InvocationRefused);
+        for fragment in fragments {
+            assert!(
+                out.message.contains(fragment),
+                "missing {fragment} in {}",
+                out.message
+            );
         }
     }
 
-    /// THE DEFAULT IS A GRANT, NOT A REFUSAL. `gunbc test //test/claim/x:y` is today's contributor and
-    /// remote-build test command; an admission that demanded a spelled mode would break every one of them,
-    /// so an unspelled mode must reach `execution_mode_for` and come back Hermetic -- the same answer the
-    /// claim path gets today.
     #[test]
     fn an_unspelled_mode_grants_hermetic() {
-        let request = request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]);
-        assert_eq!(
-            batch_of(&request)
-                .admitted_execution_mode(&request)
-                .unwrap(),
-            None
-        );
-        let granted = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect("no mode spelled is not a refusal");
-        assert_eq!(granted, None);
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        granted(&request(&["//test/claim/github_pull_request_decode_witness:the_recorded_pull_request_body_decodes_at_all"]), None);
     }
 
-    /// THE THREE ARMS OF `std.execution_mode` `ExecutionMode`, each reached by the option that names it.
-    /// Record is an arm in its own right -- effects run AND fixtures are written -- which is why it is a
-    /// mode flag and not a modifier on another mode.
+    fn with_store() -> TestInvocationOptions {
+        TestInvocationOptions {
+            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
+            ..request(&["//test/claim/x:y"])
+        }
+    }
+
     #[test]
     fn each_mode_flag_grants_the_mode_it_names() {
-        let hermetic = TestInvocationOptions {
-            hermetic: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&hermetic)
-                    .admitted_execution_mode(&hermetic)
-                    .expect("--hermetic is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
+        let claim = || request(&["//test/claim/x:y"]);
+        granted(
+            &TestInvocationOptions {
+                hermetic: true,
+                ..claim()
+            },
+            Some(ExecutionMode::Hermetic),
         );
-
-        let wet = TestInvocationOptions {
-            wet: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&wet)
-                    .admitted_execution_mode(&wet)
-                    .expect("--wet is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Wet
+        granted(
+            &TestInvocationOptions {
+                wet: true,
+                ..claim()
+            },
+            Some(ExecutionMode::Wet),
         );
-
-        let record = TestInvocationOptions {
-            record: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&record)
-                    .admitted_execution_mode(&record)
-                    .expect("--record with a store is admissible"),
-                true,
-                false
-            ),
-            crate::v1_interpreter::ExecutionMode::Record
+        granted(
+            &TestInvocationOptions {
+                record: true,
+                ..with_store()
+            },
+            Some(ExecutionMode::Record),
         );
     }
 
-    /// `--record --wet` IS A CONFLICT, NOT A COMBINATION, and the refusal names both flags as typed: a
-    /// reader who typed two needs to know which two. Under the alternative -- last flag wins -- the same
-    /// argv would silently run a different mode from the one the caller asked for.
     #[test]
     fn two_mode_flags_refuse_naming_both() {
-        let request = TestInvocationOptions {
-            record: true,
-            wet: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("two mode flags are one batch's mode");
-        assert!(
-            reason.contains("--wet") && reason.contains("--record"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                wet: true,
+                record: true,
+                ..with_store()
+            },
+            &["--wet", "--record"],
         );
     }
 
-    /// `--record` WITH NOWHERE TO WRITE REFUSES. A recorded batch whose fixtures go nowhere is a batch that
-    /// reports success while discarding the evidence it exists to produce.
     #[test]
     fn record_without_a_fixture_store_refuses() {
-        let request = TestInvocationOptions {
-            record: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("--record must name a store");
-        assert!(reason.contains("--fixture-store"), "{reason}");
-    }
-
-    /// A FIXTURE STORE NAMES THE MODE IT BELONGS TO: a bare `--fixture-store` does not default a mode, it
-    /// is refused. Defaulting one would let a caller point at a store and get effects (or none) they never
-    /// asked for.
-    #[test]
-    fn a_fixture_store_without_a_mode_refuses() {
-        let request = TestInvocationOptions {
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect_err("a store must name the mode it belongs to");
-        assert!(
-            reason.contains("--record") && reason.contains("--hermetic"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                record: true,
+                ..request(&["//test/claim/x:y"])
+            },
+            &["--fixture-store"],
         );
     }
 
-    /// `--hermetic --fixture-store` IS GRANTED: replay from a store with no effects is a coherent request,
-    /// and refusing it would leave recorded fixtures with no reader.
+    #[test]
+    fn a_fixture_store_without_a_mode_refuses() {
+        denied(with_store(), &["--record", "--hermetic"]);
+    }
+
     #[test]
     fn hermetic_with_a_fixture_store_grants() {
         let request = TestInvocationOptions {
             hermetic: true,
-            fixture_store: Some("/tmp/keen-fox-230-fixture-store".to_string()),
-            ..request(&["//test/claim/x:y"])
+            ..with_store()
         };
-        let granted = batch_of(&request)
-            .admitted_execution_mode(&request)
-            .expect("--hermetic with a store is one mode plus its argument");
-        assert_eq!(
-            cli_run::execution_mode_for(granted, true, false),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
-        assert!(cli_run::claim_fixture_store_rc(&request.fixture_store_path()).is_some());
+        granted(&request, Some(ExecutionMode::Hermetic));
+        assert!(open_fixture_store(request.fixture_store.as_deref()).is_some());
     }
 
     /// THE REPLACE-NOT-APPEND RULE, READABLE IN THE GRANTED VALUE. `--source-root` REPLACES the default
@@ -6522,8 +5972,7 @@ mod test_batch_admission_controls {
         let defaults = cli_run::witness_layer_roots();
         // A root the walk could read: walkability is refused, so the control has to hand over a real
         // directory -- and only ONE, which is the point of the assertion below it.
-        let given_root = std::env::temp_dir().join("keen-fox-230-given-root");
-        std::fs::create_dir_all(&given_root).expect("a readable root for the control");
+        let given_root = cli_run::test_directory();
         let given = TestInvocationOptions {
             source_roots: vec![given_root.to_string_lossy().into_owned()],
             ..request(&["//test/claim/x:y"])
@@ -6552,8 +6001,9 @@ mod test_batch_admission_controls {
     /// discovered claim" about a subject it never read -- which is how a typo becomes a passing run.
     #[test]
     fn an_unreadable_source_root_refuses_with_its_reason() {
+        let dir = cli_run::test_directory();
         let missing = TestInvocationOptions {
-            source_roots: vec!["/tmp/keen-fox-230-no-such-root".to_string()],
+            source_roots: vec![dir.join("absent").display().to_string()],
             ..request(&["//test/claim/x:y"])
         };
         let reason = missing
@@ -6564,7 +6014,7 @@ mod test_batch_admission_controls {
             "{reason}"
         );
 
-        let file = std::env::temp_dir().join("keen-fox-230-not-a-root");
+        let file = dir.join("file");
         std::fs::write(&file, "not a directory").expect("a file to name as a root");
         let not_a_dir = TestInvocationOptions {
             source_roots: vec![file.to_string_lossy().into_owned()],
@@ -6590,35 +6040,22 @@ mod test_batch_admission_controls {
         assert!(reason.contains("--source-root"), "{reason}");
     }
 
-    /// AN OPTION ON A ROUTE THAT CANNOT RECEIVE IT REFUSES, PER ROUTE. The native route builds under the
-    /// native compiler's authority and the registry runs one bound producer: neither evaluates a claim, so
-    /// there is no evaluation for a mode or a corpus to apply to. Dropping the option silently would let a
-    /// caller read a hermetic run as a wet one.
+    fn other_routes() -> [String; 2] {
+        [
+            patterns::render_target_pattern(universes().0),
+            "//gunbc/instruments/registry-absent-subject:x".into(),
+        ]
+    }
+
     #[test]
     fn a_claim_route_option_on_another_route_refuses() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        let cases: Vec<(&str, &str)> = vec![
-            ("native", native_operand.as_str()),
-            ("registry", "//gunbc/instruments/registry-absent-subject:x"),
-        ];
-        for (route, operand) in cases {
-            let classes = admitted(&[operand]);
-            let request = TestInvocationOptions {
-                wet: true,
-                ..request(&[operand])
-            };
-            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
-                panic!("{route} batch must refuse --wet; it cannot be honoured there")
-            });
-            assert_eq!(
-                refused.termination,
-                InvocationTermination::InvocationRefused
-            );
-            assert!(refused.message.contains("--wet"), "{}", refused.message);
-            assert!(
-                refused.message.contains("claim-route option"),
-                "{}",
-                refused.message
+        for operand in other_routes() {
+            denied(
+                TestInvocationOptions {
+                    wet: true,
+                    ..request(&[&operand])
+                },
+                &["--wet", "claim-route option"],
             );
         }
     }
@@ -6628,20 +6065,19 @@ mod test_batch_admission_controls {
     /// mean anything.
     #[test]
     fn a_mixed_batch_refuses_naming_the_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        let classes = admitted(&[native_operand.as_str(), "//test/claim/x:y"]);
-        assert_eq!(classes.native.len(), 1);
-        assert_eq!(classes.claim.len(), 1);
-        let refused = mixed_batch_refusal_if_mixed(&classes).expect("a mixed batch refuses");
+        let native = patterns::render_target_pattern(universes().0);
+        let operands = [native.as_str(), "//test/claim/x:y"];
+        let classes = admitted(&operands);
         assert_eq!(
-            refused.termination,
-            InvocationTermination::InvocationRefused
+            (
+                classes.native.len(),
+                classes.claim.len(),
+                classes.exact.len()
+            ),
+            (1, 1, 0)
         );
-        assert!(
-            refused.message.contains("1 native") && refused.message.contains("1 claim"),
-            "{}",
-            refused.message
-        );
+        let refusal = admit_batch(&classes, &request(&operands)).expect_err("mixed batch");
+        check_refusal(refusal, &["1 native", "1 claim", "0 registry"]);
     }
 
     /// A NATIVE + REGISTRY BATCH IS ANSWERED BY ITS ROUTE, NOT BY A COUNT. The route
@@ -6656,25 +6092,19 @@ mod test_batch_admission_controls {
     /// combination.
     #[test]
     fn a_native_and_registry_batch_refuses_naming_the_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        let registry_operand = "//gunbc/instruments:v2-native-cli";
-        let classes = admitted(&[native_operand.as_str(), registry_operand]);
-        assert_eq!(classes.native.len(), 1);
-        assert_eq!(classes.exact.len(), 1);
-        assert_eq!(classes.claim.len(), 0);
-        let refused = mixed_batch_refusal_if_mixed(&classes)
-            .expect("native + registry is mixed on the .dag route and must refuse");
+        let native = patterns::render_target_pattern(universes().0);
+        let operands = [native.as_str(), "//gunbc/instruments:v2-native-cli"];
+        let classes = admitted(&operands);
         assert_eq!(
-            refused.termination,
-            InvocationTermination::InvocationRefused
+            (
+                classes.native.len(),
+                classes.claim.len(),
+                classes.exact.len()
+            ),
+            (1, 0, 1)
         );
-        assert!(
-            refused.message.contains("1 native")
-                && refused.message.contains("1 registry")
-                && refused.message.contains("0 claim"),
-            "{}",
-            refused.message
-        );
+        let refusal = admit_batch(&classes, &request(&operands)).expect_err("mixed batch");
+        check_refusal(refusal, &["1 native", "0 claim", "1 registry"]);
     }
 
     /// NATIVE + AN UNBOUND EXACT LABEL REFUSES EARLY, WITH THE COUNTS MARKED HYPOTHETICAL
@@ -6687,35 +6117,28 @@ mod test_batch_admission_controls {
     /// claim count (the promoted counts), or if the qualification disappears.
     #[test]
     fn a_native_and_unbound_exact_batch_refuses_with_hypothetical_counts() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        let unbound_operand = "//test/manual/qc_batch_route_unbound:ghost";
-        let options = request(&[native_operand.as_str(), unbound_operand]);
-        let classes = admitted(&[native_operand.as_str(), unbound_operand]);
-        assert_eq!(classes.native.len(), 1);
-        assert_eq!(classes.exact.len(), 1);
-        assert_eq!(classes.claim.len(), 0);
-        assert!(
-            !instrument_registry_binds(classes.exact[0].clone()),
-            "the control's exact label must be unbound, or this arm is not reached"
-        );
-        let refused = unanimous_promotion_refusal(&classes, &options).expect(
-            "native + an unbound exact label refuses under every reading and must refuse early",
-        );
+        let native = patterns::render_target_pattern(universes().0);
+        let unbound = "//test/manual/qc_batch_route_unbound:ghost";
+        let operands = [native.as_str(), unbound];
+        let classes = admitted(&operands);
         assert_eq!(
-            refused.termination,
-            InvocationTermination::InvocationRefused
+            (
+                classes.native.len(),
+                classes.claim.len(),
+                classes.exact.len()
+            ),
+            (1, 0, 1)
         );
-        assert!(
-            refused
-                .message
-                .contains("1 native, 1 claim and 0 registry operand(s)"),
-            "the message must be the promoted reading's, naming its counts: {}",
-            refused.message
-        );
-        assert!(
-            refused.message.contains("hypothetical") && refused.message.contains(unbound_operand),
-            "the message must mark the promoted counts hypothetical and name the unbound label: {}",
-            refused.message
+        assert!(!instrument_registry_binds(classes.exact[0].clone()));
+        let refusal = unanimous_promotion_refusal(&classes, &request(&operands))
+            .expect("the batch must refuse under every reading");
+        check_refusal(
+            refusal,
+            &[
+                "1 native, 1 claim and 0 registry operand(s)",
+                "hypothetical",
+                unbound,
+            ],
         );
     }
 
@@ -6726,7 +6149,7 @@ mod test_batch_admission_controls {
     /// above this is the positive-control pair the manager ruled in.
     #[test]
     fn the_route_verdicts_for_every_single_kind_batch() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
+        let native_operand = patterns::render_target_pattern(universes().0);
         let registry_operand = "//gunbc/instruments:v2-native-cli";
         let cases: &[(&[&str], &str)] = &[
             (&[], "NoOperandsSelected"),
@@ -6739,7 +6162,7 @@ mod test_batch_admission_controls {
         ];
         for (argv, want) in cases {
             let classes = admitted(argv);
-            let got = admission::test_selection_batch_route(classes.selection());
+            let got = classes.batch_route();
             let name = match got.as_ref() {
                 admission::TestBatchRoute::NoOperandsSelected => "NoOperandsSelected",
                 admission::TestBatchRoute::ClaimBatch => "ClaimBatch",
@@ -6852,14 +6275,11 @@ mod test_batch_admission_controls {
     #[test]
     fn a_held_claim_cannot_hide_an_operand_that_selected_nothing() {
         std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_claim_root(
-            "unmatched_operand",
-            &[(
-                "zz_unmatched.dag",
-                "module test.claim.zz_unmatched_scratch\n\ntest fn zz_held() -> Bool {\n  true\n}\n",
-            )],
-        );
-        let mut roots = vec![scratch];
+        let scratch = scratch_claim_root(&[(
+            "zz_unmatched.dag",
+            "module test.claim.zz_unmatched_scratch\n\ntest fn zz_held() -> Bool {\n  true\n}\n",
+        )]);
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let held = "//test/claim/zz_unmatched_scratch:zz_held";
         let missing = "//test/claim/zz_unmatched_scratch:zz_no_such_claim";
@@ -6918,9 +6338,7 @@ mod test_batch_admission_controls {
     #[test]
     fn one_process_runs_the_named_claims_once_each_and_keys_them_by_label() {
         std::env::set_current_dir(cli_run::workspace_root()).expect("enter workspace");
-        let scratch = scratch_claim_root(
-            "batch",
-            &[
+        let scratch = scratch_claim_root(&[
                 (
                     "zz_scratch_a.dag",
                     "module test.claim.zz_batch_scratch.a\n\ntest fn zz_a1() -> Bool {\n  true\n}\n\ntest fn zz_a2() -> Bool {\n  true\n}\n",
@@ -6931,7 +6349,7 @@ mod test_batch_admission_controls {
                 ),
             ],
         );
-        let mut roots = vec![scratch];
+        let mut roots = vec![scratch.display().to_string()];
         roots.extend(cli_run::witness_layer_roots());
         let (native_universe, claim_universe) = universes();
         let operands = vec![
@@ -6988,101 +6406,51 @@ mod test_batch_admission_controls {
         );
     }
 
-    /// THE FLAG PROMISES THAT NO SERVICE CALL IS MADE; THOSE TWO MODES ASK FOR REAL ONES.
-    /// `--dry-run --wet` and `--dry-run --record` are refused typed by the same admission that refuses
-    /// two mode flags, and before any producer is selected: a mocked wet claim observes nothing, and a
-    /// mocked record has nothing to write. The plain `--wet` / `--record` admissions are untouched,
-    /// which is what `each_mode_flag_grants_the_mode_it_names` reads.
     #[test]
     fn a_mocked_request_that_asks_for_real_effects_refuses() {
-        let wet = TestInvocationOptions {
-            wet: true,
+        let mocked = || TestInvocationOptions {
             dry_run: true,
             ..request(&["//test/claim/x:y"])
         };
-        let reason = batch_of(&wet)
-            .admitted_execution_mode(&wet)
-            .expect_err("--wet beside --dry-run is no observation");
-        assert!(
-            reason.contains("--dry-run") && reason.contains("--wet"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                wet: true,
+                ..mocked()
+            },
+            &["--dry-run", "--wet"],
         );
-
-        let record = TestInvocationOptions {
-            record: true,
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        let reason = batch_of(&record)
-            .admitted_execution_mode(&record)
-            .expect_err("--record beside --dry-run is no observation");
-        assert!(
-            reason.contains("--dry-run") && reason.contains("--record"),
-            "{reason}"
+        denied(
+            TestInvocationOptions {
+                record: true,
+                ..mocked()
+            },
+            &["--dry-run", "--record"],
         );
     }
 
-    /// HONOURED WHERE IT CAN BE: on the claim route with no mode spelled, `--dry-run` is no mode of its
-    /// own -- it reaches `execution_mode_for` and comes back Hermetic, the same answer the claim
-    /// default gives, which is why no existing `gunbc test <label>` changes. `--hermetic --dry-run`
-    /// agrees with itself.
     #[test]
     fn a_mocked_hermetic_claim_batch_is_admitted_as_hermetic() {
-        let unspelled = TestInvocationOptions {
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&unspelled)
-                    .admitted_execution_mode(&unspelled)
-                    .expect("--dry-run is admissible on the claim route"),
-                true,
-                unspelled.dry_run,
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
-
-        let spelled = TestInvocationOptions {
-            hermetic: true,
-            dry_run: true,
-            ..request(&["//test/claim/x:y"])
-        };
-        assert_eq!(
-            cli_run::execution_mode_for(
-                batch_of(&spelled)
-                    .admitted_execution_mode(&spelled)
-                    .expect("--hermetic beside --dry-run is admissible"),
-                true,
-                spelled.dry_run,
-            ),
-            crate::v1_interpreter::ExecutionMode::Hermetic
-        );
+        for hermetic in [false, true] {
+            granted(
+                &TestInvocationOptions {
+                    hermetic,
+                    dry_run: true,
+                    ..request(&["//test/claim/x:y"])
+                },
+                hermetic.then_some(ExecutionMode::Hermetic),
+            );
+        }
     }
 
-    /// AND REFUSED ON THE ROUTES THAT CANNOT RECEIVE IT AT ALL: a native batch builds under the native
-    /// compiler's own authority and a registry operand runs its bound producer; neither evaluates a
-    /// claim, so there is no evaluation for the flag to govern and dropping it silently would let a
-    /// caller read a run that made real calls as a mocked one.
     #[test]
     fn a_mocked_native_or_registry_batch_refuses_the_flag() {
-        let native_operand = patterns::render_target_pattern(universes().0.clone());
-        for operand in [
-            native_operand.as_str(),
-            "//gunbc/instruments/registry-absent-subject:x",
-        ] {
-            let classes = admitted(&[operand]);
-            let request = TestInvocationOptions {
-                dry_run: true,
-                ..request(&[operand])
-            };
-            let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
-                panic!("{operand} batch must refuse --dry-run; nothing on that route can honour it")
-            });
-            assert!(
-                refused.message.contains("--dry-run"),
-                "the refusal must name what was typed: {:?}",
-                refused.message
+        for operand in other_routes() {
+            denied(
+                TestInvocationOptions {
+                    dry_run: true,
+                    ..request(&[&operand])
+                },
+                &["--dry-run"],
             );
         }
     }
@@ -7203,26 +6571,17 @@ mod admission_differential {
     //! gunbc.test_admission for every flag combination, including refusal payloads.
 
     use super::*;
-    use crate::v1_interpreter::{self, ExecutionMode, Symbol, Value};
+    use crate::v1_interpreter::{self, ExecutionMode, Value};
     use std::rc::Rc;
 
-    fn repo_root() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .expect("the repo root sits three levels above src/v1/stage0")
-            .to_path_buf()
-    }
-
-    /// The .dag judgment, executed by the seed interpreter over the real resolved graph -- the
-    /// same interpreter `gunbc test` evaluates claims with. One resolve for the whole run.
+    /// Resolve the real module once and run its two judgments hermetically.
     struct DagJudge {
         ctx: v1_interpreter::InterpContext,
     }
 
     impl DagJudge {
         fn open() -> Self {
-            let root = repo_root();
+            let root = cli_run::process_workspace_root();
             let source_roots = vec![
                 root.join("dag").to_string_lossy().to_string(),
                 root.join("src/v2").to_string_lossy().to_string(),
@@ -7248,39 +6607,37 @@ mod admission_differential {
 
         fn admission(&self, is_claim: bool, bits: &Bits) -> TestExecutionModeAdmission {
             let ctx = &self.ctx;
-            let bool_value = |b: bool| Value::Bool(b);
-            let flags = Value::Record {
-                type_name: ctx.sym("TestModeFlags"),
-                fields: Rc::new(vec![
-                    (ctx.sym("hermetic"), bool_value(bits.hermetic)),
-                    (ctx.sym("wet"), bool_value(bits.wet)),
-                    (ctx.sym("record"), bool_value(bits.record)),
-                    (ctx.sym("dry_run"), bool_value(bits.dry_run)),
+            let flags = record_value(
+                ctx,
+                "TestModeFlags",
+                vec![
+                    ("hermetic", Value::Bool(bits.hermetic)),
+                    ("wet", Value::Bool(bits.wet)),
+                    ("record", Value::Bool(bits.record)),
+                    ("dry_run", Value::Bool(bits.dry_run)),
+                    ("eval_step_standing", Value::Bool(bits.eval_step_standing)),
+                    ("store_spelled", Value::Bool(bits.store_spelled)),
+                    ("store_nonblank", Value::Bool(bits.store_nonblank)),
                     (
-                        ctx.sym("eval_step_standing"),
-                        bool_value(bits.eval_step_standing),
-                    ),
-                    (ctx.sym("store_spelled"), bool_value(bits.store_spelled)),
-                    (ctx.sym("store_nonblank"), bool_value(bits.store_nonblank)),
-                    (
-                        ctx.sym("source_roots_nonempty"),
-                        bool_value(bits.source_roots_nonempty),
+                        "source_roots_nonempty",
+                        Value::Bool(bits.source_roots_nonempty),
                     ),
                     (
-                        ctx.sym("fixture_store"),
-                        Value::Str(if bits.store_nonblank { "store" } else { "" }.into()),
+                        "fixture_store",
+                        str_value(if bits.store_nonblank { "store" } else { "" }),
                     ),
-                ]),
-            };
-            let batch = Value::Variant {
-                type_name: ctx.sym("TestBatchRoute"),
-                variant_name: ctx.sym(if is_claim {
+                ],
+            );
+            let batch = variant_value(
+                ctx,
+                "TestBatchRoute",
+                if is_claim {
                     "ClaimBatch"
                 } else {
                     "NativeBatch"
-                }),
-                fields: Rc::new(vec![]),
-            };
+                },
+                vec![],
+            );
             let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.test_admission.admit_test_execution_mode",
@@ -7290,17 +6647,11 @@ mod admission_differential {
                 ],
             )
             .expect("the admission judgment executes on total inputs");
-            self.decode(&out)
+            self.decode(&out, "TestExecutionModeAdmission")
         }
 
-        /// THE ROUTE AUTHORITY, executed: `gunbc.test_admission.test_selection_batch_route`
-        /// (dag/gunbc/test_admission.dag) on a `TestOperandsSelected` carrying the three counts.
-        /// `exact`, `native` and `claim` are lists of distinct placeholder values of those lengths;
-        /// `seen` is the fold's text-dedup set, so it carries one distinct string per selected
-        /// operand -- the route reads only the three lengths, and the fold's own invariant is that
-        /// `seen` is exactly that set. The answer is decoded INTO the host enum by variant name,
-        /// through `sym_eq` -- a variant the host mirror cannot name is a panic, the same
-        /// refusal-by-divergence discipline as `decode`.
+        /// The route reads three list lengths. Supply distinct placeholders
+        /// and one entry in the fold's deduplication set for each operand.
         fn batch_route(
             &self,
             native: usize,
@@ -7308,204 +6659,75 @@ mod admission_differential {
             exact: usize,
         ) -> admission::TestBatchRoute {
             let ctx = &self.ctx;
-            let labels = |n: usize| {
-                Value::List(Rc::new(
+            let operands = |ty: &str, prefix: &str, n: usize| {
+                list_value(
                     (0..n)
-                        .map(|i| Value::Record {
-                            type_name: ctx.sym("Label"),
-                            fields: Rc::new(vec![(
-                                ctx.sym("text"),
-                                Value::Str(format!("l{i}").into()),
-                            )]),
+                        .map(|i| {
+                            record_value(ctx, ty, vec![("text", str_value(format!("{prefix}{i}")))])
                         })
-                        .collect::<Vec<Value>>()
-                        .into(),
-                ))
+                        .collect::<Vec<_>>(),
+                )
             };
-            let patterns = |n: usize| {
-                Value::List(Rc::new(
-                    (0..n)
-                        .map(|i| Value::Record {
-                            type_name: ctx.sym("TargetPattern"),
-                            fields: Rc::new(vec![(
-                                ctx.sym("text"),
-                                Value::Str(format!("p{i}").into()),
-                            )]),
-                        })
-                        .collect::<Vec<Value>>()
-                        .into(),
-                ))
-            };
-            let selection = Value::Variant {
-                type_name: ctx.sym("TestOperandSelection"),
-                variant_name: ctx.sym("TestOperandsSelected"),
-                fields: Rc::new(vec![
-                    (ctx.sym("exact"), labels(exact)),
-                    (ctx.sym("native"), patterns(native)),
-                    (ctx.sym("claim"), patterns(claim)),
+            let selection = variant_value(
+                ctx,
+                "TestOperandSelection",
+                "TestOperandsSelected",
+                vec![
+                    ("exact", operands("Label", "l", exact)),
+                    ("native", operands("TargetPattern", "n", native)),
+                    ("claim", operands("TargetPattern", "c", claim)),
                     (
-                        ctx.sym("seen"),
-                        Value::List(Rc::new(
+                        "seen",
+                        list_value(
                             (0..native + claim + exact)
-                                .map(|i| Value::Str(format!("o{i}").into()))
-                                .collect::<Vec<Value>>()
-                                .into(),
-                        )),
+                                .map(|i| str_value(format!("o{i}")))
+                                .collect::<Vec<_>>(),
+                        ),
                     ),
-                ]),
-            };
+                ],
+            );
             let out = v1_interpreter::evaluate_entry(
                 ctx,
                 "gunbc.test_admission.test_selection_batch_route",
                 &[(Some("selection".to_string()), selection)],
             )
             .expect("the route executes on total inputs");
-            let (variant_name, fields) = match &out {
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
-                } => {
-                    assert!(
-                        ctx.sym_eq(*type_name, "TestBatchRoute"),
-                        "the .dag answered the wrong type"
-                    );
-                    (variant_name, fields)
-                }
-                other => panic!("the .dag answered a non-variant route: {other:?}"),
-            };
-            let count = |name: &str| -> i64 {
-                fields
-                    .iter()
-                    .find(|(field, _)| ctx.sym_eq(*field, name))
-                    .map(|(_, value)| match value {
-                        Value::Int(i) => *i,
-                        other => panic!("{name} answered {other:?}"),
-                    })
-                    .unwrap_or_else(|| panic!("{name} absent from the .dag's MixedBatch answer"))
-            };
-            if ctx.sym_eq(*variant_name, "NoOperandsSelected") {
-                admission::TestBatchRoute::NoOperandsSelected
-            } else if ctx.sym_eq(*variant_name, "ClaimBatch") {
-                admission::TestBatchRoute::ClaimBatch
-            } else if ctx.sym_eq(*variant_name, "NativeBatch") {
-                admission::TestBatchRoute::NativeBatch
-            } else if ctx.sym_eq(*variant_name, "InstrumentRegistryBatch") {
-                admission::TestBatchRoute::InstrumentRegistryBatch {
-                    exact: count("exact"),
-                }
-            } else if ctx.sym_eq(*variant_name, "MixedBatch") {
-                admission::TestBatchRoute::MixedBatch {
-                    native: count("native"),
-                    claim: count("claim"),
-                    exact: count("exact"),
-                }
-            } else {
-                panic!(
-                    "the .dag answered a route variant the host mirror cannot name: {:?}",
-                    variant_name
-                );
-            }
+            self.decode(&out, "TestBatchRoute")
         }
 
-        /// Decode the .dag's answer INTO the host's typed enum, comparing variant names through the
-        /// interpreter's own Symbol equality (`sym_eq`, never an ad-hoc string compare on symbols).
-        /// A variant name the host mirror does not have is refusal-by-panic: that is exactly the
-        /// divergence this witness exists to catch.
-        fn decode(&self, v: &Value) -> TestExecutionModeAdmission {
-            let ctx = &self.ctx;
-            let (variant_name, fields) = match v {
-                Value::Variant {
-                    type_name,
-                    variant_name,
-                    fields,
-                } => {
-                    assert!(
-                        ctx.sym_eq(*type_name, "TestExecutionModeAdmission"),
-                        "the .dag answered the wrong type"
-                    );
-                    (variant_name, fields)
-                }
-                other => panic!("the .dag answered a non-variant admission: {other:?}"),
+        /// The wire format preserves the variant and its fields. Check the
+        /// erased type names first and reject unexpected fields on round trip.
+        fn decode<T: serde::de::DeserializeOwned + serde::Serialize>(
+            &self,
+            value: &Value,
+            expected: &str,
+        ) -> T {
+            let Value::Variant {
+                type_name,
+                variant_name,
+                fields,
+            } = value
+            else {
+                panic!("expected {expected}, got {value:?}");
             };
-            let field_in = |fields: &[(Symbol, Value)], name: &str| -> Option<Value> {
-                let key = ctx.sym(name);
-                fields
-                    .iter()
-                    .find(|(k, _)| *k == key)
-                    .map(|(_, v)| v.clone())
+            assert_eq!(symbol_text(type_name), expected);
+            let nested = match symbol_text(variant_name) {
+                "TestExecutionModeGranted" => Some(("mode", "ExecutionMode")),
+                "TestExecutionModeDenied" => Some(("cause", "TestExecutionModeRefusal")),
+                _ => None,
             };
-            let str_in = |fields: &[(Symbol, Value)], name: &str| -> String {
-                let value = field_in(fields, name);
-                match value {
-                    Some(Value::Str(ref s)) => s.to_string(),
-                    Some(other) => panic!("field {name} is not a Str: {other:?}"),
-                    None => panic!("field {name} absent"),
-                }
-            };
-            if ctx.sym_eq(*variant_name, "TestExecutionModeGranted") {
-                let mode = match field_in(fields, "mode").as_ref() {
-                    Some(Value::Variant {
-                        type_name,
-                        variant_name,
-                        ..
-                    }) if ctx.sym_eq(*type_name, "ExecutionMode") => {
-                        if ctx.sym_eq(*variant_name, "Wet") {
-                            ExecutionMode::Wet
-                        } else if ctx.sym_eq(*variant_name, "Record") {
-                            ExecutionMode::Record
-                        } else if ctx.sym_eq(*variant_name, "Hermetic") {
-                            ExecutionMode::Hermetic
-                        } else {
-                            panic!("an ExecutionMode variant the host mirror cannot name")
-                        }
-                    }
-                    other => panic!("granted without an ExecutionMode mode: {other:?}"),
-                };
-                return TestExecutionModeAdmission::TestExecutionModeGranted { mode };
+            if let Some((field, ty)) = nested {
+                assert!(
+                    matches!(fields_get(fields, field), Some(Value::Variant { type_name, .. }) if symbol_text(type_name) == ty),
+                    "expected a {ty} in {field} of {value:?}"
+                );
             }
-            if ctx.sym_eq(*variant_name, "TestExecutionModeGrantedUnspelled") {
-                return TestExecutionModeAdmission::TestExecutionModeGrantedUnspelled;
-            }
-            if ctx.sym_eq(*variant_name, "TestExecutionModeDenied") {
-                let cause_value = field_in(fields, "cause");
-                let (cause_sym, cause_fields) = match cause_value.as_ref() {
-                    Some(Value::Variant {
-                        variant_name,
-                        fields,
-                        ..
-                    }) => (*variant_name, fields),
-                    other => panic!("denied without a cause variant: {other:?}"),
-                };
-                let cause = match ctx.resolve(cause_sym).as_str() {
-                    "OptionOnOtherRoute" => {
-                        let option = str_in(cause_fields, "option");
-                        TestExecutionModeRefusal::OptionOnOtherRoute { option }
-                    }
-                    "TwoModeFlags" => TestExecutionModeRefusal::TwoModeFlags {
-                        first: str_in(cause_fields, "first"),
-                        second: str_in(cause_fields, "second"),
-                    },
-                    "DryRunRequestsWetEffects" => {
-                        TestExecutionModeRefusal::DryRunRequestsWetEffects
-                    }
-                    "DryRunRequestsRecordedEffects" => {
-                        TestExecutionModeRefusal::DryRunRequestsRecordedEffects
-                    }
-                    "RecordWithoutFixtureStore" => {
-                        TestExecutionModeRefusal::RecordWithoutFixtureStore
-                    }
-                    "FixtureStoreWithoutMode" => TestExecutionModeRefusal::FixtureStoreWithoutMode,
-                    other => panic!("a refusal cause the host mirror cannot name: {other}"),
-                };
-                return TestExecutionModeAdmission::TestExecutionModeDenied {
-                    cause: Rc::new(cause),
-                };
-            }
-            panic!(
-                "the .dag answered an admission variant the host mirror cannot name: {:?}",
-                variant_name
-            );
+            let wire = cli_run::value_to_wire_json(value, &self.ctx)
+                .expect("serializable admission answer");
+            let answer =
+                T::deserialize(&wire).unwrap_or_else(|e| panic!("invalid {expected} {wire}: {e}"));
+            assert_eq!(serde_json::to_value(&answer).unwrap(), wire);
+            answer
         }
     }
 
@@ -7630,7 +6852,7 @@ mod admission_differential {
                         argv.extend_from_slice(&pair[..count]);
                     }
                     let classes = super::test_batch_admission_controls::admitted(&argv);
-                    let host = admission::test_selection_batch_route(classes.selection());
+                    let host = classes.batch_route();
                     let authority = judge.batch_route(native, claim, exact);
                     assert_eq!(
                         &authority, host.as_ref(),

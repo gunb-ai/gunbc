@@ -3,38 +3,6 @@ module test.claim.compute.restricted_compile_bundle_lockfile_witness
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data lockfile_path: String = "Cargo.lock"
-
-fn lockfile_remedy(versions: String) -> String {
-  join([
-    "A dependency change needs new approved bundles first: build one bundle per approved triple from this Cargo.lock, then change ",
-    "gunbc.compute.restricted_compile_units restricted_compile_approved_bundles (each build's version, lockfile_sha256 and external_packages_sha256) ",
-    "in the same change, so the remote-build hosts can be reinstalled with them. The approved bundles are ",
-    versions,
-    "; until they are replaced, every remote-build host refuses every tree carrying this Cargo.lock.",
-  ], "")
-}
-
-fn lockfile_verdict(approved: gunbc.compute.restricted_compile_units.RestrictedCompileApprovedBundles?, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> std.process.ProcessExit {
-  match approved {
-    std.optional.Absent => std.process.exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
-    std.optional.Present { value: bundle } =>
-      match read {
-        extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => std.process.exit_failure(reason: join(["Cargo.lock could not be read, so its external packages are unknown: ", error], ""))
-        extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => {
-          let packages = gunbc.compute.restricted_compile_units.restricted_compile_external_packages(approved: bundle.external_packages_sha256, lock_text: content)
-          match gunbc.compute.restricted_compile_units.restricted_compile_external_packages_refusal(read: packages) {
-            std.optional.Absent => std.process.ExitSuccess
-            std.optional.Present { value: why } => std.process.exit_failure(reason: match packages {
-              gunbc.compute.restricted_compile_units.ExternalPackagesDiffer { observed: _, approved: _ } => join([why, ". ", lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", "))], "")
-              _ => why
-            })
-          }
-        }
-      }
-  }
-}
-
 fn verdict_held(v: std.process.ProcessExit) -> Bool {
   match v { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false }
 }
@@ -63,11 +31,11 @@ data w_approved_text: String = w_lock(packages: [w_alpha, w_beta, w_local(name: 
 data w_approved_packages: String = "alpha\t1.0.0\tregistry+https://github.com/rust-lang/crates.io-index\taa\nbeta\t2.0.0\tregistry+https://github.com/rust-lang/crates.io-index\tbb"
 
 fn w_holds(text: String) -> Bool {
-  verdict_held(v: lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text }))
+  verdict_held(v: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text }))
 }
 
 fn w_refused_for(text: String, why: String) -> Bool {
-  let v = lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text })
+  let v = gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text })
   !verdict_held(v: v) && std.algebra.string_contains(s: verdict_reason(v: v), pattern: why)
 }
 
@@ -85,7 +53,7 @@ test fn the_bundles_own_lockfile_holds() -> Bool {
   let bundle = w_bundle()
   match bundle {
     std.optional.Absent => false
-    std.optional.Present { value: _ } => verdict_held(v: lockfile_verdict(approved: bundle, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
+    std.optional.Present { value: _ } => verdict_held(v: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: bundle, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
   }
 }
 
@@ -129,7 +97,7 @@ test fn the_order_of_packages_does_not_matter() -> Bool {
 }
 
 test fn an_unreadable_lockfile_is_not_told_to_build_a_bundle() -> Bool {
-  let v = lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "" })
+  let v = gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "" })
   !verdict_held(v: v) && !std.algebra.string_contains(s: verdict_reason(v: v), pattern: "new approved bundles")
 }
 
@@ -139,14 +107,26 @@ test fn a_refusal_says_a_new_bundle_comes_first() -> Bool {
 }
 
 test fn an_unreadable_lockfile_refuses() -> Bool {
-  !verdict_held(v: lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "fixture: no such file" }))
+  !verdict_held(v: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "fixture: no such file" }))
 }
 
 test fn no_approved_bundle_refuses() -> Bool {
-  !verdict_held(v: lockfile_verdict(approved: none, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
+  !verdict_held(v: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: none, read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text }))
+}
+
+fn warning_text(verdict: std.process.ProcessExit) -> String {
+  match gunbc.instruments.approved_bundle_lockfile_check.lockfile_warning(verdict: verdict) {
+    gunbc.cli_wire.CliWirePrintable { bytes, exit: std.process.ExitSuccess } => bytes
+    _ => "not a passing step"
+  }
+}
+
+test fn a_changed_lockfile_warns_and_the_step_still_passes() -> Bool {
+  let changed = warning_text(verdict: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_lock(packages: [w_alpha]) }))
+  starts_with(s: changed, prefix: "::warning file=Cargo.lock::Remote tests will be refused.")
+    && warning_text(verdict: gunbc.instruments.approved_bundle_lockfile_check.lockfile_verdict(approved: w_bundle(), read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: w_approved_text })) == ""
 }
 
 test fn the_repositorys_external_packages_are_the_approved_bundles() -> std.process.ProcessExit {
-  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: lockfile_path)
-  lockfile_verdict(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+  gunbc.instruments.approved_bundle_lockfile_check.approved_bundle_lockfile_verdict()
 }
