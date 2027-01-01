@@ -11191,14 +11191,6 @@ type InferCalleeDataLeadBinding {
   stack: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-fn infer_callee_data_lead_stack_contains(stack: std.types.List<std.decl_ref.DeclarationRef>, alias_ref: std.decl_ref.DeclarationRef) -> Bool {
-  match stack {
-    std.algebra.Empty => false
-    std.algebra.Cons { head: s, tail: rest } =>
-      std.decl_ref.declaration_ref_eq(a: s, b: alias_ref) || v2.compiler.infer.infer_callee_data_lead_stack_contains(stack: rest, alias_ref: alias_ref)
-  }
-}
-
 fn infer_callee_data_lead_param_index(params: std.types.List<v2.std.node.Symbol>, name: v2.std.node.Symbol, index: Int) -> std.optional.Optional<Int> {
   match params {
     std.algebra.Empty => std.optional.optional_absent()
@@ -11219,11 +11211,7 @@ fn infer_callee_data_lead_is_carrier(alias_ref: std.decl_ref.DeclarationRef, arg
       std.optional.Present { value: second } =>
         match v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: second, params: binding.params, bindings: binding.bindings, stack: binding.stack }, declarations: declarations, bindings: index) {
           v2.compiler.infer.LeadNeverEnds => false
-          v2.compiler.infer.LeadStops { head: h } =>
-            match v2.compiler.infer.infer_type_declaration_ref(t: h) {
-              std.optional.Absent => false
-              std.optional.Present { value: head } => head == std.decl_ref.decl_ref(module_path: "std.machine_constraints", decl_name: "MachineWidth")
-            }
+          v2.compiler.infer.LeadStops { head: h } => v2.compiler.infer.infer_type_names_machine_width(t: h)
         }
     })
 }
@@ -11233,26 +11221,33 @@ fn infer_callee_data_lead_arg_bindings(args: std.types.List<v2.std.node.Node>, p
 }
 
 fn infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding, declarations: v2.std.symbol_index.SymbolIndex, bindings: v2.std.symbol_index.SymbolIndex) -> v2.compiler.infer.InferCalleeDataLead {
-  match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
-    std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
-    std.optional.Absent =>
-      let ha = v2.compiler.infer.infer_type_head_and_args(t: binding.node)
-      match ha.head.kind {
-        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
-          if std.algebra.length(xs: ha.args) == 0 {
-            match v2.compiler.infer.infer_callee_data_lead_param_index(params: binding.params, name: id, index: 0) {
+  let ha = v2.compiler.infer.infer_type_head_and_args(t: binding.node)
+  match ha.head.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      if std.algebra.length(xs: ha.args) == 0 {
+        match v2.compiler.infer.infer_callee_data_lead_param_index(params: binding.params, name: id, index: 0) {
+          std.optional.Present { value: index } =>
+            match std.algebra.list_at_optional(xs: binding.bindings, index: index) {
               std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
-              std.optional.Present { value: index } =>
-                match std.algebra.list_at_optional(xs: binding.bindings, index: index) {
-                  std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
-                  std.optional.Present { value: inner } =>
-                    v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings)
-                }
+              std.optional.Present { value: inner } =>
+                v2.compiler.infer.infer_callee_data_lead_of(binding: inner, declarations: declarations, bindings: bindings)
             }
-          } else {
-            v2.compiler.infer.LeadStops { head: binding.node }
-          }
-        v2.std.node.TypeNode { connective: _ } =>
+          std.optional.Absent =>
+            match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
+              std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+              std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+            }
+        }
+      } else {
+        match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
+          std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+          std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
+        }
+      }
+    v2.std.node.TypeNode { connective: _ } =>
+      match v2.compiler.infer.infer_kernel_value_type_optional(t: binding.node) {
+        std.optional.Present { value: _ } => v2.compiler.infer.LeadStops { head: binding.node }
+        std.optional.Absent =>
           match v2.std.qualified_name.declaration_denotation_of_type(t: binding.node) {
             std.optional.Absent => v2.compiler.infer.LeadStops { head: binding.node }
             std.optional.Present { value: denotation } =>
@@ -11281,7 +11276,7 @@ fn infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBindi
                                 v2.compiler.infer.LeadStops { head: binding.node }
                               } else if std.algebra.length(xs: v2.std.type_binder.type_param_names(n: declared)) != std.algebra.length(xs: denotation.type_arguments) {
                                 v2.compiler.infer.LeadStops { head: binding.node }
-                              } else if v2.compiler.infer.infer_callee_data_lead_stack_contains(stack: binding.stack, alias_ref: alias_ref) {
+                              } else if std.decl_ref.declaration_ref_in_list(target: alias_ref, refs: binding.stack) {
                                 v2.compiler.infer.LeadNeverEnds
                               } else {
                                 v2.compiler.infer.infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBinding { node: aliased, params: v2.std.type_binder.type_param_names(n: declared), bindings: v2.compiler.infer.infer_callee_data_lead_arg_bindings(args: denotation.type_arguments, params: binding.params, bindings: binding.bindings, stack: binding.stack), stack: std.algebra.list_snoc_item(xs: binding.stack, item: alias_ref) }, declarations: declarations, bindings: bindings)
@@ -11295,8 +11290,8 @@ fn infer_callee_data_lead_of(binding: v2.compiler.infer.InferCalleeDataLeadBindi
                   }
               }
           }
-        v2.std.node.ComputationNode { behavior: _ } => v2.compiler.infer.LeadStops { head: binding.node }
       }
+    v2.std.node.ComputationNode { behavior: _ } => v2.compiler.infer.LeadStops { head: binding.node }
   }
 }
 
