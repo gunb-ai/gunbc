@@ -968,12 +968,27 @@ fn site_pxe_edge_host_grub_cfg(binding: SitePxeEdgeInstallBinding, install: Site
   ], "")
 }
 
+type SitePxeEdgeBindingPaths {
+  grub: std.types.NonEmptyStr
+  user_data: std.types.NonEmptyStr
+  meta_data: std.types.NonEmptyStr
+}
+
+fn site_pxe_edge_binding_paths(mac: extdeps.network.mac.Eui48Address) -> SitePxeEdgeBindingPaths {
+  let seed_dir = join([site_pxe_edge_http_root as String, "/", site_pxe_edge_seed_path(mac: mac)], "")
+  SitePxeEdgeBindingPaths {
+    grub: join([site_pxe_edge_tftp_root as String, "/", site_pxe_edge_grub_mac_path(mac: mac) as String], "") as std.types.NonEmptyStr,
+    user_data: concat(seed_dir, "/user-data") as std.types.NonEmptyStr,
+    meta_data: concat(seed_dir, "/meta-data") as std.types.NonEmptyStr,
+  }
+}
+
 fn site_pxe_edge_binding_files(binding: SitePxeEdgeInstallBinding, install: SitePxeEdgeInstallChain, bind: extdeps.network.ipv4.Ipv4Address) -> std.types.List<SitePxeEdgeFile> {
-  let seed_dir = join([site_pxe_edge_http_root as String, "/", site_pxe_edge_seed_path(mac: site_pxe_edge_binding_mac(binding: binding))], "")
+  let paths = site_pxe_edge_binding_paths(mac: site_pxe_edge_binding_mac(binding: binding))
   [
-    SitePxeEdgeFile { subject: concat("install-grub ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: join([site_pxe_edge_tftp_root as String, "/", site_pxe_edge_grub_mac_path(mac: site_pxe_edge_binding_mac(binding: binding)) as String], "") as std.types.FilePath, content: site_pxe_edge_host_grub_cfg(binding: binding, install: install, bind: bind), scope: site_pxe_edge_tftp_scope },
-    SitePxeEdgeFile { subject: concat("install-user-data ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: concat(seed_dir, "/user-data") as std.types.FilePath, content: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed), scope: site_pxe_edge_http_scope },
-    SitePxeEdgeFile { subject: concat("install-meta-data ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: concat(seed_dir, "/meta-data") as std.types.FilePath, content: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_meta_data(seed: binding.seed), scope: site_pxe_edge_http_scope },
+    SitePxeEdgeFile { subject: concat("install-grub ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: paths.grub as std.types.FilePath, content: site_pxe_edge_host_grub_cfg(binding: binding, install: install, bind: bind), scope: site_pxe_edge_tftp_scope },
+    SitePxeEdgeFile { subject: concat("install-user-data ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: paths.user_data as std.types.FilePath, content: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_user_data(seed: binding.seed), scope: site_pxe_edge_http_scope },
+    SitePxeEdgeFile { subject: concat("install-meta-data ", extdeps.network.mac.render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String) as std.types.NonEmptyStr, path: paths.meta_data as std.types.FilePath, content: gunbc.provisioning.public_nocloud_seed.public_nocloud_seed_meta_data(seed: binding.seed), scope: site_pxe_edge_http_scope },
   ]
 }
 
