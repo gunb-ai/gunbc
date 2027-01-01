@@ -46,7 +46,30 @@ fn emits_function(source: String, emitted_file: String, function: String) -> gun
 
 data sentinel_field: String = "__payload_arm_excess_field_probe"
 
-test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+fn payload_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.payload_arm_excess_field_admission.emits_function(
+    source: test.claim.payload_arm_excess_field_admission.census_valid_src,
+    emitted_file: "src/probe_payload_arm.rs",
+    function: "pub fn build() -> Rc<PayloadArmExcessFieldCarrier> {\n    Rc::new(PayloadArmExcessFieldCarrier::PayloadArmProbeSubject {\n    probe_carrier_host: \"h\".to_string(),\n    probe_carrier_members: Rc::new(vec![]),\n})\n}",
+  )
+}
+
+fn payload_refused(source: String, refusals: std.types.List<gunbc.instruments.multi_module_compile_fixture.ExpectedBlockingDiagnostic>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.payload_arm_excess_field_admission.refused_with(source: source, emitted_file: "src/probe_payload_arm.rs", refusals: refusals),
+    test.claim.payload_arm_excess_field_admission.payload_accepted(),
+  ])
+}
+
+fn plain_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  test.claim.payload_arm_excess_field_admission.emits_function(
+    source: test.claim.payload_arm_excess_field_admission.plain_product_clean_source,
+    emitted_file: "src/probe_plain_product_clean.rs",
+    function: "pub fn build() -> Rc<CompileDiagnosticCensusRow> {\n    Rc::new(CompileDiagnosticCensusRow {\n    diagnostic_class: \"x\".to_string(),\n    subject_name: \"s\".to_string(),\n    blocking: false,\n    count: 0,\n    rendered_pair: std::option::Option::None {},\n})\n}",
+  )
+}
+
+fn plain_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   test.claim.payload_arm_excess_field_admission.refused_with(
     source: test.claim.payload_arm_excess_field_admission.plain_product_with_sentinel_source,
     emitted_file: "src/probe_plain_product.rs",
@@ -56,10 +79,16 @@ test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> gunbc.i
   )
 }
 
+test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.payload_arm_excess_field_admission.plain_refused(),
+    test.claim.payload_arm_excess_field_admission.plain_accepted(),
+  ])
+}
+
 test fn omitting_a_required_field_adds_exactly_one_missing_field_and_nothing_else() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_missing_required_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingField", subject: "probe_carrier_members"),
     ],
@@ -67,17 +96,12 @@ test fn omitting_a_required_field_adds_exactly_one_missing_field_and_nothing_els
 }
 
 test fn the_admissible_payload_arm_constructor_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.emits_function(
-    source: test.claim.payload_arm_excess_field_admission.census_valid_src,
-    emitted_file: "src/probe_payload_arm.rs",
-    function: "pub fn build() -> Rc<PayloadArmExcessFieldCarrier> {\n    Rc::new(PayloadArmExcessFieldCarrier::PayloadArmProbeSubject {\n    probe_carrier_host: \"h\".to_string(),\n    probe_carrier_members: Rc::new(vec![]),\n})\n}",
-  )
+  test.claim.payload_arm_excess_field_admission.payload_accepted()
 }
 
 test fn a_payload_arm_literal_carrying_one_excess_field_is_refused_with_exactly_one_fieldnotfound_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_one_excess_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_alpha"),
     ],
@@ -85,9 +109,8 @@ test fn a_payload_arm_literal_carrying_one_excess_field_is_refused_with_exactly_
 }
 
 test fn a_second_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_second_excess_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_beta"),
     ],
@@ -95,9 +118,8 @@ test fn a_second_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.i
 }
 
 test fn a_third_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_third_excess_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_gamma"),
     ],
@@ -105,9 +127,8 @@ test fn a_third_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.in
 }
 
 test fn a_fourth_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_fourth_excess_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_delta"),
     ],
@@ -115,9 +136,8 @@ test fn a_fourth_distinct_excess_field_name_is_refused_the_same_way() -> gunbc.i
 }
 
 test fn four_excess_fields_at_once_are_refused_one_fieldnotfound_row_each() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_four_at_once_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_alpha"),
       test.claim.payload_arm_excess_field_admission.field_not_found(field: "excess_beta"),
@@ -128,9 +148,8 @@ test fn four_excess_fields_at_once_are_refused_one_fieldnotfound_row_each() -> g
 }
 
 test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_sentinel_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: test.claim.payload_arm_excess_field_admission.sentinel_field),
     ],
@@ -138,9 +157,8 @@ test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_refused()
 }
 
 test fn an_excess_field_initializer_is_analysed_although_the_field_itself_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.refused_with(
+  test.claim.payload_arm_excess_field_admission.payload_refused(
     source: test.claim.payload_arm_excess_field_admission.census_undefined_initializer_src,
-    emitted_file: "src/probe_payload_arm.rs",
     refusals: [
       test.claim.payload_arm_excess_field_admission.field_not_found(field: test.claim.payload_arm_excess_field_admission.sentinel_field),
       gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:totally_undefined_fn_zz"),
@@ -150,9 +168,8 @@ test fn an_excess_field_initializer_is_analysed_although_the_field_itself_is_ref
 }
 
 test fn the_same_plain_product_without_the_field_carries_nothing_blocking() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  test.claim.payload_arm_excess_field_admission.emits_function(
-    source: test.claim.payload_arm_excess_field_admission.plain_product_clean_source,
-    emitted_file: "src/probe_plain_product_clean.rs",
-    function: "pub fn build() -> Rc<CompileDiagnosticCensusRow> {\n    Rc::new(CompileDiagnosticCensusRow {\n    diagnostic_class: \"x\".to_string(),\n    subject_name: \"s\".to_string(),\n    blocking: false,\n    count: 0,\n    rendered_pair: std::option::Option::None {},\n})\n}",
-  )
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    test.claim.payload_arm_excess_field_admission.plain_accepted(),
+    test.claim.payload_arm_excess_field_admission.plain_refused(),
+  ])
 }
