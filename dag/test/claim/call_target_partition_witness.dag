@@ -11,11 +11,15 @@ data entry_builtin_call: String = "module ctp.entry\nfn main_answer() -> String 
 
 data entry_wrong_arity: String = "module ctp.entry\nimport ctp.peer { peer_two }\nfn main_answer() -> Int { peer_two(a: 1) }\n"
 
+data entry_imported_std_missing_argument: String = "module ctp.entry\nimport std.algebra { int_compare_canonical }\nfn main_answer() -> std.algebra.Ordering { int_compare_canonical(a: 1) }\n"
+
 data entry_local_shadow: String = "module ctp.entry\nimport ctp.peer { peer_two }\nfn main_answer(peer_two: fn(Int) -> Int) -> Int { peer_two(1) }\n"
+
+data ctp_entry_rendered_file: String = "src/ctp_entry.rs"
 
 fn peer_and_entry(entry: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
-    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ctp/peer.dag", content: declared_peer),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ctp/peer.dag", content: test.claim.call_target_partition_witness.declared_peer),
     gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ctp/entry.dag", content: entry)],
     entry: "ctp/entry.dag")
 }
@@ -27,20 +31,35 @@ fn entry_only(entry: String) -> gunbc.instruments.multi_module_compile_fixture.R
 }
 
 test data declared_call_with_matching_formals_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: peer_and_entry(entry_declared_ok), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_declared_ok), emitted_file: test.claim.call_target_partition_witness.ctp_entry_rendered_file, includes: ["pub fn main_answer() -> i64 {\n    crate::ctp_peer::peer_two(1, 2)\n}"], excludes: []),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_declared_ok))
+  ])
 
 test data builtin_call_still_routes_to_the_builtin_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: entry_only(entry_builtin_call), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.call_target_partition_witness.entry_only(test.claim.call_target_partition_witness.entry_builtin_call), emitted_file: test.claim.call_target_partition_witness.ctp_entry_rendered_file, includes: ["pub fn main_answer() -> String {\n    \"ab\".to_string()\n}"], excludes: []),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.call_target_partition_witness.entry_only(test.claim.call_target_partition_witness.entry_builtin_call))
+  ])
 
 test data local_binding_shadowing_a_declared_callable_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: peer_and_entry(entry_local_shadow), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_local_shadow), emitted_file: test.claim.call_target_partition_witness.ctp_entry_rendered_file, includes: ["pub fn main_answer(peer_two: impl Fn(i64) -> i64 + Clone) -> i64 {\n    peer_two(1)\n}"], excludes: ["crate::ctp_peer::peer_two("]),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_local_shadow), owner_module: "ctp.entry", declaration_name: "main_answer", ordered_parameter_names: ["peer_two"]),
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_local_shadow))
+  ])
 
 test data declared_call_with_mismatched_formals_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: peer_and_entry(entry_wrong_arity), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_wrong_arity), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+
+test data imported_std_call_with_missing_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: test.claim.call_target_partition_witness.entry_imported_std_missing_argument)),
+    rendered_path: test.claim.call_target_partition_witness.ctp_entry_rendered_file,
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "CallPositionalDeficit", subject: "b")])
 
 test data every_case_formed_a_real_subject: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: peer_and_entry(entry_declared_ok), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: entry_only(entry_builtin_call), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
-    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: peer_and_entry(entry_local_shadow), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_declared_ok), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.call_target_partition_witness.entry_only(test.claim.call_target_partition_witness.entry_builtin_call), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: test.claim.call_target_partition_witness.peer_and_entry(test.claim.call_target_partition_witness.entry_local_shadow), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
