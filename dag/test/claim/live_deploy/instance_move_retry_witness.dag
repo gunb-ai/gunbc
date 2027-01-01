@@ -442,3 +442,70 @@ test fn a_standalone_rollback_pauses_and_observes_workers_and_defers_before_it_c
     && executed_names(run: going) == ["pause-triggers", "observe-workers", "restore-predecessor"]
     && match going.end { gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: _, why } => why == "THE RESTORE RAN"  _ => false }
 }
+
+fn recovered_nothing(run: gunbc.live_deploy.instance_release_move.MoveSwitchRun) -> Bool {
+  match run.end {
+    gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: _, why: _, restore_failure: std.optional.Present { value } } =>
+      std.algebra.string_contains(s: value, pattern: "worker safety was not established, so no recovery ran and nothing was resumed") && run.state.record == ["t-exit.path"]
+    _ => false
+  }
+}
+
+test fn a_failure_before_worker_safety_on_a_host_an_earlier_attempt_left_recovers_nothing() -> Bool {
+  let move = move_from(current: prior)
+  let failed_pause = gunbc.live_deploy.instance_release_move.StepPaused { prior: [], record: ["t-exit.path"], stopped: ["t-exit.path"], failure: std.optional.Present { value: "the timer could not be stopped" } }
+  let at_pause = attempt(pause: failed_pause, safety: safe(), failing: "", as_found: false)
+  let at_observe = attempt(pause: paused(prior_record: [], active: ["t-exit.path"]), safety: safe(), failing: "observe-workers", as_found: false)
+  let after_safety = attempt(pause: paused(prior_record: [], active: ["t-exit.path"]), safety: safe(), failing: "admit-continuation", as_found: false)
+  let said = exit_reason(e: switch_exit(move: move, run: at_pause))
+  executed_names(run: at_pause) == ["pause-triggers"] && recovered_nothing(run: at_pause)
+    && executed_names(run: at_observe) == ["pause-triggers", "observe-workers"] && recovered_nothing(run: at_observe)
+    && !std.algebra.string_contains(s: said, pattern: "The requested move failed")
+    && !std.algebra.string_contains(s: said, pattern: "restore ran over")
+    && match after_safety.end { gunbc.live_deploy.instance_release_move.SwitchFailedAfterChange { step: _, why: _ } => true  _ => false }
+}
+
+data rev_c: String = "cccccccccccccccccccccccccccccccccccccccc"
+
+test fn a_move_never_replaces_the_unfinished_move_its_record_holds() -> Bool {
+  let open = gunbc.live_deploy.instance_release_move.MovePausedRecord { install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: ["a.path"], transaction: std.optional.Present { value: transaction_a_to_b } }
+  let closed = gunbc.live_deploy.instance_release_move.MovePausedRecord { install: gunbc.live_deploy.instance_release_move.NoInstallBegun, units: [], transaction: std.optional.Absent }
+  let to_c = gunbc.live_deploy.instance_release_move.MoveTransaction { prior_head: rev_a, prior_digest: held, incoming_head: rev_c, incoming_digest: other }
+  let refused = match gunbc.live_deploy.instance_release_move.instance_move_transaction_conflict(record: open, transaction: to_c) {
+    std.optional.Present { value } => std.algebra.string_contains(s: value, pattern: concat("finish it with move to ", rev_b)) && std.algebra.string_contains(s: value, pattern: concat("rollback to ", rev_a))
+    std.optional.Absent => false
+  }
+  let refused_pause = attempt(pause: gunbc.live_deploy.instance_release_move.StepFailed { why: "held by another move" }, safety: deferred(), failing: "", as_found: false)
+  let settle = fn() { std.optional.Present { value: "SETTLED" } }
+  refused
+    && gunbc.live_deploy.instance_release_move.instance_move_transaction_conflict(record: open, transaction: transaction_a_to_b) == std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_transaction_conflict(record: closed, transaction: to_c) == std.optional.Absent
+    && executed_names(run: refused_pause) == ["pause-triggers"] && refused_pause.state.record == []
+    && match refused_pause.end { gunbc.live_deploy.instance_release_move.SwitchFailedBeforeRestart { step: _, why: _, restore_failure: _ } => true  _ => false }
+    && gunbc.live_deploy.instance_release_move.instance_move_resume_before_change(resumed: std.optional.Absent, opened: true, settle: settle) == std.optional.Present { value: "SETTLED" }
+    && gunbc.live_deploy.instance_release_move.instance_move_resume_before_change(resumed: std.optional.Absent, opened: false, settle: settle) == std.optional.Absent
+    && gunbc.live_deploy.instance_release_move.instance_move_resume_before_change(resumed: std.optional.Present { value: "NOT RESUMED" }, opened: true, settle: settle) == std.optional.Present { value: "NOT RESUMED" }
+}
+
+fn held_open(install: gunbc.live_deploy.instance_release_move.MoveInstallState) -> gunbc.live_deploy.instance_release_move.MovePausedReading {
+  gunbc.live_deploy.instance_release_move.PausedRecorded { record: gunbc.live_deploy.instance_release_move.MovePausedRecord {
+    install: install, units: ["t.timer"], transaction: std.optional.Present { value: transaction_a_to_b },
+  } }
+}
+
+test fn a_rollback_that_finds_its_predecessor_restored_still_finishes_what_the_record_holds() -> Bool {
+  let subject = gunbc.live_deploy.instance_release_move.instance_move_forward_of(move: move_from(current: prior))
+  let roll = fn() { std.process.exit_failure(reason: "THE ROLLBACK RAN") }
+  let unfinished = gunbc.live_deploy.instance_release_move.instance_move_rollback_over(subject: subject, rolled_back: fn() { true }, close: fn() { std.optional.Present { value: "resuming t.timer failed: no" } }, roll: roll)
+  let finished = gunbc.live_deploy.instance_release_move.instance_move_rollback_over(subject: subject, rolled_back: fn() { true }, close: fn() { std.optional.Absent }, roll: roll)
+  let rolling = gunbc.live_deploy.instance_release_move.instance_move_rollback_over(subject: subject, rolled_back: fn() { false }, close: fn() { std.optional.Present { value: "THE CLOSE RAN" } }, roll: roll)
+  let rewritten = gunbc.live_deploy.instance_release_move.instance_move_rollback_close(subject: subject, read: held_open(install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: next }), resume: fn(u) { std.optional.Present { value: "RESUMED" } })
+  let refused_resume = gunbc.live_deploy.instance_release_move.instance_move_rollback_close(subject: subject, read: held_open(install: gunbc.live_deploy.instance_release_move.NoInstallBegun), resume: fn(u) { std.optional.Present { value: join(u, ",") } })
+  exit_code(e: unfinished) != 0
+    && std.algebra.string_contains(s: exit_reason(e: unfinished), pattern: "is restored and restartable, but the rollback is not finished: resuming t.timer failed")
+    && finished == std.process.ExitSuccess
+    && exit_reason(e: rolling) == "THE ROLLBACK RAN"
+    && match rewritten { std.optional.Present { value } => std.algebra.string_contains(s: value, pattern: "the units the install phase rewrote stay") && !std.algebra.string_contains(s: value, pattern: "RESUMED")  std.optional.Absent => false }
+    && match refused_resume { std.optional.Present { value } => std.algebra.string_contains(s: value, pattern: "resuming t.timer failed: t.timer; run rollback again to finish it")  std.optional.Absent => false }
+    && gunbc.live_deploy.instance_release_move.instance_move_rollback_close(subject: subject, read: gunbc.live_deploy.instance_release_move.PausedUnreadable { why: "unread" }, resume: fn(u) { std.optional.Absent }) == std.optional.Present { value: "unread" }
+}

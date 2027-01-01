@@ -262,8 +262,81 @@ fn fixture_review_cases(
     && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: b)
     && gunbc.live_deploy.instance_release_move.instance_move_restore_selector(move: forward) == std.process.ExitSuccess
     && gunbc.live_deploy.instance_release_move.instance_move_fixed_converge(move: back) == none && at_a()
-  wrong_release && staged_ours && staged_foreign && restarted_only_when_owed && not_executable && digest_left && checkout_left
+  let owner_lost_x = to_b() && sh(script: "chmod 655 \"$1\"", root: a.executable)
+  let owner_not_executable = owner_lost_x
+    && std.algebra.string_contains(s: prior_damage(move: forward), pattern: "is not executable by the serving user")
+    && outcome(move: forward) == "left" && !at_a()
+    && sh(script: "chmod 755 \"$1\"", root: a.executable)
+    && outcome(move: forward) == "restored" && at_a()
+  wrong_release && staged_ours && staged_foreign && restarted_only_when_owed && not_executable && owner_not_executable && digest_left && checkout_left
+    && receipt_unread_left(row: row, a: a, b: b, forward: forward)
     && fresh_recovery(row: row, a: a, b: b, forward: forward)
+    && rollback_retry_finishes(row: row, a: a, b: b, forward: forward)
+}
+
+fn receipt_unread_left(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  a: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  b: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  forward: gunbc.live_deploy.instance_release_move.InstanceMove,
+) -> Bool {
+  let root = row.instance.instance_root as String
+  let at_b = fn() { gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: b) }
+  let back = move_of(row: row, current: b, target: a, bootstrap: false)
+  let whole_b = gunbc.live_deploy.instance_release_move.instance_move_fixed_converge(move: forward) == none && publish(move: forward) && at_b()
+  let mode = std.algebra.trim(s: text(script: "stat -c %a \"$1/bin\"", root: root))
+  let before = fixed_state(root: root)
+  let hidden = whole_b && sh(script: "chmod 000 \"$1/bin\"", root: root)
+  let unread = match gunbc.live_deploy.instance_release_move.instance_move_restart_standing(row: row) { gunbc.convergence_failure_disposition.RestartUnobservable { cause: _ } => true  _ => false }
+  let left = outcome(move: forward) == "left"
+  let shown = sh(script: concat("chmod ", concat(mode, " \"$1/bin\"")), root: root)
+  hidden && unread && left && shown && fixed_state(root: root) == before && at_b()
+    && gunbc.live_deploy.instance_release_move.instance_move_restore_selector(move: forward) == std.process.ExitSuccess
+    && gunbc.live_deploy.instance_release_move.instance_move_fixed_converge(move: back) == none
+    && gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a)
+}
+
+fn held(forward: gunbc.live_deploy.instance_release_move.InstanceMove, install: gunbc.live_deploy.instance_release_move.MoveInstallState) -> Bool {
+  gunbc.live_deploy.instance_release_move.instance_move_write_record(row: forward.row, record: gunbc.live_deploy.instance_release_move.MovePausedRecord {
+    install: install, units: ["t.timer"], transaction: std.optional.Present { value: gunbc.live_deploy.instance_release_move.instance_move_transaction_of_move(move: forward) },
+  })
+}
+
+fn retry(back: gunbc.live_deploy.instance_release_move.InstanceMove, a: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection, resume: fn(std.types.List<String>) -> std.optional.Optional<String>) -> std.process.ProcessExit {
+  gunbc.live_deploy.instance_release_move.instance_move_rollback_over(
+    subject: back, rolled_back: fn() { gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: back.row, target: a) },
+    close: fn() { gunbc.live_deploy.instance_release_move.instance_move_rollback_close(subject: back, read: fixture_record_knowing(row: back.row, units: ["t.timer"]), resume: resume) },
+    roll: fn() { std.process.exit_failure(reason: "THE ROLLBACK RAN AGAIN") },
+  )
+}
+
+fn rollback_retry_finishes(
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  a: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  b: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection,
+  forward: gunbc.live_deploy.instance_release_move.InstanceMove,
+) -> Bool {
+  let back = move_of(row: row, current: b, target: a, bootstrap: false)
+  let path = gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: row)
+  let at_a = fn() { gunbc.live_deploy.instance_release_move.instance_move_launch_admits(row: row, target: a) }
+  let record_text = fn() { text(script: "cat \"$1\" 2>/dev/null || echo none", root: path) }
+  let rewritten = at_a() && held(forward: forward, install: gunbc.live_deploy.instance_release_move.InstallFinished { revision: b.head as String })
+  let rewritten_text = record_text()
+  let kept_rewritten = rewritten
+    && std.algebra.string_contains(s: exit_reason(e: retry(back: back, a: a, resume: fn(u) { std.optional.Present { value: "RESUMED A REWRITTEN UNIT" } })), pattern: "the units the install phase rewrote stay")
+    && record_text() == rewritten_text
+  let opened = held(forward: forward, install: gunbc.live_deploy.instance_release_move.NoInstallBegun)
+  let opened_text = record_text()
+  let unfinished = opened
+    && std.algebra.string_contains(s: exit_reason(e: retry(back: back, a: a, resume: fn(u) { std.optional.Present { value: "THE TIMER DID NOT START" } })), pattern: "THE TIMER DID NOT START; run rollback again to finish it")
+    && record_text() == opened_text
+  let finished = unfinished
+    && retry(back: back, a: a, resume: fn(u) { if u == ["t.timer"] { std.optional.Absent } else { std.optional.Present { value: join(u, ",") } } }) == std.process.ExitSuccess
+    && std.algebra.trim(s: record_text()) == "none"
+  let unchanged = finished
+    && retry(back: back, a: a, resume: fn(u) { std.optional.Present { value: "RESUMED AGAIN" } }) == std.process.ExitSuccess
+    && std.algebra.trim(s: record_text()) == "none" && at_a()
+  kept_rewritten && unchanged
 }
 
 fn publish_ok_after_stage(root: String) -> Bool {
@@ -279,11 +352,15 @@ fn fresh_admission(row: gunbc.live_deploy.desired.DesiredDeployment, revision: S
 }
 
 fn fixture_record(row: gunbc.live_deploy.desired.DesiredDeployment) -> gunbc.live_deploy.instance_release_move.MovePausedReading {
+  fixture_record_knowing(row: row, units: [])
+}
+
+fn fixture_record_knowing(row: gunbc.live_deploy.desired.DesiredDeployment, units: std.types.List<String>) -> gunbc.live_deploy.instance_release_move.MovePausedReading {
   let path = gunbc.live_deploy.instance_release_move.instance_move_paused_path(row: row)
   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   gunbc.live_deploy.instance_release_move.instance_move_paused_reading_of(
     path: path, entry: gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path), content: if read.success { std.optional.Present { value: read.content } } else { std.optional.Absent },
-    known: fn() { gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: [], kept: [] } },
+    known: fn() { gunbc.live_deploy.instance_release_move.MoveTriggersDerived { units: units, kept: units } },
   )
 }
 

@@ -679,10 +679,10 @@ fn instance_move_digest_reading(path: String, expected: String) -> gunbc.converg
   }
 }
 
-fn instance_move_execute_bit(mode: String, owner_digit: Bool) -> Bool {
+fn instance_move_execute_bit(mode: String, from_end: Int) -> Bool {
   let n = string_length(s: mode)
   if n < 3 { false } else {
-    let digit = if owner_digit { substring(s: mode, start: n - 3, end: n - 2) } else { substring(s: mode, start: n - 1, end: n) }
+    let digit = substring(s: mode, start: n - from_end, end: n - from_end + 1)
     digit == "1" || digit == "3" || digit == "5" || digit == "7"
   }
 }
@@ -692,8 +692,15 @@ fn instance_move_executable_of(path: String, user: String, report: String) -> gu
   if count(words) != 2 { gunbc.convergence_failure_disposition.RestartUnobservable { cause: concat("the owner and mode of the executable are not one reading at ", path) } } else {
     let owner = match words.first() { std.optional.Present { value } => value  std.optional.Absent => "" }
     let mode = match std.algebra.list_last(words) { std.optional.Present { value } => value  std.optional.Absent => "" }
-    if instance_move_execute_bit(mode: mode, owner_digit: owner == user) || instance_move_execute_bit(mode: mode, owner_digit: false) { gunbc.convergence_failure_disposition.RestartStartsAdmitted }
-    else { gunbc.convergence_failure_disposition.RestartRefused { cause: join(["the executable at ", path, " is not executable by the serving user ", user, " (owner ", owner, ", mode ", mode, "; group membership is not read)"], "") } }
+    let refused = gunbc.convergence_failure_disposition.RestartRefused { cause: join(["the executable at ", path, " is not executable by the serving user ", user, " (owner ", owner, ", mode ", mode, ")"], "") }
+    if owner == user { if instance_move_execute_bit(mode: mode, from_end: 3) { gunbc.convergence_failure_disposition.RestartStartsAdmitted } else { refused } }
+    else {
+      let group = instance_move_execute_bit(mode: mode, from_end: 2)
+      let others = instance_move_execute_bit(mode: mode, from_end: 1)
+      if group && others { gunbc.convergence_failure_disposition.RestartStartsAdmitted }
+      else if !group && !others { refused }
+      else { gunbc.convergence_failure_disposition.RestartUnobservable { cause: join(["the executable at ", path, " is executable for its group or for others but not both (owner ", owner, ", mode ", mode, "), and whether the serving user ", user, " is in its group is not read"], "") } }
+    }
   }
 }
 
@@ -779,9 +786,13 @@ fn instance_move_selected_reading(row: gunbc.live_deploy.desired.DesiredDeployme
         let sibling = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: row.instance.serve_binary as String)
         let member = join([target.locus, "/", gunbc.live_deploy.release_pair_activation_exec.pair_receipt_member_name], "")
         let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: sibling)
-        if !gunbc.live_deploy.release_pair_activation_exec.exec_receipt_link_matches(path: sibling, base_root: root)
-          || !gunbc.live_deploy.release_pair_activation_exec.exec_regular_receipt(path: member) {
-          gunbc.convergence_failure_disposition.RestartRefused { cause: concat("the receipt beside the fixed executable does not lead to the selected release's receipt: ", sibling) }
+        let linked = instance_move_standing_of(readings: [
+          instance_move_entry_kind_reading(path: sibling, kind: extdeps.tools.stat.stat_symbolic_link_type, what: "the receipt link beside the fixed executable"),
+          instance_move_entry_kind_reading(path: member, kind: extdeps.tools.stat.stat_regular_file_type, what: "the selected release's receipt"),
+          instance_move_command_reading(command: extdeps.tools.gnu_coreutils.readlink_command(path: sibling), expected: gunbc.live_deploy.release_pair_activation_exec.exec_receipt_link_target(base_root: root), what: concat("the receipt link beside the fixed executable ", sibling)),
+        ])
+        if linked != gunbc.convergence_failure_disposition.RestartStartsAdmitted {
+          linked
         } else if !read.success {
           gunbc.convergence_failure_disposition.RestartUnobservable { cause: concat("the selected receipt could not be read at ", sibling) }
         } else if !instance_move_receipt_matches(body: read.content, target: target) {
@@ -789,6 +800,20 @@ fn instance_move_selected_reading(row: gunbc.live_deploy.desired.DesiredDeployme
         } else {
           instance_move_command_reading(command: extdeps.tools.gnu_coreutils.realpath_canonical_command(path: sibling), expected: member, what: concat("the receipt beside the fixed executable ", sibling))
         }
+      }
+  }
+}
+
+fn instance_move_entry_kind_reading(path: String, kind: String, what: String) -> gunbc.convergence_failure_disposition.RestartStanding {
+  match gunbc.live_deploy.member_observe.host_entry_lookup_reading(path: path) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => gunbc.convergence_failure_disposition.RestartRefused { cause: join([what, " is missing at ", path], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause } => gunbc.convergence_failure_disposition.RestartUnobservable { cause: join([what, " could not be looked up at ", path, ": ", cause], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } =>
+      match extdeps.tools.stat.stat_field_reading(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_file_type_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+        extdeps.tools.stat.StatFieldUnread { detail } => gunbc.convergence_failure_disposition.RestartUnobservable { cause: join([what, " could not be read at ", path, ": ", detail], "") }
+        extdeps.tools.stat.StatFieldRead { value } =>
+          if value == kind { gunbc.convergence_failure_disposition.RestartStartsAdmitted }
+          else { gunbc.convergence_failure_disposition.RestartRefused { cause: join([what, " at ", path, " is a ", value, ", not a ", kind], "") } }
       }
   }
 }
@@ -2145,12 +2170,35 @@ fn instance_move_pause_over(
 fn instance_move_pause_triggers(move: InstanceMove, triggers: std.types.List<String>, source_root: String, transaction: MoveTransaction) -> MoveStepResult {
   match instance_move_paused_reading(move: move) {
     PausedUnreadable { why } => StepFailed { why: why }
-    PausedRecorded { record: before } => instance_move_pause_over(
+    PausedRecorded { record: before } => match instance_move_transaction_conflict(record: before, transaction: transaction) {
+      std.optional.Present { value: why } => StepFailed { why: why }
+      std.optional.Absent => instance_move_pause_over(
       recorded: before.units, observed: instance_move_active_triggers(triggers: triggers, activity: fn(u) { instance_move_unit_activity(unit: u as std.types.NonEmptyStr) }),
       write: fn(units) { if instance_move_write_record(row: move.row, record: MovePausedRecord { install: before.install, units: units, transaction: std.optional.Present { value: transaction } }) { std.optional.Absent } else { std.optional.Present { value: concat("the paused trigger record could not be written: ", instance_move_paused_path(row: move.row)) } } },
       stop: fn(units) { instance_move_run_legs(move: move, legs: instance_move_trigger_legs(units: units, start: false), source_root: source_root) },
     )
+    }
   }
+}
+
+fn instance_move_transaction_conflict(record: MovePausedRecord, transaction: MoveTransaction) -> std.optional.Optional<String> {
+  match record.transaction {
+    std.optional.Present { value: open } =>
+      if instance_move_transaction_line(transaction: open) == instance_move_transaction_line(transaction: transaction) { std.optional.Absent }
+      else { std.optional.Present { value: join(["the paused trigger record holds the unfinished move from ", open.prior_head, " to ", open.incoming_head, "; finish it with move to ", open.incoming_head, " or rollback to ", open.prior_head, " before another move, nothing was changed"], "") } }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn instance_move_transaction_open(move: InstanceMove) -> Bool {
+  match instance_move_paused_reading(move: move) {
+    PausedRecorded { record } => record.transaction != std.optional.Absent
+    PausedUnreadable { why: _ } => true
+  }
+}
+
+fn instance_move_resume_before_change(resumed: std.optional.Optional<String>, opened: Bool, settle: fn() -> std.optional.Optional<String>) -> std.optional.Optional<String> {
+  instance_move_then(prior: resumed, next: fn() { if opened { settle() } else { std.optional.Absent } })
 }
 
 fn instance_move_outstanding(state: MoveSwitchState) -> std.types.List<String> {
@@ -2421,10 +2469,24 @@ fn instance_move_switch_failed(
   state: MoveSwitchState, step: MoveSwitchStep, ran: Bool, why: String,
   restore: fn(MoveSwitchState) -> std.optional.Optional<String>, as_found: fn() -> Bool,
 ) -> MoveSwitchFold {
-  if instance_move_step_changes_host(step: step, ran: ran) || !as_found() {
+  if instance_move_step_changes_host(step: step, ran: ran) {
+    SwitchStopped { run: MoveSwitchRun { end: SwitchFailedAfterChange { step: step, why: why }, state: state } }
+  } else if as_found() {
+    SwitchStopped { run: MoveSwitchRun { end: SwitchFailedBeforeRestart { step: step, why: why, restore_failure: restore(state) }, state: state } }
+  } else if instance_move_workers_safe(state: state) {
     SwitchStopped { run: MoveSwitchRun { end: SwitchFailedAfterChange { step: step, why: why }, state: state } }
   } else {
-    SwitchStopped { run: MoveSwitchRun { end: SwitchFailedBeforeRestart { step: step, why: why, restore_failure: restore(state) }, state: state } }
+    SwitchStopped { run: MoveSwitchRun { end: SwitchFailedBeforeRestart { step: step, why: why, restore_failure: std.optional.Present { value: "the host does not hold the selected release as one whole and worker safety was not established, so no recovery ran and nothing was resumed; run move again or rollback" } }, state: state } }
+  }
+}
+
+fn instance_move_workers_safe(state: MoveSwitchState) -> Bool {
+  match state.safety {
+    std.optional.Present { value } => match value {
+      MoveSafe { pinned: _ } => true
+      MoveDeferred { unsafe: _ } => false
+    }
+    std.optional.Absent => false
   }
 }
 
@@ -2579,7 +2641,10 @@ fn instance_move_after_change_text(move: InstanceMove, state: MoveSwitchState, o
       if instance_move_install_touched(move: move) {
         join([restored, ". The units the install phase rewrote stay at ", move.target.head as String, ", so no trigger was resumed. ", forward], "")
       } else {
-        join([restored, ". ", instance_move_restore_text(row: move.row, restore_failure: resume(), state: state)], "")
+        join([restored, ". ", match resume() {
+          std.optional.Absent => "Every trigger the paused record held was resumed and the record is closed"
+          std.optional.Present { value } => concat("The recovery is not finished: ", value)
+        }], "")
       }
     }
   }
@@ -2729,10 +2794,14 @@ fn instance_move_switch_stored(move: InstanceMove, candidate: String) -> std.pro
           std.optional.Absent => std.process.exit_failure(reason: "the attempt drain refused its launch argument; refusing before any effect")
           std.optional.Present { value: drain_legs } => {
             if !instance_move_unconfirm(move: move) { std.process.exit_failure(reason: "the earlier confirmation report could not be removed; refusing before any effect") } else { {
+              let opened = !instance_move_transaction_open(move: move)
               let run = instance_move_run_switch(
                 steps: instance_move_switch_steps(),
                 run: fn(step, state) { instance_move_switch_step_on_host(move: move, candidate: candidate, triggers: triggers, launcher_legs: launcher_legs, drain_legs: drain_legs, step: step, state: state) },
-                restore: fn(state) { instance_move_restore_triggers(move: move, state: state, source_root: candidate) },
+                restore: fn(state) { instance_move_resume_before_change(
+                  resumed: instance_move_restore_triggers(move: move, state: state, source_root: candidate), opened: opened,
+                  settle: fn() { instance_move_settle_transaction(row: move.row, read: instance_move_paused_reading(move: move)) },
+                ) },
                 as_found: fn() { instance_move_as_found(move: move) },
               )
               instance_move_switch_exit(
@@ -2742,10 +2811,7 @@ fn instance_move_switch_stored(move: InstanceMove, candidate: String) -> std.pro
                   restore: fn() { instance_move_restore_on_host(move: move) },
                   after: fn() { instance_move_predecessor_readback(move: move) },
                 ) },
-                resume: fn() { instance_move_then(
-                  prior: instance_move_restore_triggers(move: move, state: run.state, source_root: candidate),
-                  next: fn() { instance_move_settle_transaction(row: move.row, read: instance_move_paused_reading(move: move)) },
-                ) },
+                resume: fn() { instance_move_recovery_close(back: instance_move_forward_of(move: move), source_root: candidate) },
               )
             } }
           }
@@ -2955,7 +3021,8 @@ fn instance_move_rollback_step(
 fn instance_move_own_staging_absent(row: gunbc.live_deploy.desired.DesiredDeployment, incoming: gunbc.live_deploy.release_pair_delivery.PairInvocationSelection) -> Bool {
   match gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: row.instance.instance_root as String) {
     gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target } => (target as String) != incoming.locus
-    _ => true
+    gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: _ } => true
+    gunbc.live_deploy.release_pair_activation.StagingUnreadable { cause: _ } => false
   }
 }
 
@@ -2976,12 +3043,48 @@ fn instance_move_rollback_restore(subject: InstanceMove) -> std.optional.Optiona
   }
 }
 
+fn instance_move_rollback_close(subject: InstanceMove, read: MovePausedReading, resume: fn(std.types.List<String>) -> std.optional.Optional<String>) -> std.optional.Optional<String> {
+  match read {
+    PausedUnreadable { why } => std.optional.Present { value: why }
+    PausedRecorded { record } =>
+      if !instance_move_install_settled(install: record.install, head: subject.target.head as String) {
+        std.optional.Present { value: join(["the units the install phase rewrote stay as ", instance_move_install_line(install: record.install), ", so no trigger was resumed and the paused record stays open; run move again to go forward to ", subject.current.head as String], "") }
+      } else {
+        instance_move_then(
+          prior: if count(record.units) == 0 { std.optional.Absent } else { match resume(record.units) {
+            std.optional.Present { value: why } => std.optional.Present { value: join(["resuming ", join(record.units, ", "), " failed: ", why, "; run rollback again to finish it"], "") }
+            std.optional.Absent => std.optional.Absent
+          } },
+          next: fn() {
+            if instance_move_write_record(row: subject.row, record: MovePausedRecord { install: NoInstallBegun, units: [], transaction: std.optional.Absent }) { std.optional.Absent }
+            else { std.optional.Present { value: concat("the paused trigger record could not be closed; run rollback again to finish it: ", instance_move_paused_path(row: subject.row)) } }
+          },
+        )
+      }
+  }
+}
+
+fn instance_move_recovery_close(back: InstanceMove, source_root: String) -> std.optional.Optional<String> {
+  instance_move_rollback_close(
+    subject: back, read: instance_move_paused_reading(move: back),
+    resume: fn(units) { instance_move_resume_triggers(move: back, units: units, source_root: source_root) },
+  )
+}
+
+fn instance_move_rollback_closed_exit(subject: InstanceMove, closed: std.optional.Optional<String>) -> std.process.ProcessExit {
+  match closed {
+    std.optional.Absent => std.process.ExitSuccess
+    std.optional.Present { value: why } => std.process.exit_failure(reason: join(["the predecessor ", subject.target.head as String, " is restored and restartable, but the rollback is not finished: ", why], ""))
+  }
+}
+
+fn instance_move_rollback_over(subject: InstanceMove, rolled_back: fn() -> Bool, close: fn() -> std.optional.Optional<String>, roll: fn() -> std.process.ProcessExit) -> std.process.ProcessExit {
+  if rolled_back() { instance_move_rollback_closed_exit(subject: subject, closed: close()) } else { roll() }
+}
+
 fn instance_move_rollback_exit(subject: InstanceMove, run: MoveSwitchRun, resume: fn() -> std.optional.Optional<String>) -> std.process.ProcessExit {
   match run.end {
-    SwitchCompleted => match resume() {
-      std.optional.Absent => std.process.ExitSuccess
-      std.optional.Present { value: why } => std.process.exit_failure(reason: join(["the predecessor ", subject.target.head as String, " is restored and restartable, but resuming what this rollback paused was not completed: ", why], ""))
-    }
+    SwitchCompleted => instance_move_rollback_closed_exit(subject: subject, closed: resume())
     SwitchDeferred { text, restore_failure } =>
       std.process.ExitFailure { code: instance_move_child_deferred_exit, reason: join([text, ". Nothing was rolled back; ", instance_move_restore_text(row: subject.row, restore_failure: restore_failure, state: run.state)], "") }
     SwitchFailedBeforeRestart { step, why, restore_failure } =>
@@ -3002,7 +3105,16 @@ fn instance_move_rollback(move: InstanceMove) -> std.process.ProcessExit {
 }
 
 fn instance_move_rollback_of(subject: InstanceMove) -> std.process.ProcessExit {
-  if instance_move_rolled_back(subject: subject) { std.process.ExitSuccess } else {
+  let close = fn() { instance_move_recovery_close(back: subject, source_root: subject.target.source_root) }
+  instance_move_rollback_over(
+    subject: subject,
+    rolled_back: fn() { instance_move_rolled_back(subject: subject) },
+    close: close,
+    roll: fn() { instance_move_rollback_run(subject: subject, close: close) },
+  )
+}
+
+fn instance_move_rollback_run(subject: InstanceMove, close: fn() -> std.optional.Optional<String>) -> std.process.ProcessExit {
     match instance_move_rollback_admitted(move: instance_move_forward_of(move: subject)) {
       std.optional.Present { value: why } => std.process.exit_failure(reason: join(["no exact intact predecessor qualifies for rollback to ", subject.target.head as String, ": ", why, "; nothing was changed"], ""))
       std.optional.Absent =>
@@ -3010,6 +3122,7 @@ fn instance_move_rollback_of(subject: InstanceMove) -> std.process.ProcessExit {
       MoveTriggersUnderivable { cause } => std.process.exit_failure(reason: concat(cause, "; refusing before any effect"))
       MoveTriggersDerived { units: triggers, kept: _ } => {
         let source = subject.target.source_root
+        let opened = !instance_move_transaction_open(move: subject)
         let run = instance_move_run_switch(
           steps: instance_move_rollback_steps(),
           run: fn(step, state) { instance_move_rollback_step(
@@ -3018,17 +3131,16 @@ fn instance_move_rollback_of(subject: InstanceMove) -> std.process.ProcessExit {
             observe: fn() { instance_move_observe_worker_safety(row: subject.row, run: fn(c) { instance_move_local_run(command: c) }) },
             restore: fn() { instance_move_rollback_restore(subject: subject) },
           ) },
-          restore: fn(state) { instance_move_restore_triggers(move: subject, state: state, source_root: source) },
+          restore: fn(state) { instance_move_resume_before_change(
+            resumed: instance_move_restore_triggers(move: subject, state: state, source_root: source), opened: opened,
+            settle: fn() { instance_move_settle_transaction(row: subject.row, read: instance_move_paused_reading(move: subject)) },
+          ) },
           as_found: fn() { true },
         )
-        instance_move_rollback_exit(subject: subject, run: run, resume: fn() { instance_move_then(
-          prior: instance_move_restore_triggers(move: subject, state: run.state, source_root: source),
-          next: fn() { instance_move_settle_transaction(row: subject.row, read: instance_move_paused_reading(move: subject)) },
-        ) })
+        instance_move_rollback_exit(subject: subject, run: run, resume: close)
       }
     }
     }
-  }
 }
 
 fn instance_move_root_step_invocation(move: InstanceMove, checkout: String) -> String {
