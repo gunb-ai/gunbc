@@ -34,3 +34,7 @@ fn seed_build_productions() -> std.types.List<gunbc.generated_artifact_productio
 fn seed_build_artifacts() -> std.types.List<gunbc.generated_artifact.GeneratedArtifact> {
   map(seed_build_productions(), p => p.artifact)
 }
+
+fn seed_build_paths() -> std.types.List<String> {
+  concat([gunbc.stage0.workspace_members.manifest_path], seed_build_artifacts() |> map(a => gunbc.generated_artifact.artifact_path(a: a)))
+}

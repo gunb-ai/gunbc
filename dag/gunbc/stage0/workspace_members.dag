@@ -1,0 +1,61 @@
+module gunbc.stage0.workspace_members
+
+
+data manifest_path: String = "Cargo.toml"
+data begin_members: String = "    # BEGIN generated stage0 crate members -- gunbc.stage0.workspace_members\n"
+data end_members: String = "    # END generated stage0 crate members\n"
+
+fn partition_dir(path: String) -> Bool {
+  starts_with(s: path, prefix: "src/v1/stage0_")
+    && length(path) > length("src/v1/stage0_")
+    && (std.host_text.chars(substring(s: path, start: length("src/v1/stage0_"), end: length(path))) |> all(c =>
+      std.host_text.chars("abcdefghijklmnopqrstuvwxyz0123456789_-") |> any(a => a == c)))
+}
+
+fn member_line(line: String) -> Bool {
+  match split(s: line, delimiter: "\"") {
+    std.algebra.Cons { head: "    ", tail: std.algebra.Cons { head: path, tail: std.algebra.Cons { head: ",", tail: std.algebra.Empty } } } =>
+      partition_dir(path: path)
+    _ => false
+  }
+}
+
+type Parts {
+  left: String
+  right: String
+}
+
+fn cut_once(text: String, marker: String) -> std.optional.Optional<Parts> {
+  match split(s: text, delimiter: marker) {
+    std.algebra.Cons { head: left, tail: std.algebra.Cons { head: right, tail: std.algebra.Empty } } =>
+      std.optional.Present { value: Parts { left, right } }
+    _ => std.optional.Absent
+  }
+}
+
+fn render(manifest: String, dirs: std.types.List<String>) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  if count(dirs) == 0 || !std.algebra.unique(xs: dirs, eq: fn(a, b) { a == b }) || !(dirs |> all(dir => partition_dir(path: dir))) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "expected distinct stage0 partition directories" }
+  } else {
+    match cut_once(text: manifest, marker: begin_members) {
+      std.optional.Absent => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "expected one stage0 workspace member begin marker" }
+      std.optional.Present { value: opening } =>
+        match cut_once(text: opening.right, marker: end_members) {
+          std.optional.Absent => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "expected one stage0 workspace member end marker" }
+          std.optional.Present { value: closing } =>
+            if !ends_with(s: opening.left, suffix: "\n") || contains(opening.left, end_members)
+              || (closing.left != "" && !ends_with(s: closing.left, suffix: "\n"))
+              || !(split(s: closing.left, delimiter: "\n") |> all(line => line == "" || member_line(line: line))) {
+              gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: "unexpected content in stage0 workspace member region" }
+            } else {
+              let lines = dirs |> map(dir => concat("    \"", dir, "\",\n"))
+              gunbc.generated_artifact_production.ArtifactGenerated { content: concat(opening.left, begin_members, join(lines, ""), end_members, closing.right) }
+            }
+        }
+    }
+  }
+}
+
+fn expected(manifest: String) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  render(manifest: manifest, dirs: v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> map(row => row.crate_dir))
+}

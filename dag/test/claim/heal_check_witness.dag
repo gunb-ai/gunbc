@@ -267,3 +267,49 @@ test fn the_build_slice_gate_refuses_an_unknown_line() -> Bool {
       c == concat(gunbc.heal_check.heal_slice_unknown_line_cause, gate_verb_line_text(label: heal_gate_unknown_line_label, identity: heal_gate_slice_checkout)) && cc == "" && ck == ""
   }
 }
+
+fn member_manifest(region: String) -> String {
+  concat("[workspace]\nmembers = [\n    \"src/v1/stage0\",\n", gunbc.stage0.workspace_members.begin_members,
+    region, gunbc.stage0.workspace_members.end_members, "    \"src/v1/tests\",\n]\n\n[profile.release]\nopt-level = 2")
+}
+
+fn workspace_refuses(manifest: String, dirs: std.types.List<String>) -> Bool {
+  match gunbc.stage0.workspace_members.render(manifest: manifest, dirs: dirs) {
+    gunbc.generated_artifact_production.ArtifactGenerationRefused { reason } => reason != ""
+    gunbc.generated_artifact_production.ArtifactGenerated { content: _ } => false
+  }
+}
+
+test fn partition_members_replace_only_the_marked_region_and_reach_a_fixed_point() -> Bool {
+  let dirs = ["src/v1/stage0_b", "src/v1/stage0_a"]
+  let stale = member_manifest(region: "    \"src/v1/stage0_old\",\n")
+  let expected = member_manifest(region: "    \"src/v1/stage0_b\",\n    \"src/v1/stage0_a\",\n")
+  match gunbc.stage0.workspace_members.render(manifest: stale, dirs: dirs) {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      content == expected && match gunbc.stage0.workspace_members.render(manifest: content, dirs: dirs) {
+        gunbc.generated_artifact_production.ArtifactGenerated { content: second } => second == content
+        _ => false
+      }
+    _ => false
+  }
+}
+
+test fn workspace_members_refuse_ambiguous_boundaries_and_handwritten_entries() -> Bool {
+  let dirs = ["src/v1/stage0_a"]
+  let valid = member_manifest(region: "")
+  workspace_refuses(manifest: "[workspace]\n", dirs: dirs)
+    && workspace_refuses(manifest: concat(valid, valid), dirs: dirs)
+    && workspace_refuses(manifest: member_manifest(region: "    \"handwritten\",\n"), dirs: dirs)
+    && workspace_refuses(manifest: concat(gunbc.stage0.workspace_members.end_members, valid), dirs: dirs)
+    && workspace_refuses(manifest: valid, dirs: [])
+    && workspace_refuses(manifest: valid, dirs: concat(dirs, dirs))
+    && workspace_refuses(manifest: valid, dirs: ["src/v1/stage0_a/../other"])
+}
+
+test fn the_workspace_includes_the_emit_shell_as_well_as_linked_crates() -> Bool {
+  match gunbc.stage0.workspace_members.expected(manifest: member_manifest(region: "")) {
+    gunbc.generated_artifact_production.ArtifactGenerated { content } =>
+      contains(content, "src/v1/stage0_emit_core") && contains(content, "src/v1/stage0_runtime")
+    _ => false
+  }
+}
